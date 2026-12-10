@@ -1,18 +1,19 @@
 // The app boots and its data lands; add this app's own assertions.
 test "the app opens"
 
-// The default layout (the owner, 2026-12-04 and 2026-12-09): four tabs, Finance, Product, Support and Chat, with Ask above
-// them. Finance opens first and shows the page of the Library with the key `grow` under its own title.
-test "the app starts on Finance, Product, Support and Chat"
+// The tabs come from the space's layout file when the member's own has no `tabs`: in the fixture, Finance, Product and
+// Support (team-preview.json), then Chat, with Ask above them. The first opens first and shows the page of the Library
+// with its key, `grow`, under its own title.
+test "the app starts on the tabs of the space's layout file and Chat"
   stored fixture true
   clock data
   clock settle
-  expect tree has "tab-finance"
-  expect tree has "tab-support"
-  expect tree has "tab-product"
+  expect tree has "tab-slot1"
+  expect tree has "tab-slot3"
+  expect tree has "tab-slot2"
   expect tree has "tab-chats"
   expect tree missing "tab-home"
-  expect text "finance-title" == "Finance"
+  expect text "slot1-title" == "Finance"
   expect tree has "tab-page-frame"
   expect tree missing "tab-page-missing"
   expect tree has "tell"
@@ -21,17 +22,17 @@ test "Product and Support each show their page"
   stored fixture true
   clock data
   clock settle
-  tap "tab-support"
+  tap "tab-slot3"
   clock settle
   clock data
   clock settle
-  expect text "support-title" == "Support"
+  expect text "slot3-title" == "Support"
   expect tree has "tab-page-frame"
-  tap "tab-product"
+  tap "tab-slot2"
   clock settle
   clock data
   clock settle
-  expect text "product-title" == "Product"
+  expect text "slot2-title" == "Product"
   expect tree has "tab-page-frame"
 
 // A tab whose page is not in the Library says so and stays a tab: here the person deletes the page of Finance.
@@ -39,7 +40,7 @@ test "a tab whose page is missing says that an agent writes it"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-library"
@@ -55,21 +56,205 @@ test "a tab whose page is missing says that an agent writes it"
   tap "delete-page-confirm"
   clock data
   clock settle
-  tap "tab-finance"
+  tap "tab-slot1"
   clock settle
   clock data
   clock settle
-  expect text "finance-title" == "Finance"
+  expect text "slot1-title" == "Finance"
   expect tree has "tab-page-missing"
   expect tree missing "tab-page-frame"
-  expect tree has "tab-support"
+  expect tree has "tab-slot3"
+  // Remove this tab writes the member's own tabs, the space's without it, and the bar goes to Chat.
+  tap "tab-remove"
+  clock data
+  clock settle
+  expect tree missing "tab-slot3"
+  expect tree has "tab-slot2"
+  expect tree has "chats"
+  expect state arrangementJson == "{\"tabs\":[{\"name\":\"Product\",\"symbol\":\"hammer.fill\",\"key\":\"ship\"},{\"name\":\"Support\",\"symbol\":\"lifepreserver.fill\",\"key\":\"support\"}]}"
+
+// The member's own `tabs` wins over the space's, also with fewer tabs: two entries show two page tabs and Chat.
+test "the member's own tabs win, and two entries show two tabs"
+  stored fixture true
+  stored arrangementJson "{\"tabs\":[{\"name\":\"Revenue\",\"symbol\":\"\",\"key\":\"revenue\"},{\"name\":\"Support\",\"symbol\":\"lifepreserver.fill\",\"key\":\"support\"}]}"
+  clock data
+  clock settle
+  expect text "slot1-title" == "Revenue"
+  expect tree has "tab-page-frame"
+  expect tree has "tab-slot2"
+  expect tree missing "tab-slot3"
+  expect tree has "tab-chats"
+  expect state tabsKept == ["Revenue\t\trevenue", "Support\tlifepreserver.fill\tsupport"]
+
+// An empty own list is a choice: no page tab, only Chat.
+test "an own empty list of tabs shows only Chat"
+  stored fixture true
+  stored arrangementJson "{\"tabs\":[]}"
+  clock data
+  clock settle
+  expect tree missing "tab-slot1"
+  expect tree has "tab-chats"
+  expect tree has "chats"
+
+// A phone that kept no tabs shows no tab until the first read of the layout ends; after a read that failed, only Chat.
+test "with no kept tabs, a failed read of the layout shows only Chat"
+  stored fixture true
+  answer source loadArrangement with {"json": "{}", "textSize": "medium", "oneBar": false, "tabs": [], "read": false}
+  clock data
+  clock settle
+  expect tree missing "launch"
+  expect tree missing "tab-slot1"
+  expect tree has "tab-chats"
+
+// Remove from tab bar under a tab goes to the tab at its left; Add to tab bar on an open page puts the page last.
+test "a page joins and leaves the tab bar from its menu"
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-slot3"
+  clock settle
+  clock data
+  clock settle
+  tap "slot3-actions"
+  clock settle
+  tap "page-untab-preview-support"
+  clock settle
+  expect tree missing "tab-slot3"
+  expect text "slot2-title" == "Product"
+  clock data
+  clock settle
+  expect tree missing "tab-slot3"
+  tap "slot2-settings"
+  clock settle
+  clock data
+  tap "settings-library"
+  clock settle
+  clock data
+  tap "all-page-preview-revenue"
+  clock settle
+  clock data
+  tap "page-actions"
+  clock settle
+  tap "page-tab-preview-revenue"
+  clock data
+  clock settle
+  expect tree has "tab-slot3"
+  expect state tabsKept == ["Finance\tchart.xyaxis.line\tgrow", "Product\thammer.fill\tship", "Revenue by category\t\trevenue"]
+
+// With three page tabs, the menu of a page says that the bar is full, in place of Add to tab bar.
+test "a full tab bar takes no other page"
+  stored fixture true
+  clock data
+  clock settle
+  tap "slot1-settings"
+  clock settle
+  clock data
+  tap "settings-library"
+  clock settle
+  clock data
+  tap "all-page-preview-week"
+  clock settle
+  clock data
+  tap "page-actions"
+  clock settle
+  expect text "page-tab-full-preview-week" == "The tab bar is full. Remove a tab first."
+
+// A page with no key cannot be a tab: its menu has no line of the tab bar.
+test "a page with no key has no Add to tab bar"
+  stored fixture true
+  clock data
+  clock settle
+  tap "slot1-settings"
+  clock settle
+  clock data
+  tap "settings-library"
+  clock settle
+  clock data
+  tap "all-page-preview-summary"
+  clock settle
+  clock data
+  tap "page-actions"
+  clock settle
+  expect tree has "page-pin-preview-summary"
+  expect tree missing "page-tab-preview-summary"
+  expect tree missing "page-untab-preview-summary"
+  expect tree missing "page-tab-full-preview-summary"
+
+// A write of the tabs that fails puts the bar back and says why.
+test "a failed write of the tabs puts the bar back"
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-slot3"
+  clock settle
+  clock data
+  clock settle
+  answer source setTab with {"json": "", "error": "The tab did not go: your Mac did not answer. Try again."}
+  tap "slot3-actions"
+  clock settle
+  tap "page-untab-preview-support"
+  clock data
+  clock settle
+  expect tree has "tab-slot3"
+  expect state barNote == "The tab did not go: your Mac did not answer. Try again."
+
+// A remove moves the next page into the slot, which then starts at its root, not on the pages opened in the removed tab.
+test "a slot whose page changes starts at its root"
+  stored fixture true
+  clock data
+  clock settle
+  tap "slot1-settings"
+  clock settle
+  clock data
+  tap "settings-library"
+  clock settle
+  clock data
+  tap "all-page-preview-grow"
+  clock settle
+  clock data
+  tap "page-actions"
+  clock settle
+  tap "page-untab-preview-grow"
+  clock data
+  clock settle
+  tap "tab-slot1"
+  clock settle
+  clock data
+  clock settle
+  expect text "slot1-title" == "Product"
+  expect tree missing "page-actions"
+
+// A phone with no pairing keeps no tabs of the Mac that it was paired with. This test has no `stored fixture true`.
+test "a phone with no pairing forgets the kept tabs"
+  stored tabsKnown true
+  stored tabsKept ["Plan\t\tplan"]
+  clock data
+  clock settle
+  expect state mode == "pair"
+  expect state tabsKnown == false
+  expect state tabsKept == []
+
+// A change of the text size keeps the member's own tabs in the file that it writes.
+test "a change of the text size keeps the tabs of the file"
+  stored fixture true
+  stored arrangementJson "{\"tabs\":[{\"name\":\"Revenue\",\"symbol\":\"\",\"key\":\"revenue\"}]}"
+  clock data
+  clock settle
+  tap "tell"
+  clock settle
+  type "tell-input" "bigger text"
+  tap "tell-send"
+  clock data
+  clock settle
+  expect state textSet == "115%"
+  expect state arrangementJson == "{\"text\":\"bigger\",\"tabs\":[{\"name\":\"Revenue\",\"symbol\":\"\",\"key\":\"revenue\"}]}"
 
 // One bar is one switch in Settings: on, the tab bar goes and Home shows; the plus menu of the bar brings the tabs back.
 test "One bar in Settings takes the tab bar away, and Show the tab bar brings it back"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -77,16 +262,16 @@ test "One bar in Settings takes the tab bar away, and Show the tab bar brings it
   clock settle
   expect tree has "home"
   expect tree has "bar-field"
-  expect tree missing "tab-finance"
+  expect tree missing "tab-slot1"
   expect tree missing "tell"
   tap "bar-plus"
   clock settle
   tap "bar-show-tabs"
   clock data
   clock settle
-  expect tree has "tab-finance"
+  expect tree has "tab-slot1"
   expect tree has "tab-chats"
-  expect text "finance-title" == "Finance"
+  expect text "slot1-title" == "Finance"
 
 // Ask above the tab bar: its field takes the words, and Send starts a chat with the agent. The field stays, empty,
 // with the toast of the chat over it, so a second chat starts the same way; Open of the toast opens the newest one.
@@ -477,9 +662,9 @@ test "a reply shows while the agent writes it, and Streaming off in Settings hid
   expect text "message-dm-t-acme-juno-fixturepage-5-0" == "Tuesday had one bank that turned down"
   back
   clock settle
-  tap "tab-finance"
+  tap "tab-slot1"
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-streaming"
@@ -586,7 +771,7 @@ test "Settings shows GitHub, and after Sign out the inbox offers the sign-in"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   expect text "settings-github-state" == "fixture"
@@ -616,7 +801,7 @@ test "the sign-in to GitHub shows a code, and the inbox comes back once GitHub g
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-github"
@@ -652,7 +837,7 @@ test "All pages opens from Settings"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-library"
@@ -665,7 +850,7 @@ test "One bar: the fixture shows Home with the bar"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -673,7 +858,7 @@ test "One bar: the fixture shows Home with the bar"
   clock settle
   expect tree has "home"
   expect tree has "bar-field"
-  expect tree missing "tab-finance"
+  expect tree missing "tab-slot1"
   expect tree missing "tell"
 
 // The pins over the field open All pages and Recent. Recent holds only chats.
@@ -681,7 +866,7 @@ test "the pin All pages opens every page"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -699,7 +884,7 @@ test "Pin in the menu of a page adds its pin, and Unpin takes it away"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -748,7 +933,7 @@ test "Pin after Cancel of Delete keeps the page open, and Delete goes back"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -788,7 +973,7 @@ test "the pin Recent opens Recent, which holds only chats"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -807,7 +992,7 @@ test "the space menu of Home opens Settings"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -832,7 +1017,7 @@ test "Settings has no Notifications screen"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   expect text "settings-title" == "Settings"
@@ -845,7 +1030,7 @@ test "Reply on a message quotes it, and the reply carries the quote"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -887,7 +1072,7 @@ test "a drag left on the chat shows the times of its messages"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1012,7 +1197,7 @@ test "Reply in the menu of a held message quotes it"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1040,7 +1225,7 @@ test "a closed hold sheet leaves the chat seen, and Reply still quotes"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1066,7 +1251,7 @@ test "Cancel of an edit of a held message leaves the chat seen"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1096,7 +1281,7 @@ test "Save of an edit of a held message changes its words and leaves the chat se
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1128,7 +1313,7 @@ test "Rename of a chat saves its name, and Cancel leaves the chat seen"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1290,7 +1475,7 @@ test "hey from the bar starts a new chat, and the toast opens it"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1321,7 +1506,7 @@ test "words in the bar find chats, messages and pages"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1354,7 +1539,7 @@ test "a draft from a page is no search on Home"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1389,7 +1574,7 @@ test "a found message opens its chat, and the Ask offer opens a new chat with th
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1436,7 +1621,7 @@ test "bigger text from the bar changes the text size, and Undo takes it back"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1464,14 +1649,14 @@ test "Back leaves Settings"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   expect text "settings-title" == "Settings"
   back
   clock settle
   expect tree missing "settings-title"
-  expect text "finance-title" == "Finance"
+  expect text "slot1-title" == "Finance"
 
 // A scroll down on Recent moves the bar out of view, and a scroll back up brings it back. A move under 12 points does
 // nothing, and each new screen, Recent after Back too, shows the bar.
@@ -1479,7 +1664,7 @@ test "a scroll down on Recent hides the bar, and a scroll up shows it"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1517,7 +1702,7 @@ test "focus on the empty field shows the recent chats and pages, and words filte
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"

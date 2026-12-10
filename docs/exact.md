@@ -18,7 +18,7 @@ in `backend/` is unchanged.
 
 | File | What |
 |---|---|
-| `app.contract` | The root: the tab bar with Finance, Product, Support and Chat and Ask above it, Home, the page of an issue, a chat, a page of the Library, All pages, Recent, the space menu, Settings, Notifications, the bar and its chat, the composer and the menus |
+| `app.contract` | The root: the tab bar with the page tabs of the layout and Chat, and Ask above it, Home, the page of an issue, a chat, a page of the Library, All pages, Recent, the space menu, Settings, Notifications, the bar and its chat, the composer and the menus |
 | `parts.contract` | Parts that only draw: the rows of a chat (bubble, quote, sender, the time between groups, New line, photo tile, Library page, background process, notice), the row and the page of an issue, the working line, and the rows of Home and Recent |
 | `loader.contract` | The coconut that waits (`CoconutLoader.swift`): three dots that break from the mark into a juggle, a throw that goes wide after 20 seconds and every 30 after, and the still mark that pulses under Reduce Motion |
 | `shapes.contract` | The records `app.ts` answers |
@@ -29,19 +29,21 @@ in `backend/` is unchanged.
 | `app.forma` | Black and white, not the Swift app's `Theme.swift`, but for the bubble of the person, which is blue as in Messages (the owner, 2026-12-11; see Chat below): the colours without a platform role (the soft black of a control, near white in dark mode, and the ink on it; the blue of the person's bubble and the white on it; the gray bubble; the red of a failure; the three grays of the faces); the contracts name the roles |
 | `app.json`, `assets/` | Manifest (iOS and web hosts, the update channel and its signing key), the icon of the Swift app, and the two charts and the pages of the fixture (`assets/fixture`) |
 
-The app opens on a tab bar with four tabs, Finance, Product, Support and Chat, in that order (the owner, 2026-12-09: "finance product support are the names"; the pages keep the keys `grow`, `ship` and `support`; and "ship
-support grow and chat tabs as the approach for now", after the one bar was the only layout from 2026-12-05). This is
-the default. The other layout is the one bar (below): Home at the root, no tab bar. A chat, a page, the photos,
+The app opens on a tab bar: up to three page tabs, then Chat. The page tabs are a setting, `tabs` of the layout
+(below), not app code (the owner, 2026-12-10). The app names no tab: the routes are three slots, `slot1` to `slot3`
+(`/tab/1` to `/tab/3`), and a slot without an entry does not show. The tab bar is the default. The other layout is the one bar (below): Home at the root, no tab bar. A chat, a page, the photos,
 All pages, Settings and the page of an issue open on the stack of the tab that shows (`push`). A
 swipe right goes back. The layout does not depend on the Mac: a Mac for one person and a Mac for a space show the same
 screens.
 
-Finance, Product and Support are pages that an agent writes, not app code (AGENTS.md, the design rules). Each tab shows the
-page of the Library with the key `grow`, `support` or `ship`, as a link `coconut://page/<key>` finds it: the page of
+A page tab is a page that an agent writes, not app code (AGENTS.md, the design rules). Each entry of `tabs` is
+`{name, symbol, key}`: the tab shows `name` under the SF Symbol `symbol` (none: the document symbol) and the
+page of the Library with the key `key`, as a link `coconut://page/<key>` finds it: the page of
 the Library's list with that key, a page of this Mac before a page of a space; else the Mac looks for the key, which
 also finds a page that the list leaves out. The page shows in the frame of a page, under the bar of the tab: the
-person button at the left, which opens Settings, and the name of the tab. A tab whose page does not exist stays a tab
-and says "There is no Finance page yet", and that an agent writes it as a page with that key. A list of the Library that
+person button at the left, which opens Settings, the name of the tab, and the three dots of the page's menu at the
+right. A tab whose page does not exist stays a tab and says "There is no <name> page yet", that an agent writes it as a
+page with that key, and offers Remove this tab. A list of the Library that
 did not load says why, with Try again. A tap on the tab reads the list again, so a page that an agent just wrote is
 there. Only the tab that shows draws its page. The app has no tile, breach row or wait row of its own,
 and asks no route of the service for the figures of a business. One section of Finance is native (the owner,
@@ -64,11 +66,29 @@ for before. A Mac that has no such route shows no section (`spendOff`, as `usage
 page as a bar does, so its words stop growing a little above their size; the detail grows with the text size. The
 chevron of the section and of a row is the letter "›": `symbol:forward-chevron` drew blank in a button of the web
 host. In the fixture the spend is a Thursday at 2:36 PM of a space with the agents Juno and Scout
-(`fixtureSpend` of `app.ts`), whatever the clock of a test says. In the fixture the three pages are `assets/fixture/pages/preview-grow.html`,
+(`fixtureSpend` of `app.ts`), whatever the clock of a test says.
+
+Which tabs show: the member's own `tabs` when the own file has the field (also an empty list: only Chat), else the
+`tabs` of the space's file (`space` of the answer of `GET /v1/arrangement` of a phone member, Live data), else none.
+The phone keeps the tabs that it showed last (`tabsKept`, kept with `persist`), so a start without the Mac shows the
+same bar. A phone that kept none (the first start after this change) shows the launch ground until the first read of
+the layout ends or fails; after a read that failed, only Chat. A phone with no pairing forgets them. A label of more
+than 10 characters is cut with "…" (iOS and the Mac), because UIKit gives a long label a wider tab. The name in the file stays whole.
+
+The menu of a page with a key has Add to tab bar, or Remove from tab bar when the page is a tab (also under its tab).
+With three page tabs, the menu says "The tab bar is full. Remove a tab first." in place of Add. Both, and Remove this
+tab, write the member's own `tabs` in its file (`setTab`), starting from the space's tabs when the own file has none;
+an added page goes last, with its title as the name and no symbol. The bar changes at once; a write that fails puts it
+back, and the line of the bar says why. A removed tab that shows goes to the tab at its left, or to Chat. The space's
+file is never written by the app.
+
+In the fixture the space's file is `layout` of `team-preview.json`: Finance, Product and Support with the keys `grow`,
+`ship` and `support`. Their pages are `assets/fixture/pages/preview-grow.html`,
 `preview-support.html` and `preview-ship.html`: boards of the coconut guide (`skills/coconut/references/board.html`) with
 made-up figures, which `scripts/fixture_boards.py` bakes together with Revenue by category, so that the figures of the
 four pages agree. The same script writes the three boards as the sample pages of the review Mac (`review/pages`,
-[review-instance.md](review-instance.md)), so App Review sees the pages of the screenshots.
+[review-instance.md](review-instance.md)), so App Review sees the pages of the screenshots. The fixture's Weekly summary
+has no key, so it cannot be a tab.
 
 Chat shows the chats in one level of sections, Working (the agent runs a turn), Unread and Chats, newest first, with
 the rows of Recent; a section with no chat shows no title. Its tab counts the unread chats. No other tab has a badge.
@@ -103,8 +123,8 @@ of two people, no named chat and no notice board here.
 The layout. The person's options are one file of their own: `layout.json` in the folder of the Coconut agent
 (`backend/coconut/arrangement.py`; while it is missing Coconuts reads the older `arrangement.json`, which it never moves
 or deletes), read with `GET /v1/arrangement` and written whole with `PUT /v1/arrangement` (the routes keep their old
-name and answer, byte for byte, as older apps and Macs call them). The app reads `text`, the text size, and `oneBar`, and keeps the other fields of the Mac's file as they are. `oneBar` counts only in a file with `"version": 2`; the switch writes both. The Mac of a member of a space also reads `pins` of the member's file (Pin and Unpin of a page). An
-older file with `tabs`, `opens`, `preset` or a `oneBar` without `"version": 2` loads with no fault: those fields do nothing, and the app shows the tab bar. The app reads the file each round of the connection and keeps a copy
+name and answer, byte for byte, as older apps and Macs call them). The app reads `text`, the text size, `oneBar` and `tabs` (above), and keeps the other fields of the Mac's file as they are: each write sends the whole file as the Mac last gave it, with the one field changed. `oneBar` counts only in a file with `"version": 2`; the switch writes both. The Mac of a member of a space also reads `pins` of the member's file (Pin and Unpin of a page). The answer of `GET /v1/arrangement` of a phone member has one more field, `space`: the space's file `<data>/layout.json` on that Mac, as an object, or null (team_phone_files.py; the same checks as the member's file). `arrangement` is as before, so an older app works. A PUT never writes the space's file. An
+older file with `opens`, `preset`, `tabs` whose entries have no `key` (the tab layout before 2026-12-04), or a `oneBar` without `"version": 2` loads with no fault: those fields do nothing, and the app shows the tab bar. The app reads the file each round of the connection and keeps a copy
 (`arrangementJson`, kept with `persist`). The fixture, a read that fails and a space without the ability
 `layout` keep the layout on the phone. The file is the place for the app's options (the owner, 2026-12-02: "Basically app needs to be like
 tiktok tons of flags and then things can be dynamically changed OTA easily and per user etc"): a new option is a field
@@ -1503,8 +1523,8 @@ layout on 2026-12-04, a tab layout came back as the default the same night, and 
 2026-12-09 the owner asked for the four tabs back as the default. The native Finance, Product and Support, their blockers
 and their detail pages, the Inbox stack, the Search tab, the presets and the choice of agent in Ask stay gone from
 `exact/`; the commits that deleted them have the code. A screen for one company is a page that its agent writes
-(AGENTS.md, the design rules), not app code: the tabs Finance, Product and Support show the pages with the keys `grow`,
-`support` and `ship`.
+(AGENTS.md, the design rules), not app code. On 2026-12-10 the page tabs became a setting, `tabs` of the layout
+(The app opens on a tab bar, above): the app code names no tab.
 
 From December 14 a new feature of either app is built in `exact/` first, and in Swift only when a release before the
 switch needs it. The Exact Build sign-in of the shared Mac expires on December 17: renew it the week before.

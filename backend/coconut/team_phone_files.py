@@ -16,8 +16,8 @@ team_turns.member_rules names, and one row in `team_phone_files`. The limits are
 
 The layout of the member (GET and PUT `/v1/arrangement`, arrangement.py) is `<data>/members/<member>/layout.json`, with
 the same safe read and write (_phone_layout). The answer of a GET also has `space`: the space's file `layout.json` in the
-folder of the space (the folder of the agent that only this space has, _phone_space_folder) as an object, or null. The
-app reads it with its change for the tab bar. Only an agent or a person writes that file; no route does.
+folder of the space (the folder of the agent that only this space has, _phone_space_folder) as an object, or null. Its
+`tabs` count for a member whose own file has no `tabs`. Only an agent or a person writes that file; no route does.
 
 A direct chat of a member of the log takes no file, as before. The space of a phone has `direct_files: true`, so the app
 offers files only here.
@@ -135,8 +135,8 @@ class TeamPhoneFiles:
         from .arrangement import NAME, checked, read
         path = self.root / 'members' / member / NAME
         if method == 'GET':
-            # The space's file: `layout.json` in the folder of the member's space, with the same checks. A PUT never
-            # writes it.
+            # The space's file: `layout.json` in the folder of the member's space, with the same checks. Its `tabs`
+            # count for a member whose own file has none. A PUT never writes it.
             own = self._phone_space_folder(room or self._phone_space_of(member))
             space = read(own / NAME)['arrangement'] if own else None
             if any(folder.is_symlink() for folder in self._phone_member_folders(path)):

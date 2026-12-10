@@ -1599,6 +1599,7 @@ const dropPushRoute = (store: Store): Promise<void> => dropRoute({ relay: RELAY,
 // A phone that is no longer paired keeps nothing of the Mac: not its keys, its state, its cache or its models.
 const forget = (store: Store, storage: Storage): void => {
   pairing = null;
+  [rawFile, lastArranged, spaceTabs] = [null, null, undefined];
   liveState = undefined;
   macNotify = undefined;
   macSchedule = null;
@@ -2817,8 +2818,9 @@ let fixturePages: LvDocument[] = [
   // A page in the newest look (tiles, a chart, a table, a callout), as the one bar's Home pins it.
   { id: 'preview-week', key: 'revenue-week', bot_id: '00000000-0000-4000-8000-000000000003', title: 'Revenue this week', summary: '$95,000, up 6% on last week', version: 1, updated_at: '2026-11-30T12:00:00Z', pinned: true, teams: [] },
   { id: 'preview-revenue', key: 'revenue', bot_id: '00000000-0000-4000-8000-000000000003', title: 'Revenue by category', summary: '$184,700 in 30 days, up 5.9%', version: 14, updated_at: '2026-11-30T12:00:00Z', teams: [] },
-  { id: 'preview-summary', key: 'weekly-summary', bot_id: '00000000-0000-4000-8000-000000000002', title: 'Weekly summary', summary: null, version: 3, updated_at: '2026-09-07T06:00:00Z', pinned: true, teams: [] },
-  // The pages of the tabs Grow, Support and Ship, by their keys.
+  // A page with no key, as an older Mac wrote it: it cannot be a tab.
+  { id: 'preview-summary', key: '', bot_id: '00000000-0000-4000-8000-000000000002', title: 'Weekly summary', summary: null, version: 3, updated_at: '2026-09-07T06:00:00Z', pinned: true, teams: [] },
+  // The pages of the tabs of the fixture's space file (team-preview.json), by their keys.
   { id: 'preview-grow', key: 'grow', bot_id: '00000000-0000-4000-8000-000000000003', title: 'Grow', summary: null, version: 1, updated_at: '2026-11-30T12:00:00Z', teams: [] },
   { id: 'preview-support', key: 'support', bot_id: '00000000-0000-4000-8000-000000000002', title: 'Support', summary: null, version: 1, updated_at: '2026-11-30T12:00:00Z', teams: [] },
   { id: 'preview-ship', key: 'ship', bot_id: '00000000-0000-4000-8000-000000000004', title: 'Ship', summary: null, version: 1, updated_at: '2026-11-30T12:00:00Z', teams: [] },
@@ -2930,19 +2932,30 @@ const sharesOf = (d: LvDocument): FoundPage['shares'] => {
 // the "..." of the chat): an object from the id of a chat to the name of a color; a name that the app does not know
 // shows no color and stays in the Mac's file. The app keeps the other fields of the Mac's file as they are. The
 // fixture, a space without `layout` and a Mac without the route keep the layout on the phone.
-interface RawArrangement { version?: number; oneBar?: boolean; text?: string; colors?: Record<string, string> }
+// `tabs` is the member's own list of page tabs: each `{name, symbol, key}`, in order. It counts only when every entry has
+// a name and a key, so the `tabs` of an older file (with `blocks` and no `key`) does nothing. A space's file
+// (`space` of the answer of a phone member) gives the tabs of a member whose file has no such field.
+interface Tab { name: string; symbol: string; key: string }
+interface RawArrangement { version?: number; oneBar?: boolean; text?: string; tabs?: Tab[]; colors?: Record<string, string> }
 // The names of the colors of a chat (`colorNames` of parts.contract).
 const CHAT_COLORS = ['yellow', 'green', 'teal', 'blue'];
 const VERSION = 2;
 const filed = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
+const tabsOf = (value: unknown): Tab[] | undefined => {
+  const tabs = Array.isArray(value) ? value.filter(filed) as Record<string, unknown>[] : [];
+  if (!Array.isArray(value) || tabs.length !== value.length || tabs.some((t) => typeof t.name !== 'string' || t.name.trim() === '' || typeof t.key !== 'string' || t.key === '')) return undefined;
+  return tabs.map((t) => ({ name: String(t.name).trim().replace(/\s+/g, ' '), symbol: typeof t.symbol === 'string' ? t.symbol.trim() : '', key: String(t.key) }));
+};
 const arrangementOf = (value: unknown): RawArrangement => {
-  const v = filed(value) ? (value as { version?: unknown; oneBar?: unknown; text?: unknown; colors?: unknown }) : {};
+  const v = filed(value) ? (value as { version?: unknown; oneBar?: unknown; text?: unknown; tabs?: unknown; colors?: unknown }) : {};
   const text = String(v.text);
+  const tabs = tabsOf(v.tabs);
   const colors = Object.entries(filed(v.colors) ? (v.colors as Record<string, unknown>) : {})
     .filter(([id, color]) => id !== '' && typeof color === 'string' && CHAT_COLORS.includes(color)) as [string, string][];
   return {
     ...(v.version === VERSION && v.oneBar === true ? { version: VERSION, oneBar: true } : {}),
     ...(TEXT_STEPS.includes(text) && text !== 'normal' ? { text } : {}),
+    ...(tabs ? { tabs } : {}),
     ...(colors.length > 0 ? { colors: Object.fromEntries(colors) } : {}),
   };
 };
@@ -2953,14 +2966,23 @@ const parsedOf = (json: string): RawArrangement => {
     return {};
   }
 };
-// The layout as the view reads it: the text size, the one bar, the colors of the chats, and the file as JSON (the phone
-// keeps it).
-const layoutOf = (a: RawArrangement): Layout => ({
+// The layout as the view reads it: the text size, the one bar, the colors of the chats, the file as JSON (the phone
+// keeps it), and the first three page tabs, the member's own before the space's, as lines (`read`: they come from a read
+// of the Mac).
+const layoutOf = (a: RawArrangement, space: Tab[] | undefined = undefined, read = false): Layout => ({
   textSize: TEXT_SIZES[a.text ?? 'normal'] ?? 'medium',
   oneBar: a.oneBar === true,
   colors: Object.entries(a.colors ?? {}).map(([id, color]) => ({ id, color })),
   json: JSON.stringify(a),
+  read,
+  tabs: (a.tabs ?? space ?? []).filter((t, i, all) => all.findIndex((o) => o.key === t.key) === i).slice(0, 3).map((t) => [t.name, t.symbol, t.key].join('\t')),
 });
+// The `tabs` of the space's file of the last read, as the file has them, which a change of a tab starts from when the
+// member has none. tabsOf reads them for the bar.
+let spaceTabs: unknown;
+const spaceTabsOf = (space: unknown): unknown => (filed(space) ? (space as { tabs?: unknown }).tabs : undefined);
+// The fixture's space file: three page tabs.
+const fixtureTabs = (fixtureSpace as { layout?: { tabs?: unknown } }).layout?.tabs;
 
 // MARK: The one call of the one bar
 
@@ -3030,9 +3052,10 @@ const readRaw = async (): Promise<string> => {
   try {
     const reply = await (tunnel as Tunnel).request('GET', '/v1/arrangement', headers('GET'));
     if (reply.status !== 200) return silent;
-    const body = (await jsonOf(reply)) as { arrangement?: unknown; error?: unknown };
+    const body = (await jsonOf(reply)) as { arrangement?: unknown; error?: unknown; space?: unknown };
     if (typeof body.error === 'string') return `your Mac could not read its layout file (${body.error})`;
     rawFile = filed(body.arrangement) ? (body.arrangement as Record<string, unknown>) : null;
+    spaceTabs = spaceTabsOf(body.space);
     return '';
   } catch {
     return silent;
@@ -5173,7 +5196,10 @@ const sources: Sources = {
   loadArrangement: async ([live, _round, local]): Promise<Layout> => {
     useLive = live;
     const kept = (): Layout => layoutOf(parsedOf(local));
-    if (!live) return kept();
+    if (!live) {
+      spaceTabs = fixtureTabs;
+      return layoutOf(parsedOf(local), tabsOf(fixtureTabs), true);
+    }
     for (let waited = 0; !connected(); waited += CONNECT_LOOK) {
       if (waited >= CONNECT_WAIT) return kept();
       await new Promise<void>((resolve) => setTimeout(resolve, CONNECT_LOOK));
@@ -5181,14 +5207,16 @@ const sources: Sources = {
     try {
       const reply = await (tunnel as Tunnel).request('GET', '/v1/arrangement', headers('GET'));
       if (reply.status !== 200) return kept();
-      const body = (await jsonOf(reply)) as { arrangement?: unknown; error?: unknown };
+      const body = (await jsonOf(reply)) as { arrangement?: unknown; error?: unknown; space?: unknown };
       if (typeof body.error === 'string') return kept();
       lastArranged = null;
       const file = body.arrangement ?? null;
       rawFile = filed(file) ? (file as Record<string, unknown>) : null;
-      // A Mac with no file yet keeps the phone's copy, so the text size stays; the next change writes the file.
-      if (file === null && parsedOf(local).text) return kept();
-      return layoutOf(arrangementOf(file));
+      spaceTabs = spaceTabsOf(body.space);
+      // A Mac with no file yet keeps the phone's text size, and no tabs of the copy; the next change writes the file.
+      const { tabs: _tabs, ...mine } = parsedOf(local);
+      if (file === null && mine.text) return layoutOf(mine, tabsOf(spaceTabs), true);
+      return layoutOf(arrangementOf(file), tabsOf(spaceTabs), true);
     } catch {
       return kept();
     }
@@ -5240,6 +5268,33 @@ const sources: Sources = {
     }
     rawFile = file;
     lastArranged = JSON.stringify(arrangementOf({ ...current, colors }));
+    return { json: lastArranged, error: '' };
+  },
+
+  // Add to tab bar and Remove from tab bar of a page, and Remove this tab of a tab whose page is missing: the member's
+  // own `tabs` with the page of `key` last (its title as the name, no symbol: the document symbol), or without it,
+  // written into the Mac's file as it is now (live: only the fresh read). A member with no own `tabs` starts from the
+  // space's. The other entries stay as the file has them, with every field.
+  setTab: async ([key, title, add, json, live]) => {
+    const base = lastArranged ?? json;
+    const fault = add ? 'The tab was not added' : 'The tab did not go';
+    const unread = live ? await readRaw() : '';
+    if (unread !== '') return { json: base, error: `${fault}: ${unread}` };
+    const now: Record<string, unknown> = rawFile ?? (live ? {} : { ...parsedOf(base) });
+    const from = tabsOf(now.tabs) ? now.tabs : tabsOf(spaceTabs) ? spaceTabs : [];
+    const rest = (from as Record<string, unknown>[]).filter((t) => t.key !== key);
+    if (add && rest.length >= 3) return { json: base, error: 'The tab bar is full. Remove a tab first.' };
+    const tabs = add ? [...rest, { name: title, symbol: '', key }] : rest;
+    const file = { ...now, tabs };
+    if (live) {
+      try {
+        await write('PUT', '/v1/arrangement', { arrangement: file });
+      } catch (error) {
+        return { json: base, error: `${fault}: ${failed(error)}` };
+      }
+    }
+    rawFile = file;
+    lastArranged = JSON.stringify(arrangementOf(file));
     return { json: lastArranged, error: '' };
   },
 
