@@ -97,7 +97,7 @@ Both layouts have one field, the field of the bar (`AskBar`, One bar below). Wit
 bar on each tab, on an open page and on All pages, and rises with the keys. It is the same field: the plus (Photo
 library, Attach file), the search, Send by the way of the bar (`barAsk`: the words start a new chat with the agent of
 the bar, and the field stays open and empty for the next chat, with the toast of the new chat over it; its Open opens
-the chat), the line of the bar, and the About line on a screen that shows a page. Settings and the page of an issue
+the chat), the line of the bar, and the page chip on a screen that shows a page. Settings and the page of an issue
 have no field. The tab bar hides under a chat, the photos, a file and the page of an issue. Until 2026-12-10 the tab
 layout had Ask, a button in UIKit's tab bar accessory that opened a field with no plus and no search in a sheet
 (`tell-sheet`); it is gone.
@@ -880,13 +880,13 @@ What each part does:
   the screen, on each new screen and while its field is in use. A page tells its place only once its scroll rests
   (`page_index.py`, 250 ms), so over a page the bar moves after the scroll stops. Under Reduce Motion the bar fades.
 - Focus on the empty field of a screen that shows no page (Home, Recent, All pages, the Chat tab) opens the search at
-  once, with no words: the three newest chats of Recent under "Chats", in the rows of the search, with no page and no
-  Ask offer. The pins stay over the field and lead to the pages. Words filter as before, and Send and the Ask offer
-  still send them to the agent. Leaving the field with no words, or its x, closes the search. A drag of the list keeps the
+  once, with no words: the three newest chats of Recent under "Chats", in the rows of the search, with no page. The pins
+  stay over the field and lead to the pages. Words filter as before, and Send still sends them to the agent. Send is
+  the one way to send: the Ask offer over the words went on 2026-12-10. Leaving the field with no words, or its x, closes the search. A drag of the list keeps the
   keys up while it has no words, so it does not close. Back to a screen that an action left with the field in use, iOS
   gives the field its focus again with no touch; a focus within a second of that return does not count
   (`barBackAt`), so Back never opens the search or the keys by itself. On a page (an open page or a page tab) focus
-  shows the About line and no search; words search there too, under the About line. Words search only on the screen
+  shows the page chip and no search; words search there too, under the page chip. Words search only on the screen
   where the person typed them: any way off that screen clears them.
 - Words alone on Home, a page, All pages or Recent go first to the one call of the bar (below). Words in the
   chat, and words with files, go to the agent at once. A space agent takes files only where its Mac says so
@@ -908,11 +908,12 @@ What each part does:
   (`aboutLine`); the person's bubble shows only the words with "About: <title>" under it (`aboutOf`), and a tap on that line opens the page.
   A tab that shows its page is a page in the same way (`shownPage`). The page's own
   bottom space decides whether its last line can scroll clear of the bar.
-- The About line: while the field has focus or holds words on a page, the top line in the field (`AboutLine`):
-  "About: <title>" on one line with an ellipsis, and an x with a 44-point tap area. Home, Recent, All pages and the
-  Chat tab show none, so it never meets the pins. With the line, words go as before: the page names itself. The x (`aboutOffAt`, the route entry of that visit) makes the words generic, as from Home: no page,
+- The page chip: while the field has focus or holds words on a page, the first chip over the words (`PageChip`), in
+  the row of the file chips and of their shape: the page's symbol, its title on one line with an ellipsis, and its own
+  x inside the chip, with a 40-point tap area. The chip never grows past the field. Home, Recent, All pages and the
+  Chat tab show none, so it never meets the pins. With the chip, words go as before: the page names itself. The x (`aboutOffAt`, the route entry of that visit) makes the words generic, as from Home: no page,
   and the field says "Ask <agent>". A new visit of the
-  screen brings the pill back; nothing is stored.
+  screen brings the chip back; nothing is stored.
 - All pages: the pages of the Library, the pinned ones first. Recent: the newest 20 chats, and nothing else.
   A chat row copies the Messages list: a dot in the left padding when it is unread, the name in body
   semibold with the time at the right, and two gray lines of the last message (`ChatLine`). The two lines are gray on

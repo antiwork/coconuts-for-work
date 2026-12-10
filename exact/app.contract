@@ -546,7 +546,7 @@ component Coconut
   // whose names have every word, without case, at most 5 of each, and the messages that app.ts finds.
   // Focus on the empty field of a screen that shows no page opens the search with no words (barBegan), which shows the
   // recent chats; leaving the field with no words closes it (endBarFocus), and so does its x (clearBar). On a page,
-  // focus shows the About line of the page and no search, until the words come.
+  // focus shows the page chip and no search, until the words come.
   // Only words typed on this visit of the screen search (`searchAt`, set by editBar there).
   derive searching = searchAt == top(nav).id and (tellDraft.trim() != "" or barFocus)
   derive searchHere = shownPage == ""
@@ -1291,7 +1291,7 @@ component Coconut
     clearBar()
     openPage(id)
   // Send: the words go to the agent's one-to-one chat by the path of a chat's Send (`queueMessage`, then
-  // `sendMessage`), and the chat of the bar shows them and the answer. The page of the About line names itself to the
+  // `sendMessage`), and the chat of the bar shows them and the answer. The page of the page chip names itself to the
   // agent, by the route, not by the last page file, which can still be the page before.
   action barSend
     barAsk(barAbout, barAbout != "" ? aboutPageKey : "")

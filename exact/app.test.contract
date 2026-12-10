@@ -598,7 +598,7 @@ test "the top of a group chat stays one bar at the largest text size" on web
   prefer root-font-size "16"
   clock settle
 
-// The field over a tab that shows its page has the About line of the page: the chat shows it under the words.
+// The field over a tab that shows its page has the chip of the page: the chat shows it under the words.
 test "the field over a page tab shows in the chat what the words are about"
   stored fixture true
   clock data
@@ -607,7 +607,7 @@ test "the field over a page tab shows in the chat what the words are about"
   expect tree missing "bar-about"
   tap "bar-field"
   clock settle
-  expect text "bar-about" == "About: Grow"
+  expect text "bar-about-title" == "Grow"
   expect tree missing "found"
   type "bar-field" "Why 4 unassigned?"
   tap "bar-send"
@@ -621,8 +621,8 @@ test "the field over a page tab shows in the chat what the words are about"
   expect tree has "chat-input"
   expect text "about-dm-t-acme-juno-fixture1-1" == "About: Grow"
 
-// The x of the About line sends the words without the page.
-test "words sent after the x of the About line carry no page"
+// The x of the page chip sends the words without the page.
+test "words sent after the x of the page chip carry no page"
   stored fixture true
   clock data
   clock settle
@@ -639,7 +639,7 @@ test "words sent after the x of the About line carry no page"
   expect tree missing "about-dm-t-acme-juno-fixture1-1"
 
 // Words in the field search on every screen of the bar: a page tab, the Chat tab and an open page. On a page the
-// About line stays over the words.
+// page chip stays over the words.
 test "words in the field search on a page tab, on Chat and on an open page"
   stored fixture true
   clock data
@@ -651,7 +651,7 @@ test "words in the field search on a page tab, on Chat and on an open page"
   clock settle
   expect tree has "found-chats"
   expect tree has "found-pages"
-  expect tree has "bar-ask"
+  expect tree has "bar-send"
   expect tree has "bar-about"
   tap "bar-clear"
   clock settle
@@ -1615,7 +1615,7 @@ test "hey from the bar starts a new chat, and the toast opens it"
   clock settle
   expect tree has "home"
 
-// Words in the bar on Home show the chats, messages and pages that have them, and the Ask offer at the field.
+// Words in the bar on Home show the chats, messages and pages that have them, and Send at the field.
 // Clear brings Home back.
 test "words in the bar find chats, messages and pages"
   stored fixture true
@@ -1635,12 +1635,12 @@ test "words in the bar find chats, messages and pages"
   clock data
   clock settle
   expect tree has "found-none"
-  expect tree has "bar-ask"
+  expect tree has "bar-send"
   tap "bar-clear"
   clock settle
   expect state tellDraft == ""
   expect tree missing "found"
-  expect tree missing "bar-ask"
+  expect tree missing "bar-send"
   expect tree has "home-issues"
   type "bar-field" "Weekly"
   clock data
@@ -1648,10 +1648,10 @@ test "words in the bar find chats, messages and pages"
   expect tree has "found-chats"
   expect tree has "found-messages"
   expect tree has "found-pages"
-  expect tree has "bar-ask"
+  expect tree has "bar-send"
   expect tree missing "found-none"
 
-// Words written on a page search there, under its About line. Back leaves the search: the words do not wait on Home.
+// Words written on a page search there, under its page chip. Back leaves the search: the words do not wait on Home.
 test "words on a page search there, and Back clears them"
   stored fixture true
   clock data
@@ -1687,12 +1687,12 @@ test "words on a page search there, and Back clears them"
   clock settle
   expect state tellDraft == ""
   expect tree missing "found"
-  expect tree missing "bar-ask"
+  expect tree missing "bar-send"
   expect tree has "home-issues"
 
-// A message that the search found opens its chat at its row, and the bar is empty again. The Ask offer sends the
-// words as Send does, and a chat shows no search.
-test "a found message opens its chat, and the Ask offer opens a new chat with the words"
+// A message that the search found opens its chat at its row, and the bar is empty again. Send while the bar searches
+// opens a new chat with the words, and a chat shows no search.
+test "a found message opens its chat, and Send opens a new chat with the words"
   stored fixture true
   clock data
   clock settle
@@ -1715,7 +1715,7 @@ test "a found message opens its chat, and the Ask offer opens a new chat with th
   expect state openId == "dm-t-acme-juno"
   expect state focusRow == "dm-t-acme-juno-2"
   expect state tellDraft == ""
-  expect tree missing "bar-ask"
+  expect tree missing "bar-send"
   back
   clock settle
   expect tree missing "found"
@@ -1724,7 +1724,7 @@ test "a found message opens its chat, and the Ask offer opens a new chat with th
   type "bar-field" "hey"
   clock data
   clock settle
-  tap "bar-ask-send"
+  tap "bar-send"
   clock data
   clock settle
   clock data
@@ -1826,8 +1826,8 @@ test "a scroll down on Recent hides the bar, and a scroll up shows it"
   clock settle
   expect state barAway == false
 
-// Focus on the empty field of Home opens the search with the three newest chats, no pages and no Ask offer; the pins stay.
-// Words filter it as before; the x closes it. The search has no space capsule. On a page the field keeps its About line and opens no search.
+// Focus on the empty field of Home opens the search with the three newest chats, no pages and no Send; the pins stay.
+// Words filter it as before; the x closes it. The search has no space capsule. On a page the field keeps its page chip and opens no search.
 test "focus on the empty field shows the recent chats and pages, and words filter them"
   stored fixture true
   clock data
@@ -1848,14 +1848,14 @@ test "focus on the empty field shows the recent chats and pages, and words filte
   expect state foundChats.length == 3
   expect tree missing "found-pages"
   expect tree missing "found-none"
-  expect tree missing "bar-ask"
+  expect tree missing "bar-send"
   expect tree has "pin-recent"
   expect tree missing "space-button"
   type "bar-field" "payout"
   clock settle
   clock data
   expect tree has "found-chats"
-  expect tree has "bar-ask"
+  expect tree has "bar-send"
   tap "bar-clear"
   clock settle
   expect tree missing "found"

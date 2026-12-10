@@ -316,22 +316,22 @@ component Switch
     button press=change(not on) appearance="none" display="flex" align-items="center" justify-content=(on ? "flex-end" : "flex-start") width=51 height=31 padding=2 box-sizing="border-box" border-radius=16 flex-shrink=0 background-color=(on ? "light-dark(#34c759, #30d158)" : "light-dark(#e9e9ea, #39393d)") aria-label=label aria-checked=on role="switch" testId=id
       column width=27 height=27 border-radius=14 background-color="#ffffff" aria-hidden=true
 
-// The About line at the top of the field, inside its glass as ReplyLine: what the words are about (a page)
-// as one plain quiet line, and one small glass control with an x that sends the words without it (a touch area of 44).
-// Nothing of the page shows through it.
-component AboutLine
+// The page that the words of the bar are about, as a chip in the row of the files (FileChip): the page's symbol and
+// title on the same glass, 36 points high, and its own x inside the chip, so the x reads as the page's. The x sends the
+// words without the page; its touch area is 40 points. A long title ends in "…" and the chip never grows past the field.
+component PageChip
   props
     title: string
     drop: action
-    still: bool
     test: string
   view
-    row align-items="center" gap=4 padding="2px 0px 0px 16px" min-height=28 flex-shrink=0 min-width=0 testId=test
-      text `About: ${title}` font="-exact-subheadline" font-weight=400 color=quiet() line-clamp=1 flex=1 min-width=0
-      ControlRound(first=false, d=28, still=still, keep=false, disabled=false, pick=drop, label="Send without it", test=`${test}-drop`)
-        image "symbol:close" font="-exact-caption1" font-size="min(-exact-caption1, 15px)" font-weight=600 color=ink()
+    row align-items="center" gap=6 min-height=36 max-width="100%" min-width=0 box-sizing="border-box" padding-left=14 border-radius=18 backgroundMaterial="glass" -exact-glass-tint=veil() testId=test
+      image "symbol:document" font="-exact-caption1" font-weight=600 color=ink() flex-shrink=0 aria-hidden=true
+      text title font="-exact-subheadline" font-weight=600 color=ink() line-clamp=1 min-width=0 aria-label=`About: ${title}` testId=`${test}-title`
+      button press=drop appearance="none" display="flex" align-items="center" justify-content="center" width=40 height=36 flex-shrink=0 -exact-hit-slop="2px 0px" -exact-press-haptic="impact-soft" aria-label="Send without the page" testId=`${test}-drop`
+        image "symbol:close" font="-exact-caption2" font-size="min(-exact-caption2, 13px)" font-weight=600 color=ink() aria-hidden=true
 
-// The reply line at the top of the composer, as AboutLine: the arrow of Reply, who wrote the message and its first line
+// The reply line at the top of the composer: the arrow of Reply, who wrote the message and its first line
 // in the secondary colour, and a small glass control with an x that sends the words as a plain message.
 component ReplyLine
   props
@@ -398,8 +398,8 @@ component Composer
 // The one bar: the one control at the foot of every screen, above the keys as the chat's composer is. It floats over the
 // screen in a BarLayer. The plus is its own glass control at the left of the field (48 points at rest, 40 in a target of 44
 // while the keys are up); it opens the app's choices (`menu`, a popover). The field is flat (BarBox). In it, over the
-// words: the About line of the page that the words are about (`about`, with its x), the Ask offer while the words search,
-// and the files as chips. The field says when it is in use (`began`, `ended`), so the screen
+// words, one row of chips: the page that the words are about (`about`, with its x) and the files. Send is the one way
+// to send. The field says when it is in use (`began`, `ended`), so the screen
 // above can change. Send is an ink glass control, with words or files. Over the field: Thinking while the app decides what the
 // words want (`busy`), else one line (`note`), such as what changed with its Undo, or why the words did not go. The app
 // has no dictation, so no microphone shows.
@@ -427,6 +427,7 @@ component AskBar
     undo: action
     act: string
     still: bool
+  derive chips = about != "" or files.length > 0
   view
     column position="relative" top=(keys ? 0 : 6) padding=(keys ? "0px 16px 8px 16px" : "0px 16px") pointer-events="none" testId="one-bar"
       if busy
@@ -439,22 +440,19 @@ component AskBar
         ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=veil())
           image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
         BarBox(keys=keys)
-          if about != ""
-            AboutLine(title=about, drop=dropAbout, still=still, test="bar-about")
-          if searching and value.trim() != ""
-            AskOffer(agent=agent, send=send, still=still)
-          FileChips(count=files.length)
+          FileChips(count=(files.length + (about != "" ? 1 : 0)))
+            if about != ""
+              PageChip(title=about, drop=dropAbout, test="bar-about")
             for n in files key=n.path
               FileChip(name=n.name, remove=detach(n.path), still=still)
           // The field grows one line for each line of its words, as the field of Messages, to about five lines; then the words
           // scroll inside it. Send stays on the last line. Return starts a new line, as in Messages. The inner space
           // stays still outside the words that scroll, and the field shows five whole lines (`fiveLines`), so no half
-          // line shows against its edge. While the bar searches (`searching`), the Ask offer sits over the words, as the
-          // About line of a chat does, so the words start close under it; the words stop growing at 22 points (so a fixed space under them is enough), so the results
-          // keep the room at the largest text size; and a small round x left of Send clears the field, as in Messages. The
+          // line shows against its edge. Under a row of chips the words start close under it. While the bar searches
+          // (`searching`), the words stop growing at 22 points, so the results keep the room at the largest text size; and a small round x left of Send clears the field, as in Messages. The
           // plus and Send stop growing inside their circles.
           row align-items="flex-end" min-height=(keys ? 40 : 48)
-            column flex=1 min-width=0 min-height=(searching ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(searching ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(searching ? (keys ? 10 : 14) : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)"))
+            column flex=1 min-width=0 min-height=(chips ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(chips ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")
               textarea id="bar-field" value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 testId="bar-field"
             if searching
               row margin=(keys ? "-2px 0px" : "2px 0px") flex-shrink=0
@@ -1095,19 +1093,6 @@ component FoundTitle
     title: string
   view
     text title role="heading" aria-level=2 font="-exact-title3" font-weight=600 padding="0px 24px 6px"
-
-// The offer of the bar while it has words away from a chat: a small button "Ask" and the agent at the top left of the
-// field, over the words, as the Undo of BarNote. A tap sends the words as Send does. It is 36 points high in a touch
-// area of 44, and its words stop growing at 22 points, as the field beside the plus and Send is narrow.
-component AskOffer
-  props
-    agent: string
-    send: action
-    still: bool
-  view
-    row padding="6px 0px 0px 8px" flex-shrink=0 min-width=0 testId="bar-ask"
-      Control(first=false, small=true, still=still, disabled=false, pick=send, slop="4px 0px", label=`Ask ${agent}`, test="bar-ask-send")
-        text `Ask ${agent}` font="-exact-subheadline" font-size="min(-exact-subheadline, 22px)" font-weight=600 color=ink() line-clamp=1
 
 // A page in the band of Recent: the picture of its first screen that the phone took while it was open, drawn small from
 // the top; a page with no picture yet shows its title. The edge of hairline width keeps a white page apart from the
