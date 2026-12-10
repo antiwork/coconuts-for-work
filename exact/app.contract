@@ -14,7 +14,7 @@
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
 use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend from "./shapes.contract"
-use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpaceButton, TabTop, SpendBars, SpendLine from "./parts.contract"
+use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpaceButton, TabTop, pageFade, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
 use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus from "@exact/push"
@@ -525,7 +525,7 @@ component Coconut
   // It slides down out of view and back up; under Reduce Motion it fades in place.
   derive barShift = barAway and not still ? "0px 100%" : "0px 0px"
   derive barMotion = still ? "opacity 200ms ease" : "translate 300ms ease"
-  // Over the tab bar the field keeps 8 points of space from it; with the keys up it sits on the keys, as in the one bar.
+  // Over the tab bar the field sits 14 points above the safe area; with the keys up it sits on the keys, as in the one bar.
   derive barFoot = barHidden or viewport.keyboardHeight > 0 ? "var(--exact-safe-area-inset-bottom)" : "calc(var(--exact-safe-area-inset-bottom) + 14px)"
   // Send of every field waits while a paste copies, so a pasted picture goes with the words.
   derive barCanSend = (tellDraft.trim() != "" or attached.length > 0) and not pending(pastedNow)
@@ -2681,12 +2681,12 @@ component Coconut
                       Control(first=true, small=false, still=still, disabled=false, pick=retryPage, slop="0px", label="Try again", test="page-retry")
                         text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
                   else
-                    iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" margin-bottom=(oneBar ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="page-frame"
+                    iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" testId="page-frame"
                   if searching and searchAt == e.id
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the app: what it did, Undo while it waits, and a tap opens the chat. It sits
                   // in the bar's layer above the field, so the field never covers it.
-                  column class=BarLayer padding-bottom=barFoot translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                  column class=BarLayer position="relative" margin-top=-24 padding-bottom=barFoot background-image=pageFade() translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
                     if actLine != "" and e.params.id == pageId
                       BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
                         button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
@@ -2973,7 +2973,7 @@ component Coconut
                   // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat. Then the
                   // field of the bar, over the tab bar. Only the tab that shows draws it.
                   if nav.tab == e.name
-                    column class=BarLayer padding-bottom=barFoot
+                    column class=BarLayer position="relative" margin-top=-24 padding-bottom=barFoot background-image=pageFade()
                       if actLine != "" and tabPageId == pageId
                         BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
                           button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"

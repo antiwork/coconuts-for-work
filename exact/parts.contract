@@ -318,17 +318,17 @@ component Switch
 
 // The page that the words of the bar are about, as a chip in the row of the files (FileChip): the page's symbol and
 // title on the same glass, 36 points high, and its own x inside the chip, so the x reads as the page's. The x sends the
-// words without the page; its touch area is 40 points. A long title ends in "…" and the chip never grows past the field.
+// words without the page; its touch area is 40 points, but it sits 6 points after the title and 18 from the edge, as the x of a file chip. A long title ends in "…" and the chip never grows past the field.
 component PageChip
   props
     title: string
     drop: action
     test: string
   view
-    row align-items="center" gap=6 min-height=36 max-width="100%" min-width=0 box-sizing="border-box" padding-left=14 border-radius=18 backgroundMaterial="glass" -exact-glass-tint=veil() testId=test
+    row align-items="center" gap=6 min-height=36 max-width="100%" min-width=0 box-sizing="border-box" padding-left=18 border-radius=18 backgroundMaterial="glass" -exact-glass-tint=veil() testId=test
       image "symbol:document" font="-exact-caption1" font-weight=600 color=ink() flex-shrink=0 aria-hidden=true
       text title font="-exact-subheadline" font-weight=600 color=ink() line-clamp=1 min-width=0 aria-label=`About: ${title}` testId=`${test}-title`
-      button press=drop appearance="none" display="flex" align-items="center" justify-content="center" width=40 height=36 flex-shrink=0 -exact-hit-slop="2px 0px" -exact-press-haptic="impact-soft" aria-label="Send without the page" testId=`${test}-drop`
+      button press=drop appearance="none" display="flex" align-items="center" justify-content="flex-end" width=40 height=36 margin-left=-9 padding-right=18 box-sizing="border-box" flex-shrink=0 -exact-hit-slop="2px 0px" -exact-press-haptic="impact-soft" aria-label="Send without the page" testId=`${test}-drop`
         image "symbol:close" font="-exact-caption2" font-size="min(-exact-caption2, 13px)" font-weight=600 color=ink() aria-hidden=true
 
 // The reply line at the top of the composer: the arrow of Reply, who wrote the message and its first line
@@ -480,9 +480,10 @@ component BarNote
         Control(first=false, small=true, still=still, disabled=false, pick=undo, slop="4px 0px", label=act, test=(act == "Open" ? "bar-open" : "bar-undo"))
           text act font="-exact-subheadline" font-weight=600 color=ink()
 
-// The layer of the one bar over a screen: at its foot, the width of the screen. It takes no touch of its own. Nothing
-// is behind the pins and the field: no ground and no fade, so the glass floats over the words that scroll under it. The screen of the one bar ends over the home indicator and the scroller does not,
-// so the layer reaches down past that end to the foot of the screen.
+// The layer of the field over a screen: at its foot, the width of the screen. It takes no touch of its own. Over a list
+// nothing is behind the field, so the glass floats over the rows that scroll under it. Over a page the layer adds
+// pageFade(). The screen of the one bar ends over the home indicator and the scroller does not, so the layer reaches
+// down past that end to the foot of the screen.
 style BarLayer
   position="absolute"
   left=0
@@ -755,6 +756,11 @@ component WorkingLine
 fn veil(): string = "light-dark(rgba(242,242,247,0.55), rgba(15,15,17,0.55))"
 fn ground(): string = "light-dark(#f2f2f7, #0f0f11)"
 // The ground of a screen that shows a grouped list or a page of the Library: black in dark mode, as the list and the page draw it.
+// Over a page the layer of the field fades the page to the ground in its top 28 points and is the ground below, in
+// both layouts: nothing of the page shows through the field or under it. On a page the layer stands under the page,
+// not over it, and rises 24 points over its foot: so the page ends at the top of the field, and its last line scrolls
+// clear of the fade. The layer takes no touch, so the page above the field still scrolls and takes taps.
+fn pageFade(): string = "linear-gradient(light-dark(rgba(242,242,247,0), rgba(15,15,17,0)), light-dark(#f2f2f7, #0f0f11) 28px)"
 fn groundBlack(): string = "light-dark(#f2f2f7, #000000)"
 fn cardFill(): string = "light-dark(#ffffff, #1c1c1e)"
 fn raised(): string = "light-dark(#ffffff, #2c2c2e)"

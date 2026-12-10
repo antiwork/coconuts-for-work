@@ -638,6 +638,37 @@ test "words sent after the x of the page chip carry no page"
   expect tree has "chat-input"
   expect tree missing "about-dm-t-acme-juno-fixture1-1"
 
+// A page title longer than the field ends in "…": at 300 points "Revenue by category" does not fit (its box keeps
+// 122 points on the web and 130 on iOS), the chip stays inside the field and its x stays in sight.
+test "a long page title stays inside the field, with the x of its chip"
+  size 300x640
+  stored fixture true
+  clock data
+  clock settle
+  tap "finance-settings"
+  clock settle
+  clock data
+  tap "settings-one-bar"
+  clock data
+  clock settle
+  tap "bar-field"
+  clock settle
+  tap "pin-all-pages"
+  clock settle
+  clock data
+  tap "all-page-preview-revenue"
+  clock settle
+  clock data
+  tap "bar-field"
+  clock settle
+  expect text "bar-about-title" == "Revenue by category"
+  expect layout "bar-about" left >= layout "bar-field" left
+  expect layout "bar-about" right <= layout "bar-field" right
+  expect layout "bar-about-title" right <= layout "bar-about-drop" centerX
+  expect layout "bar-about-drop" right <= layout "bar-about" right
+  expect layout "bar-about-drop" width == 40 within 0.5
+  screenshot "/private/tmp/claude-501/-Users-yaco-Documents-GitHub-antiwork-coconut--claude-worktrees-inspiring-shaw-ccdadd/e1bf6116-699c-45c9-9f97-7886333d9a8e/scratchpad/one-field/app/web-long.png"
+
 // Words in the field search on every screen of the bar: a page tab, the Chat tab and an open page. On a page the
 // page chip stays over the words.
 test "words in the field search on a page tab, on Chat and on an open page"

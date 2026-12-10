@@ -393,8 +393,10 @@ the regular glass with the tint `veil()`, a light or dark colour at 55% of the g
 stay out of the way. The clear glass would show them more, so it is not used. The text field of the bar is the same glass
 (`BarBox`). Everything else is flat: text, rows and pages. A group has no box: a hairline of 0.5 point and space part its
 rows, and the page row and the file row of a chat are such flat entries.
-Nothing lies behind the bar or under a top row: no ground, no fade, no gradient, and no scroll edge effect; the glass
-floats and the content scrolls under it, and the last row scrolls clear of the bar by its own inset. A title of a screen
+Over a list nothing lies behind the bar or under a top row: no ground, no fade and no scroll edge effect; the glass
+floats and the rows scroll under it, and the last row scrolls clear of the bar by its own inset. Over a page, in both
+layouts, the page ends at the top of the field, and the layer of the field fades its last 24 points to the ground and
+is the ground below (`pageFade()`), so nothing of a page shows through the field or under it. A title of a screen
 is 28 points in the content on the 24-point margin (Home, Recent, All pages), and the native bar holds only the Back. A glass
 control never sits on a glass surface, except Send inside the field. Each control gives `impact-soft` at touch-down
 (`-exact-press-haptic`) and scales to 0.97 on a press, except under Reduce Motion (`still`). A screen with a Back uses the
@@ -870,8 +872,8 @@ What each part does:
 - The bar: a round plus (Photo library, Attach file), the field "Ask <agent>" ("Reply to <agent>" in the chat)
   and Send. The field grows one line at a time to five lines, then scrolls; its inner space stays still outside the
   words that scroll, and it shows five whole lines, so no half line shows at its edge. The plus and Send stay on its last
-  line. Each is a piece of glass that floats over the screen, as in Messages: no band behind it, and the screen
-  shows under and around it to the foot of the screen. While the field is in use, a soft ground under it fades what
+  line. Each is a piece of glass that floats over the screen, as in Messages: no band behind it, and a list
+  shows under and around it to the foot of the screen. A page ends at the top of the field and fades into the ground. While the field is in use, a soft ground under it fades what
   is behind it. A colour says one thing only: blue is a tap and red a danger. Over the field: the pins (the pages pinned in the Library, All pages, Recent) while the field is in use and
   empty; Thinking while the app decides; one line of what happened, with Undo after a change of the layout. The pins
   rise in over 200 ms as the field takes focus and fade out after it. On every screen but a chat, a scroll down
@@ -910,7 +912,7 @@ What each part does:
   bottom space decides whether its last line can scroll clear of the bar.
 - The page chip: while the field has focus or holds words on a page, the first chip over the words (`PageChip`), in
   the row of the file chips and of their shape: the page's symbol, its title on one line with an ellipsis, and its own
-  x inside the chip, with a 40-point tap area. The chip never grows past the field. Home, Recent, All pages and the
+  x inside the chip, 6 points after the title and 18 from the edge as in a file chip, with a 40-point tap area. The chip never grows past the field. Home, Recent, All pages and the
   Chat tab show none, so it never meets the pins. With the chip, words go as before: the page names itself. The x (`aboutOffAt`, the route entry of that visit) makes the words generic, as from Home: no page,
   and the field says "Ask <agent>". A new visit of the
   screen brings the chip back; nothing is stored.
