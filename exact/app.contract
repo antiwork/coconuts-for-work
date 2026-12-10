@@ -1263,9 +1263,11 @@ component Coconut
     leaveBar()
     clearBar()
     openPage(id)
+  // See All also brings the title of its section to the top of the list, so the new rows show under it.
   action seeAllFound(kind: string)
     foundAllKind = kind
     foundAllWords = tellDraft.trim()
+    scrollIntoView(`found-section-${kind}`, block="start")
   // Send: the words go to the agent's one-to-one chat by the path of a chat's Send (`queueMessage`, then
   // `sendMessage`), and the chat of the bar shows them and the answer. The page of the page chip names itself to the
   // agent, by the route, not by the last page file, which can still be the page before.

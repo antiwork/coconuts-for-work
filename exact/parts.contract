@@ -1077,12 +1077,12 @@ component BarFound
     scroll id="found-scroll" position="absolute" top=0 left=0 right=0 bottom=0 margin-bottom="calc(0px - var(--exact-safe-area-inset-bottom))" z-index=2 background-color=ground() keyboardDismissMode=(words == "" ? "none" : "on-drag") testId="found"
       column gap=8 min-height="100%" box-sizing="border-box" padding-top=top padding-bottom=reserve
         if chats.length > 0
-          column testId="found-chats"
+          column id="found-section-chats" scroll-margin-top=8 testId="found-chats"
             FoundTitle(title="Chats", more=(chats.length > 3 and all != "chats"), seeAll=seeAll("chats"), still=still)
             for c, i in chats.slice(0, all == "chats" ? chats.length : 3) key=c.id
               ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, offset), unread=(c.unread > 0), hue="", color=colorOf(colors, "", "", c.id), first=(i == 0), open=toChat(c.id, ""), test=`found-chat-${c.id}`)
         if hits.length > 0
-          column testId="found-messages"
+          column id="found-section-messages" scroll-margin-top=8 testId="found-messages"
             FoundTitle(title="Messages", more=(hits.length > 3 and all != "messages"), seeAll=seeAll("messages"), still=still)
             for h, i in hits.slice(0, all == "messages" ? hits.length : 3) key=h.id
               ChatLine(title=h.name, preview="", time=compactAge(h.at, now, offset), unread=false, hue="", color=colorOf(colors, "", "", h.chat), first=(i == 0), open=toChat(h.chat, h.id), test=`found-message-${h.id}`)
@@ -1090,10 +1090,10 @@ component BarFound
                   for r in h.runs key=r.key
                     text r.text font-weight=(r.strong ? 600 : 400) color=(r.strong ? primary() : quiet())
         if pages.length > 0
-          column testId="found-pages"
+          column id="found-section-pages" scroll-margin-top=8 testId="found-pages"
             FoundTitle(title="Pages", more=(pages.length > 3 and all != "pages"), seeAll=seeAll("pages"), still=still)
             for p, i in pages.slice(0, all == "pages" ? pages.length : 3) key=p.id
-              ChatLine(title=p.title, preview=p.summary, time=compactAge(p.at, now, offset), unread=false, hue="", color="", first=(i == 0), open=toPage(p.id), test=`found-page-${p.id}`)
+              ChatLine(title=p.title, preview=(p.summary != "" ? p.summary : p.pinned ? "Pinned" : ""), time=compactAge(p.at, now, offset), unread=false, hue="", color="", first=(i == 0), open=toPage(p.id), test=`found-page-${p.id}`)
         if words != "" and searched and chats.length == 0 and hits.length == 0 and pages.length == 0
           column flex=1 align-items="center" justify-content="center" gap=4 padding="0px 24px" testId="found-none"
             image "symbol:search" font="-exact-title3" color=quiet() padding-bottom=8 aria-hidden=true
@@ -1102,7 +1102,8 @@ component BarFound
 
 // A section title of BarFound: the title 3 style, smaller than a screen title, so more results fit over the keys, as
 // Messages draws its section titles. With more rows than the section shows, See All sits at its right, on the same
-// line, as the small glass control of Home's Show All.
+// line, as the small glass control of Home's Show All. A title as wide as the line at the largest text sizes keeps its
+// word whole, and See All goes to the next line under it.
 component FoundTitle
   props
     title: string
@@ -1110,8 +1111,8 @@ component FoundTitle
     seeAll: action
     still: bool
   view
-    row align-items="center" gap=8 min-height=36 padding="0px 24px 4px"
-      text title role="heading" aria-level=2 font="-exact-title3" font-weight=600 flex=1 min-width=0
+    row align-items="center" flex-wrap="wrap" gap=8 min-height=36 padding="0px 24px 4px"
+      text title role="heading" aria-level=2 font="-exact-title3" font-weight=600 flex=1
       if more
         Control(first=false, small=true, still=still, disabled=false, pick=seeAll, slop="4px 0px", label=`See All ${title}`, test=`found-all-${title.toLowerCase()}`)
           text "See All" font="-exact-subheadline" font-weight=600 color=ink()
