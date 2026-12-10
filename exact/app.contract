@@ -1030,8 +1030,6 @@ component Coconut
     if askedType == "scroll"
       pageY = askedY
       pageYOf = pageId
-      // The page tells its place only once its scroll rests, so the bar moves then. Its end is not told.
-      barMoved(askedY, askedY + 1)
     else if askedType == "title"
       titleTold = [askedPage].concat(titleTold.filter(p => p != askedPage)).slice(0, 20)
       titleUp = askedY == 1 ? [askedPage].concat(titleUp.filter(p => p != askedPage)).slice(0, 20) : titleUp.filter(p => p != askedPage)
@@ -1243,12 +1241,11 @@ component Coconut
     after(1000, endBarBack)
   action endBarBack
     barBackAt = -1
-  // A scroll on a screen that is not a chat moves the bar, as Safari's bottom bar: 12 points down past the place where
-  // the scroll last turned hides it, 12 points up shows it. It shows at the top, on a list shorter than the screen, and
-  // on each new screen. The bounce past the end changes nothing.
+  // A scroll of a list (Home, Recent, All pages, the Chat tab) moves the bar, as Safari's bottom bar: 12 points down
+  // past the place where the scroll last turned hides it, 12 points up shows it. It shows at the top, on a list shorter
+  // than the screen, and on each new screen. The bounce past the end changes nothing. A page never hides the bar.
   action barScrolled(x: number, y: number, e: ScrollEvent)
-    barMoved(y, e.scrollHeight - e.clientHeight)
-  action barMoved(y: number, room: number)
+    let room = e.scrollHeight - e.clientHeight
     if y <= 8 or room <= 1
       barDownAt = -1
       barY = y
@@ -2685,8 +2682,8 @@ component Coconut
                   if searching and searchAt == e.id
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the app: what it did, Undo while it waits, and a tap opens the chat. It sits
-                  // in the bar's layer above the field, so the field never covers it.
-                  column class=BarLayer position="relative" margin-top=-24 padding-bottom=barFoot background-image=pageFade() translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                  // in the bar's layer above the field, so the field never covers it. On a page a scroll never hides the field.
+                  column class=BarLayer position="relative" margin-top=-24 padding-bottom=barFoot background-image=pageFade()
                     if actLine != "" and e.params.id == pageId
                       BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
                         button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
