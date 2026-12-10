@@ -14,7 +14,7 @@
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
 use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend from "./shapes.contract"
-use AskBar, AskOffer, BarFound, BarNote, Paras, Working, FileChips, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, AboutLine, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpaceButton, TabTop, SpendBars, SpendLine from "./parts.contract"
+use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpaceButton, TabTop, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
 use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus from "@exact/push"
@@ -142,16 +142,12 @@ component Coconut
   // How far the transcript is dragged left, to show the times of its messages (dragTimes).
   state timePull = 0
   state timeDragging = false
-  // The words of the bar's field, and of the field of Ask above the tab bar.
+  // The words of the bar's field.
   state tellDraft = ""
-  // Ask above the tab bar: its sheet, and how far a drag took it down.
-  state tellOpen = false
-  state tellPull = 0
-  state tellPulling = false
   // Why the Mac did not take a change of the one bar, and the number of that change among the layout changes.
   state layoutNote = ""
   state oneBarAt = 0
-  // The visit of Home, Recent or All pages where the person typed the words of the bar, so they search there (leftSearch).
+  // The visit of the screen where the person typed the words of the bar, so they search there (leftSearch).
   state searchAt = -1
   // The page of an issue: the words of its comment field, the comment that goes to GitHub now, why the last act did
   // not go, each Try again of the comments, and the issue that Close issue closes (its `key`).
@@ -491,7 +487,6 @@ component Coconut
   derive tabKey = tabPart(slotOf(tabLines, nav.tab), 2)
   derive tabPages = library.pages.filter(p => p.key != "" and p.key == tabKey)
   derive tabPageId = match tabPages.filter(p => not p.fromSpace).concat(tabPages.filter(p => p.fromSpace)).at(0) { case some(p) => p.id, case none => (mode == "live" and library.loaded and not libraryFailed ? tabKey : "") }
-  derive tabAboutTitle = match tabPages.filter(p => not p.fromSpace).concat(tabPages.filter(p => p.fromSpace)).at(0) { case some(p) => (top(nav).name == nav.tab ? p.title : ""), case none => "" }
   derive tabPageKept = match pagesKept.filter(f => f.id == tabPageId).at(0) { case some(f) => f.path, case none => "" }
   derive pageId = match stack(nav).filter(e => e.name == "page").at(-1) { case some(e) => e.params.id, case none => (oneBar ? "" : tabPageId) }
   // The tab bar hides under a chat, the photos, a file, the page of an issue and the share sheet, which have their own bars, and
@@ -530,11 +525,13 @@ component Coconut
   // It slides down out of view and back up; under Reduce Motion it fades in place.
   derive barShift = barAway and not still ? "0px 100%" : "0px 0px"
   derive barMotion = still ? "opacity 200ms ease" : "translate 300ms ease"
+  // Over the tab bar the field keeps 8 points of space from it; with the keys up it sits on the keys, as in the one bar.
+  derive barFoot = barHidden or viewport.keyboardHeight > 0 ? "var(--exact-safe-area-inset-bottom)" : "calc(var(--exact-safe-area-inset-bottom) + 14px)"
   // Send of every field waits while a paste copies, so a pasted picture goes with the words.
   derive barCanSend = (tellDraft.trim() != "" or attached.length > 0) and not pending(pastedNow)
-  // What the words of the one bar are about while its field has focus: the page shown.
+  // What the words of the bar are about while its field is in use or holds words: the page shown. Send carries it.
   // Its x (`aboutOffAt`) makes the words of that visit of the screen generic, as from Home; a new visit brings it back.
-  derive barAbout = not barFocus or aboutOffAt == top(nav).id ? "" : aboutPageTitle
+  derive barAbout = aboutOffAt == top(nav).id or not (barFocus or barCanSend) ? "" : aboutPageTitle
   // The field in sight: a chat's, a page's, else the bar. A photo or a file over it keeps it.
   derive attachPlace = match stack(nav).filter(e => e.name != "photo" and e.name != "file").at(-1) { case some(e) => e.name == "chat" ? `chat:${e.params.id}` : (shownPage != "" ? `page:${shownPage}` : "bar"), case none => "bar" }
   derive filesHere = attachedAt == attachPlace
@@ -545,14 +542,14 @@ component Coconut
   derive theme = viewport.prefersColorScheme == "dark" ? "dark" : "light"
   derive openedPages = sortBy(library.pages.filter(p => pagesOpened.includes(p.id)), p => pagesOpened.indexOf(p.id), "asc")
   derive recentChats = sortBy(home.chats.filter(c => not c.empty), c => c.at, "desc").slice(0, 20)
-  // The search of the bar (BarFound): while the bar has words on Home, Recent or All pages, the chats and pages
+  // The search of the bar (BarFound): while the bar has words, on every screen of the bar, the chats and pages
   // whose names have every word, without case, at most 5 of each, and the messages that app.ts finds.
-  // Focus on the empty field of Home, Recent or All pages opens the search with no words (barBegan), which shows the
-  // recent chats and pages; leaving the field with no words closes it (endBarFocus), and so does its x (clearBar).
-  // Only words typed on this visit of Home, Recent or All pages search (`searchAt`, set by editBar there). A draft that
-  // the person wrote on a page and did not send stays a draft here: no search shows it, and no result clears it.
+  // Focus on the empty field of a screen that shows no page opens the search with no words (barBegan), which shows the
+  // recent chats; leaving the field with no words closes it (endBarFocus), and so does its x (clearBar). On a page,
+  // focus shows the About line of the page and no search, until the words come.
+  // Only words typed on this visit of the screen search (`searchAt`, set by editBar there).
   derive searching = searchAt == top(nav).id and (tellDraft.trim() != "" or barFocus)
-  derive searchHere = ["home", "recent", "library"].includes(top(nav).name)
+  derive searchHere = shownPage == ""
   // The words of the search, for every section and the message search (app.ts, findMessages): split at any space, line
   // break, tab or no-break space; each word once, and at most 8. More words are a pasted sentence, not a search: 8 already
   // find one message, and each word costs one more read of each message.
@@ -562,7 +559,7 @@ component Coconut
   // line of the words (20 letters to a line at the default size, fewer when larger, so 16; up to the five lines of the
   // field), and a row for each file chip. The kit gives no rendered height, so it counts; too much only leaves more
   // room at the end.
-  derive foundReserve = `calc(var(--exact-safe-area-inset-bottom) + 150px + min(${tellDraft.split("\n").length - 1 + floor(tellDraft.length / 16)} * min(1.194rem, 26.3px), 4.78rem) + ${attached.length} * 44px + ${barOpen and top(nav).name == "home" ? 60 : 0}px)`
+  derive foundReserve = `calc(var(--exact-safe-area-inset-bottom) + 150px + min(${tellDraft.split("\n").length - 1 + floor(tellDraft.length / 16)} * min(1.194rem, 26.3px), 4.78rem) + ${attached.length} * 44px + ${barOpen and top(nav).name == "home" ? 60 : 0}px + ${barAbout != "" ? 28 : 0}px)`
   // With no words the search shows the three newest chats; the pins over the field lead to the pages.
   derive foundChats = findWords.length == 0 ? recentChats.slice(0, 3) : home.chats.filter(c => hasWords(c.title, findWords)).slice(0, 5)
   derive foundPages = library.pairs != pairsRead or findWords.length == 0 ? [] : library.pages.filter(p => hasWords(p.title, findWords)).slice(0, 5)
@@ -572,7 +569,7 @@ component Coconut
   derive oneVoice = chat.messages.filter(m => not m.mine and m.author != "" and m.author != (match chat.messages.filter(x => not x.mine and x.author != "").at(0) { case some(x) => x.author, case none => "" })).length == 0
   // What the one call of the bar reads (docs/exact.md, "POST /v1/decide"): the screen, and the person's places (the
   // pinned pages, six more pages and eight chats), as lines of fields apart by tabs, each value made one field by `field`.
-  derive decideScreen = top(nav).name == "page" ? "a page" : "the Inbox"
+  derive decideScreen = shownPage != "" ? "a page" : "the Inbox"
   derive decideGo = pinPages.map(p => `pin\t${field(p.id)}\t${field(p.title)}`).concat(library.pages.filter(p => not p.pinned).slice(0, 6).map(p => `page\t${field(p.id)}\t${field(p.title)}`)).concat(home.chats.slice(0, 8).map(c => `chat\t${field(c.id)}\t${field(c.title)}`)).join("\n")
   derive decidedAction = match decided { case some(d) => d.action, case none => "" }
   derive decidedWords = match decided { case some(d) => d.sentence, case none => "" }
@@ -600,7 +597,8 @@ component Coconut
   // The pages on the stack, the first of them, and how many: a page that a link pushed names itself in the bar.
   derive firstPageId = match stack(nav).filter(x => x.name == "page").at(0) { case some(x) => x.params.id, case none => "" }
   derive pageDepth = stack(nav).filter(x => x.name == "page").length
-  derive shownPage = top(nav).name == "page" ? top(nav).params.id : ""
+  // The page on the screen: an open page, else the page of the tab that shows.
+  derive shownPage = top(nav).name == "page" ? top(nav).params.id : (top(nav).name == nav.tab ? tabPageId : "")
   // A link opens a page by its key, and the list of the Library can be older than a new page (the owner, 2026-12-01: a
   // page that an agent made minutes before, opened from its chat): then the open page names itself.
   derive aboutPages = library.pages.filter(p => shownPage != "" and (p.id == shownPage or p.key == shownPage))
@@ -899,33 +897,6 @@ component Coconut
     chooseOneBar(false)
   action chooseStreaming(on: bool)
     streaming = on
-
-  // Ask above the tab bar opens the field over the screen. Send goes the way of the bar's Send (barAsk): the words
-  // start a chat with the agent, and the field stays with the toast of that chat over it. A line of the bar
-  // (`barNote`) shows on the button.
-  action tapTell
-    tellOpen = true
-    showModal("tell-sheet")
-  action tellClosed
-    tellOpen = false
-    tellPull = 0
-  action pullTell(dx: number, dy: number)
-    tellPull = max(tellPull + dy, 0)
-    tellPulling = true
-  action releaseTell(vx: number, vy: number)
-    tellPulling = false
-    if tellPull > 60 or vy > 500
-      closeTellSheet()
-    else
-      tellPull = 0
-  action closeTellSheet
-    tellOpen = false
-    close("tell-sheet")
-  // Above a tab that shows its page, the words name that page to the agent, and the chat shows it under them.
-  // The field stays open after Send, for the next chat; a sentence that opens a place closes it.
-  action sendTell
-    if barCanSend
-      barAsk(tabAboutTitle, tabAboutTitle != "" ? tabKey : "")
 
   action back
     nav = back(nav)
@@ -1296,8 +1267,8 @@ component Coconut
   action editBar(v: string)
     tellDraft = v
     barNote = startedOpen ? barNote : ""
-    searchAt = searchHere and (v.trim() != "" or barFocus) ? top(nav).id : -1
-  // Words typed on Home, Recent or All pages search there. Any way off that screen (a notification, a result, Back,
+    searchAt = v.trim() != "" or (searchHere and barFocus) ? top(nav).id : -1
+  // Words typed on a screen search there. Any way off that screen (a notification, a result, Back,
   // Settings) clears them, so they never wait in the field of a page as words the person did not write
   // for it. A timer, not a change: the action moves `searchAt`, the gate of the task (analyze-change-cycle).
   task leftSearch when searchAt != -1 and searchAt != top(nav).id key=top(nav).id
@@ -1320,12 +1291,10 @@ component Coconut
     clearBar()
     openPage(id)
   // Send: the words go to the agent's one-to-one chat by the path of a chat's Send (`queueMessage`, then
-  // `sendMessage`), and the chat of the bar shows them and the answer. A page names itself to the agent.
+  // `sendMessage`), and the chat of the bar shows them and the answer. The page of the About line names itself to the
+  // agent, by the route, not by the last page file, which can still be the page before.
   action barSend
-    barAsk("", "")
-  // A page names itself by the route, not by the last page file, which can still be the page before.
-  action pageSend
-    barAsk(aboutOffAt == top(nav).id ? "" : aboutPageTitle, aboutOffAt == top(nav).id ? "" : aboutPageKey)
+    barAsk(barAbout, barAbout != "" ? aboutPageKey : "")
   action dropBarAbout
     aboutOffAt = top(nav).id
   // Words alone, away from the chat, go to the one call of the bar first: a change of the layout, a place to open, or
@@ -1380,12 +1349,8 @@ component Coconut
     else if decidedAction == "layout"
       barNote = decidedReason
     else if decidedAction == "open" and decidedKind == "chat"
-      if tellOpen
-        closeTellSheet()
       openChat(decidedTarget)
     else if decidedAction == "open"
-      if tellOpen
-        closeTellSheet()
       openPin(decidedTarget)
     // Work for an agent when the phone has none yet: the words come back to an empty field.
     else if barTo == ""
@@ -1426,8 +1391,6 @@ component Coconut
     let id = startedChat
     startedChat = ""
     barNote = ""
-    if tellOpen
-      closeTellSheet()
     leaveBar()
     openChat(id)
   // The text size of the layout (`text`), which a sentence changes: a share of the size of the system, so Dynamic Type
@@ -2049,19 +2012,19 @@ component Coconut
             image "symbol:back"
             text "Leave chat"
       // The plus of the composer: a file, or a photo (ComposerAttachments).
-      // The plus of the one bar: the app's two choices.
-      column id="bar-plus-menu" popover="auto" role="menu" aria-label="Attach"
+      // The plus of the bar: a photo or a file, and in the one bar the way back to the tab bar (Settings has the switch too).
+      column id="bar-plus-menu" popover="auto" role="menu" aria-label="Attach" position-area="top span-right"
         button press=pickPhoto popovertarget="bar-plus-menu" popovertargetaction="hide" testId="bar-attach-photo"
           image "symbol:photo"
           text "Photo library"
         button press=pickFile popovertarget="bar-plus-menu" popovertargetaction="hide" testId="bar-attach-file"
           image "symbol:sf/paperclip"
           text "Attach file"
-        // The way back from the one bar, on every screen of it: the tab bar.
-        hr
-        button press=showTabs popovertarget="bar-plus-menu" popovertargetaction="hide" testId="bar-show-tabs"
-          image "symbol:sf/dock.rectangle"
-          text "Show the tab bar"
+        if oneBar
+          hr
+          button press=showTabs popovertarget="bar-plus-menu" popovertargetaction="hide" testId="bar-show-tabs"
+            image "symbol:sf/dock.rectangle"
+            text "Show the tab bar"
       // The space menu of Home and of Chat, with no title and no icons, so every label starts in one column after the check:
       // the space of this phone, checked, then Settings. A second space waits for a second pairing of the phone.
       column id="space-menu" popover="auto" role="menu"
@@ -2306,12 +2269,7 @@ component Coconut
                             PinCapsule(symbol="symbol:sf/square.grid.2x2", label="All pages", open=openAllPages, test="pin-all-pages", still=still)
                             PinCapsule(symbol="symbol:sf/clock", label="Recent", open=openRecent, test="pin-recent", still=still)
                             view width=8 height=1 flex-shrink=0 aria-hidden=true
-                      AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
-                        if searching and tellDraft.trim() != ""
-                          AskOffer(agent=agentName, send=barSend, still=still)
-                        FileChips(count=attached.length)
-                          for n in attached key=n.path
-                            FileChip(name=n.name, remove=detach(n.path), still=still)
+                      AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // An issue or a pull request of the inbox as a page (`issue`), from its row: the title, the body, the task
               // list as checkboxes and the comments (IssuePage), then Close issue (a pull request has none: it is merged or
               // closed on GitHub) and Open on GitHub. The field at the foot writes a comment. An item that left the inbox
@@ -2362,6 +2320,94 @@ component Coconut
               // GitHub (`github`): the sign-in of the inbox. Signed in, it says as whom, with Sign out. Else it gets a
               // code from GitHub and shows it large, with Open GitHub (the page of github.com that takes the code) and
               // Copy; the screen closes by itself once GitHub has the code. A sign-in that ended says why, with a new code.
+              // The AI spend in full (a tap on the section of Finance): the total with its change and its pace, the
+              // chart with the period before beside it, what drives the spend, the same turns by agent, by chat, by
+              // model and by kind of token, and the dearest turns. A chat that the person has opens from its row,
+              // and a turn opens its cost. Every sum is the Mac's (backend/coconut/spend.py).
+              if e.name == "spend"
+                column navigationKey=`${e.id}` navigationScroll="spend-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="spend-detail"
+                  scroll id="spend-scroll" display="flex" flex-direction="column" flex=1 min-height=0
+                    column gap=20 padding="8px 16px 40px"
+                      text "AI spend" role="heading" aria-level=1 font="-exact-title1" font-size="min(-exact-title1, 58px)" font-weight=600 line-height=(32 / 28) padding="0px 8px" testId="spend-title"
+                      row role="radiogroup" aria-label="Range of the AI spend" overflow="hidden" testId="spend-detail-range"
+                        for r in ["day", "week", "month"] key=r
+                          button role="radio" aria-checked=(spendRange == r) press=pickSpend(r) testId=`spend-detail-range-${r}` flex=1 min-width=0
+                            text (r == "day" ? "Day" : r == "week" ? "Week" : "Month") font-size="min(-exact-subheadline, 22px)"
+                      if spend.state == "error" and not pending(spend)
+                        column align-items="center" gap=12 padding=24 testId="spend-detail-error"
+                          text spend.error font="-exact-body" color="-exact-secondary-label" text-align="center"
+                          Control(first=true, small=false, still=still, disabled=false, pick=reloadSpend, slop="0px", label="Try again", test="spend-detail-retry")
+                            text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
+                      else if spend.state == "off"
+                        EmptyState(symbol="symbol:chart", title="Update Coconuts on your Mac to see the AI spend", message="The Coconuts on your Mac is older than this app.")
+                      else if not spendReady
+                        column align-items="center" padding=48 testId="spend-detail-loading"
+                          CoconutLoader(coconut=12, still=still, label="Loading the AI spend")
+                      else
+                        column gap=2 padding="0px 8px"
+                          text (spendRange == "day" ? "Today" : spendRange == "week" ? "The last 7 days" : "The last 30 days") font="-exact-footnote" font-weight=600 color=quiet() testId="spend-detail-when"
+                          text spend.total font="-exact-large-title" font-size="min(-exact-large-title, 60px)" font-weight=700 font-variant-numeric="tabular-nums" testId="spend-detail-total"
+                          if spend.change != ""
+                            text spend.change font="-exact-subheadline" color="-exact-secondary-label" class=Breaks testId="spend-detail-change"
+                          if spend.pace != ""
+                            text spend.pace font="-exact-subheadline" color="-exact-secondary-label" class=Breaks testId="spend-detail-pace"
+                        column gap=6 padding="0px 8px"
+                          SpendBars(bars=spend.bars, tall=132, ghost=true, said=true, test="spend-detail-bars")
+                          row justify-content="space-between" aria-hidden=true
+                            for a in spend.axis key=a
+                              text a font="-exact-caption2" color="-exact-secondary-label" font-variant-numeric="tabular-nums"
+                          row gap=16 flex-wrap="wrap" aria-hidden=true
+                            row gap=6 align-items="center"
+                              view width=8 height=8 border-radius=2 background-color=ink()
+                              text (spendRange == "day" ? "Today" : spendRange == "week" ? "These 7 days" : "These 30 days") font="-exact-caption1" color="-exact-secondary-label"
+                            row gap=6 align-items="center"
+                              view width=8 height=8 border-radius=2 background-color="light-dark(rgba(60,60,67,0.22), rgba(235,235,245,0.26))"
+                              text (spendRange == "day" ? "Yesterday" : spendRange == "week" ? "The 7 days before" : "The 30 days before") font="-exact-caption1" color="-exact-secondary-label"
+                        if spend.empty
+                          column gap=6 padding="24px 8px" testId="spend-detail-empty"
+                            text "No spend yet" font="-exact-headline"
+                            text "When an agent of this space runs a turn, its cost shows here, by hour and by day." font="-exact-subheadline" color="-exact-secondary-label"
+                        else
+                          if spend.lines.length > 0
+                            column gap=8 testId="spend-drives"
+                              text "What drives it" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
+                              column border-radius=12 background-color="-exact-tertiary-fill" padding="4px 14px"
+                                for l, i in spend.lines key=l
+                                  text l font="-exact-subheadline" padding="8px 0px" border-top-width=(i == 0 ? 0 : 0.5) border-top-style="solid" border-top-color=hair() class=Breaks testId=`spend-drive-${i}`
+                          column gap=8 testId="spend-agents"
+                            text "Agents" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
+                            column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+                              for r, i in spend.agents key=r.key
+                                SpendLine(name=r.name, detail=r.detail, cost=r.cost, share=r.share, fraction=r.fraction, first=(i == 0), opens=false, open=back, label="", test=`spend-agent-${i}`)
+                          column gap=8 testId="spend-chats"
+                            text "Chats and work" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
+                            column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+                              for r, i in spend.chats key=r.key
+                                SpendLine(name=r.name, detail=r.detail, cost=r.cost, share=r.share, fraction=r.fraction, first=(i == 0), opens=(r.chat != ""), open=openChat(r.chat), label=`${r.name}, ${r.cost}, ${r.detail}. Open the chat.`, test=`spend-chat-${i}`)
+                            if spend.moreChats != ""
+                              text spend.moreChats font="-exact-footnote" color="-exact-secondary-label" padding="0px 8px" testId="spend-more-chats"
+                          column gap=8 testId="spend-models"
+                            text "Models" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
+                            column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+                              for r, i in spend.models key=r.key
+                                SpendLine(name=r.name, detail=r.detail, cost=r.cost, share=r.share, fraction=r.fraction, first=(i == 0), opens=false, open=back, label="", test=`spend-model-${i}`)
+                          column gap=8 testId="spend-kinds"
+                            text "Kinds of token" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
+                            column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+                              for r, i in spend.kinds key=r.key
+                                SpendLine(name=r.name, detail=r.detail, cost=r.cost, share=r.share, fraction=r.fraction, first=(i == 0), opens=false, open=back, label="", test=`spend-kind-${i}`)
+                          if spend.turns.length > 0
+                            column gap=8 testId="spend-turns"
+                              text "Dearest turns" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
+                              column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+                                for t, i in spend.turns key=t.key
+                                  SpendLine(name=t.name, detail=t.detail, cost=t.cost, share="", fraction=0, first=(i == 0), opens=true, open=openSpendTurn(t.key), label=`${t.name}, ${t.cost}, ${t.detail}. Show what it paid for.`, test=`spend-turn-${i}`)
+                        column gap=4 padding="0px 8px" testId="spend-notes"
+                          if spend.estimate != ""
+                            text spend.estimate font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-estimate"
+                          if spend.noPrice != ""
+                            text spend.noPrice font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-no-price"
+                          text spend.zone font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-zone"
               if e.name == "github"
                 column navigationKey=`${e.id}` navigationScroll="github-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="github-screen"
                   header display="flex" align-items="center" gap=10 padding="8px 16px"
@@ -2421,12 +2467,7 @@ component Coconut
                   if searching
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
-                    AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
-                      if searching and tellDraft.trim() != ""
-                        AskOffer(agent=agentName, send=barSend, still=still)
-                      FileChips(count=attached.length)
-                        for n in attached key=n.path
-                          FileChip(name=n.name, remove=detach(n.path), still=still)
+                    AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // A chat.
               if e.name == "chat"
                 column navigationKey=`${e.id}` navigationBar="none" navigationScroll="transcript" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chat-screen"
@@ -2641,20 +2682,16 @@ component Coconut
                         text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
                   else
                     iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" margin-bottom=(oneBar ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="page-frame"
+                  if searching and searchAt == e.id
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the app: what it did, Undo while it waits, and a tap opens the chat. It sits
                   // in the bar's layer above the field, so the field never covers it.
-                  column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                  column class=BarLayer padding-bottom=barFoot translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
                     if actLine != "" and e.params.id == pageId
                       BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
                         button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
                           text actLine font="-exact-subheadline" line-clamp=2 class=Breaks
-                    if oneBar
-                      AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=pageSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
-                        if barAbout != ""
-                          AboutLine(title=barAbout, drop=dropBarAbout, still=still, test="bar-about")
-                        FileChips(count=attached.length)
-                          for n in attached key=n.path
-                            FileChip(name=n.name, remove=detach(n.path), still=still)
+                    AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // Settings: only what works for the Mac of this phone. The Mac with its connection, Notifications, the main
               // agent in the fixture, and the deleted chats (Restore has no other place). The build line at the foot.
               if e.name == "settings"
@@ -2771,14 +2808,8 @@ component Coconut
                             ChatLine(title=p.title, preview=(p.pinned ? "Pinned" : ""), time=compactAge(p.at, now, time.utcOffset), unread=false, hue="", color="", first=(i == 0), open=openPage(p.id), test=`all-page-${p.id}`)
                   if searching
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
-                  column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
-                    if oneBar
-                      AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
-                        if searching and tellDraft.trim() != ""
-                          AskOffer(agent=agentName, send=barSend, still=still)
-                        FileChips(count=attached.length)
-                          for n in attached key=n.path
-                            FileChip(name=n.name, remove=detach(n.path), still=still)
+                  column class=BarLayer padding-bottom=barFoot translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                    AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // What another app shared (app.json share_target): the agent, a note with the words, the files, Cancel and Send.
               if e.name == "share"
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="share-form" position="absolute" inset=0 display="flex" flex-direction="column" testId="share-sheet"
@@ -2937,109 +2968,26 @@ component Coconut
                         text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
                   else
                     iframe (pageFile.id == tabPageId and pageFile.path != "" ? pageFile.path : tabPageKept) id=(pageFile.id == tabPageId ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(tabPageId) title=slotName(tabLines, e.name) flex=1 min-height=0 width="100%" border="none" testId="tab-page-frame"
-                  // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat.
-                  if actLine != "" and nav.tab == e.name and tabPageId == pageId
-                    column class=BarLayer
-                      BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
-                        button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
-                          text actLine font="-exact-subheadline" line-clamp=2 class=Breaks
-              // The AI spend in full (a tap on the section of Finance): the total with its change and its pace, the
-              // chart with the period before beside it, what drives the spend, the same turns by agent, by chat, by
-              // model and by kind of token, and the dearest turns. A chat that the person has opens from its row,
-              // and a turn opens its cost. Every sum is the Mac's (backend/coconut/spend.py).
-              if e.name == "spend"
-                column navigationKey=`${e.id}` navigationScroll="spend-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="spend-detail"
-                  scroll id="spend-scroll" display="flex" flex-direction="column" flex=1 min-height=0
-                    column gap=20 padding="8px 16px 40px"
-                      text "AI spend" role="heading" aria-level=1 font="-exact-title1" font-size="min(-exact-title1, 58px)" font-weight=600 line-height=(32 / 28) padding="0px 8px" testId="spend-title"
-                      row role="radiogroup" aria-label="Range of the AI spend" overflow="hidden" testId="spend-detail-range"
-                        for r in ["day", "week", "month"] key=r
-                          button role="radio" aria-checked=(spendRange == r) press=pickSpend(r) testId=`spend-detail-range-${r}` flex=1 min-width=0
-                            text (r == "day" ? "Day" : r == "week" ? "Week" : "Month") font-size="min(-exact-subheadline, 22px)"
-                      if spend.state == "error" and not pending(spend)
-                        column align-items="center" gap=12 padding=24 testId="spend-detail-error"
-                          text spend.error font="-exact-body" color="-exact-secondary-label" text-align="center"
-                          Control(first=true, small=false, still=still, disabled=false, pick=reloadSpend, slop="0px", label="Try again", test="spend-detail-retry")
-                            text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
-                      else if spend.state == "off"
-                        EmptyState(symbol="symbol:chart", title="Update Coconuts on your Mac to see the AI spend", message="The Coconuts on your Mac is older than this app.")
-                      else if not spendReady
-                        column align-items="center" padding=48 testId="spend-detail-loading"
-                          CoconutLoader(coconut=12, still=still, label="Loading the AI spend")
-                      else
-                        column gap=2 padding="0px 8px"
-                          text (spendRange == "day" ? "Today" : spendRange == "week" ? "The last 7 days" : "The last 30 days") font="-exact-footnote" font-weight=600 color=quiet() testId="spend-detail-when"
-                          text spend.total font="-exact-large-title" font-size="min(-exact-large-title, 60px)" font-weight=700 font-variant-numeric="tabular-nums" testId="spend-detail-total"
-                          if spend.change != ""
-                            text spend.change font="-exact-subheadline" color="-exact-secondary-label" class=Breaks testId="spend-detail-change"
-                          if spend.pace != ""
-                            text spend.pace font="-exact-subheadline" color="-exact-secondary-label" class=Breaks testId="spend-detail-pace"
-                        column gap=6 padding="0px 8px"
-                          SpendBars(bars=spend.bars, tall=132, ghost=true, said=true, test="spend-detail-bars")
-                          row justify-content="space-between" aria-hidden=true
-                            for a in spend.axis key=a
-                              text a font="-exact-caption2" color="-exact-secondary-label" font-variant-numeric="tabular-nums"
-                          row gap=16 flex-wrap="wrap" aria-hidden=true
-                            row gap=6 align-items="center"
-                              view width=8 height=8 border-radius=2 background-color=ink()
-                              text (spendRange == "day" ? "Today" : spendRange == "week" ? "These 7 days" : "These 30 days") font="-exact-caption1" color="-exact-secondary-label"
-                            row gap=6 align-items="center"
-                              view width=8 height=8 border-radius=2 background-color="light-dark(rgba(60,60,67,0.22), rgba(235,235,245,0.26))"
-                              text (spendRange == "day" ? "Yesterday" : spendRange == "week" ? "The 7 days before" : "The 30 days before") font="-exact-caption1" color="-exact-secondary-label"
-                        if spend.empty
-                          column gap=6 padding="24px 8px" testId="spend-detail-empty"
-                            text "No spend yet" font="-exact-headline"
-                            text "When an agent of this space runs a turn, its cost shows here, by hour and by day." font="-exact-subheadline" color="-exact-secondary-label"
-                        else
-                          if spend.lines.length > 0
-                            column gap=8 testId="spend-drives"
-                              text "What drives it" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
-                              column border-radius=12 background-color="-exact-tertiary-fill" padding="4px 14px"
-                                for l, i in spend.lines key=l
-                                  text l font="-exact-subheadline" padding="8px 0px" border-top-width=(i == 0 ? 0 : 0.5) border-top-style="solid" border-top-color=hair() class=Breaks testId=`spend-drive-${i}`
-                          column gap=8 testId="spend-agents"
-                            text "Agents" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
-                            column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
-                              for r, i in spend.agents key=r.key
-                                SpendLine(name=r.name, detail=r.detail, cost=r.cost, share=r.share, fraction=r.fraction, first=(i == 0), opens=false, open=back, label="", test=`spend-agent-${i}`)
-                          column gap=8 testId="spend-chats"
-                            text "Chats and work" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
-                            column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
-                              for r, i in spend.chats key=r.key
-                                SpendLine(name=r.name, detail=r.detail, cost=r.cost, share=r.share, fraction=r.fraction, first=(i == 0), opens=(r.chat != ""), open=openChat(r.chat), label=`${r.name}, ${r.cost}, ${r.detail}. Open the chat.`, test=`spend-chat-${i}`)
-                            if spend.moreChats != ""
-                              text spend.moreChats font="-exact-footnote" color="-exact-secondary-label" padding="0px 8px" testId="spend-more-chats"
-                          column gap=8 testId="spend-models"
-                            text "Models" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
-                            column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
-                              for r, i in spend.models key=r.key
-                                SpendLine(name=r.name, detail=r.detail, cost=r.cost, share=r.share, fraction=r.fraction, first=(i == 0), opens=false, open=back, label="", test=`spend-model-${i}`)
-                          column gap=8 testId="spend-kinds"
-                            text "Kinds of token" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
-                            column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
-                              for r, i in spend.kinds key=r.key
-                                SpendLine(name=r.name, detail=r.detail, cost=r.cost, share=r.share, fraction=r.fraction, first=(i == 0), opens=false, open=back, label="", test=`spend-kind-${i}`)
-                          if spend.turns.length > 0
-                            column gap=8 testId="spend-turns"
-                              text "Dearest turns" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 color=quiet() padding="0px 8px"
-                              column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
-                                for t, i in spend.turns key=t.key
-                                  SpendLine(name=t.name, detail=t.detail, cost=t.cost, share="", fraction=0, first=(i == 0), opens=true, open=openSpendTurn(t.key), label=`${t.name}, ${t.cost}, ${t.detail}. Show what it paid for.`, test=`spend-turn-${i}`)
-                        column gap=4 padding="0px 8px" testId="spend-notes"
-                          if spend.estimate != ""
-                            text spend.estimate font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-estimate"
-                          if spend.noPrice != ""
-                            text spend.noPrice font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-no-price"
-                          text spend.zone font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-zone"
+                  if searching and searchAt == e.id
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                  // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat. Then the
+                  // field of the bar, over the tab bar. Only the tab that shows draws it.
+                  if nav.tab == e.name
+                    column class=BarLayer padding-bottom=barFoot
+                      if actLine != "" and tabPageId == pageId
+                        BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
+                          button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
+                            text actLine font="-exact-subheadline" line-clamp=2 class=Breaks
+                      AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // Chat: one list of the inbox and the chats (see below), as the rows of Recent.
               if e.name == "chats"
-                column navigationKey=`${e.id}` navigationScroll="chats-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chats"
+                column navigationKey=`${e.id}` navigationScroll=(searching ? "found-scroll" : "chats-scroll") position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chats"
                   // The space of this phone at the top right, as on Home: its menu opens Settings.
-                  if mode != "pair" and not oneBar
+                  if mode != "pair" and not oneBar and not searching
                     SpaceButton(name=spaceName)
                   if home.banner != ""
                     text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px 6px" testId="chats-banner"
-                  scroll id="chats-scroll" flex=1 min-height=0 testId="chats-scroll"
+                  scroll id="chats-scroll" scroll=barScrolled aria-hidden=searching opacity=(searching ? 0 : 1) flex=1 min-height=0 testId="chats-scroll"
                     if mode != "pair" and not oneBar
                       view height=54 aria-hidden=true
                     // One list (the owner, 2026-12-10): what waits on the person first, in orange (the issues and pull
@@ -3066,38 +3014,21 @@ component Coconut
                     if home.chats.filter(c => not c.empty).length == 0 and issues.items.length == 0
                       text "No chats yet" font="-exact-body" color=quiet() text-align="center" padding-top=120 testId="chats-empty"
                     else
-                      column padding="8px 0px 24px" testId="chats-list"
+                      column padding="8px 0px 88px" testId="chats-list"
                         for it, i in issues.items key=it.id
                           IssueLine(item=it, first=(i == 0), age=compactAge(it.at, now, time.utcOffset), open=openIssue(it.key), test=`issue-${it.key}`)
                         for c, i in sortBy(home.chats.filter(c => not c.empty), c => (c.step > 0 ? 2000000000000000 : c.unread > 0 ? 1000000000000000 : 0) + c.at, "desc") key=c.id
                           SwipeDelete(canDelete=c.canDelete, remove=deleteChat(c.id), test=`chat-${c.id}`, still=still)
                             ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, time.utcOffset), unread=(c.unread > 0), hue=(c.step > 0 ? "purple" : c.unread > 0 ? "pink" : ""), color=colorOf(layout.colors, colorHeldId, colorHeld, c.id), first=(i == 0 and issues.items.length == 0), open=openChat(c.id), test=`chat-${c.id}`)
-      // Ask on every tab: UIKit's tab bar accessory on iOS 26 (a glass capsule above the tab bar). It looks like a
-      // field but is a button: the accessory cannot rise above the keyboard or grow, so the field opens over the screen.
-      // A line of the bar (a send that did not go, a changed layout) shows on it.
-      if mode != "pair" and not barHidden
-        button id="tell" press=tapTell appearance="none" display="flex" flex-direction="row" align-items="center" gap=10 min-height=(mac ? 40 : 44) padding="0px 8px 0px 16px" margin=(mac ? "8px 12px 2px" : "0px") border-radius=(mac ? 20 : 0) background-color=(mac ? "light-dark(#ececf1, #2c2c2e)" : "transparent") aria-label=(barNote != "" ? barNote : `Ask ${agentName}`) testId="tell"
-          if barNote != ""
-            text barNote font="-exact-subheadline" color="-exact-label" line-clamp=1 flex=1 min-width=0 text-align="start" testId="tell-line"
-          else
-            text `Ask ${agentName}` font="-exact-body" color="light-dark(#737373, #cbcbcd)" line-clamp=1 flex=1 text-align="start"
-      // The field of Ask is the composer of a chat (Composer): one glass capsule 28 points from the edges, above the
-      // keys, with no sheet around it and no dim. The screen fades to its ground under the field and the keyboard. A
-      // tap above it closes it; a drag down past 60 points, or a downward flick, closes it too.
-      dialog id="tell-sheet" closedby="any" close=tellClosed width="100%" height="100%" box-sizing="border-box" background-color="transparent" display="flex" flex-direction="column" overflow="hidden" touch-action="none" pan=pullTell panrelease=releaseTell testId="tell-sheet"
-        ::backdrop
-          background-color="transparent"
-        column flex=1 press=closeTellSheet aria-hidden=true
-        column flex-shrink=0 padding=`32px 28px ${viewport.keyboardHeight + 16}px` background-image="linear-gradient(light-dark(rgba(242,242,247,0), rgba(15,15,17,0)), light-dark(#f2f2f7, #0f0f11) 32px)" translate=`0px ${tellPull}px` transition=(tellPulling or still ? "none" : "translate -exact-spring(600, 49, 1)") testId="tell-fade"
-          // The line of the bar shows over the field too: the toast of a started chat with its Open, or why words did not go.
-          if barNote != ""
-            BarNote(canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
-              text barNote font="-exact-subheadline" line-clamp=2 class=Breaks
-          row testId="tell-capsule"
-            Composer(field="tell-input", value=tellDraft, edit=editBar, paste=pastePhoto, placeholder=`Ask ${agentName}`, about=false, canSend=barCanSend, send=sendTell, busy=(pending(decided) or pending(started)), running=false, stop=sendTell, focus=true, keys=(viewport.keyboardHeight > 0), still=still, boxTest="tell-box", inputTest="tell-input", sendTest="tell-send")
+                  if searching and searchAt == e.id
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                  if nav.tab == e.name
+                    column class=BarLayer padding-bottom=barFoot translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                      AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
       // The tab bar (UITabBarController, iOS 26's glass): the page tabs of the layout, then Chat, which counts its unread
-      // chats. It hides under a chat, the photos, a file and the page of an issue, and the one bar has none.
-      row role="tablist" navigationTabAccessory=(mode != "pair" and not barHidden ? "tell" : "") display=(barHidden or mode == "pair" ? "none" : "flex") gap=(mac ? 4 : 0) padding=(mac ? "6px 12px 10px" : "0px") testId="tabs"
+      // chats. It hides under a chat, the photos, a file and the page of an issue, and the one bar has none. The field of
+      // the bar floats over it on each tab.
+      row role="tablist" display=(barHidden or mode == "pair" ? "none" : "flex") gap=(mac ? 4 : 0) padding=(mac ? "6px 12px 10px" : "0px") testId="tabs"
         if mac and not oneBar
           for t, i in tabLines key=t
             MacTab(label=tabLabel(tabPart(t, 0)), symbol=tabSymbol(tabPart(t, 1)), on=(nav.tab == `slot${i + 1}`), count=0, pick=pick(`slot${i + 1}`), panel=`panel-slot${i + 1}`, test=`tab-slot${i + 1}`)

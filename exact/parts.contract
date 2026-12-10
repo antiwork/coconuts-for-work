@@ -397,8 +397,9 @@ component Composer
 
 // The one bar: the one control at the foot of every screen, above the keys as the chat's composer is. It floats over the
 // screen in a BarLayer. The plus is its own glass control at the left of the field (48 points at rest, 40 in a target of 44
-// while the keys are up); it opens the app's two choices (`menu`, a popover). The field is flat (BarBox); the files that
-// it holds sit in it as chips (the caller's slot). The field says when it is in use (`began`, `ended`), so the screen
+// while the keys are up); it opens the app's choices (`menu`, a popover). The field is flat (BarBox). In it, over the
+// words: the About line of the page that the words are about (`about`, with its x), the Ask offer while the words search,
+// and the files as chips. The field says when it is in use (`began`, `ended`), so the screen
 // above can change. Send is an ink glass control, with words or files. Over the field: Thinking while the app decides what the
 // words want (`busy`), else one line (`note`), such as what changed with its Undo, or why the words did not go. The app
 // has no dictation, so no microphone shows.
@@ -413,7 +414,11 @@ component AskBar
     ended: action
     send: action
     canSend: bool
-    placeholder: string
+    agent: string
+    about: string
+    dropAbout: action
+    files: Picked[]
+    detach: action
     keys: bool
     menu: string
     note: string
@@ -422,7 +427,6 @@ component AskBar
     undo: action
     act: string
     still: bool
-  slot
   view
     column position="relative" top=(keys ? 0 : 6) padding=(keys ? "0px 16px 8px 16px" : "0px 16px") pointer-events="none" testId="one-bar"
       if busy
@@ -435,17 +439,23 @@ component AskBar
         ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=veil())
           image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
         BarBox(keys=keys)
-          children
+          if about != ""
+            AboutLine(title=about, drop=dropAbout, still=still, test="bar-about")
+          if searching and value.trim() != ""
+            AskOffer(agent=agent, send=send, still=still)
+          FileChips(count=files.length)
+            for n in files key=n.path
+              FileChip(name=n.name, remove=detach(n.path), still=still)
           // The field grows one line for each line of its words, as the field of Messages, to about five lines; then the words
           // scroll inside it. Send stays on the last line. Return starts a new line, as in Messages. The inner space
           // stays still outside the words that scroll, and the field shows five whole lines (`fiveLines`), so no half
-          // line shows against its edge. While the bar searches (`searching`), the caller's Ask button sits over the words, as the
+          // line shows against its edge. While the bar searches (`searching`), the Ask offer sits over the words, as the
           // About line of a chat does, so the words start close under it; the words stop growing at 22 points (so a fixed space under them is enough), so the results
           // keep the room at the largest text size; and a small round x left of Send clears the field, as in Messages. The
           // plus and Send stop growing inside their circles.
           row align-items="flex-end" min-height=(keys ? 40 : 48)
             column flex=1 min-width=0 min-height=(searching ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(searching ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(searching ? (keys ? 10 : 14) : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)"))
-              textarea id="bar-field" value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=placeholder aria-label=placeholder autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 testId="bar-field"
+              textarea id="bar-field" value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 testId="bar-field"
             if searching
               row margin=(keys ? "-2px 0px" : "2px 0px") flex-shrink=0
                 ControlRound(first=false, d=24, still=still, keep=true, disabled=false, pick=clear, label="Clear", test="bar-clear")
