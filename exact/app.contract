@@ -149,6 +149,9 @@ component Coconut
   state oneBarAt = 0
   // The visit of the screen where the person typed the words of the bar, so they search there (leftSearch).
   state searchAt = -1
+  // The section of the search that See All opened, and the words it opened for: new words close it (foundOpen).
+  state foundAllKind = ""
+  state foundAllWords = ""
   // The page of an issue: the words of its comment field, the comment that goes to GitHub now, why the last act did
   // not go, each Try again of the comments, and the issue that Close issue closes (its `key`).
   state commentDraft = ""
@@ -534,7 +537,8 @@ component Coconut
   derive openedPages = sortBy(library.pages.filter(p => pagesOpened.includes(p.id)), p => pagesOpened.indexOf(p.id), "asc")
   derive recentChats = sortBy(home.chats.filter(c => not c.empty), c => c.at, "desc").slice(0, 20)
   // The search of the bar (BarFound): while the bar has words, on every screen of the bar, the chats and pages
-  // whose names have every word, without case, at most 5 of each, and the messages that app.ts finds.
+  // whose names have every word, without case, at most 20 of each, and the messages that app.ts finds. BarFound shows
+  // 3 of each kind until See All.
   // Focus on the empty field of a screen that shows no page opens the search with no words (barBegan), which shows the
   // recent chats; leaving the field with no words closes it (endBarFocus), and so does its x (clearBar). On a page,
   // focus shows the page chip and no search, until the words come.
@@ -552,8 +556,9 @@ component Coconut
   // room at the end.
   derive foundReserve = `calc(var(--exact-safe-area-inset-bottom) + 150px + min(${tellDraft.split("\n").length - 1 + floor(tellDraft.length / 16)} * min(1.194rem, 26.3px), 4.78rem) + ${attached.length} * 44px + ${barOpen and top(nav).name == "home" ? 60 : 0}px + ${barAbout != "" ? 28 : 0}px)`
   // With no words the search shows the three newest chats; the pins over the field lead to the pages.
-  derive foundChats = findWords.length == 0 ? recentChats.slice(0, 3) : home.chats.filter(c => hasWords(c.title, findWords)).slice(0, 5)
-  derive foundPages = library.pairs != pairsRead or findWords.length == 0 ? [] : library.pages.filter(p => hasWords(p.title, findWords)).slice(0, 5)
+  derive foundChats = findWords.length == 0 ? recentChats.slice(0, 3) : home.chats.filter(c => hasWords(c.title, findWords)).slice(0, 20)
+  derive foundPages = library.pairs != pairsRead or findWords.length == 0 ? [] : library.pages.filter(p => hasWords(p.title, findWords)).slice(0, 20)
+  derive foundOpen = foundAllWords == tellDraft.trim() ? foundAllKind : ""
   // A chat that left the list (archived) while the search reads again shows no row.
   derive foundHits = found.q == tellDraft.trim() ? found.messages.filter(h => home.chats.filter(c => c.id == h.chat).length > 0) : []
   // The one bar names who writes only in a chat where more than one other party writes (a space chat).
@@ -1258,6 +1263,9 @@ component Coconut
     leaveBar()
     clearBar()
     openPage(id)
+  action seeAllFound(kind: string)
+    foundAllKind = kind
+    foundAllWords = tellDraft.trim()
   // Send: the words go to the agent's one-to-one chat by the path of a chat's Send (`queueMessage`, then
   // `sendMessage`), and the chat of the bar shows them and the answer. The page of the page chip names itself to the
   // agent, by the route, not by the last page file, which can still be the page before.
@@ -2221,7 +2229,7 @@ component Coconut
                             text "Nothing here yet" font="-exact-body" font-weight=600 text-align="center"
                             text `Ask ${agentName} in the field below.` font="-exact-subheadline" color=quiet() text-align="center"
                   if searching
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="62px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="62px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The pins over the bar while its field is in use with no words: the pinned pages, All pages, Recent. They
                   // sit 10 points over the field and never move it; the row scrolls sideways to its last pin, and only
                   // sideways, so a drag never moves it up or down. Its foot holds the shadow of the pills, and that foot
@@ -2433,7 +2441,7 @@ component Coconut
                       else
                         text "No chats yet" font="-exact-body" color=quiet() text-align="center" padding-top=120 testId="recent-empty"
                   if searching
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   column class=BarLayer
                     AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // A chat.
@@ -2651,7 +2659,7 @@ component Coconut
                   else
                     iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" testId="page-frame"
                   if searching and searchAt == e.id
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the app: what it did, Undo while it waits, and a tap opens the chat. It sits
                   // in the bar's layer above the field, so the field never covers it. On a page a scroll never hides the field.
                   column class=BarLayer position="relative" margin-top=-24 padding-bottom=barFoot background-image=pageFade()
@@ -2775,7 +2783,7 @@ component Coconut
                           for p, i in library.pages.filter(x => x.pinned).concat(library.pages.filter(x => not x.pinned)) key=p.id
                             ChatLine(title=p.title, preview=(p.pinned ? "Pinned" : ""), time=compactAge(p.at, now, time.utcOffset), unread=false, hue="", color="", first=(i == 0), open=openPage(p.id), test=`all-page-${p.id}`)
                   if searching
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   column class=BarLayer padding-bottom=barFoot
                     AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // What another app shared (app.json share_target): the agent, a note with the words, the files, Cancel and Send.
@@ -2937,7 +2945,7 @@ component Coconut
                   else
                     iframe (pageFile.id == tabPageId and pageFile.path != "" ? pageFile.path : tabPageKept) id=(pageFile.id == tabPageId ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(tabPageId) title=slotName(tabLines, e.name) flex=1 min-height=0 width="100%" border="none" testId="tab-page-frame"
                   if searching and searchAt == e.id
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat. Then the
                   // field of the bar, over the tab bar. Only the tab that shows draws it.
                   if nav.tab == e.name
@@ -2989,7 +2997,7 @@ component Coconut
                           SwipeDelete(canDelete=c.canDelete, remove=deleteChat(c.id), test=`chat-${c.id}`, still=still)
                             ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, time.utcOffset), unread=(c.unread > 0), hue=(c.step > 0 ? "purple" : c.unread > 0 ? "pink" : ""), color=colorOf(layout.colors, colorHeldId, colorHeld, c.id), first=(i == 0 and issues.items.length == 0), open=openChat(c.id), test=`chat-${c.id}`)
                   if searching and searchAt == e.id
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   if nav.tab == e.name
                     column class=BarLayer padding-bottom=barFoot
                       AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)

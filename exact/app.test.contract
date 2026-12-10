@@ -645,7 +645,9 @@ test "a long page title stays inside the field, with the x of its chip"
   stored fixture true
   clock data
   clock settle
-  tap "finance-settings"
+  tap "slot1-space"
+  clock settle
+  tap "space-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1681,6 +1683,37 @@ test "words in the bar find chats, messages and pages"
   expect tree has "found-pages"
   expect tree has "bar-send"
   expect tree missing "found-none"
+
+// A section of the search shows 3 rows, as Messages does; See All shows every row that the search found of that kind.
+// New words close it again.
+test "See All shows every found message of the search"
+  stored fixture true
+  clock data
+  clock settle
+  tap "slot1-space"
+  clock settle
+  tap "space-settings"
+  clock settle
+  clock data
+  tap "settings-one-bar"
+  clock data
+  clock settle
+  tap "bar-field"
+  clock settle
+  type "bar-field" "the"
+  clock data
+  clock settle
+  expect tree has "found-all-messages"
+  expect state foundOpen == ""
+  tap "found-all-messages"
+  clock settle
+  expect state foundOpen == "messages"
+  expect tree missing "found-all-messages"
+  expect state foundHits.length >= 4
+  type "bar-field" "the seller"
+  clock data
+  clock settle
+  expect state foundOpen == ""
 
 // Words written on a page search there, under its page chip. Back leaves the search: the words do not wait on Home.
 test "words on a page search there, and Back clears them"

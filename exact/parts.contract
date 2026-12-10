@@ -1043,16 +1043,18 @@ component ChatLine
           text preview font="-exact-subheadline" line-height=(20 / 15) color=quiet() line-clamp=2 class=Breaks testId=`${test}-preview`
         children
 
-// The result list of the bar, as the search of Messages. With no words it shows the newest chats, and a drag
+// The result list of the bar, as the search of Messages on iOS 26. With no words it shows the newest chats, and a drag
 // keeps the keys up, as the list closes when the field ends. With words it shows the chats, the messages and
-// the pages that have every word, each kind under its section title, in the rows of Home, Recent and All pages. A
-// kind with no match is absent; with no match at all, one line says so. It fills the screen to its foot, as the bar's
+// the pages that have every word, in that order, each kind under its section title, in the rows of Home, Recent and
+// All pages. A section shows its first 3 rows, and See All at the right of its title shows every row that the search
+// found of that kind (`all` names the open kind, `seeAll` opens one). A kind with no match is absent. With no match at
+// all, the middle of the list says No Results, with the symbol and the words of Messages. It fills the screen to its foot, as the bar's
 // layer does, and its ground covers the screen's own list, which the screen hides from VoiceOver (`aria-hidden`) and
 // from sight (`opacity`), as UIKit's soft edge under the clock draws that list over the results. No ground is under the
 // bar, so the results scroll under its glass as the list of Home does. A
 // computed `display` would count as a grid layout, which the installed binaries do not link. It is the screen's scroll of the navigation (`found-scroll`), so the host keeps the safe area clear; `top` is the space over it and `reserve` the space under it that the bar covers. A message row shows
-// its chat, its time and one line around the match, with the words of the search in the strong weight. `toChat` opens
-// a chat at a row and `toPage` a page.
+// its chat, its time and two lines around the match, with the words of the search in the strong weight and the ink. A
+// page row shows its summary. `toChat` opens a chat at a row and `toPage` a page.
 component BarFound
   props
     chats: ChatRow[]
@@ -1062,6 +1064,8 @@ component BarFound
     colors: ChatColor[]
     words: string
     searched: bool
+    all: string
+    seeAll: action
     reserve: string
     top: string
     now: number
@@ -1071,34 +1075,46 @@ component BarFound
     toPage: action
   view
     scroll id="found-scroll" position="absolute" top=0 left=0 right=0 bottom=0 margin-bottom="calc(0px - var(--exact-safe-area-inset-bottom))" z-index=2 background-color=ground() keyboardDismissMode=(words == "" ? "none" : "on-drag") testId="found"
-      column gap=8 padding-top=top padding-bottom=reserve
+      column gap=8 min-height="100%" box-sizing="border-box" padding-top=top padding-bottom=reserve
         if chats.length > 0
           column testId="found-chats"
-            FoundTitle(title="Chats")
-            for c in chats key=c.id
-              ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, offset), unread=(c.unread > 0), hue="", color=colorOf(colors, "", "", c.id), first=false, open=toChat(c.id, ""), test=`found-chat-${c.id}`)
+            FoundTitle(title="Chats", more=(chats.length > 3 and all != "chats"), seeAll=seeAll("chats"), still=still)
+            for c, i in chats.slice(0, all == "chats" ? chats.length : 3) key=c.id
+              ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, offset), unread=(c.unread > 0), hue="", color=colorOf(colors, "", "", c.id), first=(i == 0), open=toChat(c.id, ""), test=`found-chat-${c.id}`)
         if hits.length > 0
           column testId="found-messages"
-            FoundTitle(title="Messages")
-            for h in hits key=h.id
-              ChatLine(title=h.name, preview="", time=compactAge(h.at, now, offset), unread=false, hue="", color=colorOf(colors, "", "", h.chat), first=false, open=toChat(h.chat, h.id), test=`found-message-${h.id}`)
-                text font="-exact-subheadline" line-height=(20 / 15) color=quiet() line-clamp=1
+            FoundTitle(title="Messages", more=(hits.length > 3 and all != "messages"), seeAll=seeAll("messages"), still=still)
+            for h, i in hits.slice(0, all == "messages" ? hits.length : 3) key=h.id
+              ChatLine(title=h.name, preview="", time=compactAge(h.at, now, offset), unread=false, hue="", color=colorOf(colors, "", "", h.chat), first=(i == 0), open=toChat(h.chat, h.id), test=`found-message-${h.id}`)
+                text font="-exact-subheadline" line-height=(20 / 15) color=quiet() line-clamp=2 class=Breaks
                   for r in h.runs key=r.key
                     text r.text font-weight=(r.strong ? 600 : 400) color=(r.strong ? primary() : quiet())
         if pages.length > 0
           column testId="found-pages"
-            FoundTitle(title="Pages")
-            for p in pages key=p.id
-              ChatLine(title=p.title, preview=(p.pinned ? "Pinned" : ""), time=compactAge(p.at, now, offset), unread=false, hue="", color="", first=false, open=toPage(p.id), test=`found-page-${p.id}`)
+            FoundTitle(title="Pages", more=(pages.length > 3 and all != "pages"), seeAll=seeAll("pages"), still=still)
+            for p, i in pages.slice(0, all == "pages" ? pages.length : 3) key=p.id
+              ChatLine(title=p.title, preview=p.summary, time=compactAge(p.at, now, offset), unread=false, hue="", color="", first=(i == 0), open=toPage(p.id), test=`found-page-${p.id}`)
         if words != "" and searched and chats.length == 0 and hits.length == 0 and pages.length == 0
-          text `No chat, message or page has "${words}".` font="-exact-body" color=quiet() padding="8px 24px 0px" class=Breaks testId="found-none"
+          column flex=1 align-items="center" justify-content="center" gap=4 padding="0px 24px" testId="found-none"
+            image "symbol:search" font="-exact-title3" color=quiet() padding-bottom=8 aria-hidden=true
+            text "No Results" role="heading" aria-level=2 font="-exact-body" font-weight=600 text-align="center"
+            text "Check the spelling or try a new search." font="-exact-subheadline" color=quiet() text-align="center" class=Breaks
 
-// A section title of BarFound: the title 3 style, smaller than a screen title, so more results fit over the keys.
+// A section title of BarFound: the title 3 style, smaller than a screen title, so more results fit over the keys, as
+// Messages draws its section titles. With more rows than the section shows, See All sits at its right, on the same
+// line, as the small glass control of Home's Show All.
 component FoundTitle
   props
     title: string
+    more: bool
+    seeAll: action
+    still: bool
   view
-    text title role="heading" aria-level=2 font="-exact-title3" font-weight=600 padding="0px 24px 6px"
+    row align-items="center" gap=8 min-height=36 padding="0px 24px 4px"
+      text title role="heading" aria-level=2 font="-exact-title3" font-weight=600 flex=1 min-width=0
+      if more
+        Control(first=false, small=true, still=still, disabled=false, pick=seeAll, slop="4px 0px", label=`See All ${title}`, test=`found-all-${title.toLowerCase()}`)
+          text "See All" font="-exact-subheadline" font-weight=600 color=ink()
 
 // A page in the band of Recent: the picture of its first screen that the phone took while it was open, drawn small from
 // the top; a page with no picture yet shows its title. The edge of hairline width keeps a white page apart from the
