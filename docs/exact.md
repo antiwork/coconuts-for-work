@@ -876,11 +876,9 @@ What each part does:
   shows under and around it to the foot of the screen. A page ends at the top of the field and fades into the ground. While the field is in use, a soft ground under it fades what
   is behind it. A colour says one thing only: blue is a tap and red a danger. Over the field: the pins (the pages pinned in the Library, All pages, Recent) while the field is in use and
   empty; Thinking while the app decides; one line of what happened, with Undo after a change of the layout. The pins
-  rise in over 200 ms as the field takes focus and fade out after it. On a list (Home, Recent, All pages, the Chat
-  tab), a scroll down slides the bar out of view in 300 ms and a scroll up brings it back, as Safari's bottom bar
-  (`barScrolled`): the scroll must go 12 points past the place where it last turned, and the bar shows at the top, on a
-  list shorter than the screen, on each new screen and while its field is in use. Under Reduce Motion the bar fades.
-  On a page the field never hides: the page ends at its top and fades into the ground (2026-12-10).
+  rise in over 200 ms as the field takes focus and fade out after it. The bar never hides on a scroll, on a list or
+  on a page (2026-12-10): a list scrolls under its glass to the list's own bottom inset, and a page ends at the top of
+  the field and fades into the ground.
 - Focus on the empty field of a screen that shows no page (Home, Recent, All pages, the Chat tab) opens the search at
   once, with no words: the three newest chats of Recent under "Chats", in the rows of the search, with no page. The pins
   stay over the field and lead to the pages. Words filter as before, and Send still sends them to the agent. Send is

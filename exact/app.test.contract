@@ -1817,46 +1817,6 @@ test "Back leaves Settings"
   expect tree missing "settings-title"
   expect text "tab-slot1" == "Finance"
 
-// A scroll down on Recent moves the bar out of view, and a scroll back up brings it back. A move under 12 points does
-// nothing, and each new screen, Recent after Back too, shows the bar.
-test "a scroll down on Recent hides the bar, and a scroll up shows it"
-  stored fixture true
-  clock data
-  clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
-  clock settle
-  clock data
-  tap "settings-one-bar"
-  clock data
-  clock settle
-  tap "bar-field"
-  clock settle
-  tap "pin-recent"
-  clock settle
-  clock data
-  expect state barAway == false
-  tap "recent-list" wheel 0 300
-  clock settle
-  expect state barAway == true
-  tap "recent-list" wheel 0 -40
-  clock settle
-  expect state barAway == false
-  // A small move is no turn: the bar stays.
-  tap "recent-list" wheel 0 6
-  clock settle
-  expect state barAway == false
-  tap "recent-list" wheel 0 300
-  clock settle
-  expect state barAway == true
-  tap "recent-fixture-coconut"
-  clock settle
-  expect state barAway == false
-  back
-  clock settle
-  expect state barAway == false
-
 // Focus on the empty field of Home opens the search with the three newest chats, no pages and no Send; the pins stay.
 // Words filter it as before; the x closes it. The search has no space capsule. On a page the field keeps its page chip and opens no search.
 test "focus on the empty field shows the recent chats and pages, and words filter them"

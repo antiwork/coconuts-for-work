@@ -199,12 +199,8 @@ component Coconut
   // The bar: whether its field is in use, and the line over the field.
   state barFocus = false
   state barLeaving = false
-  // The screen (its route entry) where a scroll down moved the bar out of view, and the offset where the scroll last
-  // turned (barScrolled).
-  state barDownAt = -1
   // The screen that an action left while the field was in use (leaveBar).
   state barBackAt = -1
-  state barY = 0
   state aboutOffAt = -1
   state barNote = ""
   // The chat that the last Send of the bar started, and its line over the field (the toast): a tap on Open opens that
@@ -520,11 +516,6 @@ component Coconut
   derive htmlCap = max(480, viewport.height * 4)
   // The field in use with no words: the pins show above it.
   derive barOpen = barFocus and tellDraft.trim() == ""
-  // The bar out of view after a scroll down on this screen, never while its field is in use.
-  derive barAway = barDownAt == top(nav).id and not barFocus
-  // It slides down out of view and back up; under Reduce Motion it fades in place.
-  derive barShift = barAway and not still ? "0px 100%" : "0px 0px"
-  derive barMotion = still ? "opacity 200ms ease" : "translate 300ms ease"
   // Over the tab bar the field sits 14 points above the safe area; with the keys up it sits on the keys, as in the one bar.
   derive barFoot = barHidden or viewport.keyboardHeight > 0 ? "var(--exact-safe-area-inset-bottom)" : "calc(var(--exact-safe-area-inset-bottom) + 14px)"
   // Send of every field waits while a paste copies, so a pasted picture goes with the words.
@@ -1216,7 +1207,6 @@ component Coconut
     else
       barFocus = true
       barLeaving = false
-      barDownAt = -1
       if searchHere and tellDraft.trim() == ""
         searchAt = top(nav).id
   action barEnded
@@ -1241,25 +1231,6 @@ component Coconut
     after(1000, endBarBack)
   action endBarBack
     barBackAt = -1
-  // A scroll of a list (Home, Recent, All pages, the Chat tab) moves the bar, as Safari's bottom bar: 12 points down
-  // past the place where the scroll last turned hides it, 12 points up shows it. It shows at the top, on a list shorter
-  // than the screen, and on each new screen. The bounce past the end changes nothing. A page never hides the bar.
-  action barScrolled(x: number, y: number, e: ScrollEvent)
-    let room = e.scrollHeight - e.clientHeight
-    if y <= 8 or room <= 1
-      barDownAt = -1
-      barY = y
-    else if y <= room
-      let down = barDownAt == top(nav).id
-      if (down and y < barY - 12) or (not down and y > barY + 12)
-        barDownAt = down ? -1 : top(nav).id
-        barY = y
-      else if down == (y > barY)
-        barY = y
-  task barShown when barDownAt != -1 and barDownAt != top(nav).id key=top(nav).id
-    after(1, showBar)
-  action showBar
-    barDownAt = -1
   // Typing keeps the toast of a started chat, so the next chat can be written while it shows.
   action editBar(v: string)
     tellDraft = v
@@ -2217,7 +2188,7 @@ component Coconut
                         image "symbol:sf/eye" font="-exact-subheadline" font-weight=600 color=ink() aria-hidden=true
                   if mode != "pair" and not searching
                     SpaceButton(name=spaceName)
-                  scroll id="home-scroll" scroll=barScrolled display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 keyboardDismissMode="on-drag" testId="home"
+                  scroll id="home-scroll" display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 keyboardDismissMode="on-drag" testId="home"
                     column position="relative" padding-bottom=(barOpen ? 140 : 88)
                       // The gap of the toolbar, so the first heading starts under it.
                       if mode != "pair"
@@ -2257,7 +2228,7 @@ component Coconut
                   // goes under the field. The row rises in as the field takes focus and fades out after it (a fade only under
                   // Reduce Motion). Before a pairing, the pairing screen covers Home, and Home shows no bar.
                   if mode != "pair"
-                    column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                    column class=BarLayer
                       if barOpen
                         scroll overflow-x="auto" overflow-y="hidden" scrollbar-width="none" height=70 margin-bottom=-10 pointer-events="auto" animation=(still ? "fadeIn 150ms ease both" : "riseIn 200ms ease both") -exact-exit-animation="fadeOut 150ms ease-in both" testId="pins"
                           row gap=8 padding="8px 0px 18px 16px"
@@ -2439,7 +2410,7 @@ component Coconut
                 column navigationKey=`${e.id}` navigationScroll=(searching ? "found-scroll" : "recent-scroll") position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="recent"
                   ::view-transition-new
                     animation=(still ? "fadeIn 150ms ease both" : "riseIn 200ms ease both")
-                  scroll id="recent-scroll" scroll=barScrolled display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 testId="recent-list"
+                  scroll id="recent-scroll" display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 testId="recent-list"
                     column gap=24 padding="8px 0px 88px"
                       text "Recent" role="heading" aria-level=1 font="-exact-title1" font-size="min(-exact-title1, 58px)" font-weight=600 line-height=(32 / 28) padding="0px 24px" testId="recent-title"
                       if openedPages.length > 0
@@ -2463,7 +2434,7 @@ component Coconut
                         text "No chats yet" font="-exact-body" color=quiet() text-align="center" padding-top=120 testId="recent-empty"
                   if searching
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
-                  column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                  column class=BarLayer
                     AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // A chat.
               if e.name == "chat"
@@ -2795,7 +2766,7 @@ component Coconut
                         text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
                   else
                     // The empty state sits in the list, so a pull reads the list again there too.
-                    scroll id="pages-list" scroll=barScrolled refresh=reloadPages refreshing=pending(library) display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 testId="pages-list"
+                    scroll id="pages-list" refresh=reloadPages refreshing=pending(library) display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 testId="pages-list"
                       if library.pages.length == 0
                         EmptyState(symbol="symbol:document", title="No pages yet", message="Ask an agent to write one.")
                       else
@@ -2805,7 +2776,7 @@ component Coconut
                             ChatLine(title=p.title, preview=(p.pinned ? "Pinned" : ""), time=compactAge(p.at, now, time.utcOffset), unread=false, hue="", color="", first=(i == 0), open=openPage(p.id), test=`all-page-${p.id}`)
                   if searching
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
-                  column class=BarLayer padding-bottom=barFoot translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                  column class=BarLayer padding-bottom=barFoot
                     AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // What another app shared (app.json share_target): the agent, a note with the words, the files, Cancel and Send.
               if e.name == "share"
@@ -2984,7 +2955,7 @@ component Coconut
                     SpaceButton(name=spaceName)
                   if home.banner != ""
                     text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px 6px" testId="chats-banner"
-                  scroll id="chats-scroll" scroll=barScrolled aria-hidden=searching opacity=(searching ? 0 : 1) flex=1 min-height=0 testId="chats-scroll"
+                  scroll id="chats-scroll" aria-hidden=searching opacity=(searching ? 0 : 1) flex=1 min-height=0 testId="chats-scroll"
                     if mode != "pair" and not oneBar
                       view height=54 aria-hidden=true
                     // One list (the owner, 2026-12-10): what waits on the person first, in orange (the issues and pull
@@ -3020,7 +2991,7 @@ component Coconut
                   if searching and searchAt == e.id
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   if nav.tab == e.name
-                    column class=BarLayer padding-bottom=barFoot translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                    column class=BarLayer padding-bottom=barFoot
                       AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
       // The tab bar (UITabBarController, iOS 26's glass): the page tabs of the layout, then Chat, which counts its unread
       // chats. It hides under a chat, the photos, a file and the page of an issue, and the one bar has none. The field of
