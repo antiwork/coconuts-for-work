@@ -2878,7 +2878,7 @@ component Coconut
               // tab. Only the tab that shows draws its page.
               if e.name.startsWith("slot")
                 column navigationKey=`${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId=e.name
-                  TabTop(title=(nav.tab == e.name and titleUp.includes(tabPageId) ? slotName(tabLines, e.name) : ""), menu=(nav.tab != e.name or tabPageId == "" ? "" : library.pages.filter(p => p.id == tabPageId).length > 0 ? `page-menu-${tabPageId}` : "tab-menu"), space=spaceName, test=e.name)
+                  TabTop(title=(nav.tab == e.name and titleUp.includes(tabPageId) ? slotName(tabLines, e.name) : ""), menu=(nav.tab != e.name or tabPageId == "" ? "" : library.pages.filter(p => p.id == tabPageId).length > 0 ? `page-menu-${tabPageId}` : "tab-menu"), space=spaceName, hide=(searching and searchAt == e.id), test=e.name)
                   if home.banner != ""
                     text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px 6px" testId=`${e.name}-banner`
                   // AI spend, near the top of Finance (the owner, 2026-12-12): what the agents of the space cost today,

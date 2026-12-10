@@ -914,19 +914,22 @@ component SpaceButton
 // The top row of a page tab, drawn by the app and not by the bar of iOS, so that the space keeps its capsule: the name
 // of the tab only when the page has no large title in view, the three dots of the page's menu (`menu`, none when
 // empty) and the space, 8 points apart as the controls of a chat. The title gives way first, then the space's name.
+// While a search covers the screen (`hide`), the row keeps its height and draws no glass, so no edge shows over the results.
 component TabTop
   props
     title: string
     menu: string
     space: string
+    hide: bool
     test: string
   view
     row align-items="center" gap=8 min-height=44 padding="0px 16px 8px" flex-shrink=0
       text title role="heading" aria-level=2 font="-exact-body" font-weight=600 color=ink() flex=1 min-width=0 line-clamp=1 testId=`${test}-title`
-      if menu != ""
+      if menu != "" and not hide
         ControlMenu(menu=menu, d=44, label="Page actions", test=`${test}-actions`, keep=false)
           image "symbol:ellipsis" font="-exact-body" font-weight=600 color=ink()
-      SpaceCapsule(name=space, test=`${test}-space`)
+      if not hide
+        SpaceCapsule(name=space, test=`${test}-space`)
 
 // The same round control as the opener of a menu (`menu` is the id of its popover): the plus of the bar, the three dots of
 // a chat or a page. A press that opens a menu has no press scale, so only the soft tap shows.
