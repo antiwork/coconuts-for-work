@@ -147,8 +147,10 @@ component Coconut
   // Why the Mac did not take a change of the one bar, and the number of that change among the layout changes.
   state layoutNote = ""
   state oneBarAt = 0
-  // The visit of the screen where the person typed the words of the bar, so they search there (leftSearch).
+  // The visit of the screen where the person typed the words of the bar, so they search there (leftSearch), and the
+  // key of the page that showed there: a read of the layout can put another page in the same tab.
   state searchAt = -1
+  state searchKey = ""
   // The section of the search that See All opened, and the words it opened for: new words close it (foundOpen).
   state foundAllKind = ""
   state foundAllWords = ""
@@ -1234,6 +1236,7 @@ component Coconut
       barLeaving = false
       if searchHere and tellDraft.trim() == ""
         searchAt = top(nav).id
+        searchKey = aboutPageKey
   action barEnded
     barLeaving = true
   task barLeft when barLeaving
@@ -1261,13 +1264,16 @@ component Coconut
     tellDraft = v
     barNote = startedOpen ? barNote : ""
     searchAt = v.trim() != "" or (searchHere and barFocus) ? top(nav).id : -1
+    searchKey = aboutPageKey
   // Words typed on a screen search there. Any way off that screen (a notification, a result, Back,
   // Settings) clears them, so they never wait in the field of a page as words the person did not write
-  // for it. A timer, not a change: the action moves `searchAt`, the gate of the task (analyze-change-cycle).
-  task leftSearch when searchAt != -1 and searchAt != top(nav).id key=top(nav).id
+  // for it. Another page in the same tab clears them too. A timer, not a change: the action moves `searchAt`, the
+  // gate of the task (analyze-change-cycle).
+  derive searchLeft = searchAt != -1 and (searchAt != top(nav).id or (searchKey != "" and searchKey != aboutPageKey))
+  task leftSearch when searchLeft key=`${top(nav).id}-${aboutPageKey}`
     after(1, dropSearch)
   action dropSearch
-    if searchAt != -1 and searchAt != top(nav).id
+    if searchLeft
       tellDraft = ""
       searchAt = -1
   action clearBar
