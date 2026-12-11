@@ -321,6 +321,8 @@ shape Chat
   canManage: bool
   members: string[]
   membersLine: string
+  // The name of the group chat is the one made from its people (an empty name field): the top shows only `membersLine`.
+  namedByPeople: bool
   // The newest whole message from another side (empty: none). A change of it in the open chat is a message that came.
   heard: string
   // When that message was written: a change to an older one (the newest was unsent) is no message that came.

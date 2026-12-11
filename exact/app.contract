@@ -14,7 +14,7 @@
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
 use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend from "./shapes.contract"
-use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
+use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, veil, cardFill, primary, quiet, compactAge, Breaks, runAge, otherFill, attention, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
 use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus from "@exact/push"
@@ -650,7 +650,8 @@ component Coconut
   derive regroupedOk = match regrouped { case some(a) => a.ok, case none => false }
   derive regroupedError = match regrouped { case some(a) => a.error, case none => "" }
   derive leftOk = match left { case some(a) => a.ok, case none => false }
-  derive groupReady = groupName.trim() != "" and groupPicked.length > 0 and not pending(grouped) and not pending(regrouped)
+  // A new chat may have no name: the app names it by its people (makeGroup). A rename keeps a name.
+  derive groupReady = (not groupEditing or groupName.trim() != "") and groupPicked.length > 0 and not pending(grouped) and not pending(regrouped)
   derive renamedError = match renamed { case some(a) => a.error, case none => "" }
   derive wordsTitle = match pageText { case some(w) => w.title, case none => "" }
   derive wordsText = match pageText { case some(w) => w.text, case none => "" }
@@ -1168,6 +1169,8 @@ component Coconut
       shareSend()
     else if url.startsWith("/do/choose-share-to?id=")
       chooseShareTo(url.replaceAll("/do/choose-share-to?id=", ""))
+    else if url == "/do/new-group"
+      openGroup()
     else if not (url.includes("device=") and saved.deviceId != "" and not url.includes(`device=${saved.deviceId}`))
       nav = go(nav, url)
   // Settings: the Mac of this phone and its notifications, a screen on the stack. The space menu of Home opens it.
@@ -1917,7 +1920,7 @@ component Coconut
     attached = attached.filter(f => f.path != path)
     photos = photos.filter(p => p != path)
   view
-    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=goTo interactive-widget="resizes-content" accent-color="light-dark(#1c1c1e, #f2f2f7)" testId="app" width="100%" height="100%" display="flex" flex-direction="column" position="relative"
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=goTo interactive-widget="resizes-content" accent-color=ink() testId="app" width="100%" height="100%" display="flex" flex-direction="column" position="relative"
       // Press and hold a message, as Messages: the screen dims, the message shows lifted on its side, the reactions sit
       // above it in one glass control (the same six, in the same order; a chosen one is marked) and its actions below
       // it in one flat menu with no title. A tap anywhere else closes it. It is the app's own overlay, so UIKit adds no
@@ -1943,7 +1946,7 @@ component Coconut
             // runs it rather than sampling it. Under Reduce Motion it stays at its size.
             // The lifted bubble of the person is the bubble of the chat: the same blue, white words, padding, corners
             // and line height (`Bubble`), so its words stand where they stood.
-            column padding=(heldMine ? "10px 15px" : "9px 14px") border-radius=20 width=(holdW > 0 ? holdW : "auto") max-width="87%" box-sizing="border-box" scale=(still ? 1 : 1.095) translate=(still ? "0% 0%" : (heldMine ? "-4.75% 0%" : "4.75% 0%")) animation=(still ? "none" : (heldMine ? "holdLiftMine 240ms cubic-bezier(0.22, 1, 0.36, 1) both" : "holdLiftTheirs 240ms cubic-bezier(0.22, 1, 0.36, 1) both")) background-color=(heldMine ? bubbleFill(sharp) : "light-dark(#e9e9eb, #2c2c2e)") accent-color=(heldMine ? onBubble() : ink()) testId="hold-bubble"
+            column padding=(heldMine ? "10px 15px" : "9px 14px") border-radius=20 width=(holdW > 0 ? holdW : "auto") max-width="87%" box-sizing="border-box" scale=(still ? 1 : 1.095) translate=(still ? "0% 0%" : (heldMine ? "-4.75% 0%" : "4.75% 0%")) animation=(still ? "none" : (heldMine ? "holdLiftMine 240ms cubic-bezier(0.22, 1, 0.36, 1) both" : "holdLiftTheirs 240ms cubic-bezier(0.22, 1, 0.36, 1) both")) background-color=(heldMine ? bubbleFill(sharp) : otherFill()) accent-color=(heldMine ? onBubble() : ink()) testId="hold-bubble"
               if heldMine
                 column color=onBubble() line-height=1.5
                   if heldParas.length > 0
@@ -2094,7 +2097,9 @@ component Coconut
           text "Edit message" role="heading" font-weight=600 aria-level=2 class=SheetName
           button href="/do/save-held" disabled=(heldDraft.trim() == "") opacity=(heldDraft.trim() == "" ? 0.4 : 1) class=SheetAct testId="held-save"
             text "Save"
-        textarea value=heldDraft input=typeHeld autofocus=true rows=4 field-sizing="content" min-height=120 aria-label="Message" border="none" background-color="transparent" width="100%" box-sizing="border-box" padding="8px 16px" testId="held-field"
+        // The words in the field box of Rename.
+        column padding="8px 16px 16px"
+          textarea value=heldDraft input=typeHeld autofocus=true rows=4 field-sizing="content" min-height=120 aria-label="Message" font="-exact-body" border="none" background-color="-exact-tertiary-fill" border-radius=12 padding="12px 16px" width="100%" box-sizing="border-box" testId="held-field"
       // The cost of a reply and of the chat: the dollars, the tokens of each kind with what each paid, and one line on
       // what would lower it. All of it is on the phone already, so the sheet costs no tokens.
       // It names no height, so on an iPhone the sheet is as tall as what it says, three lines or a reply with its four
@@ -2115,16 +2120,16 @@ component Coconut
         // The sums are in the app's strong weight (600), and each kind of token is a row of a grouped list, as a row of
         // Settings: its name, then its tokens in gray and what they paid in one column at the right, with a hairline
         // between two rows. At a large text size a row breaks in two: the name, and the numbers under it at the right.
-        column padding="8px 16px 24px" gap=20
+        column padding="8px 16px 24px" gap=24
           for c in chat.costs.filter(c => c.id == costId) key=c.id
-            column gap=10 testId="cost-reply"
+            column gap=12 testId="cost-reply"
               text "This reply" font="-exact-footnote" color="-exact-secondary-label"
               row justify-content="space-between" align-items="baseline" flex-wrap="wrap" gap="2px 12px"
                 text c.cost font="-exact-title3" font-weight=600 font-variant-numeric="tabular-nums" testId="cost-reply-total"
                 text (c.model != "" ? `${c.model} · ${c.time}` : c.time) font="-exact-subheadline" color="-exact-secondary-label" testId="cost-reply-model"
-              column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+              column border-radius=12 background-color="-exact-tertiary-fill" padding-left=16
                 for p, i in c.parts key=p.name
-                  row justify-content="flex-end" align-items="baseline" flex-wrap="wrap" gap="2px 8px" padding="10px 14px 10px 0px" border-top-width=(i == 0 ? 0 : 0.5) border-top-style="solid" border-top-color=hair()
+                  row justify-content="flex-end" align-items="baseline" flex-wrap="wrap" gap="2px 8px" padding="12px 16px 12px 0px" border-top-width=(i == 0 ? 0 : 0.5) border-top-style="solid" border-top-color=hair()
                     text p.name font="-exact-subheadline" flex-grow=1 max-width="100%"
                     row align-items="baseline" justify-content="flex-end" flex-wrap="wrap" gap="2px 8px" max-width="100%"
                       text `${p.tokens} tokens` font="-exact-subheadline" color="-exact-secondary-label" font-variant-numeric="tabular-nums"
@@ -2182,7 +2187,7 @@ component Coconut
           button href="/do/save-name" disabled=(renameDraft.trim() == "") opacity=(renameDraft.trim() == "" ? 0.4 : 1) class=SheetAct testId="rename-save"
             text "Save"
         column padding="8px 16px 16px"
-          input id="rename-field" value=renameDraft input=typeName submit=saveName maxlength=160 enterkeyhint="done" autocapitalize="words" autocorrect="off" spellcheck=false aria-label="Name" font="-exact-body" border="none" background-color="-exact-tertiary-fill" border-radius=12 padding="12px 14px" width="100%" box-sizing="border-box" testId="rename-field"
+          input id="rename-field" value=renameDraft input=typeName submit=saveName maxlength=160 enterkeyhint="done" autocapitalize="words" autocorrect="off" spellcheck=false aria-label="Name" font="-exact-body" border="none" background-color="-exact-tertiary-fill" border-radius=12 padding="12px 16px" width="100%" box-sizing="border-box" testId="rename-field"
       // Color of the open chat: the colors in one card, the one of the chat checked, and under it the way back to no
       // color: "Remove color" while the chat has one, else "None", checked. Done closes the sheet with no change, and
       // is the prominent item with its own accent, as Done of Cost is (the owner, 2026-12-11: one form for every sheet).
@@ -2191,40 +2196,42 @@ component Coconut
           text "Color" role="heading" font-weight=600 aria-level=2 class=SheetName testId="color-heading"
           button commandfor="color-sheet" command="close" buttonStyle="filled" accent-color="light-dark(#1c1c1e, #636366)" class=SheetGo testId="color-done"
             text "Done"
-        column padding="8px 16px 24px" gap=20
-          column role="radiogroup" aria-label="Color" border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+        column padding="8px 16px 24px" gap=24
+          column role="radiogroup" aria-label="Color" border-radius=12 background-color="-exact-tertiary-fill" padding-left=16
             for c, i in colorNames() key=c
               ColorChoice(color=c, name=colorLabel(c), on=(chatColor == c), first=(i == 0), pick=chooseColor(c), sheet="color-sheet", test=`color-${c}`)
-          column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+          column border-radius=12 background-color="-exact-tertiary-fill" padding-left=16
             ColorChoice(color="", name=(chatColor != "" ? "Remove color" : "None"), on=(chatColor == ""), first=true, pick=chooseColor(""), sheet="color-sheet", test="color-none")
       // New group chat, and Members of a group chat: the name, the agent or no agent (only of a new chat), and the
-      // members of the space, each with a check while it is chosen.
-      dialog id="group-sheet" navigationDetent="large" width="100%" box-sizing="border-box" testId="group-sheet"
+      // members of the space, each with a check while it is chosen. It opens at half height on the glass of the other
+      // sheets, and a drag makes it tall for a long list of members. Members has no label "Members" under its name.
+      dialog id="group-sheet" navigationDetent="medium large" width="100%" box-sizing="border-box" testId="group-sheet"
         header class=SheetHead
           button commandfor="group-sheet" command="close" buttonStyle="plain" class=SheetAct testId="group-cancel"
             text "Cancel"
-          text (groupEditing ? "Members" : "New group chat") role="heading" font-weight=600 aria-level=2 class=SheetName testId="group-heading"
+          text (groupEditing ? "Members" : "New chat") role="heading" font-weight=600 aria-level=2 class=SheetName testId="group-heading"
           button href="/do/save-group" disabled=(not groupReady) opacity=(groupReady ? 1 : 0.4) class=SheetAct testId="group-save"
             text (groupEditing ? "Save" : "Create")
-        column padding="8px 16px 24px" gap=20
-          input id="group-name" value=groupName input=typeGroup submit=saveGroup maxlength=80 enterkeyhint="done" autocapitalize="words" autocorrect="off" spellcheck=false placeholder="Name of the chat" aria-label="Name" font="-exact-body" border="none" background-color="-exact-tertiary-fill" border-radius=12 padding="12px 14px" width="100%" box-sizing="border-box" testId="group-name"
+        column padding="8px 16px 24px" gap=24
+          input id="group-name" value=groupName input=typeGroup submit=saveGroup maxlength=80 enterkeyhint="done" autocapitalize="words" autocorrect="off" spellcheck=false placeholder="Name (optional)" aria-label="Name" font="-exact-body" border="none" background-color="-exact-tertiary-fill" border-radius=12 padding="12px 16px" width="100%" box-sizing="border-box" testId="group-name"
           if not groupEditing
             column gap=6
-              text "Agent" font="-exact-footnote" color="-exact-secondary-label" padding="0px 14px"
-              column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+              text "Agent" font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px"
+              column border-radius=12 background-color="-exact-tertiary-fill" padding-left=16
                 for a, i in home.spaceAgents key=a.id
                   GroupChoice(name=a.name, on=(groupAgent == a.id), first=(i == 0), pick=pickGroupAgent(a.id), test=`group-agent-${a.id}`)
                 GroupChoice(name="No agent", on=(groupAgent == ""), first=(home.spaceAgents.length == 0), pick=pickGroupAgent(""), test="group-agent-none")
           column gap=6
-            text "Members" font="-exact-footnote" color="-exact-secondary-label" padding="0px 14px"
+            if not groupEditing
+              text "Members" font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px"
             if home.groupPeople.length == 0
-              text "No other member of this space has a phone paired with this Mac yet." font="-exact-subheadline" color="-exact-secondary-label" padding="0px 14px" testId="group-nobody"
+              text "No other member of this space has a phone paired with this Mac yet." font="-exact-subheadline" color="-exact-secondary-label" padding="0px 16px" testId="group-nobody"
             else
-              column border-radius=12 background-color="-exact-tertiary-fill" padding-left=14
+              column border-radius=12 background-color="-exact-tertiary-fill" padding-left=16
                 for p, i in home.groupPeople key=p.id
                   GroupChoice(name=p.name, on=groupPicked.includes(p.id), first=(i == 0), pick=toggleGroupMember(p.id), test=`group-member-${p.id}`)
           if groupLine != ""
-            text groupLine font="-exact-footnote" color="light-dark(#d70015, #ff453a)" padding="0px 14px" testId="group-line"
+            text groupLine font="-exact-footnote" color=attention() padding="0px 16px" testId="group-line"
       input type="file" id="attach-file" multiple=true display="none" change=pickedFiles testId="attach-file"
       input type="file" id="attach-photo" accept="image/*" multiple=true display="none" change=pickedPhotos testId="attach-photo"
       column flex=1 min-height=0 position="relative"
@@ -2262,7 +2269,7 @@ component Coconut
                       // row that offers the sign-in to GitHub, or why the last read failed over the last list.
                       column padding="8px 0px 0px" position="relative"
                         if inboxShown
-                          HomeSection(title="Inbox", more="", open=openRecent, still=still)
+                          HomeSection(title="Inbox")
                           column testId="home-issues"
                             if not issues.signedIn
                               button press=openGithub appearance="none" display="flex" flex-direction="row" align-items="center" text-align="start" width="100%" min-height=44 padding="0px 24px" box-sizing="border-box" testId="home-issues-sign-in"
@@ -2276,13 +2283,13 @@ component Coconut
                             CoconutLoader(coconut=12, still=still, label="Loading")
                         if progChats.length > 0
                           if inboxShown
-                            view height=32 aria-hidden=true
-                          HomeSection(title="In progress", more="Show All", open=openRecent, still=still)
+                            view height=24 aria-hidden=true
+                          HomeSection(title="In progress")
                           column testId="home-progress"
                             for c in progChats key=c.id
-                              HomeLine(title=c.title, status=`Working · ${max(floor((now - c.step) / 60000), 1)} min`, open=openChat(c.id), test=`progress-${c.id}`)
+                              HomeLine(title=c.title, status=runAge(now - c.step), open=openChat(c.id), test=`progress-${c.id}`)
                         if issues.loaded and not inboxShown and progChats.length == 0
-                          column align-items="center" gap=4 padding="152px 16px 0px" testId="home-empty"
+                          column align-items="center" gap=4 padding="120px 16px 0px" testId="home-empty"
                             text "Nothing here yet" font="-exact-body" font-weight=600 text-align="center"
                             text `Ask ${agentName} in the field below.` font="-exact-subheadline" color=quiet() text-align="center"
                   if searching
@@ -2296,7 +2303,7 @@ component Coconut
                     column class=BarLayer
                       if barOpen
                         scroll overflow-x="auto" overflow-y="hidden" scrollbar-width="none" height=70 margin-bottom=-10 pointer-events="auto" animation=(still ? "fadeIn 150ms ease both" : "riseIn 200ms ease both") -exact-exit-animation="fadeOut 150ms ease-in both" testId="pins"
-                          row gap=8 padding="8px 0px 18px 16px"
+                          row gap=8 padding="8px 0px 16px 16px"
                             for p in pinPages key=p.id
                               PinCapsule(symbol="symbol:document", label=p.title, open=openPin(p.id), test=`pin-${p.id}`, still=still)
                             PinCapsule(symbol="symbol:sf/square.grid.2x2", label="All pages", open=openAllPages, test="pin-all-pages", still=still)
@@ -2337,8 +2344,8 @@ component Coconut
                       // over it.
                       column flex-shrink=0 padding=(mac ? "8px 16px 12px" : viewport.keyboardHeight > 0 ? "8px 16px 8px" : "8px 16px 0px") margin-bottom=(viewport.keyboardHeight > 0 or mac ? 0 : -6) testId="issue-foot"
                         if issueNote != ""
-                          row padding="10px 16px" margin-bottom=10 border-radius=14 background-color="light-dark(#1c1c1e, #f2f2f7)" testId="issue-note"
-                            text issueNote font="-exact-subheadline" font-weight=600 color="light-dark(#ffffff, #1c1c1e)" line-clamp=3 flex=1 min-width=0
+                          row padding="12px 16px" margin-bottom=8 border-radius=14 background-color=ink() testId="issue-note"
+                            text issueNote font="-exact-subheadline" font-weight=600 color=onInk() line-clamp=3 flex=1 min-width=0
                         row
                           Composer(field="issue-comment-field", value=commentDraft, edit=typeComment, paste=pasteComment, placeholder="Comment", about=false, canSend=(commentDraft.trim() != ""), send=sendComment, busy=pending(issueActed), running=false, stop=sendComment, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="issue-comment-box", inputTest="issue-comment-field", sendTest="issue-comment-send")
                     case none
@@ -2443,7 +2450,7 @@ component Coconut
                           text spend.zone font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-zone"
               if e.name == "github"
                 column navigationKey=`${e.id}` navigationScroll="github-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="github-screen"
-                  header display="flex" align-items="center" gap=10 padding="8px 16px"
+                  header display="flex" align-items="center" gap=8 padding="8px 16px"
                     text "GitHub" role="heading" font-weight=600 aria-level=2 flex=1 testId="github-title"
                   scroll id="github-scroll" flex=1 min-height=0 testId="github-scroll"
                     column gap=16 padding="16px 24px 24px"
@@ -2517,7 +2524,8 @@ component Coconut
                       row pointer-events="auto"
                         ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Back", test="chat-back")
                           image "symbol:back" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=ink()
-                    // A group chat names who is in it: the name over its members, in one capsule as high as the controls.
+                    // A group chat names who is in it: the name over its members, in one capsule as high as the controls. A
+                    // name made from its people would say them twice, so only the members show.
                     // For the person who made the chat it presses, as the name of a group does in Messages, and opens
                     // Members (the owner, 2026-12-11), so it is glass with the press of every control; VoiceOver reads
                     // "Launch week, members". For a member, who has no Members, it presses nothing, so it is flat: a
@@ -2528,11 +2536,13 @@ component Coconut
                       button press=openMembers appearance="none" pointer-events="auto" display="flex" flex-direction="column" flex-shrink=1 min-width=0 min-height=44 box-sizing="border-box" justify-content="center" align-items="center" text-align="start" padding="4px 16px" border-radius=22 backgroundMaterial="glass" -exact-glass-tint=veil() glassInteractive=true -exact-press-haptic="impact-soft" aria-label=`${chat.title}, members` testId="group-capsule"
                         :active
                           -exact-press-scale = (still ? 1 : 0.97)
-                        text chat.title font="-exact-subheadline" font-size="min(-exact-subheadline, 18px)" font-weight=600 line-height=(20 / 15) color=ink() line-clamp=1 testId="group-title"
+                        if not chat.namedByPeople
+                          text chat.title font="-exact-subheadline" font-size="min(-exact-subheadline, 18px)" font-weight=600 line-height=(20 / 15) color=ink() line-clamp=1 testId="group-title"
                         text chat.membersLine font="-exact-footnote" font-size="min(-exact-footnote, 16px)" line-height=(16 / 13) color=quiet() line-clamp=1 testId="group-people"
                     else if chat.group
                       column pointer-events="auto" flex-shrink=1 min-width=0 min-height=44 box-sizing="border-box" justify-content="center" align-items="center" padding="4px 16px" border-radius=22 background-color=ground() testId="group-label"
-                        text chat.title font="-exact-subheadline" font-size="min(-exact-subheadline, 18px)" font-weight=600 line-height=(20 / 15) color=ink() line-clamp=1 testId="group-title"
+                        if not chat.namedByPeople
+                          text chat.title font="-exact-subheadline" font-size="min(-exact-subheadline, 18px)" font-weight=600 line-height=(20 / 15) color=ink() line-clamp=1 testId="group-title"
                         text chat.membersLine font="-exact-footnote" font-size="min(-exact-footnote, 16px)" line-height=(16 / 13) color=quiet() line-clamp=1 testId="group-people"
                     row flex=1 flex-shrink=0 justify-content="flex-end" align-items="center" gap=8
                       // What the chat cost so far, so a person sees a long chat grow dear: the sum in gray on the small glass
@@ -2569,7 +2579,7 @@ component Coconut
                             // Messages: a small capsule with a line around it. A tap on one removes it.
                             Bubble(m=m, hold=holdMessage(m.id), still=still, plain=false, sharp=sharp, titled=oneVoice, resend=sendChat, source=goQuote(m.quoteRow), about=openPage(m.aboutKey))
                               if m.reactions.length > 0
-                                row position="absolute" top=-14 left=(m.mine ? -10 : "auto") right=(m.mine ? "auto" : -10) gap=2 padding="2px 6px" border-radius=14 background-color="light-dark(#ffffff, #2c2c2e)" border-width=1 border-style="solid" border-color="-exact-separator" testId=`reactions-${m.id}`
+                                row position="absolute" top=-14 left=(m.mine ? -10 : "auto") right=(m.mine ? "auto" : -10) gap=2 padding="2px 6px" border-radius=14 background-color=raised() border-width=0.5 border-style="solid" border-color=hair() testId=`reactions-${m.id}`
                                   for r in m.reactions key=r
                                     button press=react(m.id, r, false) appearance="none" aria-label=`Remove ${r}` min-width=24 min-height=24 display="flex" align-items="center" justify-content="center" testId=`reaction-${m.id}-${r}`
                                       text r font="-exact-footnote"
@@ -2657,12 +2667,12 @@ component Coconut
                   column flex-shrink=0 margin-top=-72 padding=(mac ? "24px 16px 12px" : viewport.keyboardHeight > 0 ? "24px 16px 8px" : "24px 16px 0px") margin-bottom=(viewport.keyboardHeight > 0 or mac ? 0 : -6) testId="composer-bar"
                     // Why the Mac did not take the color of the chat, for 6 seconds.
                     if colorLine != ""
-                      row padding="10px 16px" margin-bottom=10 border-radius=14 background-color="light-dark(#1c1c1e, #f2f2f7)" testId="color-line"
-                        text colorLine font="-exact-subheadline" font-weight=600 color="light-dark(#ffffff, #1c1c1e)" line-clamp=3 flex=1 min-width=0
+                      row padding="12px 16px" margin-bottom=8 border-radius=14 background-color=ink() testId="color-line"
+                        text colorLine font="-exact-subheadline" font-weight=600 color=onInk() line-clamp=3 flex=1 min-width=0
                     // Why the Mac kept the old name of the chat, for 6 seconds.
                     if renameLine != ""
-                      row padding="10px 16px" margin-bottom=10 border-radius=14 background-color="light-dark(#1c1c1e, #f2f2f7)" testId="rename-line"
-                        text renameLine font="-exact-subheadline" font-weight=600 color="light-dark(#ffffff, #1c1c1e)" line-clamp=3 flex=1 min-width=0
+                      row padding="12px 16px" margin-bottom=8 border-radius=14 background-color=ink() testId="rename-line"
+                        text renameLine font="-exact-subheadline" font-weight=600 color=onInk() line-clamp=3 flex=1 min-width=0
                     // The composer of Messages (iOS 26, measured: exact-look/metrics.md): a glass circle of 40 points with the
                     // plus, 12 points to its left, and a glass field 40 points high, round at 20, its words 16 points in.
                     // While a paste copies, Send shows without action, so a tap there never stops the agent.
@@ -2696,7 +2706,7 @@ component Coconut
                   // says where its large title is. The three dots at the right open the actions of the page (its menu above). The
                   // row stays over a search, whose results start under it.
                   if library.pages.filter(p => p.id == pageId).length > 0 or titleTold.includes(e.params.id) or pageDepth > 1 and firstPageId != e.params.id
-                    header display="flex" align-items="center" gap=10 padding="8px 16px" position="relative" z-index=3 background-color=ground()
+                    header display="flex" align-items="center" gap=8 padding="8px 16px" position="relative" z-index=3 background-color=ground()
                       text ((titleTold.includes(e.params.id) ? titleUp.includes(e.params.id) : pageDepth > 1 and firstPageId != e.params.id) ? (match library.pages.filter(p => p.id == e.params.id).at(0) { case some(p) => p.title, case none => (pageFile.id == e.params.id ? pageFile.title : "") }) : "") role="heading" font-weight=600 aria-level=2 flex=1 testId="page-title"
                       if library.pages.filter(p => p.id == pageId).length > 0
                         button popovertarget=`page-menu-${pageId}` aria-label="Page actions" testId="page-actions"
@@ -2730,10 +2740,10 @@ component Coconut
               // Settings: only what works for the Mac of this phone. The Mac with its connection, Notifications, the main
               // agent in the fixture, and the deleted chats (Restore has no other place). The build line at the foot.
               if e.name == "settings"
-                column navigationKey=`${e.id}` navigationScroll="settings-list" position="absolute" inset=0 display="flex" flex-direction="column" background-color="-exact-background" testId="settings-sheet"
-                  header display="flex" align-items="center" gap=10 padding="8px 16px"
+                column navigationKey=`${e.id}` navigationScroll="settings-list" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() testId="settings-sheet"
+                  header display="flex" align-items="center" gap=8 padding="8px 16px"
                     text "Settings" role="heading" font-weight=600 aria-level=2 flex=1 testId="settings-title"
-                  list id="settings-list" appearance="auto" listStyle="inset-grouped" width="100%" flex=1 min-height=0
+                  list id="settings-list" appearance="auto" listStyle="inset-grouped" background-color=ground() width="100%" flex=1 min-height=0
                     section
                       column gap=2 padding-top=6 padding-bottom=6
                         text (home.mac != "" ? home.mac : "Your Mac") font="-exact-body" font-weight=600 line-clamp=1 testId="settings-mac"
@@ -2838,7 +2848,6 @@ component Coconut
                         EmptyState(symbol="symbol:document", title="No pages yet", message="Ask an agent to write one.")
                       else
                         column padding="0px 0px 88px"
-                          text (library.pages.length == 1 ? "1 page" : `${library.pages.length} pages`) font="-exact-subheadline" color=quiet() padding="0px 24px 16px"
                           for p, i in library.pages.filter(x => x.pinned).concat(library.pages.filter(x => not x.pinned)) key=p.id
                             ChatLine(title=p.title, preview=(p.pinned ? "Pinned" : ""), time=compactAge(p.at, now, time.utcOffset), unread=false, hue="", color="", first=(i == 0), open=openPage(p.id), test=`all-page-${p.id}`)
                   if searching
@@ -2882,7 +2891,7 @@ component Coconut
                     if barNote != ""
                       section
                         row
-                          text barNote color="light-dark(#d70015, #ff453a)" testId="share-error"
+                          text barNote color=attention() testId="share-error"
               // The photos full screen on black (PhotoViewer): Close, which of them is in view, the photo whole, its caption,
               // and the next and the last one. Close and the arrows float over the photo as glass controls.
               if e.name == "photo"
@@ -2896,7 +2905,7 @@ component Coconut
                     case some(p)
                       image p.full aria-label=(p.caption != "" ? p.caption : "Photo") flex=1 min-height=0 width="100%" object-fit="contain" testId="viewer-image"
                       if p.caption != ""
-                        text p.caption font="-exact-subheadline" color="-exact-label" padding="12px 16px" testId="viewer-caption"
+                        text p.caption font="-exact-subheadline" color="-exact-label" padding="12px 24px" testId="viewer-caption"
                     case none
                       view flex=1
                   row justify-content="space-between" padding-left=16 padding-right=16 padding-bottom="env(safe-area-inset-bottom)" min-height=44 flex-shrink=0
@@ -2935,7 +2944,7 @@ component Coconut
               // search, whose results start under it.
               if e.name.startsWith("slot")
                 column navigationKey=`${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId=e.name
-                  header display="flex" align-items="center" gap=10 padding="8px 16px" position="relative" z-index=3 background-color=ground()
+                  header display="flex" align-items="center" gap=8 padding="8px 16px" position="relative" z-index=3 background-color=ground()
                     button href="/settings" aria-label="Settings" testId=`${e.name}-settings`
                       image "symbol:person-fill"
                     text slotName(tabLines, e.name) role="heading" font-weight=600 aria-level=2 flex=1 testId=`${e.name}-title`
@@ -2946,7 +2955,7 @@ component Coconut
                       button popovertarget="tab-menu" aria-label="Page actions" testId=`${e.name}-actions`
                         image "symbol:ellipsis"
                   if home.banner != ""
-                    text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px 6px" testId=`${e.name}-banner`
+                    text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId=`${e.name}-banner`
                   // AI spend, near the top of Finance (the owner, 2026-12-12): what the agents of the space cost today,
                   // against yesterday at this time, with the hours of today as bars, the choice of Day, Week and Month,
                   // and two or three lines on what drives it. A tap opens the detail. It is native, not a part of the
@@ -3026,12 +3035,25 @@ component Coconut
               // Chat: one list of the inbox and the chats (see below), as the rows of Recent.
               if e.name == "chats"
                 column navigationKey=`${e.id}` navigationScroll=(searching ? "found-scroll" : "chats-scroll") position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chats"
-                  header display="flex" align-items="center" gap=10 padding="8px 16px"
+                  // One row of chrome, as the bar of a page tab: Settings at the left, the title "Chat" in the middle, and
+                  // New chat at the right as a round button with the compose symbol, as Settings. The title also gives the
+                  // bar its blurred band, so the rows blur under it (a bar with no title draws none).
+                  // New chat is a link, as a bar button of the release binary follows only a link (see `goTo`).
+                  // On the web it is a press only: the web gives a link to a path that is no route to the browser, which
+                  // loads it. A native bar button with a press drops its link and sends the press through the element
+                  // hatches, which the release binary does not have.
+                  header display="flex" align-items="center" gap=8 padding="8px 16px"
                     button href="/settings" aria-label="Settings" testId="chats-settings"
                       image "symbol:person-fill"
                     text "Chat" role="heading" font-weight=600 aria-level=2 flex=1 testId="chats-title"
+                    if home.groups and page.platform == "web"
+                      button press=openGroup aria-label="New chat" testId="chats-new-group"
+                        image "symbol:compose"
+                    else if home.groups
+                      button href="/do/new-group" aria-label="New chat" testId="chats-new-group"
+                        image "symbol:compose"
                   if home.banner != ""
-                    text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px 6px" testId="chats-banner"
+                    text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId="chats-banner"
                   scroll id="chats-scroll" aria-hidden=searching opacity=(searching ? 0 : 1) flex=1 min-height=0 testId="chats-scroll"
                     // One list (the owner, 2026-12-10): what waits on the person first, in orange (the issues and pull
                     // requests that GitHub has assigned to them, docs/issues.md), then the chats at work, in purple,
@@ -3043,17 +3065,6 @@ component Coconut
                         text (issues.fault != "" ? issues.fault : "Sign in to GitHub to see what is assigned to you") font="-exact-footnote" color=quiet() flex=1 min-width=0 class=Breaks testId="issues-sign-in-words"
                     else if inboxShown and issues.fault != ""
                       text issues.fault font="-exact-footnote" color=quiet() padding="0px 24px 8px" class=Breaks testId="issues-fault"
-                    // New group chat: a chat with chosen members of the space, with or without the agent. It is a row of
-                    // the screen and not a button of the bar, so its press works in each build (see `goTo`).
-                    // It is the small glass control at the right, as Show All of a section of Home, so it reads as a thing to
-                    // press and not as a line of the list under it. It stands where a button of the bar would, so its words
-                    // stop growing a little above their size, as the words of a bar do, and it stays on the screen.
-                    if home.groups
-                      row justify-content="flex-end" align-items="center" min-height=44 padding="0px 24px"
-                        Control(first=false, small=true, still=still, disabled=false, pick=openGroup, slop="4px 0px", label="New group chat", test="chats-new-group")
-                          row gap=6 align-items="center"
-                            image "symbol:people" font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=ink() aria-hidden=true
-                            text "New group chat" font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=ink()
                     if home.chats.filter(c => not c.empty).length == 0 and issues.items.length == 0
                       text "No chats yet" font="-exact-body" color=quiet() text-align="center" padding-top=120 testId="chats-empty"
                     else
@@ -3089,8 +3100,8 @@ component Coconut
             image "symbol:sf/bubble.left.and.bubble.right.fill"
             text "Chat"
             if unreadChats > 0
-              row background-color="light-dark(#1c1c1e, #f2f2f7)" border-radius=12 testId="badge-chats"
-                text `${unreadChats}` font-variant-numeric="tabular-nums" color="light-dark(#ffffff, #1c1c1e)"
+              row background-color=ink() border-radius=12 testId="badge-chats"
+                text `${unreadChats}` font-variant-numeric="tabular-nums" color=onInk()
       // Pairing, as the welcome screen of Fitness (measured, exact-look/metrics.md): a heading in the Title 1 style on the
       // left about 145 points down, then three rows of a 34-point symbol and a medium title with its text, 22 points
       // apart; the empty space; one primary button at the bottom, 38 points from the sides. Row 2

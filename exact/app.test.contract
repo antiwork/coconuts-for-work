@@ -354,7 +354,7 @@ test "New group chat makes a chat with the chosen members and no agent, and its 
   clock settle
   tap "chats-new-group"
   clock settle
-  expect text "group-heading" == "New group chat"
+  expect text "group-heading" == "New chat"
   expect state groupReady == false
   tap "group-agent-none"
   tap "group-member-maya"
@@ -392,6 +392,30 @@ test "New group chat makes a chat with the chosen members and no agent, and its 
   expect text "chat-dm-g-acme-new1-title" == "Design review"
   expect text "chat-dm-g-acme-new1-preview" == "You, Maya and Leo"
 
+// The owner, 2026-12-11: the name of a new chat is optional. With none, the chat is named by its people and its agent
+// (the fixture names the person Sam).
+test "a new chat with no name is named by its people"
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  tap "chats-new-group"
+  clock settle
+  tap "group-member-maya"
+  tap "group-member-leo"
+  clock settle
+  expect state groupReady == true
+  type "group-name" key "Enter"
+  clock data
+  clock settle
+  // The top says the people once: only the members line, not the made name over it.
+  expect tree missing "group-title"
+  expect text "group-people" == "You, Maya, Leo and Juno"
+  tap "chat-back"
+  clock settle
+  expect text "chat-dm-g-acme-new1-title" == "Sam, Maya, Leo and Juno"
+
 // The owner, 2026-12-10: a chat shows what it cost. Each reply that ended a turn has its dollars under it, the chat
 // has its total at the top, and a tap on either opens the cost by kind of token with a line on what would lower it.
 test "a chat shows what each reply and the whole chat cost, and a tap says what it paid for"
@@ -399,6 +423,9 @@ test "a chat shows what each reply and the whole chat cost, and a tap says what 
   clock data
   clock settle
   tap "tab-chats"
+  clock settle
+  // The row of Coconut can stand under the field over the tabs: the list scrolls it up first.
+  tap "chats-scroll" drag 0 -300 over 600
   clock settle
   tap "chat-fixture-coconut"
   clock settle
@@ -548,6 +575,9 @@ test "the cost of a chat is a small control at the right, and its sheet has the 
   clock data
   clock settle
   tap "tab-chats"
+  clock settle
+  // The row of Coconut can stand under the field over the tabs: the list scrolls it up first.
+  tap "chats-scroll" drag 0 -300 over 600
   clock settle
   tap "chat-fixture-coconut"
   clock settle
@@ -1253,6 +1283,9 @@ test "in dark mode the bubble of the person is the deeper blue, and bubbles in a
   clock data
   clock settle
   tap "tab-chats"
+  clock settle
+  // The row of Coconut can stand under the field over the tabs: the list scrolls it up first.
+  tap "chats-scroll" drag 0 -300 over 600
   clock settle
   tap "chat-fixture-coconut"
   clock settle

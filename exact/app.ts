@@ -446,7 +446,7 @@ const build = (): State => {
   chats.set(FIXTURE_GROUP, {
     id: FIXTURE_GROUP, kind: 'direct', agentId: '', agentName: 'Launch week', title: 'Launch week', label: 'Launch week',
     run: null, unread: 2, readMark: '', queue: [], coconut: false, directAgent: FIXTURE_GROUP.slice(3), thread: '',
-    group: { id: 'launch', mine: true, agent: FIXTURE_SPACE_AGENT.slice(3), createdAt: '', members: [{ member: 'you', name: 'You', you: true }, ...fixtureSpace.people.map((name) => ({ member: name.toLowerCase(), name }))] },
+    group: { id: 'launch', mine: true, agent: FIXTURE_SPACE_AGENT.slice(3), createdAt: '', members: [{ member: 'you', name: fixtureSpace.me, you: true }, ...fixtureSpace.people.map((name) => ({ member: name.toLowerCase(), name }))] },
     groupAgent: 'Juno',
     messages: [
       message(`${FIXTURE_GROUP}-1`, 'text', true, -50 * MINUTE, 'Are we ready for the launch on Thursday?', { reads: true }),
@@ -737,7 +737,7 @@ interface LvDirectSummary { member: string; member_name: string; bot?: string; b
 // `direct_files`: the chats with its agents take photos and files (a phone member of a space).
 // `members`: the other members of the space, by name (the service leaves out the reader); `bot_only` marks an agent.
 interface LvMember { member?: string; name: string; this_mac?: boolean; bot_only?: boolean }
-interface LvRoom { room: string; name: string; state: string; members?: LvMember[]; bots?: LvTeamBot[]; bot_directs?: LvDirectSummary[]; direct_files?: boolean; groups?: LvGroup[]; group_people?: LvPerson[] }
+interface LvRoom { room: string; name: string; state: string; member?: string; member_name?: string; members?: LvMember[]; bots?: LvTeamBot[]; bot_directs?: LvDirectSummary[]; direct_files?: boolean; groups?: LvGroup[]; group_people?: LvPerson[] }
 // A group chat of the list of the spaces (`groups`, docs/team-log.md, "Group chats of phone members"): a chat of chosen
 // members of the space, with the agent (`agent`: its space bot ID) or with none. `mine` marks the chat that the person
 // made, who alone changes its name and its members. `changed` differs whenever a message, a reaction, the name or a
@@ -745,7 +745,7 @@ interface LvRoom { room: string; name: string; state: string; members?: LvMember
 interface LvPerson { member: string; name: string; you?: boolean }
 interface LvGroup { id: string; name: string; mine: boolean; agent: string | null; agent_name?: string | null; members: LvPerson[]; unread: number; typing?: number | null; created_at: string; changed?: string }
 // `people`: the members that the person can put into a group chat; absent from a Mac without group chats.
-interface LiveSpace { space: string; name: string; directs: LiveDirect[]; people?: LvPerson[] }
+interface LiveSpace { space: string; name: string; directs: LiveDirect[]; people?: LvPerson[]; memberName?: string }
 // A direct chat of this Mac's person with a space agent that runs on another Mac (docs/team-log.md, "Direct chat with an
 // agent"). `other` is its space bot ID. Its route is /v1/team/rooms/<room>/directs/<other>.
 // `card` marks a question or a tapped answer of an earlier version of the app: both show as plain messages.
@@ -787,6 +787,15 @@ const chatBase = (d: LiveDirect): string => `/v1/team/rooms/${encodeURIComponent
 const membersLine = (g: GroupOf, agentName: string): string => {
   const names = [...g.members.map((m) => (m.you ? 'You' : m.name)).sort((a, b) => Number(b === 'You') - Number(a === 'You')), ...(agentName === '' ? [] : [agentName])];
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+};
+// The name of a new group chat whose name field is empty: its members line with real names ("Gianfranco, Maya, Leo and
+// Juno"), cut at a whole name to the 80 characters that the Mac takes (team_groups.py MAX_NAME). The Mac counts code
+// points, so the cut does too, and an emoji stays whole.
+const madeName = (me: string, people: string[], agentName: string): string => {
+  const names = [...(me ? [me] : []), ...people];
+  const line = () => [...membersLine({ id: '', mine: true, agent: '', createdAt: '', members: names.map((n) => ({ member: n, name: n })) }, agentName)];
+  while (line().length > 80 && names.length > 1) names.pop();
+  return line().slice(0, 80).join('');
 };
 // One turn of an agent in a chat: the reply that it wrote (`message`, null for none), its cost in US dollars (null: the
 // Mac has no price for its model), whether that cost is an estimate from the price file of the Mac, its tokens, and
@@ -939,7 +948,7 @@ const readSpacesNow = async (mac: Tunnel): Promise<boolean> => {
   const listed: LiveSpace[] = await allEnded(spaces.map(async (r) => ({
     space: r.room, name: r.name,
     directs: await directsOf(ask, r, archived, failed),
-    ...(r.groups ? { people: r.group_people ?? [] } : {}),
+    ...(r.groups ? { people: r.group_people ?? [], memberName: r.member_name ?? '' } : {}),
   })));
   // A read that started before a write that the Mac took (`wrote`) could undo it on the screen: it changes nothing, and
   // readSpaces reads once more (the update poll can have taken the write's event already).
@@ -2178,7 +2187,7 @@ const none: Agent = { id: '', name: '' };
 const idle: Turn = { running: false, startedAt: 0, stepAt: 0, phase: '', writing: false, detail: '', model: '' };
 const emptyChat: Chat = {
   id: '', kind: 'agent', title: '', agent: '', messages: [], turn: idle, toolbar: false, live: false, missing: 0, muted: false, canDelete: false, canRename: false,
-  group: false, canManage: false, members: [], membersLine: '',
+  group: false, canManage: false, members: [], membersLine: '', namedByPeople: false,
   heard: '', heardAt: 0, readTo: 0, files: 0, cost: '', costLine: '', costEstimated: false, costs: [],
 };
 
@@ -4445,6 +4454,8 @@ const sources: Sources = {
       group: chat.group !== undefined, canManage: chat.group?.mine === true,
       members: (chat.group?.members ?? []).filter((m) => !m.you).map((m) => m.member),
       membersLine: chat.group ? membersLine(chat.group, chat.groupAgent ?? '') : '',
+      // The made name of its members, with and without the reader (the maker's name is in it only when the app knew it).
+      namedByPeople: !!chat.group && [chat.group.members, chat.group.members.filter((m) => !m.you)].some((ms) => madeName('', ms.map((m) => m.name), chat.groupAgent ?? '') === chat.title),
       // The newest message that came from another side and is whole: when it changes in the open chat, the phone taps.
       heard: heardOf(chat.messages)?.id ?? '', heardAt: heardOf(chat.messages)?.at ?? 0,
       readTo: replyRead(chat),
@@ -4578,9 +4589,14 @@ const sources: Sources = {
   // the space agent of the chat `agentChat`, or with no agent (''). The Mac makes it (POST .../groups), and the answer
   // is the id of its chat, which the view opens.
   makeGroup: async ([name, agentChat, members]): Promise<{ id: string }> => {
-    const title = name.trim().replace(/\s+/g, ' ');
-    if (title === '' || members.length === 0) return { id: '' };
-    const s = ensure();
+    if (members.length === 0) return { id: '' };
+    const s = ensure(), space = liveSpaces.find((t) => t.people !== undefined);
+    // An empty name becomes the members line of the chat: the person's own name (`member_name` of the room; an older Mac
+    // sends none, and then the person is left out), the chosen members, then the agent.
+    const me = useLive ? space?.memberName ?? '' : fixtureSpace.me;
+    // In the order of `members`, as the Mac keeps them after the maker: the top then knows the made name (namedByPeople).
+    const chosen = members.flatMap((id) => (useLive ? (space?.people ?? []).find((p) => p.member === id)?.name : fixtureSpace.people.find((p) => p.toLowerCase() === id)) ?? []);
+    const title = name.trim().replace(/\s+/g, ' ') || madeName(me, chosen, s.chats.get(agentChat)?.agentName ?? '');
     if (!useLive) {
       s.counter += 1;
       const id = `dm-g-${fixtureSpace.room}-new${s.counter}`;
@@ -4588,11 +4604,10 @@ const sources: Sources = {
       s.chats.set(id, {
         id, kind: 'direct', agentId: '', agentName: title, title, label: title, messages: [], run: null, unread: 0, readMark: '', queue: [], coconut: false,
         directAgent: id.slice(3), thread: '', groupAgent: agent?.agentName ?? '',
-        group: { id: `new${s.counter}`, mine: true, agent: agent ? agentChat.slice(3) : '', createdAt: '', members: [{ member: 'you', name: 'You', you: true }, ...fixtureSpace.people.filter((p) => members.includes(p.toLowerCase())).map((p) => ({ member: p.toLowerCase(), name: p }))] },
+        group: { id: `new${s.counter}`, mine: true, agent: agent ? agentChat.slice(3) : '', createdAt: '', members: [{ member: 'you', name: fixtureSpace.me, you: true }, ...chosen.map((p) => ({ member: p.toLowerCase(), name: p }))] },
       });
       return { id };
     }
-    const space = liveSpaces.find((t) => t.people !== undefined);
     if (!space) return { id: '' };
     try {
       const made = (await write('POST', `/v1/team/rooms/${encodeURIComponent(space.space)}/groups`, { name: title, members, ...(agentChat === '' ? {} : { agent: agentChat.slice(3) }) })) as { group?: LvGroup };

@@ -453,10 +453,18 @@ Mac whose room view has `groups`.
 
 - A group chat is a row of Chat, as each chat: its name, and under it the last message with the name of its writer
   ("Leo: ..."), or who is in it while it has no message. Its id is `dm-g-<room>-<group>`, which a notification opens.
-- New group chat, at the top of Chat, opens a sheet: the name, the agent or "No agent", and the members of the space,
-  each with a check while it is chosen. Create makes the chat on the Mac (`makeGroup`) and opens it. The action is a
-  small glass control of the screen (as Show All of Home) and not a button of the bar, because a bar button of the
-  release binary follows only a link.
+- New chat, at the top of Chat, opens the sheet "New chat": the name, the agent or "No agent", and the members of the
+  space, each with a check while it is chosen. Create makes the chat on the Mac (`makeGroup`) and opens it. It needs a
+  member, not a name ("Name (optional)"): with no name, the app sends the members line of the chat as its name, the
+  person's own name first, then the members, then the agent ("Gianfranco, Maya, Leo and Juno"), cut at a whole name to
+  80 characters. The app knows the person's name from `member_name` of the room view; a Mac without it leaves
+  the person out (the fixture names the person Sam). The Mac still needs a name, so it gets this one. The top of such a chat shows
+  only its members line, not the made name over it. Members keeps a name. The action
+  is the round button with the compose symbol at the right of the bar of Chat, across from Settings, with the title
+  "Chat" in the middle, as the bar of a page tab. It is a link
+  (`/do/new-group`, which `goTo` opens), because a bar button of the release binary follows only a link. On the web it is a press
+  (`page.platform == "web"`), as the web gives a link to a path that is no route to the browser. The sheet
+  opens at half height on glass, as Color and Rename, and a drag makes it tall.
 - The chat is the transcript of a chat with a space agent. Each message of another member, and of the agent, has the
   name of its writer over it. The top of the chat shows the name and who is in it. Reply and the six reactions work as
   in a chat with a space agent, and each member sees a reaction. A group chat takes no photo and no file yet.
@@ -871,7 +879,8 @@ What each part does:
   requests assigned to the person, the newest change first, each a flat row (`IssueLine`) that opens the issue as a
   page; the row that offers the sign-in to GitHub when the phone is not signed in; and one quiet line when a read of
   GitHub failed. Signed in with nothing assigned, there is no such section. In progress is the chats whose agent runs a turn now (`step > 0`),
-  each a row of one line, as Health's highlights; Show All opens Recent. With neither, a gray "Nothing here yet"
+  each a row of one line with how long it runs ("4 min"), as Health's highlights; the eye at the top left opens
+  Recent. 24 points separate the two sections. With neither, a gray "Nothing here yet"
   stands in the middle with "Ask <agent> in the field below." Before the first state of the Mac, the coconut waits.
 - The bar: a round plus (Photo library, Attach file), the field "Ask <agent>" ("Reply to <agent>" in the chat)
   and Send. The field grows one line at a time to five lines, then scrolls; its inner space stays still outside the
@@ -921,7 +930,7 @@ What each part does:
   and the field says "Ask <agent>". A new visit of the
   screen brings the chip back; nothing is stored.
 - All pages: the pages of the Library, the pinned ones first. Recent: the newest 20 chats, and nothing else.
-  A chat row copies the Messages list: a dot in the left padding when it is unread, the name in body
+  All pages has no count of its pages. A chat row copies the Messages list: a dot in the left padding when it is unread, the name in body
   semibold with the time at the right, and two gray lines of the last message (`ChatLine`). The two lines are gray on
   an unread row too (the owner, 2026-12-11), as in Messages and Mail: the dot, the wash of the row and the name say
   unread. No face.
@@ -937,7 +946,9 @@ head start on the left one, and a time and a control end on the right one. A tim
 right-aligned with tabular figures. A row has no chevron, and a mark of unread is a dot of 9 points in the left margin. The bar
 and the pins keep 16 and the glass floats in the margin. A control is never wider than the text column. A row is as
 high as its words, with 16 points above and below; only a row someone taps keeps 44 points at least. 4 points separate
-two lines of one row, 24 come between two groups and 8 after a section title.
+two lines of one row, 24 come between two groups and 8 after a section title. A sheet has its cards 16 points in and
+their words 16 points in the card, at 32 from the edge as in Settings, a label over a card at the same 32, and 24
+between two blocks. An empty state starts 120 points down.
 
 What grows with the text size and what stops (the design audit of 2026-12-10). A title is the `title1` role, 28 at
 the default size, so it grows as the body does. The dot of a row is at the middle of the first line of its title at
@@ -947,7 +958,8 @@ the name of a group chat over its members in a capsule 44 points high, what the 
 symbol of every round control. So the row never covers the messages. The capsule of a group chat is a control for
 the person who made the chat (the owner, 2026-12-11): a press opens Members, VoiceOver reads "<name>, members", and it
 is glass as every control. For a member, who has no Members, it presses nothing and is flat: a capsule in the ground
-of the screen. What the chat cost is the small glass control in
+of the screen. The name of a list row stops at 28, and its time, the preview of a chat and the gray line of an issue at 20, so the largest size breaks no word in the middle; the
+dot stays 9 points and stops moving with the name. What the chat cost is the small glass control in
 gray, beside the three dots in every chat; the cost under a reply, About and Not Delivered stay small lines and reach
 a touch of 44 points past their words (`-exact-hit-slop`), down and into the margin, not up into the message. A sheet
 has one head (`SheetHead`, `SheetAct`, `SheetName` in `parts.contract`): the button that closes it at the left, its

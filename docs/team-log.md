@@ -1272,7 +1272,7 @@ The routes of the tunnel listener, each only for a member of the chat. An older 
 
 A `group` of an answer: `id`, `name`, `creator`, `mine` (true for the creator), `agent` (the space agent ID, or null), `agent_name`, `members` (each `member`, `name` and `you`), `unread`, `typing` (the seconds left of the sign of the agent, or null), `last_message` (`first`, `this_mac`, `writer_name`, the first 200 code points of `text`, `created_at`, or null), `created_at`, and `changed`, a short hash that differs whenever a message, a reaction, the name or a member does. A message has the fields of a direct message (`id`, `first`, `this_mac`, `text`, `reply_to`, `reply`, `reactions`, `files`, `created_at`, `edited_at`), with `this_mac` true for the messages of the reader, and `writer` (a member ID, or null for the agent) and `writer_name`. `reply` has `writer_name` too.
 
-The room view of a phone (`GET /v1/team/rooms`) also has `groups` and `group_people`, with the values of `GET .../groups`. An app reads from them that this Mac has group chats. A change of a chat moves the cursor of each of its members (`team_changed` of `GET /v1/updates`).
+The room view of a phone (`GET /v1/team/rooms`) also has `groups` and `group_people`, with the values of `GET .../groups`. An app reads from them that this Mac has group chats. Its `member_name` is the name of the reader, which the app puts first in the name of a new chat with no name. A change of a chat moves the cursor of each of its members (`team_changed` of `GET /v1/updates`).
 
 A phone member that the operator removes (`coconuts member remove`) is no longer a member of its chats, and its messages keep its name. When this Mac forgets a space, its group chats go in the same transaction.
 

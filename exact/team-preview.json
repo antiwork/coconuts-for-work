@@ -1,6 +1,7 @@
 {
   "room": "acme",
   "name": "Acme",
+  "me": "Sam",
   "people": [
     "Maya",
     "Leo"

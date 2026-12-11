@@ -9,6 +9,8 @@ use CoconutLoader from "./loader.contract"
 fn elapsed(ms: number): string = ms < 60000 ? `${floor(max(ms, 0) / 1000)}s` : ms < 3600000 ? `${floor(ms / 60000)}m ${floor(ms / 1000) % 60}s` : `${floor(ms / 3600000)}h ${floor(ms / 60000) % 60}m ${floor(ms / 1000) % 60}s`
 // The same time without its seconds from a minute on: 9s, 4m, 1h 2m.
 fn span(ms: number): string = ms < 60000 ? elapsed(ms) : ms < 3600000 ? `${floor(ms / 60000)}m` : `${floor(ms / 3600000)}h ${floor(ms / 60000) % 60}m`
+// How long a run has gone, under In progress on Home: 1 min, 4 min, 80 min.
+fn runAge(ms: number): string = `${max(floor(ms / 60000), 1)} min`
 // The age of a row of a list: Now under a minute, then 4 min and 3 hr, and from a day on the date, Nov 3
 // (CompactAgeLabel).
 fn compactAge(at: number, now: number, offset: number): string = now - at < 60000 ? "Now" : now - at < 3600000 ? `${floor((now - at) / 60000)} min` : now - at < 86400000 ? `${floor((now - at) / 3600000)} hr` : formatDate(at, offset, "month-day")
@@ -24,6 +26,8 @@ fn onInk(): string = "light-dark(#ffffff, #1c1c1e)"
 // chat has no hue (`""`) and keeps the ink. `hueInk` is the dot and the words of the hue, `hueWash` the soft ground of its row.
 fn hueInk(h: string): string = h == "pink" ? "light-dark(#d6186c, #ff5fa2)" : h == "orange" ? "light-dark(#c2410c, #ff9f43)" : h == "purple" ? "light-dark(#7c3aed, #b794f6)" : ink()
 fn hueWash(h: string): string = h == "pink" ? "light-dark(rgba(255,45,135,0.10), rgba(255,45,135,0.16))" : h == "orange" ? "light-dark(rgba(255,122,0,0.11), rgba(255,159,67,0.16))" : h == "purple" ? "light-dark(rgba(139,92,246,0.11), rgba(139,92,246,0.20))" : "transparent"
+// The bubble of an agent while it is held, and the working line: the gray of Messages' bubble of the other side.
+fn otherFill(): string = "light-dark(#e9e9eb, #2c2c2e)"
 // The color that the person gives a chat (Color in the "..." of the chat; `colors` of the layout file). Its four names are
 // none of the hues above and not the red of an error, and its mark has another shape and place than the dot of a hue
 // (ChatLine), so a color never reads as unread, working or waiting. `colorInk` is the mark and the swatch, which keep
@@ -52,7 +56,6 @@ fn onBubble(): string = "light-dark(#ffffff, #ffffff)"
 fn bubbleWell(): string = "light-dark(rgba(0,0,0,0.2), rgba(0,0,0,0.2))"
 fn bubbleHair(): string = "light-dark(rgba(255,255,255,0.35), rgba(255,255,255,0.35))"
 fn attention(): string = "light-dark(#d70015, #ff453a)"
-fn line(): string = "-exact-separator"
 
 // The time above a group of rows, small and grey in the middle, as Messages shows it: the day in medium and the time on
 // the first row of a day (Today 9:41 AM), the time alone after 15 quiet minutes. It replaces the time under each row.
@@ -290,7 +293,7 @@ component PhotoTile
       open()
   view
     button press=tap disabled=(photo.state == "loading") opacity=1 appearance="none" display="flex" flex-direction="column" gap=4 padding=0 width=w flex-shrink=0 border-radius=20 text-align="start" aria-label=(photo.caption != "" ? `Photo, ${photo.caption}` : "Photo") testId=`photo-${photo.key}`
-      column width=w height=h box-sizing="border-box" border-radius=20 border-width=1 border-style="solid" border-color=line() overflow="hidden" background-color=surface() align-items="center" justify-content="center"
+      column width=w height=h box-sizing="border-box" border-radius=20 border-width=0.5 border-style="solid" border-color=hair() overflow="hidden" background-color=surface() align-items="center" justify-content="center"
         if photo.state == "ready"
           image photo.src width=w height=h object-fit="contain" aria-hidden=true testId="photo-image"
         else if photo.state == "failed"
@@ -390,7 +393,7 @@ component Composer
         row align-items="center" margin-bottom=-2 flex-shrink=0 min-width=44
           if canSend
             ControlRound(first=true, d=30, still=still, keep=true, disabled=busy, pick=send, label="Send", test=sendTest)
-              image "symbol:send" font="-exact-subheadline" font-size="min(-exact-subheadline, 18px)" font-weight=600 color=onInk()
+              image "symbol:send" font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=onInk()
           else if running
             ControlRound(first=true, d=30, still=still, keep=true, disabled=false, pick=stop, label="Stop", test="composer-stop")
               image "symbol:stop-fill" font="-exact-footnote" font-size="min(-exact-footnote, 16px)" font-weight=600 color=onInk()
@@ -461,7 +464,7 @@ component AskBar
             if canSend
               row margin=(keys ? "-2px 6px -2px 0px" : "2px 6px 2px 0px") flex-shrink=0
                 ControlRound(first=true, d=30, still=still, keep=true, disabled=false, pick=send, label="Send", test="bar-send")
-                  image "symbol:send" font="-exact-subheadline" font-size="min(-exact-subheadline, 18px)" font-weight=600 color=onInk()
+                  image "symbol:send" font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=onInk()
 
 // The one line over the field of the one bar: what changed or why words did not go (the caller's slot), on the glass of
 // the bar tinted with the raised surface, so the words behind it never mix with its words. Its control (`act`: Undo, or
@@ -598,7 +601,7 @@ component GroupChoice
     pick: action
     test: string
   view
-    button press=pick appearance="none" role="checkbox" aria-checked=on aria-label=name display="flex" flex-direction="row" align-items="center" gap=12 min-height=44 width="100%" padding-right=14 box-sizing="border-box" border-top-width=(first ? 0 : 0.5) border-top-style="solid" border-top-color=hair() text-align="start" color="inherit" testId=test
+    button press=pick appearance="none" role="checkbox" aria-checked=on aria-label=name display="flex" flex-direction="row" align-items="center" gap=12 min-height=44 width="100%" padding-right=16 box-sizing="border-box" border-top-width=(first ? 0 : 0.5) border-top-style="solid" border-top-color=hair() text-align="start" color="inherit" testId=test
       text name font="-exact-body" flex=1 min-width=0 line-clamp=1
       if on
         image "symbol:checkmark" font="-exact-body" font-weight=600 color=ink() aria-hidden=true
@@ -615,7 +618,7 @@ component ColorChoice
     sheet: string
     test: string
   view
-    button press=pick commandfor=sheet command="close" appearance="none" role="radio" aria-checked=on aria-label=name display="flex" flex-direction="row" align-items="center" gap=12 min-height=44 width="100%" padding-right=14 box-sizing="border-box" border-top-width=(first ? 0 : 0.5) border-top-style="solid" border-top-color=hair() text-align="start" color="inherit" testId=test
+    button press=pick commandfor=sheet command="close" appearance="none" role="radio" aria-checked=on aria-label=name display="flex" flex-direction="row" align-items="center" gap=12 min-height=44 width="100%" padding-right=16 box-sizing="border-box" border-top-width=(first ? 0 : 0.5) border-top-style="solid" border-top-color=hair() text-align="start" color="inherit" testId=test
       if color != ""
         view width=18 height=18 border-radius=9 flex-shrink=0 background-color=colorInk(color) aria-hidden=true
       text name font="-exact-body" flex=1 min-width=0 line-clamp=1
@@ -649,7 +652,7 @@ component HoldAction
     red: bool
     act: action
   view
-    button press=act appearance="none" display="flex" flex-direction="row" align-items="center" gap=14 padding="0px 20px" min-height=44 width="100%" box-sizing="border-box" text-align="start" testId=`hold-${label}`
+    button press=act appearance="none" display="flex" flex-direction="row" align-items="center" gap=16 padding="0px 24px" min-height=44 width="100%" box-sizing="border-box" text-align="start" testId=`hold-${label}`
       image symbol width=20 height=20 color=(red ? "-exact-system-red" : "-exact-label") aria-hidden=true
       text label font="-exact-body" color=(red ? "-exact-system-red" : "-exact-label") flex=1
 
@@ -674,18 +677,15 @@ component ArtifactCard
         text m.title font="-exact-subheadline" font-weight=600 line-clamp=1
         text m.body font="-exact-footnote" color="-exact-secondary-label" class=Breaks
 
-// A page of the Library that an agent made (PageCard): its symbol, its title and the words Library page. A tap
-// opens the page.
+// A page of the Library that an agent made (PageCard): the document symbol and its title. A tap opens the page.
 component PageCard
   props
     m: Message
     open: action
   view
-    button press=open appearance="none" display="flex" flex-direction="row" text-align="start" gap=8 align-items="center" padding="12px 0px" border-top-width=0.5 border-top-style="solid" border-top-color=hair() width="100%" box-sizing="border-box" testId=`document-${m.id}`
+    button press=open appearance="none" display="flex" flex-direction="row" text-align="start" gap=8 align-items="center" min-height=44 padding="12px 0px" border-top-width=0.5 border-top-style="solid" border-top-color=hair() width="100%" box-sizing="border-box" aria-label=`Page ${m.title}` testId=`document-${m.id}`
       image "symbol:document" width=20 height=20 flex-shrink=0 color="-exact-secondary-label" aria-hidden=true
-      column flex=1 min-width=0 gap=2
-        text m.title font="-exact-subheadline" font-weight=600 line-clamp=2
-        text "Library page" font="-exact-subheadline" color=quiet() line-clamp=1
+      text m.title font="-exact-subheadline" font-weight=600 line-clamp=2 flex=1 min-width=0
 
 // A background process of the harness that ended (ProcessNoticeRow): a check or a red cross, the words A background job
 // finished or failed, where and how long it ran, and an edge in the colour of the outcome. The command is words of the
@@ -735,7 +735,7 @@ component WorkingLine
     still: bool
   view
     row padding="4px 0px 8px" testId="working"
-      row gap="2px 6px" align-items="center" flex-wrap="wrap" min-width=0 padding="9px 14px" border-radius=20 background-color="light-dark(#e9e9eb, #2c2c2e)"
+      row gap="2px 6px" align-items="center" flex-wrap="wrap" min-width=0 padding="9px 14px" border-radius=20 background-color=otherFill()
         if turn.writing and not still
           CoconutLoader(coconut=5, still=false, label="")
         text `${turn.phase} ${span(now - turn.startedAt)}` flex-shrink=0 font="-exact-subheadline" font-variant-numeric="tabular-nums" color="-exact-secondary-label" testId="working-phase"
@@ -754,8 +754,6 @@ component WorkingLine
 // text behind blurs and stays quiet. It is a tint of the glass, not a layer.
 fn veil(): string = "light-dark(rgba(242,242,247,0.55), rgba(15,15,17,0.55))"
 fn ground(): string = "light-dark(#f2f2f7, #0f0f11)"
-// The ground of a screen that shows a grouped list or a page of the Library: black in dark mode, as the list and the page draw it.
-fn groundBlack(): string = "light-dark(#f2f2f7, #000000)"
 fn cardFill(): string = "light-dark(#ffffff, #1c1c1e)"
 fn raised(): string = "light-dark(#ffffff, #2c2c2e)"
 fn primary(): string = "light-dark(#000000, rgba(255,255,255,0.9))"
@@ -766,10 +764,11 @@ fn hair(): string = "light-dark(rgba(60,60,67,0.29), rgba(255,255,255,0.16))"
 fn fiveLines(): string = "5.97rem"
 fn graySoft(): string = "light-dark(rgba(118,118,128,0.12), rgba(118,118,128,0.24))"
 
-// An issue or a pull request of the inbox as a row of a list (docs/issues.md): the title in body medium (up to three
-// lines) with its age in gray at the right of its first line. Under it one gray line: "Pull
+// An issue or a pull request of the inbox as a row of a list (docs/issues.md): the orange dot of a wait, the title in
+// body medium (up to three lines) with its age in gray at the right of its first line. Under it one gray line: "Pull
 // request" for a pull request, the repository and the number, and the ticked checkboxes of its task list, "1 of 3".
-// A tap opens it as a page (IssuePage).
+// A tap opens it as a page (IssuePage). The title stops growing at 28 points, and the age and the gray line at 20,
+// so the largest text size breaks no word in the middle and the gray line is never larger than the title.
 component IssueLine
   props
     item: Issue
@@ -783,12 +782,12 @@ component IssueLine
       column gap=4 padding="16px 0px" border-top-width=(first ? 0 : 0.5) border-top-style="solid" border-top-color=hair()
         row align-items="baseline" gap=8 position="relative"
           // The dot is at the middle of the first line of the title (half of its line, 12 of the 17 points of the body
-          // size, so it grows with the text), as Mail and Messages set the dot of an unread row, also when the title
-          // takes three lines.
-          view position="absolute" left=-16 top="0.706rem" margin-top=-4.5 width=9 height=9 border-radius=4.5 background-color=hueInk("orange") aria-label="Needs you"
-          text item.title font="-exact-body" font-weight=600 line-height=(24 / 17) line-clamp=3 flex=1 min-width=0 class=Breaks
-          text age font="-exact-subheadline" line-height=(20 / 15) font-variant-numeric="tabular-nums" text-align="right" color=quiet() flex-shrink=0
-        text `${item.pullRequest ? "Pull request · " : ""}${item.repo}#${item.number}${item.tasks.length > 0 ? ` · ${item.done} of ${item.tasks.length}` : ""}` font="-exact-footnote" line-height=(16 / 13) font-variant-numeric="tabular-nums" color=hueInk("orange") line-clamp=1 testId=`${test}-meta`
+          // size, so it moves with the text up to the cap of the title), as Mail and Messages set the dot of an unread
+          // row, also when the title takes three lines. The dot stays 9 points.
+          view position="absolute" left=-16 top="min(0.706rem, 19.76px)" margin-top=-4.5 width=9 height=9 border-radius=4.5 background-color=hueInk("orange") aria-label="Needs you"
+          text item.title font="-exact-body" font-size="min(-exact-body, 28px)" font-weight=600 line-height=(24 / 17) line-clamp=3 flex=1 min-width=0 class=Breaks
+          text age font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-height=(20 / 15) font-variant-numeric="tabular-nums" text-align="right" color=quiet() flex-shrink=0
+        text `${item.pullRequest ? "Pull request · " : ""}${item.repo}#${item.number}${item.tasks.length > 0 ? ` · ${item.done} of ${item.tasks.length}` : ""}` font="-exact-footnote" font-size="min(-exact-footnote, 20px)" line-height=(16 / 13) font-variant-numeric="tabular-nums" color=hueInk("orange") line-clamp=1 testId=`${test}-meta`
 
 // An issue or a pull request as a page of its own: the title, one gray line (the repository and the number, who opened
 // it and its labels), the Markdown of the body in blocks (Paras), the task list as checkboxes (`tick` takes
@@ -840,7 +839,7 @@ component Control
     test: string
   slot
   view
-    button press=pick disabled=disabled appearance="none" backgroundMaterial="glass" -exact-glass-tint=(first ? "light-dark(#1c1c1e, #fafafc)" : veil()) glassInteractive=true display="flex" flex-direction="column" align-items=(small ? "center" : "stretch") justify-content="center" align-self=(small ? "center" : "auto") text-align=(small ? "center" : "start") padding=(small ? "0px 18px" : "11px 20px") min-height=(small ? 36 : 44) flex-shrink=0 box-sizing="border-box" border-radius=(small ? 18 : 22) -exact-hit-slop=slop -exact-press-haptic="impact-soft" opacity=(disabled ? 0.4 : 1) aria-label=label testId=test
+    button press=pick disabled=disabled appearance="none" backgroundMaterial="glass" -exact-glass-tint=(first ? "light-dark(#1c1c1e, #fafafc)" : veil()) glassInteractive=true display="flex" flex-direction="column" align-items=(small ? "center" : "stretch") justify-content="center" align-self=(small ? "center" : "auto") text-align=(small ? "center" : "start") padding=(small ? "0px 16px" : "11px 24px") min-height=(small ? 36 : 44) flex-shrink=0 box-sizing="border-box" border-radius=(small ? 18 : 22) -exact-hit-slop=slop -exact-press-haptic="impact-soft" opacity=(disabled ? 0.4 : 1) aria-label=label testId=test
       :active
         -exact-press-scale = (still ? 1 : 0.97)
       column gap=2 align-items=(small ? "center" : "stretch")
@@ -913,22 +912,15 @@ component BarBox
     column flex=1 min-width=0 min-height=(keys ? 40 : 48) border-radius=(keys ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=veil() testId="one-bar-box"
       children
 
-// The title of a section of Home: 28 semibold on the text edge (24 points), and its action as a small glass control at the
-// right, on the same line.
+// The title of a section of Home: 28 semibold on the text edge (24 points).
 component HomeSection
   props
     title: string
-    more: string
-    open: action
-    still: bool
   view
-    row align-items="center" padding="0px 24px 8px"
-      text title role="heading" aria-level=2 font="-exact-title1" font-size="min(-exact-title1, 58px)" font-weight=600 line-height=(32 / 28) flex=1 min-width=0 testId=`home-section-${title.toLowerCase()}`
-      if more != ""
-        Control(first=false, small=true, still=still, disabled=false, pick=open, slop="4px 0px", label=more, test=`home-more-${title.toLowerCase()}`)
-          text more font="-exact-subheadline" font-weight=600 color=ink()
+    text title role="heading" aria-level=2 font="-exact-title1" font-size="min(-exact-title1, 58px)" font-weight=600 line-height=(32 / 28) padding="0px 24px 8px" testId=`home-section-${title.toLowerCase()}`
 
-// A row of one line: the title, and a gray status at the right. A hairline is above it.
+// A row of one line: the title, and a gray status at the right. A hairline is above it. The title stops growing at 28
+// points and the status at 20, as the rows of Chat.
 component HomeLine
   props
     title: string
@@ -938,13 +930,13 @@ component HomeLine
   view
     button press=open appearance="none" display="flex" flex-direction="column" align-items="stretch" padding="0px 24px" width="100%" box-sizing="border-box" text-align="start" testId=test
       row align-items="baseline" gap=8 padding="16px 0px" border-top-width=0.5 border-top-style="solid" border-top-color=hair()
-        text title font="-exact-body" line-height=(24 / 17) line-clamp=1 flex=1 min-width=0
-        text status font="-exact-subheadline" line-height=(20 / 15) font-variant-numeric="tabular-nums" text-align="right" color=quiet() flex-shrink=0
+        text title font="-exact-body" font-size="min(-exact-body, 28px)" line-height=(24 / 17) line-clamp=1 flex=1 min-width=0
+        text status font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-height=(20 / 15) font-variant-numeric="tabular-nums" text-align="right" color=quiet() flex-shrink=0
 
 // A swipe to the left on a row of a chat shows one red Delete, the word in white, at the right edge; the row keeps its
 // place at its left. A swipe past half the row, or a press on the word, runs `remove` with no question, as Messages. The
 // row then slides out to the right in 0.3 s and the rows under it close the gap (with Reduce Motion (`still`) it
-// goes at once). A row that cannot be deleted
+// goes at once). The word stops growing at 22 points, so it stays in its 88 points. A row that cannot be deleted
 // (`canDelete` false) swipes nowhere. The row is the caller's slot. The swipe is the long form of the framework's: the
 // painted button (`appearance="none"`) makes the row swipe by its own scroll, so it works in a column that is no list.
 keyframes slideOut
@@ -963,14 +955,15 @@ component SwipeDelete
           column id="row" appearance="none" width="100%" flex-shrink=0 scroll-snap-align="start"
             children
           button id="delete" press=remove appearance="none" aria-label="Delete" display="flex" align-items="center" justify-content="center" width=88 flex-shrink=0 scroll-snap-align="start" background-color="-exact-system-red" testId=`${test}-delete`
-            text "Delete" font="-exact-body" color="light-dark(#ffffff, #ffffff)"
+            text "Delete" font="-exact-body" font-size="min(-exact-body, 22px)" color="light-dark(#ffffff, #ffffff)"
       else
         children
 
 // A chat in a list, as Messages: the name in semibold with the time in gray at its right, and up
 // to two lines of the newest words in gray under it. No symbol: an unread chat has one dot of 9 points in the
 // tint in a margin of 24 points, centred on the line of the name, as Messages and Mail mark an unread row; read and
-// unread rows share one text edge. A row has no face. The row is as high as two lines of its preview.
+// unread rows share one text edge. A row has no face. The row is as high as two lines of its preview. The name stops
+// growing at 28 points, and the time and the preview at 20, as IssueLine.
 component ChatLine
   props
     title: string
@@ -993,12 +986,12 @@ component ChatLine
       column flex=1 min-width=0 align-self="stretch" gap=4 padding="16px 0px" border-top-width=(first ? 0 : 0.5) border-top-style="solid" border-top-color=hair()
         row align-items="baseline" gap=8 position="relative"
           if unread or hue != ""
-            view position="absolute" left=-16 top="0.706rem" margin-top=-4.5 width=9 height=9 border-radius=4.5 background-color=hueInk(hue) aria-label=(unread ? "Unread" : "Working")
-          text title font="-exact-body" font-weight=600 line-height=(24 / 17) line-clamp=1 flex=1 min-width=0 testId=`${test}-title`
-          text time font="-exact-subheadline" line-height=(20 / 15) font-variant-numeric="tabular-nums" text-align="right" color=quiet() flex-shrink=0
+            view position="absolute" left=-16 top="min(0.706rem, 19.76px)" margin-top=-4.5 width=9 height=9 border-radius=4.5 background-color=hueInk(hue) aria-label=(unread ? "Unread" : "Working")
+          text title font="-exact-body" font-size="min(-exact-body, 28px)" font-weight=600 line-height=(24 / 17) line-clamp=1 flex=1 min-width=0 testId=`${test}-title`
+          text time font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-height=(20 / 15) font-variant-numeric="tabular-nums" text-align="right" color=quiet() flex-shrink=0
         if preview != ""
           // Gray, read or unread (the owner, 2026-12-11), as Messages and Mail: the dot, the wash and the name say unread.
-          text preview font="-exact-subheadline" line-height=(20 / 15) color=quiet() line-clamp=2 class=Breaks testId=`${test}-preview`
+          text preview font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-height=(20 / 15) color=quiet() line-clamp=2 class=Breaks testId=`${test}-preview`
         children
 
 // The result list of the bar, as the search of Messages on iOS 26. With no words it shows the newest chats, and a drag
@@ -1060,7 +1053,7 @@ component BarFound
 
 // A section title of BarFound: the title 3 style, smaller than a screen title, so more results fit over the keys, as
 // Messages draws its section titles. With more rows than the section shows, See All sits at its right, on the same
-// line, as the small glass control of Home's Show All. A title as wide as the line at the largest text sizes keeps its
+// line, as a small glass control. A title as wide as the line at the largest text sizes keeps its
 // word whole, and See All goes to the next line under it.
 component FoundTitle
   props
