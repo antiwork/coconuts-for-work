@@ -5284,7 +5284,8 @@ const sources: Sources = {
     const now: Record<string, unknown> = rawFile ?? (live ? {} : { ...parsedOf(base) });
     const from = tabsOf(now.tabs) ? now.tabs : tabsOf(spaceTabs) ? spaceTabs : [];
     const rest = (from as Record<string, unknown>[]).filter((t) => t.key !== key);
-    if (add && rest.length >= 3) return { json: base, error: 'The tab bar is full. Remove a tab first.' };
+    // The bar shows each key once (layoutOf), so the room counts the keys, not the entries.
+    if (add && new Set(rest.map((t) => t.key)).size >= 3) return { json: base, error: 'The tab bar is full. Remove a tab first.' };
     const tabs = add ? [...rest, { name: title, symbol: '', key }] : rest;
     const file = { ...now, tabs };
     if (live) {
