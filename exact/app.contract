@@ -1565,6 +1565,8 @@ component Coconut
         nav = select(nav, tabLeft)
     else if n == tabAt
       tabsWrote = true
+      // The phone keeps the written tabs for the next start, as it keeps the written file (arrangementJson).
+      tabsKept = tabsWanted
     if n == oneBarAt
       layoutNote = arrangedError
     else if colorSends.includes(n)
