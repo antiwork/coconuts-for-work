@@ -609,8 +609,8 @@ test "the field over a page tab shows in the chat what the words are about"
   expect tree has "chat-input"
   expect text "about-dm-t-acme-juno-fixture1-1" == "About: Grow"
 
-// Words on a page tab with the chip ask about the page: no search, and the page and its top row stay. After the x of
-// the chip they search, and the top row draws no glass over the results.
+// Words on a page tab with the chip ask about the page: no search, and the page and its header stay. After the x of
+// the chip they search.
 test "words on a page tab ask about it with the chip and search after its x"
   stored fixture true
   clock data

@@ -526,11 +526,11 @@ component Coconut
   derive barFoot = barHidden or viewport.keyboardHeight > 0 ? "var(--exact-safe-area-inset-bottom)" : "calc(var(--exact-safe-area-inset-bottom) + 14px)"
   // The height that the field covers at the foot of a page, which the page leaves free at its end: the field and 16
   // points, a line for each line of the words (as foundReserve counts them, up to four more), the row of chips, and the
-  // line over the field. In the one bar the frame also runs under the home indicator, which the app cannot read as a
-  // number, so it counts the 34 points of an iPhone. A web page has no inset of a native scroll, so the app counts and
+  // line over the field. The frame also runs under the home indicator, and in the tab layout under the tab bar too,
+  // which the app cannot read as a number, so it counts the 34 points of an iPhone, or 83 with the tab bar. A web page has no inset of a native scroll, so the app counts and
   // sends it (pageFooting); too much only leaves more room at the end.
   derive pageLines = tellDraft.split("\n").length - 1 + floor(tellDraft.length / 16)
-  derive pageFoot = (oneBar ? 34 : 0) + (viewport.keyboardHeight > 0 ? 64 : oneBar ? 58 : 72) + (pageLines > 4 ? 4 : pageLines) * 22 + (barAbout != "" or attached.length > 0 ? 44 : 0) + (barNote != "" or actLine != "" or pending(decided) or pending(started) ? 48 : 0)
+  derive pageFoot = (oneBar ? 34 : 83) + (viewport.keyboardHeight > 0 ? 64 : oneBar ? 58 : 72) + (pageLines > 4 ? 4 : pageLines) * 22 + (barAbout != "" or attached.length > 0 ? 44 : 0) + (barNote != "" or actLine != "" or pending(decided) or pending(started) ? 48 : 0)
   // Send of every field waits while a paste copies, so a pasted picture goes with the words.
   derive barCanSend = (tellDraft.trim() != "" or attached.length > 0) and not pending(pastedNow)
   // What the words of the bar are about while its field is in use or holds words: the page shown. Send carries it.
@@ -2979,7 +2979,7 @@ component Coconut
                       Control(first=true, small=false, still=still, disabled=false, pick=retryPage, slop="0px", label="Try again", test="tab-page-retry")
                         text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
                   else
-                    iframe (pageFile.id == tabPageId and pageFile.path != "" ? pageFile.path : tabPageKept) id=(pageFile.id == tabPageId ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(tabPageId) title=slotName(tabLines, e.name) flex=1 min-height=0 width="100%" border="none" testId="tab-page-frame"
+                    iframe (pageFile.id == tabPageId and pageFile.path != "" ? pageFile.path : tabPageKept) id=(pageFile.id == tabPageId ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(tabPageId) title=slotName(tabLines, e.name) flex=1 min-height=0 width="100%" border="none" margin-bottom=(pagesFooted.includes(tabPageId) ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="tab-page-frame"
                   if searching and searchAt == e.id
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat. Then the
