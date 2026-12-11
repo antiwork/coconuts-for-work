@@ -853,9 +853,10 @@ component Coconut
     if tabPart(slotOf(tabLines, name), 2) == "grow"
       spendRound = spendRound + 1
   // The tab bar opens on its first tab, and the one bar has only Home. A chat that a notification opened stays until
-  // Back. A page tab that the layout no longer has goes to the first tab.
-  derive slotGone = nav.tab.startsWith("slot") and slotOf(tabLines, nav.tab) == ""
-  task tabKept when mode != "pair" and (oneBar ? nav.tab != "home" : tabsReady and ((nav.tab == "home" and top(nav).name != "chat") or slotGone)) key=`${oneBar}:${tabsReady}:${tabLines.length}`
+  // Back. A page tab that the layout no longer has goes to the first tab, once the person is at its root: a chat or a
+  // page open on it stays until Back.
+  derive slotGone = nav.tab.startsWith("slot") and slotOf(tabLines, nav.tab) == "" and top(nav).name == nav.tab
+  task tabKept when mode != "pair" and (oneBar ? nav.tab != "home" : tabsReady and ((nav.tab == "home" and top(nav).name != "chat") or slotGone)) key=`${oneBar}:${tabsReady}:${tabLines.length}:${slotGone}`
     after(1, keepTab)
   action keepTab
     if oneBar
