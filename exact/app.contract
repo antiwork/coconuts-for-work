@@ -14,7 +14,7 @@
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
 use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend from "./shapes.contract"
-use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpaceButton, TabTop, SpendBars, SpendLine from "./parts.contract"
+use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
 use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus from "@exact/push"
@@ -2023,7 +2023,7 @@ component Coconut
           button press=showTabs popovertarget="bar-plus-menu" popovertargetaction="hide" testId="bar-show-tabs"
             image "symbol:sf/dock.rectangle"
             text "Show the tab bar"
-      // The space menu of Home and of Chat, with no title and no icons, so every label starts in one column after the check:
+      // The space menu of Home, with no title and no icons, so every label starts in one column after the check:
       // the space of this phone, checked, then Settings. A second space waits for a second pairing of the phone.
       column id="space-menu" popover="auto" role="menu"
         button role="menuitemradio" aria-checked=true press=keepSpace popovertarget="space-menu" popovertargetaction="hide" testId="space-current"
@@ -2209,15 +2209,20 @@ component Coconut
                   // Home, as Health's Summary: the large title of the bar, which goes into the bar on a scroll,
                   // the inbox of the member, then the work in progress. A tap opens an issue as a page.
                   // Nothing is behind the list or the bar: no wash, no fade, no ground. The glass floats and the list scrolls under it.
-                  // The space of this phone at the top right (SpaceButton). A phone that is not paired has no space yet.
-                  // The search of the bar has no space, so it has no capsule.
+                  // The toolbar of Home: the space of this phone at the trailing side, as Health puts the account (the
+                  // leading side of iOS is for Back). A glass capsule as the plus button, the name and a small chevron; a
+                  // tap opens the space menu under it. It floats: the list scrolls under its glass. A phone that is not
+                  // paired has no space yet. The search of the bar has no space, so it has no capsule.
                   // The eye at the leading side (Home is the root, so it has no Back): all chats of the agent, as Recent lists them.
                   if mode != "pair" and not searching
                     row position="absolute" top="var(--exact-safe-area-inset-top)" left=16 z-index=3 pointer-events="none"
                       button press=openRecent appearance="none" -exact-press-haptic="impact-soft" display="flex" align-items="center" justify-content="center" min-height=44 min-width=44 border-radius=22 backgroundMaterial="glass" glassInteractive=true pointer-events="auto" aria-label="All chats" testId="chats-eye"
                         image "symbol:sf/eye" font="-exact-subheadline" font-weight=600 color=ink() aria-hidden=true
                   if mode != "pair" and not searching
-                    SpaceButton(name=spaceName)
+                    row position="absolute" top="var(--exact-safe-area-inset-top)" right=16 z-index=3 pointer-events="none"
+                      button popovertarget="space-menu" appearance="none" -exact-press-haptic="impact-soft" display="flex" flex-direction="row" align-items="center" gap=6 min-height=44 min-width=0 max-width="12.5rem" padding="0px 16px" box-sizing="border-box" border-radius=22 backgroundMaterial="glass" glassInteractive=true pointer-events="auto" testId="space-button"
+                        text spaceName font="-exact-subheadline" font-weight=600 color=ink() line-clamp=1 min-width=0
+                        image "symbol:sf/chevron.down" font="-exact-caption1" font-weight=600 color=ink() flex-shrink=0 aria-hidden=true
                   scroll id="home-scroll" display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 keyboardDismissMode="on-drag" testId="home"
                     column position="relative" padding-bottom=(barOpen ? 140 : 88)
                       // The gap of the toolbar, so the first heading starts under it.
@@ -2893,13 +2898,21 @@ component Coconut
                   else
                     column flex=1 align-items="center" justify-content="center"
                       progress width=20 height=20 aria-label="Opening the file"
-              // A page tab: the page of the Library with the key of its tab, in the frame of a page, under its top row
-              // (TabTop: the name of the tab once the page's large title has scrolled away, its menu, and the space, whose
-              // menu opens Settings). A tab whose page is missing says so, that an agent writes it, and offers to remove the
-              // tab. Only the tab that shows draws its page.
+              // A page tab: the page of the Library with the key of its tab, in the frame of a page, under the bar of the
+              // tab (Settings at the left, the name of the tab). A tab whose page is missing says so, that an agent writes
+              // it, and offers to remove the tab. Only the tab that shows draws its page.
               if e.name.startsWith("slot")
                 column navigationKey=`${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId=e.name
-                  TabTop(title=(nav.tab == e.name and titleUp.includes(tabPageId) ? slotName(tabLines, e.name) : ""), menu=(nav.tab != e.name or tabPageId == "" ? "" : library.pages.filter(p => p.id == tabPageId).length > 0 ? `page-menu-${tabPageId}` : "tab-menu"), space=spaceName, hide=(searching and searchAt == e.id), test=e.name)
+                  header display="flex" align-items="center" gap=10 padding="8px 16px"
+                    button href="/settings" aria-label="Settings" testId=`${e.name}-settings`
+                      image "symbol:person-fill"
+                    text slotName(tabLines, e.name) role="heading" font-weight=600 aria-level=2 flex=1 testId=`${e.name}-title`
+                    if nav.tab == e.name and library.pages.filter(p => p.id == tabPageId).length > 0
+                      button popovertarget=`page-menu-${tabPageId}` aria-label="Page actions" testId=`${e.name}-actions`
+                        image "symbol:ellipsis"
+                    else if nav.tab == e.name and tabPageId != ""
+                      button popovertarget="tab-menu" aria-label="Page actions" testId=`${e.name}-actions`
+                        image "symbol:ellipsis"
                   if home.banner != ""
                     text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px 6px" testId=`${e.name}-banner`
                   // AI spend, near the top of Finance (the owner, 2026-12-12): what the agents of the space cost today,
@@ -2981,14 +2994,13 @@ component Coconut
               // Chat: one list of the inbox and the chats (see below), as the rows of Recent.
               if e.name == "chats"
                 column navigationKey=`${e.id}` navigationScroll=(searching ? "found-scroll" : "chats-scroll") position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chats"
-                  // The space of this phone at the top right, as on Home: its menu opens Settings.
-                  if mode != "pair" and not oneBar and not searching
-                    SpaceButton(name=spaceName)
+                  header display="flex" align-items="center" gap=10 padding="8px 16px"
+                    button href="/settings" aria-label="Settings" testId="chats-settings"
+                      image "symbol:person-fill"
+                    text "Chat" role="heading" font-weight=600 aria-level=2 flex=1 testId="chats-title"
                   if home.banner != ""
                     text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 16px 6px" testId="chats-banner"
                   scroll id="chats-scroll" aria-hidden=searching opacity=(searching ? 0 : 1) flex=1 min-height=0 testId="chats-scroll"
-                    if mode != "pair" and not oneBar
-                      view height=54 aria-hidden=true
                     // One list (the owner, 2026-12-10): what waits on the person first, in orange (the issues and pull
                     // requests that GitHub has assigned to them, docs/issues.md), then the chats at work, in purple,
                     // then the unread chats, in pink, then the rest, each group by its last message. No section

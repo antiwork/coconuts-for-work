@@ -886,45 +886,6 @@ component ControlRound
       column width=d height=d border-radius=(d / 2) backgroundMaterial="glass" -exact-glass-tint=(first ? "light-dark(#1c1c1e, #fafafc)" : veil()) glassInteractive=true align-items="center" justify-content="center" aria-hidden=true
         children
 
-// The space of this phone at the top right of Home, Chat and each page tab, as Health puts the account: a glass capsule
-// with the name and a small chevron that opens the space menu (the space, then Settings). The capsule hugs the name; a long
-// name ends in "…" at 9rem. On Home and Chat it floats (SpaceButton), so the list scrolls under its glass; the list leaves 54 points.
-component SpaceCapsule
-  props
-    name: string
-    test: string
-  view
-    button popovertarget="space-menu" appearance="none" -exact-press-haptic="impact-soft" display="flex" flex-direction="row" align-items="center" gap=6 min-height=44 min-width=0 padding="0px 16px" box-sizing="border-box" border-radius=22 backgroundMaterial="glass" glassInteractive=true pointer-events="auto" testId=test
-      text name font="-exact-subheadline" font-weight=600 color=ink() line-clamp=1 min-width=0 max-width="9rem" text-align="start"
-      image "symbol:sf/chevron.down" font="-exact-caption1" font-weight=600 color=ink() flex-shrink=0 aria-hidden=true
-
-component SpaceButton
-  props
-    name: string
-  view
-    row position="absolute" top="var(--exact-safe-area-inset-top)" right=16 z-index=3 pointer-events="none"
-      SpaceCapsule(name=name, test="space-button")
-
-// The top row of a page tab, drawn by the app and not by the bar of iOS, so that the space keeps its capsule: the name
-// of the tab only when the page has no large title in view, the three dots of the page's menu (`menu`, none when
-// empty) and the space, 8 points apart as the controls of a chat. The title gives way first, then the space's name.
-// While a search covers the screen (`hide`), the row keeps its height and draws no glass, so no edge shows over the results.
-component TabTop
-  props
-    title: string
-    menu: string
-    space: string
-    hide: bool
-    test: string
-  view
-    row align-items="center" gap=8 min-height=44 padding="0px 16px 8px" flex-shrink=0
-      text title role="heading" aria-level=2 font="-exact-body" font-weight=600 color=ink() flex=1 min-width=0 line-clamp=1 testId=`${test}-title`
-      if menu != "" and not hide
-        ControlMenu(menu=menu, d=44, label="Page actions", test=`${test}-actions`, keep=false, tint=veil())
-          image "symbol:ellipsis" font="-exact-body" font-weight=600 color=ink()
-      if not hide
-        SpaceCapsule(name=space, test=`${test}-space`)
-
 // The same round control as the opener of a menu (`menu` is the id of its popover): the plus of the bar, the three dots of
 // a chat or a page. A press that opens a menu has no press scale, so only the soft tap shows.
 component ControlMenu

@@ -40,9 +40,7 @@ test "a tab whose page is missing says that an agent writes it"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-library"
@@ -126,9 +124,7 @@ test "a page joins and leaves the tab bar from its menu"
   clock data
   clock settle
   expect tree missing "tab-slot3"
-  tap "slot2-space"
-  clock settle
-  tap "space-settings"
+  tap "slot2-settings"
   clock settle
   clock data
   tap "settings-library"
@@ -150,9 +146,7 @@ test "a full tab bar takes no other page"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-library"
@@ -170,9 +164,7 @@ test "a page with no key has no Add to tab bar"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-library"
@@ -211,9 +203,7 @@ test "a slot whose page changes starts at its root"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-library"
@@ -264,9 +254,7 @@ test "One bar in Settings takes the tab bar away, and Show the tab bar brings it
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -332,7 +320,7 @@ test "Chat has one list of its chats"
   clock settle
   tap "tab-chats"
   clock settle
-  expect text "space-button" == "Acme"
+  expect text "chats-title" == "Chat"
   expect tree has "chats-list"
   expect tree has "chat-fixture-coconut"
 
@@ -627,7 +615,7 @@ test "words on a page tab ask about it with the chip and search after its x"
   stored fixture true
   clock data
   clock settle
-  expect tree has "slot1-space"
+  expect tree has "slot1-settings"
   tap "bar-field"
   clock settle
   type "bar-field" "weekly"
@@ -636,7 +624,7 @@ test "words on a page tab ask about it with the chip and search after its x"
   expect text "bar-about-title" == "Grow"
   expect tree missing "found"
   expect tree has "tab-page-frame"
-  expect tree has "slot1-space"
+  expect tree has "slot1-settings"
   // The page tab runs under the glass of the field.
   expect layout "tab-page-frame" bottom >= layout "bar-field" bottom
   tap "bar-about-drop"
@@ -644,7 +632,6 @@ test "words on a page tab ask about it with the chip and search after its x"
   clock settle
   expect tree missing "bar-about"
   expect tree has "found-chats"
-  expect tree missing "slot1-space"
 
 // The x of the page chip sends the words without the page.
 test "words sent after the x of the page chip carry no page"
@@ -675,9 +662,7 @@ test "a long page title stays inside the field, with the x of its chip"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -819,9 +804,7 @@ test "a reply shows while the agent writes it, and Streaming off in Settings hid
   clock settle
   tap "tab-slot1"
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-streaming"
@@ -875,7 +858,7 @@ test "Chat lists the issues of the inbox, and one opens with its checkboxes and 
   expect tree missing "issue-close"
   back
   clock settle
-  expect text "space-button" == "Acme"
+  expect text "chats-title" == "Chat"
 
 // A tick of a checkbox shows on the page, and the row of the list counts it.
 test "a tick of a checkbox of an issue changes the count in the list"
@@ -917,7 +900,7 @@ test "a comment on an issue shows after Send, and Close issue takes it out of th
   tap "issue-close"
   clock data
   clock settle
-  expect text "space-button" == "Acme"
+  expect text "chats-title" == "Chat"
   expect tree missing "issue-example--shop--397"
   expect tree has "issue-example--shop--412"
 
@@ -927,9 +910,7 @@ test "Settings shows GitHub, and after Sign out the inbox offers the sign-in"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   expect text "settings-github-state" == "fixture"
@@ -959,9 +940,7 @@ test "the sign-in to GitHub shows a code, and the inbox comes back once GitHub g
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-github"
@@ -987,7 +966,7 @@ test "the sign-in to GitHub shows a code, and the inbox comes back once GitHub g
   clock data
   clock settle
   expect state github.signedIn == true
-  expect text "space-button" == "Acme"
+  expect text "chats-title" == "Chat"
   expect tree missing "issues-sign-in"
   expect tree has "issue-example--shop--412"
 
@@ -996,9 +975,7 @@ test "All pages opens from Settings"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-library"
@@ -1011,9 +988,7 @@ test "One bar: the fixture shows Home with the bar"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1028,9 +1003,7 @@ test "the pin All pages opens every page"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1048,9 +1021,7 @@ test "Pin in the menu of a page adds its pin, and Unpin takes it away"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1099,9 +1070,7 @@ test "Pin after Cancel of Delete keeps the page open, and Delete goes back"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1141,9 +1110,7 @@ test "the pin Recent opens Recent, which holds only chats"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1162,9 +1129,7 @@ test "the space menu of Home opens Settings"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1189,9 +1154,7 @@ test "Settings has no Notifications screen"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   expect text "settings-title" == "Settings"
@@ -1204,9 +1167,7 @@ test "Reply on a message quotes it, and the reply carries the quote"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1248,9 +1209,7 @@ test "a drag left on the chat shows the times of its messages"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1375,9 +1334,7 @@ test "Reply in the menu of a held message quotes it"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1405,9 +1362,7 @@ test "a closed hold sheet leaves the chat seen, and Reply still quotes"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1433,9 +1388,7 @@ test "Cancel of an edit of a held message leaves the chat seen"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1465,9 +1418,7 @@ test "Save of an edit of a held message changes its words and leaves the chat se
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1499,9 +1450,7 @@ test "Rename of a chat saves its name, and Cancel leaves the chat seen"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1630,9 +1579,7 @@ test "the color of a chat shows in Recent and stays when the one bar goes on"
   clock settle
   tap "tab-slot1"
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1665,9 +1612,7 @@ test "hey from the bar starts a new chat, and the toast opens it"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1698,9 +1643,7 @@ test "words in the bar find chats, messages and pages"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1734,9 +1677,7 @@ test "See All shows every found message of the search"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1765,9 +1706,7 @@ test "words on a page ask about it, after the x of the chip they search, and Bac
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1811,9 +1750,7 @@ test "a found message opens its chat, and Send opens a new chat with the words"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1860,9 +1797,7 @@ test "bigger text from the bar changes the text size, and Undo takes it back"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
@@ -1890,9 +1825,7 @@ test "Back leaves Settings"
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   expect text "settings-title" == "Settings"
@@ -1907,9 +1840,7 @@ test "focus on the empty field shows the recent chats and pages, and words filte
   stored fixture true
   clock data
   clock settle
-  tap "slot1-space"
-  clock settle
-  tap "space-settings"
+  tap "slot1-settings"
   clock settle
   clock data
   tap "settings-one-bar"
