@@ -885,8 +885,10 @@ What each part does:
   the one way to send: the Ask offer over the words went on 2026-12-10. Leaving the field with no words, or its x, closes the search. A drag of the list keeps the
   keys up while it has no words, so it does not close. Back to a screen that an action left with the field in use, iOS
   gives the field its focus again with no touch; a focus within a second of that return does not count
-  (`barBackAt`), so Back never opens the search or the keys by itself. On a page (an open page or a page tab) focus
-  shows the page chip and no search; words search there too, under the page chip. Words search only on the screen
+  (`barBackAt`), so Back never opens the search or the keys by itself. On a page (an open page or a page tab) the field
+  shows the page chip, and with the chip the words are a question about the page: no search opens, and the page stays
+  in view, as the chip says where the words go (2026-12-11, by Steve Krug; until then words searched there too, under
+  the chip). After the x of the chip the words search, as on each other screen. Words search only on the screen
   where the person typed them: any way off that screen clears them.
 - Words alone on Home, a page, All pages or Recent go first to the one call of the bar (below). Words in the
   chat, and words with files, go to the agent at once. A space agent takes files only where its Mac says so

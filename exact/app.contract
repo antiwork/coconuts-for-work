@@ -536,14 +536,16 @@ component Coconut
   derive theme = viewport.prefersColorScheme == "dark" ? "dark" : "light"
   derive openedPages = sortBy(library.pages.filter(p => pagesOpened.includes(p.id)), p => pagesOpened.indexOf(p.id), "asc")
   derive recentChats = sortBy(home.chats.filter(c => not c.empty), c => c.at, "desc").slice(0, 20)
-  // The search of the bar (BarFound): while the bar has words, on every screen of the bar, the chats and pages
-  // whose names have every word, without case, at most 20 of each, and the messages that app.ts finds. BarFound shows
-  // 3 of each kind until See All.
+  // The search of the bar (BarFound): while the bar has words and no page chip, on every screen of the bar, the chats
+  // and pages whose names have every word, without case, at most 20 of each, and the messages that app.ts finds.
+  // BarFound shows 3 of each kind until See All.
   // Focus on the empty field of a screen that shows no page opens the search with no words (barBegan), which shows the
-  // recent chats; leaving the field with no words closes it (endBarFocus), and so does its x (clearBar). On a page,
-  // focus shows the page chip and no search, until the words come.
+  // recent chats; leaving the field with no words closes it (endBarFocus), and so does its x (clearBar).
+  // With the page chip (`barAbout`), the words are a question about the page: no search opens, and the page stays in
+  // view, as the chip says where the words go (the owner, 2026-12-11, by Steve Krug). After the x of the chip the words
+  // search, as on each other screen.
   // Only words typed on this visit of the screen search (`searchAt`, set by editBar there).
-  derive searching = searchAt == top(nav).id and (tellDraft.trim() != "" or barFocus)
+  derive searching = searchAt == top(nav).id and (tellDraft.trim() != "" or barFocus) and barAbout == ""
   derive searchHere = shownPage == ""
   // The words of the search, for every section and the message search (app.ts, findMessages): split at any space, line
   // break, tab or no-break space; each word once, and at most 8. More words are a pasted sentence, not a search: 8 already
