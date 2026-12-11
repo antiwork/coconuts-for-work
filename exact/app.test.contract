@@ -654,6 +654,11 @@ test "words sent after the x of the page chip carry no page"
   tap "bar-send"
   clock data
   clock settle
+  clock data
+  clock settle
+  tap "bar-open"
+  clock data
+  clock settle
   expect tree has "chat-input"
   expect tree missing "about-dm-t-acme-juno-fixture1-1"
 
@@ -1605,9 +1610,11 @@ test "the color of a chat shows in Recent and stays when the one bar goes on"
   clock settle
   tap "chat-back"
   clock settle
-  tap "tab-finance"
+  tap "tab-slot1"
   clock settle
-  tap "finance-settings"
+  tap "slot1-space"
+  clock settle
+  tap "space-settings"
   clock settle
   clock data
   tap "settings-one-bar"

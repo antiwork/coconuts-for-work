@@ -926,7 +926,7 @@ component TabTop
     row align-items="center" gap=8 min-height=44 padding="0px 16px 8px" flex-shrink=0
       text title role="heading" aria-level=2 font="-exact-body" font-weight=600 color=ink() flex=1 min-width=0 line-clamp=1 testId=`${test}-title`
       if menu != "" and not hide
-        ControlMenu(menu=menu, d=44, label="Page actions", test=`${test}-actions`, keep=false)
+        ControlMenu(menu=menu, d=44, label="Page actions", test=`${test}-actions`, keep=false, tint=veil())
           image "symbol:ellipsis" font="-exact-body" font-weight=600 color=ink()
       if not hide
         SpaceCapsule(name=space, test=`${test}-space`)
