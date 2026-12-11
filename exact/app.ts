@@ -3091,10 +3091,11 @@ const hostOf = (url: string): string => {
 const pageAskOf = (data: string, pageId = ''): PageAsk => {
   const none = { type: '', url: '', host: '', y: 0, line: '', chat: '', page: '' };
   try {
-    const ask = JSON.parse(data) as { type?: unknown; url?: unknown; y?: unknown; hidden?: unknown };
+    const ask = JSON.parse(data) as { type?: unknown; url?: unknown; y?: unknown; hidden?: unknown; foot?: unknown };
     // The outer file of the page (page_index.py) says where the person scrolled, and that a new file has its height.
     if (ask.type === 'scroll' && typeof ask.y === 'number' && Number.isFinite(ask.y)) return { ...none, type: 'scroll', y: Math.max(0, Math.round(ask.y)) };
-    if (ask.type === 'ready') return { ...none, type: 'ready' };
+    // `y` is 1 when the file takes the height of the field (`foot`), so the page can run under it.
+    if (ask.type === 'ready') return { ...none, type: 'ready', y: ask.foot === true ? 1 : 0, page: pageId };
     // Whether the large title of the page has scrolled out of sight (page.js): `y` is 1 when it has, else 0; `page` is
     // the page of the frame that said it, which can be a kept frame that no longer shows.
     if (ask.type === 'title' && typeof ask.hidden === 'boolean') return { ...none, type: 'title', y: ask.hidden ? 1 : 0, page: pageId };

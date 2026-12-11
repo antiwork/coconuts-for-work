@@ -637,6 +637,8 @@ test "words on a page tab ask about it with the chip and search after its x"
   expect tree missing "found"
   expect tree has "tab-page-frame"
   expect tree has "slot1-space"
+  // The page tab runs under the glass of the field.
+  expect layout "tab-page-frame" bottom >= layout "bar-field" bottom
   tap "bar-about-drop"
   clock data
   clock settle
@@ -697,6 +699,8 @@ test "a long page title stays inside the field, with the x of its chip"
   expect layout "bar-about-title" right <= layout "bar-about-drop" centerX
   expect layout "bar-about-drop" right <= layout "bar-about" right
   expect layout "bar-about-drop" width == 40 within 0.5
+  // The page runs under the glass of the field (its file takes the free end that the app sends), in the one bar too.
+  expect layout "page-frame" bottom >= layout "bar-field" bottom
   screenshot "/private/tmp/claude-501/-Users-yaco-Documents-GitHub-antiwork-coconut--claude-worktrees-inspiring-shaw-ccdadd/e1bf6116-699c-45c9-9f97-7886333d9a8e/scratchpad/one-field/app/web-long.png"
 
 // Words in the field search on every screen of the bar: the Chat tab, and a page tab or an open page after the x of

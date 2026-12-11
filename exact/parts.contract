@@ -480,10 +480,9 @@ component BarNote
         Control(first=false, small=true, still=still, disabled=false, pick=undo, slop="4px 0px", label=act, test=(act == "Open" ? "bar-open" : "bar-undo"))
           text act font="-exact-subheadline" font-weight=600 color=ink()
 
-// The layer of the field over a screen: at its foot, the width of the screen. It takes no touch of its own. Over a list
-// nothing is behind the field, so the glass floats over the rows that scroll under it. Over a page the layer adds
-// pageFade(). The screen of the one bar ends over the home indicator and the scroller does not, so the layer reaches
-// down past that end to the foot of the screen.
+// The layer of the field over a screen: at its foot, the width of the screen. It takes no touch of its own. Nothing is
+// behind the field, so the glass floats over the rows or the page that scroll under it. The screen of the one bar ends
+// over the home indicator and the scroller does not, so the layer reaches down past that end to the foot of the screen.
 style BarLayer
   position="absolute"
   left=0
@@ -756,11 +755,6 @@ component WorkingLine
 fn veil(): string = "light-dark(rgba(242,242,247,0.55), rgba(15,15,17,0.55))"
 fn ground(): string = "light-dark(#f2f2f7, #0f0f11)"
 // The ground of a screen that shows a grouped list or a page of the Library: black in dark mode, as the list and the page draw it.
-// Over a page the layer of the field fades the page to the ground in its top 28 points and is the ground below, in
-// both layouts: nothing of the page shows through the field or under it. On a page the layer stands under the page,
-// not over it, and rises 24 points over its foot: so the page ends at the top of the field, and its last line scrolls
-// clear of the fade. The layer takes no touch, so the page above the field still scrolls and takes taps.
-fn pageFade(): string = "linear-gradient(light-dark(rgba(242,242,247,0), rgba(15,15,17,0)), light-dark(#f2f2f7, #0f0f11) 28px)"
 fn groundBlack(): string = "light-dark(#f2f2f7, #000000)"
 fn cardFill(): string = "light-dark(#ffffff, #1c1c1e)"
 fn raised(): string = "light-dark(#ffffff, #2c2c2e)"

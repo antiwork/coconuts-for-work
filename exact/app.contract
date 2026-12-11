@@ -14,7 +14,7 @@
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
 use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend from "./shapes.contract"
-use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpaceButton, TabTop, pageFade, SpendBars, SpendLine from "./parts.contract"
+use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpaceButton, TabTop, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
 use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus from "@exact/push"
@@ -271,6 +271,9 @@ component Coconut
   // How tall each HTML document that a chat drew says it is, newest first (`htmlSized`): a row that comes back into
   // view has its height at once.
   state htmlHeights: FrameHeight[] = []
+  // The pages whose file takes the height of the field (`foot`, page_index.py of a newer Mac): the page runs under the
+  // field to the foot of the screen, and its end scrolls clear of it. An older file ends over the field.
+  state pagesFooted: string[] = []
   // The files of the pages that showed, so a page under another page on the stack keeps its own file.
   state pagesKept: PageFile[] = []
   // The pages that the person opened on this phone, newest first (the band of Recent), and the pictures of their first
@@ -521,6 +524,13 @@ component Coconut
   derive barOpen = barFocus and tellDraft.trim() == ""
   // Over the tab bar the field sits 14 points above the safe area; with the keys up it sits on the keys, as in the one bar.
   derive barFoot = barHidden or viewport.keyboardHeight > 0 ? "var(--exact-safe-area-inset-bottom)" : "calc(var(--exact-safe-area-inset-bottom) + 14px)"
+  // The height that the field covers at the foot of a page, which the page leaves free at its end: the field and 16
+  // points, a line for each line of the words (as foundReserve counts them, up to four more), the row of chips, and the
+  // line over the field. In the one bar the frame also runs under the home indicator, which the app cannot read as a
+  // number, so it counts the 34 points of an iPhone. A web page has no inset of a native scroll, so the app counts and
+  // sends it (pageFooting); too much only leaves more room at the end.
+  derive pageLines = tellDraft.split("\n").length - 1 + floor(tellDraft.length / 16)
+  derive pageFoot = (oneBar ? 34 : 0) + (viewport.keyboardHeight > 0 ? 64 : oneBar ? 58 : 72) + (pageLines > 4 ? 4 : pageLines) * 22 + (barAbout != "" or attached.length > 0 ? 44 : 0) + (barNote != "" or actLine != "" or pending(decided) or pending(started) ? 48 : 0)
   // Send of every field waits while a paste copies, so a pasted picture goes with the words.
   derive barCanSend = (tellDraft.trim() != "" or attached.length > 0) and not pending(pastedNow)
   // What the words of the bar are about while its field is in use or holds words: the page shown. Send carries it.
@@ -1032,6 +1042,9 @@ component Coconut
       titleTold = [askedPage].concat(titleTold.filter(p => p != askedPage)).slice(0, 20)
       titleUp = askedY == 1 ? [askedPage].concat(titleUp.filter(p => p != askedPage)).slice(0, 20) : titleUp.filter(p => p != askedPage)
     else if askedType == "ready"
+      pagesFooted = askedY == 1 ? [askedPage].concat(pagesFooted.filter(p => p != askedPage)).slice(0, 20) : pagesFooted.filter(p => p != askedPage)
+      if askedY == 1
+        postMessage(`{"type":"foot","y":${pageFoot}}`, "page-frame")
       // A new file of the page that shows opens where the person was.
       if pageYOf == pageId and pageY > 0
         postMessage(`{"type":"scroll","y":${pageY}}`, "page-frame")
@@ -1059,6 +1072,11 @@ component Coconut
       actUrl = ""
       actLine = "This page asked for something the app does not know."
       actChat = ""
+  // A change of the field changes the free end of the page.
+  task pageFooting when pagesFooted.includes(pageId) key=`${pageId} ${pageFoot}`
+    after(1, sendFoot)
+  action sendFoot
+    postMessage(`{"type":"foot","y":${pageFoot}}`, "page-frame")
   task pageActing when actUrl != "" key=actRound
     after(4000, doPageAct)
   action doPageAct
@@ -2661,12 +2679,13 @@ component Coconut
                       Control(first=true, small=false, still=still, disabled=false, pick=retryPage, slop="0px", label="Try again", test="page-retry")
                         text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
                   else
-                    iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" testId="page-frame"
+                    iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" margin-bottom=(oneBar and pagesFooted.includes(e.params.id) ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="page-frame"
                   if searching and searchAt == e.id
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the app: what it did, Undo while it waits, and a tap opens the chat. It sits
                   // in the bar's layer above the field, so the field never covers it. On a page a scroll never hides the field.
-                  column class=BarLayer position="relative" margin-top=-24 padding-bottom=barFoot background-image=pageFade()
+                  // The field floats as glass over the page, which scrolls under it (pagesFooted); an older file ends over it.
+                  column class=BarLayer position=(pagesFooted.includes(e.params.id) ? "absolute" : "relative") padding-bottom=barFoot
                     if actLine != "" and e.params.id == pageId
                       BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
                         button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
@@ -2951,9 +2970,9 @@ component Coconut
                   if searching and searchAt == e.id
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat. Then the
-                  // field of the bar, over the tab bar. Only the tab that shows draws it.
+                  // field of the bar, over the tab bar, as glass over the page (pagesFooted). Only the tab that shows draws it.
                   if nav.tab == e.name
-                    column class=BarLayer position="relative" margin-top=-24 padding-bottom=barFoot background-image=pageFade()
+                    column class=BarLayer position=(pagesFooted.includes(tabPageId) ? "absolute" : "relative") padding-bottom=barFoot
                       if actLine != "" and tabPageId == pageId
                         BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
                           button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
