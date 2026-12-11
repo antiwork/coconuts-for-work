@@ -2941,10 +2941,11 @@ interface RawArrangement { version?: number; oneBar?: boolean; text?: string; ta
 const CHAT_COLORS = ['yellow', 'green', 'teal', 'blue'];
 const VERSION = 2;
 const filed = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value);
+// The lines of the bar join the fields with a tab character, so a name and a symbol keep none.
 const tabsOf = (value: unknown): Tab[] | undefined => {
   const tabs = Array.isArray(value) ? value.filter(filed) as Record<string, unknown>[] : [];
   if (!Array.isArray(value) || tabs.length !== value.length || tabs.some((t) => typeof t.name !== 'string' || t.name.trim() === '' || typeof t.key !== 'string' || t.key === '')) return undefined;
-  return tabs.map((t) => ({ name: String(t.name).trim().replace(/\s+/g, ' '), symbol: typeof t.symbol === 'string' ? t.symbol.trim() : '', key: String(t.key) }));
+  return tabs.map((t) => ({ name: String(t.name).trim().replace(/\s+/g, ' '), symbol: typeof t.symbol === 'string' ? t.symbol.replace(/\s+/g, '') : '', key: String(t.key) }));
 };
 const arrangementOf = (value: unknown): RawArrangement => {
   const v = filed(value) ? (value as { version?: unknown; oneBar?: unknown; text?: unknown; tabs?: unknown; colors?: unknown }) : {};
