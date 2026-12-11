@@ -1302,6 +1302,13 @@ component Coconut
     barAsk(barAbout, barAbout != "" ? aboutPageKey : "")
   action dropBarAbout
     aboutOffAt = top(nav).id
+  // A tab keeps the route of its root, so a way off the screen ends the x: back on the page, the chip shows again, as
+  // on a page of the one bar that opens again.
+  task aboutBack when aboutOffAt != -1 and aboutOffAt != top(nav).id key=top(nav).id
+    after(1, aboutAgain)
+  action aboutAgain
+    if aboutOffAt != top(nav).id
+      aboutOffAt = -1
   // Words alone, away from the chat, go to the one call of the bar first: a change of the layout, a place to open, or
   // work for the agent. Words with files go to the agent at once.
   action barAsk(title: string, key: string)

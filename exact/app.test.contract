@@ -635,6 +635,18 @@ test "words on a page tab ask about it with the chip and search after its x"
   // The results start under the bar of the tab, as close as on Home.
   expect layout "found-chats" top >= layout "slot1-settings" bottom
   expect layout "found-chats" top == layout "slot1-settings" bottom within 30
+  // A visit of another tab ends the x: back on the page, the chip shows again.
+  tap "tab-chats"
+  clock settle
+  tap "tab-slot1"
+  clock settle
+  tap "bar-field"
+  clock settle
+  type "bar-field" "weekly"
+  clock data
+  clock settle
+  expect text "bar-about-title" == "Grow"
+  expect tree missing "found"
 
 // The x of the page chip sends the words without the page.
 test "words sent after the x of the page chip carry no page"
