@@ -5232,7 +5232,8 @@ const sources: Sources = {
     if (unread !== '') return { json: base, error: `The layout did not change: ${unread}` };
     const { version: _version, oneBar: _oneBar, ...rest } = rawFile ? arrangementOf(rawFile) : parsedOf(base);
     const now: RawArrangement = on ? { version: VERSION, oneBar: true, ...rest } : rest;
-    const { oneBar: _old, ...others } = rawFile ?? {};
+    // The fixture keeps no file of a Mac: it starts from the phone's copy, as setTab does.
+    const { oneBar: _old, ...others } = rawFile ?? (live ? {} : parsedOf(base));
     const file = { ...others, version: VERSION, ...(on ? { oneBar: true } : {}) };
     if (live) {
       try {
