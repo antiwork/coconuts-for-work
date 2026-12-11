@@ -2693,7 +2693,7 @@ component Coconut
                   else
                     iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" margin-bottom=(oneBar and pagesFooted.includes(e.params.id) ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="page-frame"
                   if searching and searchAt == e.id
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="62px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="max(8px, calc(62px - var(--exact-safe-area-inset-top)))", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the app: what it did, Undo while it waits, and a tap opens the chat. It sits
                   // in the bar's layer above the field, so the field never covers it. On a page a scroll never hides the field.
                   // The field floats as glass over the page, which scrolls under it (pagesFooted); an older file ends over it.
@@ -2989,7 +2989,7 @@ component Coconut
                   else
                     iframe (pageFile.id == tabPageId and pageFile.path != "" ? pageFile.path : tabPageKept) id=(pageFile.id == tabPageId ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(tabPageId) title=slotName(tabLines, e.name) flex=1 min-height=0 width="100%" border="none" margin-bottom=(pagesFooted.includes(tabPageId) ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="tab-page-frame"
                   if searching and searchAt == e.id
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="62px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="max(8px, calc(62px - var(--exact-safe-area-inset-top)))", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat. Then the
                   // field of the bar, over the tab bar, as glass over the page (pagesFooted). Only the tab that shows draws it.
                   if nav.tab == e.name
