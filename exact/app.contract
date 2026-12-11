@@ -2663,9 +2663,10 @@ component Coconut
                 column navigationKey=`${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() class=FadeRoute testId="page"
                   // The top row has a title only when the large title of the page has scrolled out of sight, as in Health. A page
                   // that a link of another page pushed names itself in the row, so Back reads as a way back, unless its frame
-                  // says where its large title is. The three dots at the right open the actions of the page (its menu above).
+                  // says where its large title is. The three dots at the right open the actions of the page (its menu above). The
+                  // row stays over a search, whose results start under it.
                   if library.pages.filter(p => p.id == pageId).length > 0 or titleTold.includes(e.params.id) or pageDepth > 1 and firstPageId != e.params.id
-                    header display="flex" align-items="center" gap=10 padding="8px 16px"
+                    header display="flex" align-items="center" gap=10 padding="8px 16px" position="relative" z-index=3 background-color=ground()
                       text ((titleTold.includes(e.params.id) ? titleUp.includes(e.params.id) : pageDepth > 1 and firstPageId != e.params.id) ? (match library.pages.filter(p => p.id == e.params.id).at(0) { case some(p) => p.title, case none => (pageFile.id == e.params.id ? pageFile.title : "") }) : "") role="heading" font-weight=600 aria-level=2 flex=1 testId="page-title"
                       if library.pages.filter(p => p.id == pageId).length > 0
                         button popovertarget=`page-menu-${pageId}` aria-label="Page actions" testId="page-actions"
@@ -2686,7 +2687,7 @@ component Coconut
                   else
                     iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" margin-bottom=(oneBar and pagesFooted.includes(e.params.id) ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="page-frame"
                   if searching and searchAt == e.id
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="62px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the app: what it did, Undo while it waits, and a tap opens the chat. It sits
                   // in the bar's layer above the field, so the field never covers it. On a page a scroll never hides the field.
                   // The field floats as glass over the page, which scrolls under it (pagesFooted); an older file ends over it.
@@ -2900,10 +2901,11 @@ component Coconut
                       progress width=20 height=20 aria-label="Opening the file"
               // A page tab: the page of the Library with the key of its tab, in the frame of a page, under the bar of the
               // tab (Settings at the left, the name of the tab). A tab whose page is missing says so, that an agent writes
-              // it, and offers to remove the tab. Only the tab that shows draws its page.
+              // it, and offers to remove the tab. Only the tab that shows draws its page. The bar of the tab stays over a
+              // search, whose results start under it.
               if e.name.startsWith("slot")
                 column navigationKey=`${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId=e.name
-                  header display="flex" align-items="center" gap=10 padding="8px 16px"
+                  header display="flex" align-items="center" gap=10 padding="8px 16px" position="relative" z-index=3 background-color=ground()
                     button href="/settings" aria-label="Settings" testId=`${e.name}-settings`
                       image "symbol:person-fill"
                     text slotName(tabLines, e.name) role="heading" font-weight=600 aria-level=2 flex=1 testId=`${e.name}-title`
@@ -2981,7 +2983,7 @@ component Coconut
                   else
                     iframe (pageFile.id == tabPageId and pageFile.path != "" ? pageFile.path : tabPageKept) id=(pageFile.id == tabPageId ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(tabPageId) title=slotName(tabLines, e.name) flex=1 min-height=0 width="100%" border="none" margin-bottom=(pagesFooted.includes(tabPageId) ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="tab-page-frame"
                   if searching and searchAt == e.id
-                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                    BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="62px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat. Then the
                   // field of the bar, over the tab bar, as glass over the page (pagesFooted). Only the tab that shows draws it.
                   if nav.tab == e.name
