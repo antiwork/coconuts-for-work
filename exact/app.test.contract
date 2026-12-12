@@ -344,7 +344,8 @@ test "a chat draws an agent's HTML document in its row, and a tap opens it full 
   tap "open-dm-t-acme-juno-h"
   clock settle
   clock data
-  expect text "file-title" == "Refunds this week"
+  // The document shows its own title, so the bar of the viewer does not say it again.
+  expect text "file-title" == ""
   expect tree has "file-frame"
 
 // Streaming: the words that an agent still writes show in the chat, and Settings turns them off for this app.
