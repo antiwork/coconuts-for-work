@@ -353,7 +353,7 @@ glass "…" at the right, the page shows its own title and date, and it is an `i
 which shows the coconut that waits while it loads or tries again.
 The Mac's `GET /v1/documents/<id>/page` gives the page as one HTML file of `page_index.py` (the kit and the
 photos inside, no network), for pages in files or in the database. The phone keeps it as
-`app:/tmp/upload/pages/` under a filename specific to the pairing, page ID and version, one file for each page, and at most 20. A Mac without that route answers
+`app:/tmp/upload/pages/` under a filename specific to the pairing, page ID and version, one file for each page, and at most 20. After an upgrade, open a page online once to cache it for this pairing. Older cache files have no pairing ID. A Mac without that route answers
 404, and the page says to update Coconuts on the Mac. The fixture has the three pages of the tabs (above) and two pages from `BotDocument.previews`, a chart and a
 text, baked by `page_index.py` into `assets/fixture/pages` (2.9 MB, 934 KB as gzip, since the three tab pages are boards; the
 page with Mermaid is left out: it adds 2.6 MB). A page has the look of the app (2026-12-06, `kit/page.css`): the 24 point margin, the sizes 28, 17, 15 and 13 in the weights 400 and

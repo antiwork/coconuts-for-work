@@ -2999,8 +2999,11 @@ const layoutOf = (a: RawArrangement, space: Tab[] | undefined = undefined, read 
 // The `tabs` of the space's file of the last read, as the file has them, which a change of a tab starts from when the
 // member has none. tabsOf reads them for the bar.
 let spaceTabs: unknown;
-// Older Macs omit the space field. Their tab order comes from the same template as new spaces.
-const spaceTabsOf = (space: unknown): unknown => space === undefined ? starterLayout.tabs : (filed(space) ? (space as { tabs?: unknown }).tabs : undefined);
+// The old app showed its three fixed tabs even when the Mac returned null. A new Mac sends [] while setup waits.
+const spaceTabsOf = (space: unknown): unknown => {
+  const tabs = filed(space) ? (space as { tabs?: unknown }).tabs : undefined;
+  return tabsOf(tabs) ? tabs : starterLayout.tabs;
+};
 // The fixture's space file: three page tabs.
 const fixtureTabs = (fixtureSpace as { layout?: { tabs?: unknown } }).layout?.tabs;
 

@@ -130,9 +130,15 @@ class TeamPhoneFiles:
                 if folder and self.team_store.rooms_of(bot) == [room]:
                     layout = read(Path(folder) / NAME)['arrangement']
                     tabs = layout.get('tabs') if layout else None
+                    if tabs is None and bot == space['layout_agent']:
+                        # An existing file can hold unrelated settings. Inherit the tabs without changing that file.
+                        available, missing = self._starter_tabs(bot)
+                        tabs = [tab for tab in available if tab not in missing]
                     break
-            if tabs is None and space['layout_agent'] is None:
-                # Before configurable tabs, every member saw the starter order. Reading it moves no existing data.
+            if tabs is None:
+                # Only legacy spaces inherit the old bar without a dedicated agent.
+                if space['layout_agent'] is not None:
+                    return {'tabs': []}
                 tabs = read(STARTER_LAYOUT)['arrangement']['tabs']
             if not isinstance(tabs, list):
                 return None

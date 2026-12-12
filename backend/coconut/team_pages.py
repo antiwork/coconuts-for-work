@@ -106,30 +106,36 @@ class TeamPages:
         # does not send that form again. A new form, for example a new version of the page, tries again.
         self._team_refusals: dict[str, dict[str, dict]] = {}
 
-    def _start_space_pages(self, agent: dict) -> None:
-        """Give a new space its layout and pages while the first agent share holds the transaction."""
-        folder = Path(agent.get('folder') or agent['home'])
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path = folder / NAME
+    def _starter_tabs(self, bot_id: str) -> tuple[list[dict], list[dict]]:
+        """Return the visible starter tabs and those that still need a page."""
         tabs = json.loads(STARTER_LAYOUT.read_text())['tabs']
         # A private or expired page keeps its key and audience. A tab can only point to a live space page.
         available = []
         missing = []
         for tab in tabs:
-            page = self._pages.of_key(agent['id'], tab['key'])
-            if page is None:
-                missing.append(tab)
-            elif page.get('audience') != 'team' or expired(page, self._now()):
+            page = self._pages.of_key(bot_id, tab['key'])
+            if page is not None and (page.get('audience') != 'team' or expired(page, self._now())):
                 continue
             available.append(tab)
+            if page is None:
+                missing.append(tab)
+        return available, missing
+
+    def _start_space_pages(self, agent: dict) -> None:
+        """Give a new space its layout and pages while the first agent share holds the transaction."""
+        folder = Path(agent.get('folder') or agent['home'])
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / NAME
+        available, missing = self._starter_tabs(agent['id'])
         layout = {'tabs': available}
         # A retry after a failed commit can find the layout file already in place.
-        if os.path.lexists(path) and read_layout(path)['arrangement'] != layout:
+        existing = read_layout(path)['arrangement']
+        if os.path.lexists(path) and (existing is None or ('tabs' in existing and existing['tabs'] != available)):
             return
         for tab in missing:
             content = (STARTER / (tab['key'] + '.md')).read_text()
             self._store_page(agent, tab['key'], tab['name'], 'markdown', content, None, ..., 'team')
-        if not path.exists():
+        if existing is None:
             # Install the whole file only if another writer has not set the layout.
             with NamedTemporaryFile(dir=folder) as temporary:
                 temporary.write((json.dumps(layout, indent=2) + '\n').encode())
