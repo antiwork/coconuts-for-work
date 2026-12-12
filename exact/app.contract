@@ -872,10 +872,15 @@ component Coconut
   action rootSlots
     let old = slotKeys.split(" ")
     let keys = tabLines.map(l => tabPart(l, 2))
-    let n1 = old.at(0) != keys.at(0) and not (nav.tab == "slot1" and top(nav).name != "slot1") ? open(nav, "/tab/1") : nav
-    let n2 = old.at(1) != keys.at(1) and not (nav.tab == "slot2" and top(nav).name != "slot2") ? open(n1, "/tab/2") : n1
-    let n3 = old.at(2) != keys.at(2) and not (nav.tab == "slot3" and top(nav).name != "slot3") ? open(n2, "/tab/3") : n2
-    nav = select(n3, nav.tab)
+    let r1 = old.at(0) != keys.at(0) and not (nav.tab == "slot1" and top(nav).name != "slot1")
+    let r2 = old.at(1) != keys.at(1) and not (nav.tab == "slot2" and top(nav).name != "slot2")
+    let r3 = old.at(2) != keys.at(2) and not (nav.tab == "slot3" and top(nav).name != "slot3")
+    let n1 = r1 ? open(nav, "/tab/1") : nav
+    let n2 = r2 ? open(n1, "/tab/2") : n1
+    let n3 = r3 ? open(n2, "/tab/3") : n2
+    // A select of the tab that shows pops it to its root: so it runs only when a slot started again.
+    if r1 or r2 or r3
+      nav = select(n3, nav.tab)
     slotKeys = keys.join(" ")
   // The tabs of each read of the layout, kept for the next start.
   task tabsFollowing when layout.read and not pending(layout) and (not tabsKnown or layout.tabs.join("\n") != tabsKept.join("\n")) key=layout.tabs.join("\n")
