@@ -1580,6 +1580,9 @@ test "a person gives a chat a color, changes it and removes it"
   expect tree has "chat-dm-g-acme-launch-color"
   expect tree missing "chat-fixture-coconut-color"
   // Done closes the sheet with no change.
+  // The row of Launch week can stand under the field over the tabs: the list scrolls it up first.
+  tap "chats-scroll" drag 0 -300 over 600
+  clock settle
   tap "chat-dm-g-acme-launch"
   clock settle
   clock data
