@@ -2129,7 +2129,7 @@ component Coconut
                 text "An estimate from list prices." font="-exact-footnote" color="-exact-secondary-label" testId="cost-estimate"
       // The cost of one of the dearest turns of the AI spend: what the Cost sheet of a chat says of a reply, with the
       // chat that it ran in when the person can open it.
-      dialog id="spend-turn-sheet" close=spendTurnClosed width="100%" box-sizing="border-box" testId="spend-turn-sheet"
+      dialog id="spend-turn-sheet" close=spendTurnClosed class=(android ? AndroidSheet : SystemSheet) testId="spend-turn-sheet"
         header class=SheetHead justify-content="flex-end"
           text "Cost" role="heading" font-weight=600 aria-level=2 class=SheetName testId="spend-turn-heading"
           button commandfor="spend-turn-sheet" command="close" buttonStyle="filled" accent-color="light-dark(#1c1c1e, #636366)" class=SheetGo testId="spend-turn-done"
