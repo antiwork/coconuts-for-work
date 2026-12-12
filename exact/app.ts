@@ -3437,7 +3437,7 @@ const sources: Sources = {
   },
 
   // A new pairing code and its box on the relay, which keeps it for 10 minutes.
-  pairCode: async () => {
+  pairCode: async ([, , phone]) => {
     box = newBox();
     setup = null;
     try {
@@ -3445,7 +3445,7 @@ const sources: Sources = {
       if (made.status === 201 || made.status === 200) return { code: box.code, id: box.id, error: '' };
       return { code: '', id: '', error: made.status === 429 ? 'Coconuts is busy. Wait one minute, then make a new code.' : `Coconuts could not make a code (error ${made.status}).` };
     } catch {
-      return { code: '', id: '', error: 'This iPhone is not online. Check the connection, then make a new code.' };
+      return { code: '', id: '', error: `This ${phone} is not online. Check the connection, then make a new code.` };
     }
   },
 
@@ -3473,12 +3473,12 @@ const sources: Sources = {
 
   // A pairing link of the Mac (`coconuts member invite`), which the person pasted or the camera opened: it is the setup,
   // as the answer in the box is, so `pairWait` says ready for the code that shows. `now` is the phone's clock in ms.
-  pairLink: async ([link, now]) => {
+  pairLink: async ([link, now, phone]) => {
     const got = parseSetup(String(link));
     if (!got) return { ok: false, error: 'This is not a pairing link. Copy the whole link from your Mac.' };
     if (got.relay !== RELAY) return { ok: false, error: 'This Mac uses another Coconuts server, which this app cannot reach.' };
     if (got.expires * 1000 < Number(now)) return { ok: false, error: 'This link ended. Make a new one on your Mac.' };
-    if (!box) return { ok: false, error: 'This iPhone is not ready to pair. Try again.' };
+    if (!box) return { ok: false, error: `This ${phone} is not ready to pair. Try again.` };
     setup = got;
     return { ok: true, error: '' };
   },
@@ -3797,9 +3797,8 @@ const sources: Sources = {
     }
   },
 
-  // A file of a chat with a space agent, full screen: the phone reads it from the Mac once, keeps it with the extension
-  // of its name, so the web view knows its type, and shows it with no scripts. A PDF or a picture shows as itself, and
-  // every other file as its text: an HTML file can load from the web, and opening it must tell no server.
+  // Read the file from the Mac once. Keep the ending of a PDF or media file for the viewer. Everything
+  // else opens as text. Even an HTML file must never run a script or reach a server when opened.
   openFile: async ([id, live], _store, storage): Promise<PageFile> => {
     useLive = live;
     const file = directFiles.get(id);

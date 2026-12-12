@@ -1,0 +1,29 @@
+diff --git a/host/android/canvas/src/main/java/dev/exact/canvas/Fields.kt b/host/android/canvas/src/main/java/dev/exact/canvas/Fields.kt
+index b694571..054c310 100644
+--- a/host/android/canvas/src/main/java/dev/exact/canvas/Fields.kt
++++ b/host/android/canvas/src/main/java/dev/exact/canvas/Fields.kt
+@@ -558,4 +558,5 @@ internal class Fields(context: Context) : FrameLayout(context) {
+             else -> DONE
+         }
++        // Keep the composer and its Send button in the app when the keyboard opens in landscape.
+         val options = when (f.action) {
+             DONE -> EditorInfo.IME_ACTION_DONE; GO -> EditorInfo.IME_ACTION_GO; NEXT -> EditorInfo.IME_ACTION_NEXT
+@@ -563,5 +564,5 @@ internal class Fields(context: Context) : FrameLayout(context) {
+             SEND -> EditorInfo.IME_ACTION_SEND
+             else -> EditorInfo.IME_ACTION_NONE
+-        }
++        } or (if (f.multiline) EditorInfo.IME_FLAG_NO_FULLSCREEN else 0)
+         if (text.imeOptions != options) { text.imeOptions = options; if (text.isFocused) imm.restartInput(text) }
+         val limit = w[at + 4]
+diff --git a/host/painted/src/presenter/hosted.rs b/host/painted/src/presenter/hosted.rs
+index 57e0d96..1f905d7 100644
+--- a/host/painted/src/presenter/hosted.rs
++++ b/host/painted/src/presenter/hosted.rs
+@@ -523,5 +523,6 @@ impl<D: DataSource> Presenter<D> {
+         // platform then focuses the window's first focusable view). The
+         // shell is told again that no field holds it, which blurs the view.
+-        if focused && self.page_inert() {
++        // A field inside the dialog itself still takes touch focus.
++        if focused && (self.shape_surface_open() || !self.alert_allows(id)) {
+             self.keyboard_changed();
+             return;

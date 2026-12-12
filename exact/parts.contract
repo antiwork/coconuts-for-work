@@ -436,7 +436,7 @@ component AskBar
         BarNote(canUndo=canUndo, undo=undo, act=act, still=still)
           text note font="-exact-subheadline" line-clamp=2 class=Breaks
       row align-items="flex-end" gap=8 pointer-events="auto"
-        ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=veil())
+        ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=barTint(solid))
           image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
         BarBox(keys=keys, solid=solid)
           children
@@ -749,6 +749,8 @@ component WorkingLine
 // The tint of the glass that floats over text (the bar, the plus, a pin, the dots of a chat): the ground at half, so the
 // text behind blurs and stays quiet. It is a tint of the glass, not a layer.
 fn veil(): string = "light-dark(rgba(242,242,247,0.55), rgba(15,15,17,0.55))"
+// Android has no backdrop blur here. Give the field and its plus the same opaque glass.
+fn barTint(solid: bool): string = solid ? "light-dark(#ececf1, #2c2c2e)" : veil()
 fn ground(): string = "light-dark(#f2f2f7, #0f0f11)"
 // The ground of a screen that shows a grouped list or a page of the Library: black in dark mode, as the list and the page draw it.
 fn groundBlack(): string = "light-dark(#f2f2f7, #000000)"
@@ -909,7 +911,7 @@ component BarBox
     solid: bool
   slot
   view
-    column flex=1 min-width=0 min-height=(keys ? 40 : 48) border-radius=(keys ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=(solid ? "light-dark(#ececf1, #2c2c2e)" : veil()) testId="one-bar-box"
+    column flex=1 min-width=0 min-height=(keys ? 40 : 48) border-radius=(keys ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=barTint(solid) testId="one-bar-box"
       children
 
 // The title of a section of Home: 28 semibold on the text edge (24 points), and its action as a small glass control at the

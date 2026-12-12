@@ -19,6 +19,7 @@
     },
     "android": {}
   },
+  "modules": [{ "tag": "chat-file", "hosts": ["android"] }],
   "share_target": {
     "action": "/share",
     "method": "POST",

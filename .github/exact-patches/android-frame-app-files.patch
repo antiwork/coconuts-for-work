@@ -1,9 +1,8 @@
 diff --git a/host/android/canvas/src/main/java/dev/exact/canvas/Natives.kt b/host/android/canvas/src/main/java/dev/exact/canvas/Natives.kt
-index 212287dba..798a101de 100644
+index 212287d..25f2e8f 100644
 --- a/host/android/canvas/src/main/java/dev/exact/canvas/Natives.kt
 +++ b/host/android/canvas/src/main/java/dev/exact/canvas/Natives.kt
-@@ -1242,7 +1242,9 @@ class Natives internal constructor(
- 
+@@ -1243,5 +1243,7 @@ class Natives internal constructor(
      private fun loadFrame(e: Element, src: String, silently: Boolean = false) {
          val web = e.view as WebView
 -        val source = Sources.frame(src, assets)
@@ -12,7 +11,13 @@ index 212287dba..798a101de 100644
 +        }
          val client = web.webViewClient as FrameClient
          client.requestLoad(silently)
-         fun load(url: String) = web.loadUrl(url, Sources.frameHeaders(url))
+@@ -1249,4 +1251,6 @@ class Natives internal constructor(
+         // A remote page or the error page reads no file; a pooled view may have shown a local one.
+         web.settings.allowFileAccess = source is Source.Local
++        // Keep the page under a transparent dialog in one layer while the keyboard moves.
++        web.setLayerType(if (source is Source.Local) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
+         when (source) {
+             is Source.Remote -> load(source.url)
 diff --git a/host/android/canvas/src/main/java/dev/exact/canvas/Sources.kt b/host/android/canvas/src/main/java/dev/exact/canvas/Sources.kt
 index 003b4ae32..c567e90fe 100644
 --- a/host/android/canvas/src/main/java/dev/exact/canvas/Sources.kt

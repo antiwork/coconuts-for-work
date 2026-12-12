@@ -1,0 +1,220 @@
+package exact.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import dev.exact.canvas.Native
+import dev.exact.canvas.NativeModule
+import dev.exact.canvas.NativeModules
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+
+class Modules : NativeModules {
+    override val modules: Map<String, NativeModule> = mapOf("chat-file" to object : NativeModule {
+        override fun create(context: Context, props: JSONObject) = Preview(context)
+        override fun update(view: View, props: JSONObject) =
+            (view as Preview).show(props.getString("source"), props.getString("scheme"))
+        override fun destroy(view: View) = (view as Preview).close()
+    })
+}
+
+// Android WebView cannot enforce the file frame's empty sandbox. A text view shows even HTML as
+// plain text. The PDF renderer opens just the page on screen. Neither viewer follows links.
+private class Preview(context: Context) : LinearLayout(context) {
+    private val worker = Executors.newSingleThreadExecutor()
+    private var source = ""
+    private var ink = Color.BLACK
+    private val labels = mutableListOf<TextView>()
+    private var generation = 0
+    private val inset = (16 * resources.displayMetrics.density).roundToInt()
+
+    init { orientation = VERTICAL }
+
+    fun show(path: String, scheme: String) {
+        val color = if (scheme == "dark") Color.WHITE else Color.BLACK
+        if (path == source && color == ink) return
+        ink = color
+        if (path == source) {
+            // A change of theme must not move the reader back to the top of a file.
+            labels.forEach { it.setTextColor(ink) }
+            return
+        }
+        source = path
+        load(0)
+    }
+
+    fun close() {
+        generation++
+        worker.shutdownNow()
+    }
+
+    private fun load(number: Int) {
+        val path = source
+        val request = ++generation
+        labels.clear()
+        removeAllViews()
+        fun display(draw: () -> Unit) = post { if (generation == request) draw() }
+        worker.execute {
+            try {
+                require(Regex("app:/tmp/upload/files/[A-Za-z0-9-]+\\.(txt|pdf)").matches(path))
+                val fd = requireNotNull(Native.openApp(path))
+                if (path.endsWith(".txt")) {
+                    val text = ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { reader ->
+                        // Bound the text a single native control must measure, even for a binary attachment.
+                        val buffer = CharArray(512 * 1024)
+                        var n = 0
+                        while (n < buffer.size) {
+                            val count = reader.read(buffer, n, buffer.size - n)
+                            if (count < 0) break
+                            n += count
+                        }
+                        if (n == 0) "This file is empty."
+                        else String(buffer, 0, n) + if (reader.read() == -1) "" else "\n\nPreview ends here."
+                    }
+                    display { words(if ('\u0000' in text) "This file has no text preview." else text) }
+                } else {
+                    fd.use {
+                        PdfRenderer(it).use { pdf ->
+                            val count = pdf.pageCount
+                            val image = pdf.openPage(number).use { page ->
+                                val scale = 2048f / maxOf(page.width, page.height)
+                                val bitmap = Bitmap.createBitmap((page.width * scale).roundToInt().coerceAtLeast(1),
+                                    (page.height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                                bitmap.eraseColor(Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                bitmap
+                            }
+                            display { page(image, number, count) }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                display { words("This file could not be opened.") }
+            }
+        }
+    }
+
+    private fun scroll(child: View) {
+        addView(ScrollView(context).apply {
+            isFillViewport = true
+            addView(child, -1, -2)
+        }, LayoutParams(-1, 0, 1f))
+    }
+
+    private fun TextView.tint() {
+        labels.add(this)
+        setTextColor(ink)
+    }
+
+    private fun words(value: String) = scroll(TextView(context).apply {
+        setPadding(inset, inset, inset, inset)
+        tint()
+        textSize = 16f
+        setTextIsSelectable(true)
+        text = value
+    })
+
+    private fun page(image: Bitmap, number: Int, count: Int) {
+        val position = "Page ${number + 1} of $count"
+        addView(PdfPage(context, image).apply { contentDescription = position }, LayoutParams(-1, 0, 1f))
+        if (count > 1) addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            fun step(label: String, to: Int) = addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+                // Keep both actions within reach on a narrow screen at the largest text size.
+                contentDescription = label
+                text = if (to < number) "‹" else "›"
+                textSize = 24f
+                isAllCaps = false
+                isEnabled = to in 0 until count
+                alpha = if (isEnabled) 1f else 0.38f
+                tint()
+                setOnClickListener { load(to) }
+            }, 3 * inset, -2)
+            step("Previous", number - 1)
+            addView(TextView(context).apply {
+                text = "${number + 1} / $count"
+                contentDescription = position
+                gravity = Gravity.CENTER
+                tint()
+            })
+            step("Next", number + 1)
+        }, -1, -2)
+    }
+}
+
+// Fit the sheet to the screen, then let the reader pinch or double tap to read small type.
+// The scroll views keep native scrolling and accessibility as the picture grows in either direction.
+private class PdfPage(context: Context, image: Bitmap) : ScrollView(context) {
+    private var zoom = 1f
+    private var pageWidth = 1
+    private var anchor: Pair<Int, Int>? = null
+    private val picture = object : ImageView(context) {
+        // The horizontal scroll view measures without a width constraint, even for a fixed width.
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = (pageWidth * zoom).roundToInt()
+            setMeasuredDimension(w, (w.toFloat() * image.height / image.width).roundToInt())
+        }
+    }.apply { setImageBitmap(image) }
+    private val pan = HorizontalScrollView(context).apply { addView(picture) }
+
+    init { addView(pan, -1, -2) }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        pageWidth = MeasureSpec.getSize(widthMeasureSpec)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun resize(factor: Float, x: Float, y: Float) {
+        val next = factor.coerceIn(1f, 5f)
+        if (next == zoom) return
+        val change = next / zoom
+        zoom = next
+        val (left, top) = anchor ?: (pan.scrollX to scrollY)
+        anchor = ((left + x) * change - x).roundToInt() to ((top + y) * change - y).roundToInt()
+        picture.requestLayout()
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        // Scrolling before layout clamps the new position to the old page bounds.
+        anchor?.let { (x, y) ->
+            pan.scrollTo(x, 0)
+            scrollTo(0, y)
+            anchor = null
+        }
+    }
+
+    private val scale = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: ScaleGestureDetector): Boolean {
+            resize(zoom * d.scaleFactor, d.focusX, d.focusY)
+            return true
+        }
+    }).apply { isQuickScaleEnabled = false }
+    private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            resize(if (zoom > 1f) 1f else 2.5f, e.x, e.y)
+            return true
+        }
+    })
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        taps.onTouchEvent(event)
+        scale.onTouchEvent(event)
+        return scale.isInProgress || super.dispatchTouchEvent(event)
+    }
+}
