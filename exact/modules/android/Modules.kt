@@ -75,6 +75,10 @@ private class Preview(context: Context) : FrameLayout(context), WindowPositioned
         if (content.childCount > 0) loading.visibility = INVISIBLE
     }
 
+    // The inline copy belongs to the chat. Its button takes the tap and the list takes the drag.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        !source.endsWith("-hi.html") && super.dispatchTouchEvent(event)
+
     fun show(path: String, scheme: String) {
         val color = if (scheme == "dark") Color.WHITE else Color.BLACK
         if (path == source && color == ink) return
@@ -114,9 +118,9 @@ private class Preview(context: Context) : FrameLayout(context), WindowPositioned
         }
         worker.execute {
             try {
-                require(Regex("app:/tmp/upload/files/[A-Za-z0-9-]+(\\.txt|\\.pdf|-h\\.html)").matches(path))
+                require(Regex("app:/tmp/upload/files/[A-Za-z0-9-]+(\\.txt|\\.pdf|-hi?\\.html)").matches(path))
                 val fd = requireNotNull(Native.openApp(path))
-                if (path.endsWith("-h.html")) {
+                if (path.endsWith(".html")) {
                     ParcelFileDescriptor.AutoCloseInputStream(fd).use { input ->
                         // Never run half a document. Bound the copy and its escaped form in memory.
                         if (fd.statSize !in 0L..8L * 1024 * 1024) {
