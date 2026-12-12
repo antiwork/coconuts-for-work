@@ -14,7 +14,7 @@
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
 use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend from "./shapes.contract"
-use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, veil, cardFill, primary, quiet, compactAge, Breaks, runAge, otherFill, attention, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
+use AskBar, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, veil, fieldFill, cardFill, primary, quiet, compactAge, Breaks, runAge, otherFill, attention, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
 use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus from "@exact/push"
@@ -2553,7 +2553,7 @@ component Coconut
                             text chat.cost font="-exact-footnote" font-size="min(-exact-footnote, 16px)" color=quiet() font-variant-numeric="tabular-nums"
                       if chat.canDelete or chat.canRename or chat.group
                         row pointer-events="auto"
-                          ControlMenu(menu="agent-menu", d=44, label=(chat.canDelete ? "Agent actions" : "Chat actions"), test="agent-actions", keep=false, tint=colorTint(chatColor))
+                          ControlMenu(menu="agent-menu", d=44, label=(chat.canDelete ? "Agent actions" : "Chat actions"), test="agent-actions", keep=false, tint=colorTint(chatColor), fill="transparent")
                             image "symbol:ellipsis" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=colorInk(chatColor)
                   // pan-left leaves a drag to the right to UIKit, so the swipe back works; a drag to the left shows the times.
                   list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true scroll=transcriptMoved keyboardDismissMode="interactive" flex=1 min-height=0 overflow-x="hidden" touch-action="pan-left pan-y" pan=dragTimes panrelease=releaseTimes testId="transcript"
@@ -2680,7 +2680,7 @@ component Coconut
                     // when there is a draft and filled when there is none; Send when there is a draft.
                     row align-items="flex-end" gap=8
                       // The plus: a file, a photo of the library, the model and the effort. The same size as the plus of the one bar.
-                      ControlMenu(menu="plus-menu", d=(viewport.keyboardHeight > 0 ? 40 : 48), label="More options", test="composer-plus", keep=true, tint=veil())
+                      ControlMenu(menu="plus-menu", d=(viewport.keyboardHeight > 0 ? 40 : 48), label="More options", test="composer-plus", keep=true, tint=veil(), fill=fieldFill())
                         image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
                       // The field names who gets the message while the name fits its one line; a longer name (a group chat
                       // takes 80 letters) would stand in three lines in an empty field, so the field then says Message alone.

@@ -444,7 +444,7 @@ component AskBar
         BarNote(canUndo=canUndo, undo=undo, act=act, still=still)
           text note font="-exact-subheadline" line-clamp=2 class=Breaks
       row align-items="flex-end" gap=8 pointer-events="auto"
-        ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=veil())
+        ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=veil(), fill=fieldFill())
           image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
         BarBox(keys=keys)
           FileChips(count=(files.length + (about != "" ? 1 : 0)))
@@ -904,10 +904,12 @@ component ControlMenu
     keep: bool
     // The tint of its glass: `veil`, or the color of the chat (colorTint).
     tint: string
+    // The fill under its glass: `fieldFill` for the plus of a field, as the field has; else "transparent".
+    fill: string
   slot
   view
     button appearance="none" popovertarget=menu retainFocus=keep aria-label=label aria-haspopup="menu" -exact-press-haptic="impact-soft" width=(d < 44 ? 44 : d) height=(d < 44 ? 44 : d) margin=(d < 44 ? "-2px" : "0px") display="flex" align-items="center" justify-content="center" flex-shrink=0 testId=test
-      column width=d height=d border-radius=(d / 2) backgroundMaterial="glass" -exact-glass-tint=tint glassInteractive=true align-items="center" justify-content="center" aria-hidden=true
+      column width=d height=d border-radius=(d / 2) backgroundMaterial="glass" -exact-glass-tint=tint background-color=fill glassInteractive=true align-items="center" justify-content="center" aria-hidden=true
         children
 
 // The field of the one bar and of a chat: the same glass as the plus button and the other controls (`glassInteractive`
