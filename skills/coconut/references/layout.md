@@ -10,6 +10,8 @@ The app opens on a tab bar: up to three page tabs, then Chat. Each page tab show
 - `colors`: the color that the member gave a chat, an object from the id of a chat to one of `yellow`, `green`, `teal` or `blue`, such as `{"<chat id>": "blue"}`. The chat shows it in the lists and on its three dots. The member changes it with Color in the "..." of the chat. To remove a color, delete that key. The app shows no color for another name and keeps it in the file.
 - `pins`: a list of at most 20 page keys that the app shows as pins. Add or remove a key when the member asks to pin or unpin a page.
 
+A new space starts with Finance, Product, Support and Chat. Its first agent gets a starter page for each page tab. Each starter page contains a prompt for the agent.
+
 The space has a file of its own: `layout.json` in the folder of the space, the folder of its agent (an agent shared with only that space). Only its `tabs` count. A member whose own file has no `tabs` field gets the tabs of the space's file. A member's own `tabs` wins, also an empty list. Edit the space's file only when a member asks to change the tabs of the whole space. The app never writes it: Add to tab bar and Remove from tab bar write the member's own file, starting from the space's tabs.
 
 1. Read `layout.json`.

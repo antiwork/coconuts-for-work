@@ -117,12 +117,14 @@ class TeamPhoneFiles:
             raise
 
     def _phone_space_folder(self, room: str | None) -> Path | None:
-        """The folder of the space: the folder of the first agent of this Mac, by its ID, that is shared with this space
-        and with no other (its `folder`, else its `home`, as page_files reads it). An agent of two spaces is of neither,
-        so a space never reads the file of another."""
+        """Read the layout from the agent that received it during setup. Otherwise use the first exclusive agent by ID.
+        An agent shared with two spaces owns the layout of neither."""
         with self.lock:
             agents = {agent['id']: agent for agent in self._all('bots')}
-            for bot in self.team_store.shares(room) if room else ():
+            space = self.team_store.room(room) if room else None
+            if space is None:
+                return None
+            for bot in sorted(self.team_store.shares(room), key=lambda bot: bot != space['layout_agent']):
                 folder = agents.get(bot, {}).get('folder') or agents.get(bot, {}).get('home')
                 if folder and self.team_store.rooms_of(bot) == [room]:
                     return Path(folder)

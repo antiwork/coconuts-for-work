@@ -70,6 +70,9 @@ host. In the fixture the spend is a Thursday at 2:36 PM of a space with the agen
 
 Which tabs show: the member's own `tabs` when the own file has the field (also an empty list: only Chat), else the
 `tabs` of the space's file (`space` of the answer of `GET /v1/arrangement` of a phone member, Live data), else none.
+When a new space gets its own agent, setup creates Finance, Product and Support pages and adds their tabs before Chat.
+Each page starts with one prompt from `skills/coconut/references/starter-space/`. An existing layout takes precedence.
+Setup skips a tab when a private or expired page already uses its key.
 The phone keeps the tabs that it showed last (`tabsKept`, kept with `persist`), so a start without the Mac shows the
 same bar. A phone that kept none (the first start after this change) shows the launch ground until the first read of
 the layout ends or fails; after a read that failed, only Chat. A phone with no pairing forgets them. A label of more

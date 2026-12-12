@@ -16,12 +16,19 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+from pathlib import Path
 from secrets import token_hex
+from tempfile import NamedTemporaryFile
 
+from .arrangement import NAME, read as read_layout
+from .documents import expired
 from .team_relay import MAX_NUMBER, TeamRelayError
 from .team_store import ACTIVE, MEMBER_LIMITS, unicode_text
 from .team_sync import encode_payload
+
+STARTER = Path(__file__).resolve().parents[2] / 'skills/coconut/references/starter-space'
 
 # The relay takes a body of at most 1 MiB. The body is the payload and 97 bytes: the version, the epoch, the nonce,
 # the tag and the signature.
@@ -98,6 +105,39 @@ class TeamPages:
         # does not send that form again. A new form, for example a new version of the page, tries again.
         self._team_refusals: dict[str, dict[str, dict]] = {}
 
+    def _start_space_pages(self, agent: dict) -> None:
+        """Give a new space its layout and pages while the first agent share holds the transaction."""
+        folder = Path(agent.get('folder') or agent['home'])
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path = folder / NAME
+        tabs = json.loads((STARTER / NAME).read_text())['tabs']
+        # A private or expired page keeps its key and audience. A tab can only point to a live space page.
+        available = []
+        missing = []
+        for tab in tabs:
+            page = self._pages.of_key(agent['id'], tab['key'])
+            if page is None:
+                missing.append(tab)
+            elif page.get('audience') != 'team' or expired(page, self._now()):
+                continue
+            available.append(tab)
+        layout = {'tabs': available}
+        # A retry after a failed commit can find the layout file already in place.
+        if os.path.lexists(path) and read_layout(path)['arrangement'] != layout:
+            return
+        for tab in missing:
+            content = (STARTER / (tab['key'] + '.md')).read_text()
+            self._store_page(agent, tab['key'], tab['name'], 'markdown', content, None, ..., 'team')
+        if not path.exists():
+            # Install the whole file only if another writer has not set the layout.
+            with NamedTemporaryFile(dir=folder) as temporary:
+                temporary.write((json.dumps(layout, indent=2) + '\n').encode())
+                temporary.flush()
+                try:
+                    os.link(temporary.name, path)
+                except FileExistsError:
+                    pass
+
     def team_share(self, room_id: str, data: dict) -> dict:
         """Share an agent of this Mac with a space. The next pass writes its `bot` entry and its space pages."""
         from .service_base import ServiceError
@@ -114,8 +154,12 @@ class TeamPages:
                 raise ServiceError(404, 'This agent is no longer on this Mac.')
             if agent.get('archived'):
                 raise ServiceError(409, 'The agent is archived. Restore it, then add it to the space.')
-            if self.team_store.room(room_id) is None:
+            space = self.team_store.room(room_id)
+            if space is None:
                 raise ServiceError(404, 'This Mac is not in this space.')
+            if space['layout_agent'] == '' and not self.team_store.rooms_of(bot_id):
+                self._start_space_pages(agent)
+                self.team_store.update_room(room_id, layout_agent=bot_id)
             if self.team_store.share(room_id, bot_id, token_hex(16)):
                 self._event(TEAM_EVENT, {'team': room_id})
         self.team_wake()
