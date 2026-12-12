@@ -1116,8 +1116,10 @@ const htmlTitle = (html: string): string => {
   return t === '' ? 'HTML' : t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 };
 // The HTML that the file viewer draws: the document with a policy before all else that lets it load nothing from the
-// web (its styles, scripts, pictures and fonts are its own, inline or `data:`), so opening it tells no server. The
-// viewer runs its scripts in a sandbox with no origin, as a page of the Library.
+// web (its styles, scripts, pictures and fonts are its own, inline or `data:`). The viewer runs its scripts in a
+// sandbox with no origin, as a page of the Library. The policy does not stop the document from moving its own frame to
+// a web address (a `<meta http-equiv="refresh">` or a script that sets `location`): such a document can still tell a
+// server that it was opened.
 const HTML_POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' data:; script-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:">`;
 const HTML_VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
 const safeHtml = (html: string): string => {
@@ -3932,8 +3934,8 @@ const sources: Sources = {
 
   // A file of a chat with a space agent, full screen: the phone reads it from the Mac once, keeps it with the extension
   // of its name, so the web view knows its type. A PDF or a picture shows as itself, and an HTML file (or an agent's
-  // message that is an HTML document) drawn, with the policy of `safeHtml`, so opening it tells no server. Every other
-  // file shows as its text.
+  // message that is an HTML document) drawn, with the policy of `safeHtml`, so it loads nothing from the web (but see
+  // safeHtml: it can still move its own frame). Every other file shows as its text.
   openFile: async ([id, live], _store, storage): Promise<PageFile> => {
     useLive = live;
     const file = directFiles.get(id);
