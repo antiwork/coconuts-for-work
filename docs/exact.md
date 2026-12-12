@@ -391,10 +391,11 @@ or 40 points). The first action of a screen has the ink as its tint
 (`-exact-glass-tint`). A control that floats over the content (the plus, the dots, the Back, the bar field and the menus) is
 the regular glass with the tint `veil()`, a light or dark colour at 55% of the ground, so the words under it blur and
 stay out of the way. The clear glass would show them more, so it is not used. The text field of the bar is the same glass
-(`BarBox`). Everything else is flat: text, rows and pages. A group has no box: a hairline of 0.5 point and space part its
+(`BarBox`) over the ground at 80% (`fieldFill`), so words behind it never read through its words. Everything else is flat: text, rows and pages. A group has no box: a hairline of 0.5 point and space part its
 rows, and the page row and the file row of a chat are such flat entries.
-Nothing lies behind the bar or under a top row: no ground, no fade and no scroll edge effect; the glass floats and the
-rows or the page scroll under it. The last row of a list scrolls clear of the bar by its own inset. A page is a web
+At rest nothing lies behind the bar or under a top row: no ground, no fade and no scroll edge effect; the glass floats and the
+rows or the page scroll under it. With the keys up, a band of the ground runs the width of the screen from 32 points over
+the bar down to the keys, with a 32-point fade at its top (`keysFade`). The last row of a list scrolls clear of the bar by its own inset. A page is a web
 view, which takes no inset of a native scroll: the app counts the height that the field covers (`pageFoot`) and sends
 it to the outer file of the page (`{"type":"foot","y":…}`, page_index.py), which leaves that much free at the end of
 the page. The outer file says in its `ready` that it takes it (`foot: true`); the file of an older Mac does not, so

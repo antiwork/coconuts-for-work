@@ -433,6 +433,10 @@ component AskBar
   derive chips = about != "" or files.length > 0
   view
     column position="relative" top=(keys ? 0 : 6) padding=(keys ? "0px 16px 8px 16px" : "0px 16px") pointer-events="none" testId="one-bar"
+      // With the keys up, a band of the ground, the width of the screen, runs from 32 points over the bar down to the
+      // keys (`keysFade`), so nothing behind shows around the field. At rest the field floats as glass.
+      if keys
+        view position="absolute" left=0 right=0 top=-32 bottom="calc(0px - var(--exact-safe-area-inset-bottom))" z-index=-1 background-image=keysFade() aria-hidden=true
       if busy
         row align-self="center" align-items="center" min-height=40 padding="0px 16px" margin-bottom=8 border-radius=20 background-color=graySoft()
           Working(word="Thinking")
@@ -754,6 +758,10 @@ component WorkingLine
 // text behind blurs and stays quiet. It is a tint of the glass, not a layer.
 fn veil(): string = "light-dark(rgba(242,242,247,0.55), rgba(15,15,17,0.55))"
 fn ground(): string = "light-dark(#f2f2f7, #0f0f11)"
+// The fill under the glass of the field: the ground at 80%, so words behind the field are a soft blur of colour, not letters.
+fn fieldFill(): string = "light-dark(rgba(242,242,247,0.8), rgba(15,15,17,0.8))"
+// The band under the bar while the keys are up: clear at its top, the ground 32 points down, as the old tell sheet.
+fn keysFade(): string = "linear-gradient(light-dark(rgba(242,242,247,0), rgba(15,15,17,0)), light-dark(#f2f2f7, #0f0f11) 32px)"
 fn cardFill(): string = "light-dark(#ffffff, #1c1c1e)"
 fn raised(): string = "light-dark(#ffffff, #2c2c2e)"
 fn primary(): string = "light-dark(#000000, rgba(255,255,255,0.9))"
@@ -903,13 +911,14 @@ component ControlMenu
         children
 
 // The field of the one bar and of a chat: the same glass as the plus button and the other controls (`glassInteractive`
-// off, so the words take the touch). The caller's lines go in its slot.
+// off, so the words take the touch), over a fill of the ground (`fieldFill`), so the words behind it do not read through
+// its words. The caller's lines go in its slot.
 component BarBox
   props
     keys: bool
   slot
   view
-    column flex=1 min-width=0 min-height=(keys ? 40 : 48) border-radius=(keys ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=veil() testId="one-bar-box"
+    column flex=1 min-width=0 min-height=(keys ? 40 : 48) border-radius=(keys ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=veil() background-color=fieldFill() testId="one-bar-box"
       children
 
 // The title of a section of Home: 28 semibold on the text edge (24 points).
