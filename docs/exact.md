@@ -388,10 +388,14 @@ chat's. A photo shows the coconut that waits while it loads (`loader.contract`),
 takes no tap yet, and "The photo did not load." when the Mac refuses the file or it is no image the phone reads; the
 next opening of the chat tries again. In the fixture the photos are the charts in `assets/fixture`.
 
-`openFile` keeps a chat attachment in `app:/tmp/upload/files`. Sound and video use the player. For other files
-Apple and the web use a frame with an empty sandbox. Android uses `chat-file` in `modules/android/Modules.kt`.
-It opens the local file through Exact, renders one PDF page at a time and shows text, including markup, as plain text.
-The text preview stops at 524,288 UTF-16 code units. A line at the end says when the preview leaves out more text.
+`openFile` keeps a chat attachment in `app:/tmp/upload/files`. Sound and video use the player. An HTML file or
+an agent's HTML message opens in a sandboxed frame with the policy from `safeHtml`. The copy ends in `-h.html`.
+For other files Apple and the web use a frame with an empty sandbox.
+
+Android uses `chat-file` in `modules/android/Modules.kt`. It reads the local file through Exact. A WebView with
+network, file and content access turned off holds the sandboxed HTML frame. Files larger than 8 MiB show a
+notice in place of the HTML preview. The PDF reader draws one page at a time. Plain text stays plain, even
+when it contains markup. The preview ends with a notice if it stops at 524,288 UTF-16 code units.
 
 A question to the person of an earlier version of the app. The app once showed such a question (a "decision" of the
 Mac, with options to tap) on Home and in its chat. It no longer does: the inbox of GitHub issues replaces it. The Mac

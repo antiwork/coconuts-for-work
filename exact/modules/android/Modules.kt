@@ -6,12 +6,17 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.text.Layout
+import android.text.TextUtils
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
@@ -37,14 +42,15 @@ class Modules : NativeModules {
     })
 }
 
-// Android WebView cannot enforce the file frame's empty sandbox. A text view shows even HTML as
-// plain text. The PDF renderer opens just the page on screen. Neither viewer follows links.
+// Exact cannot put a sandbox on an Android WebView. Use native controls for plain text and PDFs.
+// Only the HTML copy from safeHtml gets a browser, with the sandbox inside it.
 private class Preview(context: Context) : FrameLayout(context) {
     private val worker = Executors.newSingleThreadExecutor()
     private var source = ""
     private var ink = Color.BLACK
     private val labels = mutableListOf<TextView>()
     private var generation = 0
+    private var browser: WebView? = null
     private val inset = (16 * resources.displayMetrics.density).roundToInt()
 
     private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -80,12 +86,21 @@ private class Preview(context: Context) : FrameLayout(context) {
 
     fun close() {
         generation++
+        closeBrowser()
         worker.shutdownNow()
+    }
+
+    private fun closeBrowser() {
+        val view = browser ?: return
+        browser = null
+        content.removeView(view)
+        view.destroy()
     }
 
     private fun load(number: Int) {
         val path = source
         val request = ++generation
+        closeBrowser()
         labels.clear()
         content.removeAllViews()
         loading.tint()
@@ -95,9 +110,19 @@ private class Preview(context: Context) : FrameLayout(context) {
         }
         worker.execute {
             try {
-                require(Regex("app:/tmp/upload/files/[A-Za-z0-9-]+\\.(txt|pdf)").matches(path))
+                require(Regex("app:/tmp/upload/files/[A-Za-z0-9-]+(\\.txt|\\.pdf|-h\\.html)").matches(path))
                 val fd = requireNotNull(Native.openApp(path))
-                if (path.endsWith(".txt")) {
+                if (path.endsWith("-h.html")) {
+                    ParcelFileDescriptor.AutoCloseInputStream(fd).use { input ->
+                        // Never run half a document. Bound the copy and its escaped form in memory.
+                        if (fd.statSize !in 0L..8L * 1024 * 1024) {
+                            display { words("This HTML file is too large to preview.") }
+                        } else {
+                            val document = TextUtils.htmlEncode(input.bufferedReader().readText())
+                            display { html(document) }
+                        }
+                    }
+                } else if (path.endsWith(".txt")) {
                     val text = ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { reader ->
                         // Bound the preview in memory, even for a binary attachment.
                         val buffer = CharArray(512 * 1024)
@@ -136,6 +161,34 @@ private class Preview(context: Context) : FrameLayout(context) {
     private fun TextView.tint() {
         labels.add(this)
         setTextColor(ink)
+    }
+
+    // Like a Library page, the document runs in a frame with its own opaque origin. The outer
+    // page has no app bridge, file URL or permission to load anything from the device or network.
+    private fun html(escaped: String) {
+        val view = WebView(context)
+        browser = view
+        view.settings.apply {
+            allowFileAccess = false
+            allowContentAccess = false
+            blockNetworkLoads = true
+            javaScriptEnabled = true
+        }
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (browser === view) {
+                    closeBrowser()
+                    words("This file could not be opened.")
+                }
+                return true
+            }
+        }
+        content.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+        val wrapper = """<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>iframe{position:fixed;inset:0;border:0;width:100%;height:100%}</style>
+            <iframe sandbox="allow-scripts" srcdoc="$escaped"></iframe>"""
+        view.loadDataWithBaseURL(null, wrapper, "text/html", "UTF-8", null)
     }
 
     private fun words(value: String) {

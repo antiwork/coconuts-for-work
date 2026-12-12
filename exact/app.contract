@@ -2745,15 +2745,15 @@ component Coconut
                     else
                       text fileShown.title role="heading" aria-level=2 flex=1 text-align="center" font-weight=600 line-clamp=1 testId="file-title"
                     view width=44 height=44
-                  // A video or sound keeps its player. Android cannot enforce the empty sandbox on a WebView.
-                  // Its native preview reads the local file without interpreting HTML.
+                  // A video or sound keeps its player. Android puts HTML inside a sandboxed frame
+                  // in the native preview. Other local files never run scripts.
                   if fileShown.id == e.params.id and fileShown.path != "" and [".mp4", ".mov", ".m4v", ".mp3", ".m4a", ".wav", ".aac"].map(x => fileShown.path.toLowerCase().endsWith(x)).includes(true)
                     video fileShown.path aria-label=fileShown.title autoplay=true playsinline=true controls=true object-fit="contain" flex=1 min-height=0 width="100%" testId="file-player"
                   else if fileShown.id == e.params.id and fileShown.path != ""
                     if page.platform == "android"
                       chat-file source=fileShown.path scheme=viewport.prefersColorScheme aria-label=fileShown.title flex=1 min-height=0 width="100%" testId="file-frame"
                     else
-                      iframe fileShown.path sandbox="" title=fileShown.title flex=1 min-height=0 width="100%" border="none" testId="file-frame"
+                      iframe fileShown.path sandbox=(fileShown.path.endsWith("-h.html") ? "allow-scripts" : "") title=fileShown.title flex=1 min-height=0 width="100%" border="none" testId="file-frame"
                   else if fileShown.id == e.params.id and fileShown.error != ""
                     EmptyState(symbol="symbol:document", title="This file did not open.", message=fileShown.error)
                   else
