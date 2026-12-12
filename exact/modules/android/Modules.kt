@@ -5,15 +5,20 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.text.Layout
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.exact.canvas.Native
@@ -34,7 +39,7 @@ class Modules : NativeModules {
 
 // Android WebView cannot enforce the file frame's empty sandbox. A text view shows even HTML as
 // plain text. The PDF renderer opens just the page on screen. Neither viewer follows links.
-private class Preview(context: Context) : LinearLayout(context) {
+private class Preview(context: Context) : FrameLayout(context) {
     private val worker = Executors.newSingleThreadExecutor()
     private var source = ""
     private var ink = Color.BLACK
@@ -42,7 +47,23 @@ private class Preview(context: Context) : LinearLayout(context) {
     private var generation = 0
     private val inset = (16 * resources.displayMetrics.density).roundToInt()
 
-    init { orientation = VERTICAL }
+    private val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val loading = TextView(context).apply {
+        gravity = Gravity.CENTER
+        textSize = 16f
+        text = "Opening the file…"
+    }
+
+    init {
+        addView(content, -1, -1)
+        addView(loading, -1, -1)
+    }
+
+    // Measuring a long paragraph can take a frame. Keep the label until the file has a layout.
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        if (content.childCount > 0) loading.visibility = INVISIBLE
+    }
 
     fun show(path: String, scheme: String) {
         val color = if (scheme == "dark") Color.WHITE else Color.BLACK
@@ -66,15 +87,19 @@ private class Preview(context: Context) : LinearLayout(context) {
         val path = source
         val request = ++generation
         labels.clear()
-        removeAllViews()
-        fun display(draw: () -> Unit) = post { if (generation == request) draw() }
+        content.removeAllViews()
+        loading.tint()
+        loading.visibility = VISIBLE
+        fun display(draw: () -> Unit) = postOnAnimation {
+            post { if (generation == request) draw() }
+        }
         worker.execute {
             try {
                 require(Regex("app:/tmp/upload/files/[A-Za-z0-9-]+\\.(txt|pdf)").matches(path))
                 val fd = requireNotNull(Native.openApp(path))
                 if (path.endsWith(".txt")) {
                     val text = ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { reader ->
-                        // Bound the text a single native control must measure, even for a binary attachment.
+                        // Bound the preview in memory, even for a binary attachment.
                         val buffer = CharArray(512 * 1024)
                         var n = 0
                         while (n < buffer.size) {
@@ -108,30 +133,59 @@ private class Preview(context: Context) : LinearLayout(context) {
         }
     }
 
-    private fun scroll(child: View) {
-        addView(ScrollView(context).apply {
-            isFillViewport = true
-            addView(child, -1, -2)
-        }, LayoutParams(-1, 0, 1f))
-    }
-
     private fun TextView.tint() {
         labels.add(this)
         setTextColor(ink)
     }
 
-    private fun words(value: String) = scroll(TextView(context).apply {
-        setPadding(inset, inset, inset, inset)
-        tint()
-        textSize = 16f
-        setTextIsSelectable(true)
-        text = value
-    })
+    private fun words(value: String) {
+        // A selectable text view measures the entire file before drawing. Let the list lay out
+        // just the visible sections. Break at a line, or wrap a long paragraph at a space.
+        val sections = buildList {
+            var start = 0
+            while (value.length - start > 8192) {
+                val limit = start + 8192
+                val tail = value.substring(limit - 4096, limit)
+                val line = tail.lastIndexOf('\n')
+                val space = tail.lastIndexOf(' ')
+                val end = when {
+                    line >= 0 -> limit - tail.length + line
+                    space >= 0 -> limit - tail.length + space + 1
+                    value[limit - 1].isHighSurrogate() -> limit - 1
+                    else -> limit
+                }
+                add(value.substring(start, end))
+                start = if (line >= 0) end + 1 else end
+            }
+            add(value.substring(start))
+        }
+        content.addView(ListView(context).apply {
+            divider = null
+            setPadding(inset, inset, inset, inset)
+            clipToPadding = false
+            setItemsCanFocus(true)
+            adapter = object : ArrayAdapter<String>(context, 0, sections) {
+                override fun areAllItemsEnabled() = false
+                override fun isEnabled(position: Int) = false
+                override fun getView(position: Int, reused: View?, parent: ViewGroup): View {
+                    val part = reused as? TextView ?: TextView(context).apply {
+                        tint()
+                        textSize = 16f
+                        includeFontPadding = false
+                        breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+                        setTextIsSelectable(true)
+                    }
+                    part.text = sections[position]
+                    return part
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
 
     private fun page(image: Bitmap, number: Int, count: Int) {
         val position = "Page ${number + 1} of $count"
-        addView(PdfPage(context, image).apply { contentDescription = position }, LayoutParams(-1, 0, 1f))
-        if (count > 1) addView(LinearLayout(context).apply {
+        content.addView(PdfPage(context, image).apply { contentDescription = position }, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (count > 1) content.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER
             fun step(label: String, to: Int) = addView(Button(context, null, android.R.attr.borderlessButtonStyle).apply {
                 // Keep both actions within reach on a narrow screen at the largest text size.

@@ -1503,3 +1503,57 @@ test "a Keychain with no pairing shows the pairing screen"
   expect tree missing "launch"
   expect tree has "pair"
   expect tree has "pair-status"
+
+test "Android keeps an unsent draft with its chat" on android
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  tap "chat-dm-g-acme-launch"
+  clock data
+  clock settle
+  type "chat-input" "Ready to ship"
+  clock settle
+  tap "chat-back"
+  clock settle
+  tap "chat-fixture-coconut"
+  clock data
+  clock settle
+  expect state chatDraft == ""
+  expect state canSend == false
+  type "chat-input" "Review the changes"
+  clock settle
+  tap "chat-back"
+  clock settle
+  tap "chat-dm-g-acme-launch"
+  clock data
+  clock settle
+  expect state chatDraft == "Ready to ship"
+
+test "Android uses phone wording and hides tabs before pairing" on android
+  expect state phone == "phone"
+  expect tree has "pair-actions"
+  expect tree missing "finance-settings"
+
+test "On Android a tap above the words in Recent focuses its field" on android
+  stored fixture true
+  clock data
+  clock settle
+  tap "finance-settings"
+  clock settle
+  clock data
+  tap "settings-one-bar"
+  clock data
+  clock settle
+  tap "bar-field"
+  clock settle
+  tap "pin-recent"
+  clock settle
+  clock data
+  expect tree has "recent-title"
+  clock settle
+  expect state barFocus == false
+  tap "editor-top"
+  clock settle
+  expect state barFocus == true

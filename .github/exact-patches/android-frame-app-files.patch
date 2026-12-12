@@ -22,9 +22,7 @@ diff --git a/host/android/canvas/src/main/java/dev/exact/canvas/Sources.kt b/hos
 index 003b4ae32..c567e90fe 100644
 --- a/host/android/canvas/src/main/java/dev/exact/canvas/Sources.kt
 +++ b/host/android/canvas/src/main/java/dev/exact/canvas/Sources.kt
-@@ -23,10 +23,16 @@ internal object Sources {
-     private val frameSchemes = setOf("http", "https", "data", "about", "blob")
- 
+@@ -25,7 +25,13 @@ internal object Sources {
      /** An `iframe`'s `src`. A protocol-relative one is `https:`, as `WebModule.browserSource` makes it. */
 -    fun frame(src: String, assets: File): Source {
 +    fun frame(src: String, assets: File, appFile: (String) -> File? = { null }): Source {
@@ -39,7 +37,6 @@ index 003b4ae32..c567e90fe 100644
 +        }
          return asset(source, assets)
      }
- 
 diff --git a/host/android/canvas/src/test/java/dev/exact/canvas/SourcesTest.kt b/host/android/canvas/src/test/java/dev/exact/canvas/SourcesTest.kt
 index 917a818e5..f491bf355 100644
 --- a/host/android/canvas/src/test/java/dev/exact/canvas/SourcesTest.kt
@@ -47,7 +44,7 @@ index 917a818e5..f491bf355 100644
 @@ -44,6 +44,17 @@ class SourcesTest {
          assertTrue(Sources.frame("assets/out/x.xml", app) is Source.Refused)
      }
- 
+
 +    @Test fun aFrameSrcMayBeAnAppFile() {
 +        val app = root()
 +        val page = File(dir.root, "files/tmp/pages/p.html").apply { parentFile.mkdirs(); writeText("<p>page</p>") }

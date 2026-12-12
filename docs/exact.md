@@ -391,6 +391,7 @@ next opening of the chat tries again. In the fixture the photos are the charts i
 `openFile` keeps a chat attachment in `app:/tmp/upload/files`. Sound and video use the player. For other files
 Apple and the web use a frame with an empty sandbox. Android uses `chat-file` in `modules/android/Modules.kt`.
 It opens the local file through Exact, renders one PDF page at a time and shows text, including markup, as plain text.
+The text preview stops at 524,288 UTF-16 code units. A line at the end says when the preview leaves out more text.
 
 A question to the person of an earlier version of the app. The app once showed such a question (a "decision" of the
 Mac, with options to tap) on Home and in its chat. It no longer does: the inbox of GitHub issues replaces it. The Mac
@@ -1144,6 +1145,7 @@ of native modules on Android 16. Set `EXACT` to a clean copy of the pinned SDK, 
 the app's own files. The page itself still runs in the sandbox inside that file. A hardware layer keeps
 the local page visible while the keyboard moves. The editor patch keeps multiline fields in the app in
 landscape and lets a tap focus an editor in the open dialog. Fields behind the dialog stay out of reach.
+A hardware key can move focus only to an editor on screen. A field scrolled out of view while typing keeps its focus.
 
 The pinned Android host draws its tab accessory under the tabs. The app lifts Ask by the 80 dp that the
 host already reserves for them. Remove this translation when the pin includes expo/exact#3860. In a chat,
@@ -1161,6 +1163,8 @@ adb -s "$ANDROID_SERIAL" install -r "$apk"
 ```
 
 Compare the signing certificate with the previous release before installing. An update keeps the pairing.
+Native libraries can contain absolute paths to the sources and generated JavaScript. For a shared build, use
+directories without private names for the app, the SDK and `CARGO_HOME`, then inspect the APK before sharing.
 The default APK is for arm64. The Gradle lock and verification files pin the native libraries.
 `google-services.json` is the Android Firebase client configuration. It gives the app no server credentials.
 The beta has no Android notifications yet.

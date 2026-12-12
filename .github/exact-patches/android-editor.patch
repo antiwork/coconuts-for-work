@@ -1,5 +1,5 @@
 diff --git a/host/android/canvas/src/main/java/dev/exact/canvas/Fields.kt b/host/android/canvas/src/main/java/dev/exact/canvas/Fields.kt
-index b694571..054c310 100644
+index b694571..1a4ea34 100644
 --- a/host/android/canvas/src/main/java/dev/exact/canvas/Fields.kt
 +++ b/host/android/canvas/src/main/java/dev/exact/canvas/Fields.kt
 @@ -558,4 +558,5 @@ internal class Fields(context: Context) : FrameLayout(context) {
@@ -15,6 +15,20 @@ index b694571..054c310 100644
 +        } or (if (f.multiline) EditorInfo.IME_FLAG_NO_FULLSCREEN else 0)
          if (text.imeOptions != options) { text.imeOptions = options; if (text.isFocused) imm.restartInput(text) }
          val limit = w[at + 4]
+@@ -621,4 +622,6 @@ internal class Fields(context: Context) : FrameLayout(context) {
+     private fun position(f: Field) {
+-        val inert = f.flags and INERT != 0
++        // A hardware key can select the first editor in the window, even one in a closed
++        // dialog. Only a visible field may take focus. A scrolled-out editor can keep it.
++        val inert = f.flags and INERT != 0 || (f.flags and PLACED == 0 && !f.text.isFocused)
+         if (f.text.isFocusable == inert) {
+             // A field that is covered while it holds the focus (a route was pushed over its own) gives the focus up
+@@ -669,4 +672,5 @@ internal class Fields(context: Context) : FrameLayout(context) {
+     fun focus(id: Int) {
+         val f = fields[id] ?: run { wanted = id; return }
++        if (f.flags and PLACED == 0 && !f.text.isFocused) { wanted = id; return }
+         wanted = 0
+         if (!f.text.isFocused) {
 diff --git a/host/painted/src/presenter/hosted.rs b/host/painted/src/presenter/hosted.rs
 index 57e0d96..1f905d7 100644
 --- a/host/painted/src/presenter/hosted.rs
@@ -27,3 +41,19 @@ index 57e0d96..1f905d7 100644
 +        if focused && (self.shape_surface_open() || !self.alert_allows(id)) {
              self.keyboard_changed();
              return;
+diff --git a/host/painted/src/presenter/commands.rs b/host/painted/src/presenter/commands.rs
+index f486c5f..605684c 100644
+--- a/host/painted/src/presenter/commands.rs
++++ b/host/painted/src/presenter/commands.rs
+@@ -142,5 +142,10 @@ impl<D: DataSource> Presenter<D> {
+                 "blur" => self.blur_command(&c.args),
+                 "focus" => {
+-                    self.focus_command(&c.args);
++                    let next = self.focus_command(&c.args);
++                    // Back can hide the Android keyboard without giving up the field.
++                    // An explicit focus on the same native editor asks for its keyboard again.
++                    if next.is_some_and(|id| self.hosts_field(id)) {
++                        self.keyboard_changed();
++                    }
+                 }
+                 // The whole text, which the next key replaces (focus_command).

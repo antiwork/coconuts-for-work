@@ -52,6 +52,10 @@ routes nav
 fn tabKey(tab: string): string = tab == "finance" ? "grow" : tab == "support" ? "support" : tab == "product" ? "ship" : ""
 fn tabName(tab: string): string = tab == "finance" ? "Finance" : tab == "product" ? "Product" : tab == "support" ? "Support" : "Chat"
 
+// Android can keep Home mounted under Recent or a page. A tap in the field's padding
+// must focus the native editor on that screen, even when several bars are mounted.
+fn barField(android: bool, id: number): string = android ? `bar-field-${id}` : "bar-field"
+
 // The picture of the first screen of a page in a theme (`light` or `dark`), which the frame of the open page writes
 // (`pictured`). A tile draws only the picture of the theme that the screen shows.
 fn picturePath(shot: string): string = `app:/data/pictures/${shot}.png`
@@ -518,6 +522,9 @@ component Coconut
   // It slides down out of view and back up; under Reduce Motion it fades in place.
   derive barShift = barAway and not still ? "0px 100%" : "0px 0px"
   derive barMotion = still ? "opacity 200ms ease" : "translate 300ms ease"
+  // A list can scroll behind the bar. On Android the field is opaque, so fade the rows
+  // into the ground before they reach the gaps on either side of the field.
+  derive barGround = android and oneBar ? "linear-gradient(light-dark(rgba(242,242,247,0), rgba(15,15,17,0)), light-dark(#f2f2f7, #0f0f11) 24px)" : "none"
   // Send of every field waits while a paste copies, so a pasted picture goes with the words.
   derive barCanSend = (tellDraft.trim() != "" or attached.length > 0) and not pending(pastedNow)
   // What the words of the one bar are about while its field has focus: the page shown.
@@ -570,7 +577,7 @@ component Coconut
   derive decidedReason = match decided { case some(d) => d.reason, case none => "" }
   derive decidedJson = match decided { case some(d) => d.json, case none => "" }
   derive decidedSize = match decided { case some(d) => d.size, case none => "" }
-  derive sizeNow = sizeHeld != "" ? sizeHeld : layout.textSize
+  derive sizeNow = sizeHeld != "" ? sizeHeld : android and layout.textSize == "" ? "medium" : layout.textSize
   // Undo is open while a change has its file before, and no Undo waits for its answer.
   derive undoOpen = layoutBefore != "" and undoAt <= arrangeDone
   // The line of the bar is the toast of a chat that the bar started, until another line takes its place.
@@ -1184,7 +1191,7 @@ component Coconut
   action barBegan
     if barBackAt == top(nav).id
       barBackAt = -1
-      blur("bar-field")
+      blur(barField(android, top(nav).id))
     else
       barFocus = true
       barLeaving = false
@@ -1207,7 +1214,7 @@ component Coconut
   action leaveBar
     if barFocus
       barBackAt = top(nav).id
-    blur("bar-field")
+    blur(barField(android, top(nav).id))
     endBarFocus()
   task barBack when barBackAt == top(nav).id key=top(nav).id
     after(1000, endBarBack)
@@ -1250,7 +1257,7 @@ component Coconut
   action clearBar
     editBar("")
     searchAt = -1
-    blur("bar-field")
+    blur(barField(android, top(nav).id))
   // A result of the search opens as its row does, and the bar is empty again: the words were for the search.
   action foundChat(id: string, row: string)
     leaveBar()
@@ -2190,16 +2197,16 @@ component Coconut
                   // goes under the field. The row rises in as the field takes focus and fades out after it (a fade only under
                   // Reduce Motion). Before a pairing, the pairing screen covers Home, and Home shows no bar.
                   if mode != "pair"
-                    column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                    column class=BarLayer background-image=barGround translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
                       if barOpen
-                        scroll overflow-x="auto" overflow-y="hidden" scrollbar-width="none" height=70 margin-bottom=-10 pointer-events="auto" animation=(still ? "fadeIn 150ms ease both" : "riseIn 200ms ease both") -exact-exit-animation="fadeOut 150ms ease-in both" testId="pins"
+                        scroll overflow-x="auto" overflow-y="hidden" scrollbar-width="none" height=70 margin-bottom=-10 pointer-events="auto" animation=(still ? "fadeIn 150ms ease both" : "riseIn 200ms ease both") -exact-exit-animation=(android ? "none" : "fadeOut 150ms ease-in both") testId="pins"
                           row gap=8 padding="8px 0px 18px 16px"
                             for p in pinPages key=p.id
                               PinCapsule(symbol="symbol:document", label=p.title, open=openPin(p.id), test=`pin-${p.id}`, still=still)
                             PinCapsule(symbol="symbol:icon.grid", label="All pages", open=openAllPages, test="pin-all-pages", still=still)
                             PinCapsule(symbol="symbol:icon.clock", label=recentTitle, open=openRecent, test="pin-recent", still=still)
                             view width=8 height=1 flex-shrink=0 aria-hidden=true
-                      AskBar(solid=android, searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                      AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
                         if searching and tellDraft.trim() != ""
                           AskOffer(agent=agentName, send=barSend, still=still)
                         FileChips(count=attached.length)
@@ -2278,7 +2285,7 @@ component Coconut
                           text (githubCopied ? "Copied" : "Copy") font="-exact-body" font-weight=600 color=ink() text-align="center"
                         // The wait is the app's one load state: the system spinner beside the words (Working).
                         row justify-content="center" testId="github-waiting"
-                          Working(word="Waiting for GitHub…")
+                          Working(word="Waiting for GitHub…", android=android)
                       else
                         text (githubNote != "" ? githubNote : githubCodeError != "" ? githubCodeError : pending(githubCode) ? "Getting a code from GitHub…" : "Sign in to see the issues and pull requests assigned to you, and to comment, tick a checkbox or close an issue as yourself.") font="-exact-body" color=quiet() class=Breaks testId="github-note"
                         if not pending(githubCode)
@@ -2315,14 +2322,14 @@ component Coconut
                             text "Chats" role="heading" aria-level=2 font="-exact-footnote" font-weight=600 line-height=(16 / 13) color=quiet() padding="0px 24px 8px" testId="recent-section-conversations"
                           column
                             for c, i in recentChats key=c.id
-                              SwipeDelete(canDelete=c.canDelete, remove=deleteChat(c.id), test=`recent-${c.id}`, still=still)
+                              SwipeDelete(android=android, canDelete=c.canDelete, remove=deleteChat(c.id), test=`recent-${c.id}`, still=still)
                                 ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, time.utcOffset), unread=(c.unread > 0), hue="", color=colorOf(layout.colors, colorHeldId, colorHeld, c.id), first=(i == 0), open=openChat(c.id), test=`recent-${c.id}`)
                       else
                         text "No chats yet" font="-exact-body" color=quiet() text-align="center" padding-top=120 testId="recent-empty"
                   if searching
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
-                  column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
-                    AskBar(solid=android, searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                  column class=BarLayer background-image=barGround translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                    AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
                       if searching and tellDraft.trim() != ""
                         AskOffer(agent=agentName, send=barSend, still=still)
                       FileChips(count=attached.length)
@@ -2524,13 +2531,13 @@ component Coconut
                       iframe (pageFile.id == e.params.id and pageFile.path != "" ? pageFile.path : (match pagesKept.filter(f => f.id == e.params.id).at(0) { case some(f) => f.path, case none => "" })) id=(pageFile.id == e.params.id ? "page-frame" : `page-frame-${e.id}`) sandbox="allow-scripts" message=pageAsked(e.params.id) load=pageLoaded capture=pictured title=pageFile.title flex=1 min-height=0 width="100%" border="none" margin-bottom=(oneBar ? "calc(0px - var(--exact-safe-area-inset-bottom))" : 0) testId="page-frame"
                   // The one line of a link of the app: what it did, Undo while it waits, and a tap opens the chat. It sits
                   // in the bar's layer above the field, so the field never covers it.
-                  column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                  column class=BarLayer background-image=barGround translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
                     if actLine != "" and e.params.id == pageId
                       BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
                         button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
                           text actLine font="-exact-subheadline" line-clamp=2 class=Breaks
                     if oneBar
-                      AskBar(solid=android, searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=pageSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                      AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=pageSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
                         if barAbout != ""
                           AboutLine(title=barAbout, drop=dropBarAbout, still=still, test="bar-about")
                         FileChips(count=attached.length)
@@ -2655,9 +2662,9 @@ component Coconut
                             ChatLine(title=p.title, preview=(p.pinned ? "Pinned" : ""), time=compactAge(p.at, now, time.utcOffset), unread=false, hue="", color="", first=(i == 0), open=openPage(p.id), test=`all-page-${p.id}`)
                   if searching
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
-                  column class=BarLayer translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
+                  column class=BarLayer background-image=barGround translate=barShift opacity=(barAway and still ? 0 : 1) inert=barAway transition=barMotion
                     if oneBar
-                      AskBar(solid=android, searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                      AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), placeholder=`Ask ${agentName}`, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
                         if searching and tellDraft.trim() != ""
                           AskOffer(agent=agentName, send=barSend, still=still)
                         FileChips(count=attached.length)
@@ -2837,7 +2844,7 @@ component Coconut
                         for it, i in issues.items key=it.id
                           IssueLine(item=it, first=(i == 0), age=compactAge(it.at, now, time.utcOffset), open=openIssue(it.key), test=`issue-${it.key}`)
                         for c, i in sortBy(home.chats.filter(c => not c.empty), c => (c.step > 0 ? 2000000000000000 : c.unread > 0 ? 1000000000000000 : 0) + c.at, "desc") key=c.id
-                          SwipeDelete(canDelete=c.canDelete, remove=deleteChat(c.id), test=`chat-${c.id}`, still=still)
+                          SwipeDelete(android=android, canDelete=c.canDelete, remove=deleteChat(c.id), test=`chat-${c.id}`, still=still)
                             ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, time.utcOffset), unread=(c.unread > 0), hue=(c.step > 0 ? "purple" : c.unread > 0 ? "pink" : ""), color=colorOf(layout.colors, colorHeldId, colorHeld, c.id), first=(i == 0 and issues.items.length == 0), open=openChat(c.id), test=`chat-${c.id}`)
       // Ask on every tab: UIKit's tab bar accessory on iOS 26 (a glass capsule above the tab bar). It looks like a
       // field but is a button: the accessory cannot rise above the keyboard or grow, so the field opens over the screen.
