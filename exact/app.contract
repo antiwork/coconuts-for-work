@@ -457,6 +457,10 @@ component Coconut
   derive phone = android ? "phone" : "iPhone"
   derive pairInset = android ? max(24, (viewport.width - 500) / 2) : 24
   derive pairText = code.code == "" ? "" : `pair ${code.code}`
+  // A new code replaces the old one. Do not offer to copy it or ask for another while it changes.
+  derive codeError = android and failed(code) ? "This phone could not get a code. Try again." : code.error
+  derive gettingCode = android and (pending(code) or (code.code == "" and codeError == ""))
+  derive missingCode = gettingCode or (android and codeError != "")
   // What Copy and Share carry: a whole instruction that an agent can act on in any chat, with the code in it. The person
   // puts their own name in place of `<my name>`. The bare command sits inside it, so one sentence serves both.
   derive pairPrompt = code.code == "" ? "" : `Pair my ${phone} with Coconuts on this Mac: run \`coconuts member pair ${code.code} <my name>\`, with my name in place of <my name>.`
@@ -2743,7 +2747,7 @@ component Coconut
                     ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Close", test="file-close")
                       image "symbol:close" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=ink()
                     if android
-                      text fileShown.title role="heading" aria-level=2 flex=1 min-width=0 text-align="center" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 class=Breaks line-clamp=2 testId="file-title"
+                      text (fileShown.id == e.params.id ? fileShown.title : "") role="heading" aria-level=2 flex=1 min-width=0 text-align="center" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 class=Breaks line-clamp=2 testId="file-title"
                     else
                       text fileShown.title role="heading" aria-level=2 flex=1 text-align="center" font-weight=600 line-clamp=1 testId="file-title"
                     view width=44 height=44
@@ -2758,6 +2762,8 @@ component Coconut
                       iframe fileShown.path sandbox=(fileShown.path.endsWith("-h.html") ? "allow-scripts" : "") title=fileShown.title flex=1 min-height=0 width="100%" border="none" testId="file-frame"
                   else if fileShown.id == e.params.id and fileShown.error != ""
                     EmptyState(symbol="symbol:document", title="This file did not open.", message=fileShown.error)
+                  else if android and failed(fileShown)
+                    EmptyState(symbol="symbol:document", title="This file did not open.", message="Close the preview and try again.")
                   else
                     column flex=1 align-items="center" justify-content="center"
                       progress width=20 height=20 aria-label="Opening the file"
@@ -2922,8 +2928,13 @@ component Coconut
               column gap=24 margin-top=32
                 PairRow(title="Open Coconuts on your Mac")
                   text "Start a chat with Coconut. For a shared space, send the command to the person who runs its Mac." font="-exact-body" color="-exact-secondary-label"
-                PairRow(title="Send this command")
-                  if pairText != ""
+                PairRow(title=(missingCode ? "Pairing code" : "Send this command"))
+                  if missingCode
+                    row gap=8 margin-top=6 align-items="center" testId="pair-status"
+                      if gettingCode and not still
+                        progress aria-label="Getting a code"
+                      text (gettingCode ? "Getting a code…" : codeError) font="-exact-body" color="-exact-secondary-label" flex=1 min-width=0 testId="pair-code-note"
+                  else if pairText != ""
                     // The whole cell copies; "Copied" shows in place of the command for two seconds. What it copies is the
                     // sentence (pairPrompt), not the bare command, so a paste into any chat says what to do with the code.
                     button appearance="none" press=copyCode aria-label=`Copy the sentence that pairs this ${phone}, with ${pairText} in it` display="flex" flex-direction="row" align-items="center" gap=4 padding="0px 0px 0px 12px" min-height=44 margin-top=6 border-radius=10 background-color=cardFill() text-align="start" testId="pair-code"
@@ -2958,23 +2969,26 @@ component Coconut
                         row gap=6 align-items="center"
                           image "symbol:camera" font="-exact-subheadline" font-weight=600 color=ink() aria-hidden=true
                           text "Scan a code" font="-exact-subheadline" font-weight=600 color=ink()
-                PairRow(title=`This ${phone} connects`)
-                  row gap=8 align-items="center" testId="pair-status"
-                    if pairWaiting
-                      progress aria-label="Waiting for your Mac"
-                    text (pairStatus != "" ? pairStatus : "Waiting for your Mac…") font="-exact-body" color="-exact-secondary-label" flex=1 min-width=0
+                if not missingCode
+                  PairRow(title=`This ${phone} connects`)
+                    row gap=8 align-items="center" testId="pair-status"
+                      // A code can wait ten minutes. On Android, a spinner redraws the whole screen.
+                      if pairWaiting and not android
+                        progress aria-label="Waiting for your Mac"
+                      text (pairStatus != "" ? pairStatus : "Waiting for your Mac…") font="-exact-body" color="-exact-secondary-label" flex=1 min-width=0
           // One primary action: Copy the sentence; Try again when the iPhone could not make a code, New code once a
           // code ended and no new one came.
           column gap=8 padding=`8px ${pairInset}px 0px` padding-bottom="calc(var(--exact-safe-area-inset-bottom) + 8px)" flex-shrink=0 testId="pair-actions"
-            if code.error != ""
-              Control(first=true, small=false, still=still, disabled=false, pick=newCode, slop="0px", label="Try again", test="pair-new")
-                text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
-            else if pairFailed or pairText == ""
-              Control(first=true, small=false, still=still, disabled=false, pick=newCode, slop="0px", label="New code", test="pair-new")
-                text "New code" font="-exact-body" font-weight=600 color=onInk() text-align="center"
-            else
-              Control(first=true, small=false, still=still, disabled=false, pick=copyCode, slop="0px", label="Copy the sentence", test="pair-copy")
-                text "Copy the sentence" font="-exact-body" font-weight=600 color=onInk() text-align="center"
+            if not gettingCode
+              if codeError != ""
+                Control(first=true, small=false, still=still, disabled=false, pick=newCode, slop="0px", label="Try again", test="pair-new")
+                  text "Try again" font="-exact-body" font-weight=600 color=onInk() text-align="center"
+              else if pairFailed or pairText == ""
+                Control(first=true, small=false, still=still, disabled=false, pick=newCode, slop="0px", label="New code", test="pair-new")
+                  text "New code" font="-exact-body" font-weight=600 color=onInk() text-align="center"
+              else
+                Control(first=true, small=false, still=still, disabled=false, pick=copyCode, slop="0px", label="Copy the sentence", test="pair-copy")
+                  text "Copy the sentence" font="-exact-body" font-weight=600 color=onInk() text-align="center"
           // The viewfinder of "Scan a code", over the pairing screen: the back camera, one line of what it reads, and
           // Cancel, which stops the camera. A code that is no pairing link says so here; a pairing link pairs the phone
           // and closes the scan.

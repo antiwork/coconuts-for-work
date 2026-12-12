@@ -1536,6 +1536,42 @@ test "Android uses phone wording and hides tabs before pairing" on android
   expect tree has "pair-actions"
   expect tree missing "finance-settings"
 
+test "Android waits for the first code before offering to copy or replace it" on android
+  answer fetch "https://" method PUT with 201 after 3000
+  answer fetch "https://" method GET with 204 after 25000
+  clock data
+  clock settle
+  expect text "pair-code-note" == "Getting a code…"
+  expect tree missing "pair-code"
+  expect tree missing "pair-copy"
+  expect tree missing "pair-new"
+  expect tree has "pair-link"
+  clock +3000
+  clock data
+  clock settle
+  expect tree missing "pair-code-note"
+  expect tree has "pair-code"
+  expect tree has "pair-copy"
+
+test "On Android a missing code explains why and offers another try" on android
+  fail fetch "https://"
+  clock data
+  clock settle
+  expect text "pair-code-note" == "This phone is not online. Check the connection, then make a new code."
+  expect tree missing "pair-code"
+  expect tree missing "pair-copy"
+  expect tree has "pair-link"
+  expect text "pair-new" == "Try again"
+  pass fetch "https://"
+  answer fetch "https://" method PUT with 201
+  answer fetch "https://" method GET with 204 after 25000
+  tap "pair-new"
+  clock data
+  clock settle
+  expect tree missing "pair-code-note"
+  expect tree has "pair-code"
+  expect tree has "pair-copy"
+
 test "On Android a tap above the words in Recent focuses its field" on android
   stored fixture true
   clock data
