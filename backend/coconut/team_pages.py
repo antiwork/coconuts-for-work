@@ -22,13 +22,14 @@ from pathlib import Path
 from secrets import token_hex
 from tempfile import NamedTemporaryFile
 
-from .arrangement import NAME, read as read_layout
+from .arrangement import NAME, STARTER_LAYOUT, read as read_layout
 from .documents import expired
 from .team_relay import MAX_NUMBER, TeamRelayError
 from .team_store import ACTIVE, MEMBER_LIMITS, unicode_text
 from .team_sync import encode_payload
 
 STARTER = Path(__file__).resolve().parents[2] / 'skills/coconut/references/starter-space'
+
 
 # The relay takes a body of at most 1 MiB. The body is the payload and 97 bytes: the version, the epoch, the nonce,
 # the tag and the signature.
@@ -110,7 +111,7 @@ class TeamPages:
         folder = Path(agent.get('folder') or agent['home'])
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = folder / NAME
-        tabs = json.loads((STARTER / NAME).read_text())['tabs']
+        tabs = json.loads(STARTER_LAYOUT.read_text())['tabs']
         # A private or expired page keeps its key and audience. A tab can only point to a live space page.
         available = []
         missing = []

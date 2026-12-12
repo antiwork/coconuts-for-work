@@ -1194,9 +1194,14 @@ component Coconut
     nav = open(nav, "/")
     pairsRead = pairsRead + 1
   // A phone with no pairing keeps no tabs and no layout file of a Mac, so a new pairing never shows those of the last.
-  task tabsForgot when noPairing and (tabsKnown or tabsKept.length > 0 or tabsWanting or arrangementJson != "") key=noPairing
+  task tabsForgot when noPairing and (tabsKnown or tabsKept.length > 0 or tabsWanting or arrangementJson != "" or pagesKept.length > 0 or pagesPictured.length > 0) key=noPairing
     after(1, forgetTabs)
   action forgetTabs
+    pagesKept = []
+    pagesPictured = []
+    picturing = ""
+    pagesFooted = []
+    pageYOf = ""
     arrangementJson = ""
     tabsKept = []
     tabsKnown = false

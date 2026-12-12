@@ -30,6 +30,7 @@ import {
 } from './tunnel.ts';
 import preview from './preview.json';
 import fixtureSpace from './team-preview.json';
+import starterLayout from './starter-layout.json';
 
 // Whether this build answers the tests from the fixture: a setting of the build (app.json `env`), not of a launch.
 const FIXTURE = import.meta.env.COCONUT_FIXTURE ?? '';
@@ -1623,6 +1624,13 @@ const forget = (store: Store, storage: Storage): void => {
   unsent.clear();
   pageList = [];
   listedList = [];
+  keyedPages.clear();
+  pageAgents = [];
+  spaceRows = [];
+  kitOfMac = '';
+  keptAt = undefined;
+  listApplied = ++listReads;
+  spendOff = false;
   pageEdits.clear();
   showing.clear();
   toSend.clear();
@@ -1638,7 +1646,7 @@ const forget = (store: Store, storage: Storage): void => {
   kept.clear();
   unloadable.clear();
   macSpace = '';
-  for (const folder of [FILES, PHOTOS]) void storage.fs.readdir(folder).then((names) => Promise.all(names.map((name) => storage.fs.rm(`${folder}/${name}`)))).catch(() => undefined);
+  for (const folder of [FILES, PHOTOS, PAGES]) void storage.fs.readdir(folder).then((names) => Promise.all(names.map((name) => storage.fs.rm(`${folder}/${name}`)))).catch(() => undefined);
   pairs += 1;
   try {
     store.forget(SAVED);
@@ -2834,7 +2842,7 @@ let fixturePages: LvDocument[] = [
   { id: 'preview-support', key: 'support', bot_id: '00000000-0000-4000-8000-000000000002', title: 'Support', summary: null, version: 1, updated_at: '2026-11-30T12:00:00Z', teams: [] },
   { id: 'preview-ship', key: 'ship', bot_id: '00000000-0000-4000-8000-000000000004', title: 'Ship', summary: null, version: 1, updated_at: '2026-11-30T12:00:00Z', teams: [] },
 ];
-// The HTML files of the pages that the phone opened, one for each version (`<id>-<version>-a3[-<kit>].html`: kit is the kit of the Mac that baked the page, a3 is the page file
+// The HTML files of the pages that the phone opened, one for each pairing, page and version ( kit is the kit of the Mac that baked the page, a3 is the page file
 // that says where its title is, so a copy from an earlier app is read again). Past PAGE_FILES the folder keeps only the page
 // that opens.
 const PAGES = `${UPLOADS}/pages`;
@@ -2893,7 +2901,8 @@ const readPageList = async (): Promise<LvDocument[]> => {
   kitOfMac = listed.kit ?? '';
   pageAgents = listed.team_bots ?? [];
   const spacesReply = await (tunnel as Tunnel).request('GET', '/v1/team/rooms', headers('GET')).catch(() => null);
-  spaceRows = spacesReply && spacesReply.status === 200 ? ((await jsonOf(spacesReply)) as { rooms?: typeof spaceRows }).rooms ?? [] : [];
+  const rooms = spacesReply && spacesReply.status === 200 ? ((await jsonOf(spacesReply)) as { rooms?: typeof spaceRows }).rooms ?? [] : [];
+  if (started === listApplied) spaceRows = rooms;
   return pageList;
 };
 
@@ -2953,7 +2962,7 @@ const filed = (value: unknown): boolean => typeof value === 'object' && value !=
 // The lines of the bar join the fields with a tab character, so a name and a symbol keep none.
 const tabsOf = (value: unknown): Tab[] | undefined => {
   const tabs = Array.isArray(value) ? value.filter(filed) as Record<string, unknown>[] : [];
-  if (!Array.isArray(value) || tabs.length !== value.length || tabs.some((t) => typeof t.name !== 'string' || t.name.trim() === '' || typeof t.key !== 'string' || t.key === '')) return undefined;
+  if (!Array.isArray(value) || tabs.length !== value.length || tabs.some((t) => typeof t.name !== 'string' || t.name.trim() === '' || typeof t.key !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(t.key))) return undefined;
   return tabs.map((t) => ({ name: String(t.name).trim().replace(/\s+/g, ' '), symbol: typeof t.symbol === 'string' ? t.symbol.replace(/\s+/g, '') : '', key: String(t.key) }));
 };
 const arrangementOf = (value: unknown): RawArrangement => {
@@ -2990,7 +2999,8 @@ const layoutOf = (a: RawArrangement, space: Tab[] | undefined = undefined, read 
 // The `tabs` of the space's file of the last read, as the file has them, which a change of a tab starts from when the
 // member has none. tabsOf reads them for the bar.
 let spaceTabs: unknown;
-const spaceTabsOf = (space: unknown): unknown => (filed(space) ? (space as { tabs?: unknown }).tabs : undefined);
+// Older Macs omit the space field. Their tab order comes from the same template as new spaces.
+const spaceTabsOf = (space: unknown): unknown => space === undefined ? starterLayout.tabs : (filed(space) ? (space as { tabs?: unknown }).tabs : undefined);
 // The fixture's space file: three page tabs.
 const fixtureTabs = (fixtureSpace as { layout?: { tabs?: unknown } }).layout?.tabs;
 
@@ -3057,12 +3067,14 @@ const fieldOf = (a: RawArrangement): string => a.text ?? 'normal';
 // change does not go, so it never writes over a file that the phone did not read.
 // The answer is why there is no fresh read, or '' after one. A Mac that cannot read its own file (`error`) gives no read.
 const readRaw = async (): Promise<string> => {
+  const owner = pairing;
   const silent = 'your Mac did not answer. Try again.';
   if (!connected()) return silent;
   try {
     const reply = await (tunnel as Tunnel).request('GET', '/v1/arrangement', headers('GET'));
     if (reply.status !== 200) return silent;
     const body = (await jsonOf(reply)) as { arrangement?: unknown; error?: unknown; space?: unknown };
+    if (pairing !== owner) return silent;
     if (typeof body.error === 'string') return `your Mac could not read its layout file (${body.error})`;
     rawFile = filed(body.arrangement) ? (body.arrangement as Record<string, unknown>) : null;
     spaceTabs = spaceTabsOf(body.space);
@@ -3072,10 +3084,9 @@ const readRaw = async (): Promise<string> => {
   }
 };
 // The text size changed in the Mac's file as it is now, so an agent's other edits stay; a relative step counts from
-// that file too. A phone that keeps the layout itself changes its own file. An agent's write between the read and the
-// write is lost (docs/exact.md).
+// that file too. The service checks the previous layout when the phone saves the change.
 const withField = async (live: boolean, local: string, change: (a: RawArrangement) => RawArrangement | string):
-    Promise<{ file: Record<string, unknown>; now: RawArrangement; before: string } | string> => {
+    Promise<{ file: Record<string, unknown>; previous: typeof rawFile; now: RawArrangement; before: string } | string> => {
   const unread = live ? await readRaw() : '';
   if (unread !== '') return `The layout did not change: ${unread}`;
   const current = rawFile ? arrangementOf(rawFile) : parsedOf(local);
@@ -3083,7 +3094,7 @@ const withField = async (live: boolean, local: string, change: (a: RawArrangemen
   if (typeof changed === 'string') return changed;
   // Only the text size changes: the colors of the chats are those of the file as it is now.
   const now = arrangementOf({ ...changed, colors: current.colors });
-  return { file: { ...(rawFile ?? {}), text: fieldOf(now) }, now, before: fieldOf(current) };
+  return { file: { ...(rawFile ?? {}), text: fieldOf(now) }, previous: rawFile, now, before: fieldOf(current) };
 };
 
 // What a page asks the app: one JSON object with a `type`. A link is an http(s) address of at most 2,048 characters,
@@ -3189,9 +3200,9 @@ let pageGate = { id: '', open: Promise.resolve() };
 // The folder of pages holds the newest version of each page, and at most PAGE_FILES files.
 // What `live.pages` was when the list was last read in full, for the open of a kept page that skips the read.
 let keptAt: unknown = undefined;
-// The newest copy of a page that the phone keeps (`<id>-<version>-a3[-kit].html`), as an opened page, or null.
-const keptPage = async (storage: Storage, id: string): Promise<PageFile | null> => {
-  const names = (await storage.fs.readdir(PAGES).catch((): string[] => [])).filter((n) => n.startsWith(`${id}-`) && n.endsWith('.html'));
+// The newest copy of this page for the current pairing, as an opened page, or null.
+const keptPage = async (storage: Storage, id: string, prefix: string): Promise<PageFile | null> => {
+  const names = (await storage.fs.readdir(PAGES).catch((): string[] => [])).filter((n) => n.startsWith(prefix) && n.endsWith('.html'));
   let best = '';
   let at = -1;
   for (const name of names) {
@@ -3204,12 +3215,74 @@ const keptPage = async (storage: Storage, id: string): Promise<PageFile | null> 
   return { id, key: known?.key ?? '', title: known?.title ?? '', path: `${PAGES}/${best}`, error: '', old: false, gone: false };
 };
 
-const tidyPages = async (storage: Storage, id: string, keep: string): Promise<void> => {
+const tidyPages = async (storage: Storage, prefix: string, keep: string): Promise<void> => {
   const names = await storage.fs.readdir(PAGES).catch((): string[] => []);
   const many = names.length > PAGE_FILES;
   for (const name of names) {
     const path = `${PAGES}/${name}`;
-    if (path !== keep && (many || name.startsWith(`${id}-`))) await storage.fs.rm(path).catch(() => undefined);
+    if (path !== keep && (many || name.startsWith(prefix))) await storage.fs.rm(path).catch(() => undefined);
+  }
+};
+
+// A key belongs to one pairing. The canonical ID also changes when a space replaces a page under that key.
+const openPairedPage = async (storage: Storage, owner: Pairing, id: string, changed: unknown): Promise<PageFile> => {
+  const prefix = `${owner.deviceId}~${encodeURIComponent(id)}~`;
+  // Not connected: the newest copy that the phone keeps opens, and only a page that it does not keep fails.
+  const connection = tunnel;
+  if (!connection || !connected()) return (await keptPage(storage, id, prefix)) ?? pageFailed(id, '', lastError || 'Your Mac is not connected.');
+  // The list is already here and `live.pages` has not changed since it was read: a page that the phone keeps opens at
+  // once, with no wait for the Mac. A change of `live.pages` runs this again and brings a newer version in.
+  const known = pageList.find((d) => d.id === id);
+  if (known && keptAt === changed) {
+    const path = `${PAGES}/${prefix}${known.version}-a3${kitOfMac ? `-${kitOfMac}` : ''}.html`;
+    if (await storage.fs.stat(path).then(() => true, () => false)) return { id, key: known.key ?? '', title: known.title, path, error: '', old: false, gone: false };
+  }
+  if (pageGate.id === id) await pageGate.open;
+  pageGate = { id, open: new Promise<void>((resolve) => setTimeout(resolve, PAGE_EVERY)) };
+  let title = '';
+  try {
+    let page: LvDocument | undefined;
+    try {
+      page = (await readPageList()).find((d) => d.id === id);
+      if (pairing === owner) keptAt = changed;
+    } catch (error) {
+      // The list did not read: a kept copy of the page opens in its place.
+      const kept = await keptPage(storage, id, prefix);
+      if (kept) return kept;
+      throw error;
+    }
+    // A key that a link names and the Library does not list: the Mac finds the page (GET /v1/documents/<key>).
+    if (pairing !== owner) return pageFailed(id, '', 'The pairing changed.');
+    if (!page && /^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) {
+      const found = await connection.request('GET', `/v1/documents/${id}`, headers('GET', { 'Accept-Encoding': 'gzip' }));
+      if (found.status === 200) {
+        page = (await jsonOf(found)) as LvDocument;
+        if (pairing === owner) keyedPages.set(id, page);
+      } else if (found.status !== 404) return pageFailed(id, '', failureOf(found));
+    }
+    if (!page) {
+      await tidyPages(storage, prefix, '');
+      return pageFailed(id, '', 'This page is no longer in the Library.', false, true);
+    }
+    title = page.title;
+    const canonical = page.id === id ? '' : encodeURIComponent(page.id) + '~';
+    const path = `${PAGES}/${prefix}${canonical}${page.version}-a3${kitOfMac ? `-${kitOfMac}` : ''}.html`;
+    const kept = await storage.fs.stat(path).then(() => true, () => false);
+    if (!kept) {
+      const reply = await connection.request('GET', `/v1/documents/${encodeURIComponent(page.id)}/page`, headers('GET', { 'Accept-Encoding': 'gzip' }));
+      if (reply.status !== 200) {
+        const why = failureOf(reply);
+        return pageFailed(id, title, why, reply.status === 404 && why === 'This route was not found.');
+      }
+      const gzipped = Object.entries(reply.headers).some(([name, value]) => name.toLowerCase() === 'content-encoding' && value.toLowerCase() === 'gzip');
+      await makeFolder(storage, UPLOADS);
+      await makeFolder(storage, PAGES);
+      await storage.fs.atomicWriteFile(path, gzipped ? await gunzip(reply.body) : reply.body);
+      await tidyPages(storage, prefix, path);
+    }
+    return { id, key: page.key ?? '', title, path, error: '', old: false, gone: false };
+  } catch (error) {
+    return pageFailed(id, title, (error as Error).message || 'The page did not open.');
   }
 };
 
@@ -4215,55 +4288,10 @@ const sources: Sources = {
       const page = fixturePages.find((d) => d.id === id);
       return page ? { id, key: '', title: page.title, path: `assets/fixture/pages/${id}.html`, error: '', old: false, gone: false } : pageFailed(id, '', 'This page is not in the fixture.');
     }
-    // Not connected: the newest copy that the phone keeps opens, and only a page that it does not keep fails.
-    if (!connected()) return (await keptPage(storage, id)) ?? pageFailed(id, '', lastError || 'Your Mac is not connected.');
-    // The list is already here and `live.pages` has not changed since it was read: a page that the phone keeps opens at
-    // once, with no wait for the Mac. A change of `live.pages` runs this again and brings a newer version in.
-    const known = pageList.find((d) => d.id === id);
-    if (known && keptAt === changed) {
-      const path = `${PAGES}/${id}-${known.version}-a3${kitOfMac ? `-${kitOfMac}` : ''}.html`;
-      if (await storage.fs.stat(path).then(() => true, () => false)) return { id, key: known.key ?? '', title: known.title, path, error: '', old: false, gone: false };
-    }
-    if (pageGate.id === id) await pageGate.open;
-    pageGate = { id, open: new Promise<void>((resolve) => setTimeout(resolve, PAGE_EVERY)) };
-    let title = '';
-    try {
-      let page: LvDocument | undefined;
-      try {
-        page = (await readPageList()).find((d) => d.id === id);
-        keptAt = changed;
-      } catch (error) {
-        // The list did not read: a kept copy of the page opens in its place.
-        const kept = await keptPage(storage, id);
-        if (kept) return kept;
-        throw error;
-      }
-      // A key that a link names and the Library does not list: the Mac finds the page (GET /v1/documents/<key>).
-      if (!page && /^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) {
-        const found = await (tunnel as Tunnel).request('GET', `/v1/documents/${id}`, headers('GET', { 'Accept-Encoding': 'gzip' }));
-        if (found.status === 200) keyedPages.set(id, page = (await jsonOf(found)) as LvDocument);
-        else if (found.status !== 404) return pageFailed(id, '', failureOf(found));
-      }
-      if (!page) return pageFailed(id, '', 'This page is no longer in the Library.', false, true);
-      title = page.title;
-      const path = `${PAGES}/${id}-${page.version}-a3${kitOfMac ? `-${kitOfMac}` : ''}.html`;
-      const kept = await storage.fs.stat(path).then(() => true, () => false);
-      if (!kept) {
-        const reply = await (tunnel as Tunnel).request('GET', `/v1/documents/${encodeURIComponent(id)}/page`, headers('GET', { 'Accept-Encoding': 'gzip' }));
-        if (reply.status !== 200) {
-          const why = failureOf(reply);
-          return pageFailed(id, title, why, reply.status === 404 && why === 'This route was not found.');
-        }
-        const gzipped = Object.entries(reply.headers).some(([name, value]) => name.toLowerCase() === 'content-encoding' && value.toLowerCase() === 'gzip');
-        await makeFolder(storage, UPLOADS);
-        await makeFolder(storage, PAGES);
-        await storage.fs.atomicWriteFile(path, gzipped ? await gunzip(reply.body) : reply.body);
-        await tidyPages(storage, id, path);
-      }
-      return { id, key: page.key ?? '', title, path, error: '', old: false, gone: false };
-    } catch (error) {
-      return pageFailed(id, title, (error as Error).message || 'The page did not open.');
-    }
+    const owner = loadPairing(_store);
+    if (!owner) return pageFailed(id, '', 'Pair this phone to open the page.');
+    const page = await openPairedPage(storage, owner, id, changed);
+    return pairing === owner ? page : pageFailed(id, '', 'The pairing changed.');
   },
 
   // The actions of a page (LibraryDocumentView's menu): Pin and Unpin (PATCH /v1/documents/<id> with `pinned`, a key in
@@ -5197,7 +5225,7 @@ const sources: Sources = {
     if (typeof changed === 'string') return refusedWith(changed);
     if (live) {
       try {
-        await write('PUT', '/v1/arrangement', { arrangement: changed.file });
+        await write('PUT', '/v1/arrangement', { arrangement: changed.file, previous: changed.previous });
       } catch (error) {
         return refusedWith(`The layout did not change: ${failed(error)}`);
       }
@@ -5217,6 +5245,7 @@ const sources: Sources = {
       spaceTabs = fixtureTabs;
       return layoutOf(parsedOf(local), tabsOf(fixtureTabs), true);
     }
+    const owner = pairing;
     for (let waited = 0; !connected(); waited += CONNECT_LOOK) {
       if (waited >= CONNECT_WAIT) return kept();
       await new Promise<void>((resolve) => setTimeout(resolve, CONNECT_LOOK));
@@ -5225,6 +5254,7 @@ const sources: Sources = {
       const reply = await (tunnel as Tunnel).request('GET', '/v1/arrangement', headers('GET'));
       if (reply.status !== 200) return kept();
       const body = (await jsonOf(reply)) as { arrangement?: unknown; error?: unknown; space?: unknown };
+      if (pairing !== owner) return layoutOf({});
       if (typeof body.error === 'string') return kept();
       lastArranged = null;
       const file = body.arrangement ?? null;
@@ -5252,7 +5282,7 @@ const sources: Sources = {
     const file = { ...others, version: VERSION, ...(on ? { oneBar: true } : {}) };
     if (live) {
       try {
-        await write('PUT', '/v1/arrangement', { arrangement: file });
+        await write('PUT', '/v1/arrangement', { arrangement: file, previous: rawFile });
       } catch (error) {
         return { json: base, error: `The layout did not change: ${failed(error)}` };
       }
@@ -5279,7 +5309,7 @@ const sources: Sources = {
     const file = { ...others, ...(Object.keys(colors).length > 0 ? { colors } : {}) };
     if (live) {
       try {
-        await write('PUT', '/v1/arrangement', { arrangement: file });
+        await write('PUT', '/v1/arrangement', { arrangement: file, previous: rawFile });
       } catch (error) {
         return { json: base, error: `The color did not change: ${failed(error)}` };
       }
@@ -5307,7 +5337,7 @@ const sources: Sources = {
     const file = { ...now, tabs };
     if (live) {
       try {
-        await write('PUT', '/v1/arrangement', { arrangement: file });
+        await write('PUT', '/v1/arrangement', { arrangement: file, previous: rawFile });
       } catch (error) {
         return { json: base, error: `${fault}: ${failed(error)}` };
       }
@@ -5328,7 +5358,7 @@ const sources: Sources = {
     if (typeof one === 'string') return { json: base, error: one };
     if (live) {
       try {
-        await write('PUT', '/v1/arrangement', { arrangement: one.file });
+        await write('PUT', '/v1/arrangement', { arrangement: one.file, previous: one.previous });
       } catch (error) {
         return { json: base, error: failed(error) };
       }

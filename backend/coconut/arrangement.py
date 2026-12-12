@@ -19,6 +19,7 @@ import stat
 from pathlib import Path
 
 NAME = 'layout.json'
+STARTER_LAYOUT = Path(__file__).resolve().parents[2] / 'exact/starter-layout.json'
 LIMIT = 16 * 1024
 
 

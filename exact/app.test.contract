@@ -473,7 +473,7 @@ test "Finance shows the AI spend of today near its top, with what drives it"
   expect tree has "spend-bars"
   expect tree has "tab-page-frame"
   // Product and Support have no such section.
-  tap "tab-product"
+  tap "tab-slot2"
   clock settle
   clock data
   clock settle

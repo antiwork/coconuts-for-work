@@ -46,7 +46,7 @@ right. A tab whose page does not exist stays a tab and says "There is no <name> 
 page with that key, and offers Remove this tab. A list of the Library that
 did not load says why, with Try again. A tap on the tab reads the list again, so a page that an agent just wrote is
 there. Only the tab that shows draws its page. The app has no tile, breach row or wait row of its own,
-and asks no route of the service for the figures of a business. One section of Finance is native (the owner,
+and asks no route of the service for the figures of a business. The `grow` page keeps the native AI spend section when its tab moves or changes name. One section of Finance is native (the owner,
 2026-12-12: "add daily hourly etc ai spend with some nuance and tap for more details a la ramp all built right within
 near top of finance"): **AI spend**, between the bar of the tab and the page. It is not a part of the page, because
 the usage is a record of the agents, which Coconuts keeps (AGENTS.md, the design rules), and the phone reads it from
@@ -69,7 +69,8 @@ host. In the fixture the spend is a Thursday at 2:36 PM of a space with the agen
 (`fixtureSpend` of `app.ts`), whatever the clock of a test says.
 
 Which tabs show: the member's own `tabs` when the own file has the field (also an empty list: only Chat), else the
-`tabs` of the space's file (`space` of the answer of `GET /v1/arrangement` of a phone member, Live data), else none.
+`tabs` of the space's file (`space` of the answer of `GET /v1/arrangement` of a phone member, Live data).
+An older space without tab settings keeps the original order from `exact/starter-layout.json`. An explicit empty list shows only Chat.
 When a new space gets its own agent, setup creates Finance, Product and Support pages and adds their tabs before Chat.
 Each page starts with one prompt from `skills/coconut/references/starter-space/`. An existing layout takes precedence.
 Setup skips a tab when a private or expired page already uses its key.
@@ -128,7 +129,7 @@ of two people, no named chat and no notice board here.
 The layout. The person's options are one file of their own: `layout.json` in the folder of the Coconut agent
 (`backend/coconut/arrangement.py`; while it is missing Coconuts reads the older `arrangement.json`, which it never moves
 or deletes), read with `GET /v1/arrangement` and written whole with `PUT /v1/arrangement` (the routes keep their old
-name and answer, byte for byte, as older apps and Macs call them). The app reads `text`, the text size, `oneBar` and `tabs` (above), and keeps the other fields of the Mac's file as they are: each write sends the whole file as the Mac last gave it, with the one field changed. `oneBar` counts only in a file with `"version": 2`; the switch writes both. The Mac of a member of a space also reads `pins` of the member's file (Pin and Unpin of a page). The answer of `GET /v1/arrangement` of a phone member has one more field, `space`: the space's file `<data>/layout.json` on that Mac, as an object, or null (team_phone_files.py; the same checks as the member's file). `arrangement` is as before, so an older app works. A PUT never writes the space's file. An
+name and answer, byte for byte, as older apps and Macs call them). The app reads `text`, the text size, `oneBar` and `tabs` (above), and keeps the other fields of the Mac's file as they are: each write sends the whole file as the Mac last gave it, with the one field changed. `oneBar` counts only in a file with `"version": 2`; the switch writes both. The Mac of a member of a space also reads `pins` of the member's file (Pin and Unpin of a page). The answer of `GET /v1/arrangement` of a phone member has one more field, `space`: only the space's tab names, symbols and keys, or null (team_phone_files.py; the same checks as the member's file). `arrangement` is as before, so an older app works. A PUT changes only the member file. The phone sends the member settings it read. If another save changed them, the service returns 409. An
 older file with `opens`, `preset`, `tabs` whose entries have no `key` (the tab layout before 2026-12-04), or a `oneBar` without `"version": 2` loads with no fault: those fields do nothing, and the app shows the tab bar. The app reads the file each round of the connection and keeps a copy
 (`arrangementJson`, kept with `persist`). The fixture, a read that fails and a space without the ability
 `layout` keep the layout on the phone. The file is the place for the app's options (the owner, 2026-12-02: "Basically app needs to be like
@@ -352,7 +353,7 @@ glass "…" at the right, the page shows its own title and date, and it is an `i
 which shows the coconut that waits while it loads or tries again.
 The Mac's `GET /v1/documents/<id>/page` gives the page as one HTML file of `page_index.py` (the kit and the
 photos inside, no network), for pages in files or in the database. The phone keeps it as
-`app:/tmp/upload/pages/<id>-<version>-a2.html`, one file for each page, and at most 20. A Mac without that route answers
+`app:/tmp/upload/pages/` under a filename specific to the pairing, page ID and version, one file for each page, and at most 20. A Mac without that route answers
 404, and the page says to update Coconuts on the Mac. The fixture has the three pages of the tabs (above) and two pages from `BotDocument.previews`, a chart and a
 text, baked by `page_index.py` into `assets/fixture/pages` (2.9 MB, 934 KB as gzip, since the three tab pages are boards; the
 page with Mermaid is left out: it adds 2.6 MB). A page has the look of the app (2026-12-06, `kit/page.css`): the 24 point margin, the sizes 28, 17, 15 and 13 in the weights 400 and

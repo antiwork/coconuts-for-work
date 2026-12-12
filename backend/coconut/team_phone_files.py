@@ -116,19 +116,29 @@ class TeamPhoneFiles:
             part.unlink(missing_ok=True)
             raise
 
-    def _phone_space_folder(self, room: str | None) -> Path | None:
-        """Read the layout from the agent that received it during setup. Otherwise use the first exclusive agent by ID.
-        An agent shared with two spaces owns the layout of neither."""
+    def _phone_space_layout(self, room: str) -> dict | None:
+        """Send only the tab settings from the space's own folder. A shared agent cannot supply another space's layout."""
+        from .arrangement import NAME, STARTER_LAYOUT, read
         with self.lock:
-            agents = {agent['id']: agent for agent in self._all('bots')}
-            space = self.team_store.room(room) if room else None
+            space = self.team_store.room(room)
             if space is None:
                 return None
+            agents = {agent['id']: agent for agent in self._all('bots')}
+            tabs = None
             for bot in sorted(self.team_store.shares(room), key=lambda bot: bot != space['layout_agent']):
                 folder = agents.get(bot, {}).get('folder') or agents.get(bot, {}).get('home')
                 if folder and self.team_store.rooms_of(bot) == [room]:
-                    return Path(folder)
-        return None
+                    layout = read(Path(folder) / NAME)['arrangement']
+                    tabs = layout.get('tabs') if layout else None
+                    break
+            if tabs is None and space['layout_agent'] is None:
+                # Before configurable tabs, every member saw the starter order. Reading it moves no existing data.
+                tabs = read(STARTER_LAYOUT)['arrangement']['tabs']
+            if not isinstance(tabs, list):
+                return None
+            fields = ('name', 'symbol', 'key')
+            return {'tabs': [{k: tab[k] for k in fields if isinstance(tab.get(k), str)}
+                             for tab in tabs if isinstance(tab, dict)]}
 
     def _phone_layout(self, member: str, method: str, data: dict, repeat: str, room: str | None = None) -> dict:
         """GET and PUT /v1/arrangement of a phone member: `<data>/members/<member>/layout.json`, with the checks of
@@ -139,15 +149,19 @@ class TeamPhoneFiles:
         if method == 'GET':
             # The space's file: `layout.json` in the folder of the member's space, with the same checks. Its `tabs`
             # count for a member whose own file has none. A PUT never writes it.
-            own = self._phone_space_folder(room or self._phone_space_of(member))
-            space = read(own / NAME)['arrangement'] if own else None
+            space = self._phone_space_layout(room) if room else None
             if any(folder.is_symlink() for folder in self._phone_member_folders(path)):
                 return {'arrangement': None, 'error': f'{NAME} is not a JSON object.', 'space': space}
             return dict(read(path), space=space)
 
         def write():
             value, text = checked(data)
-            self._phone_member_write(path, text.encode())
+            with self.lock:
+                if 'previous' in data:
+                    current = self._phone_layout(member, 'GET', {}, '')
+                    if 'error' in current or current['arrangement'] != data['previous']:
+                        raise ServiceError(409, 'The layout changed. Try again.')
+                self._phone_member_write(path, text.encode())
             return {'arrangement': value}
         return self._phone_replay(member, repeat, method, '/v1/arrangement', data, write)
 
