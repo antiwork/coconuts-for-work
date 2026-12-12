@@ -13,7 +13,7 @@
 // values written out where none does, because the SDK snapshot that Exact Build compiles with (2026-11-14) refuses a
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
-use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page from "./shapes.contract"
+use Ack, Arranged, Change, FrameHeight, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page from "./shapes.contract"
 use AskBar, AskOffer, BarFound, BarNote, Paras, Working, FileChips, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, cardFill, primary, quiet, compactAge, AboutLine, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
@@ -55,6 +55,8 @@ fn tabName(tab: string): string = tab == "finance" ? "Finance" : tab == "product
 // The picture of the first screen of a page in a theme (`light` or `dark`), which the frame of the open page writes
 // (`pictured`). A tile draws only the picture of the theme that the screen shows.
 fn picturePath(shot: string): string = `app:/data/pictures/${shot}.png`
+// How tall the HTML document of a row is, in points: what the document said (`htmlSized`), and 360 until it says.
+fn htmlTall(heights: FrameHeight[], id: string): number = match heights.filter(h => h.id == id).at(0) { case some(h) => h.height, case none => 360 }
 fn hasWords(name: string, words: string[]): bool = not words.map(w => name.toLowerCase().includes(w)).includes(false)
 // One field of a line of the places that the bar sends (`decideGo`): a tab or a line break inside a value becomes a
 // space, so a name of two lines makes no second field or row.
@@ -243,6 +245,9 @@ component Coconut
   // scrolled out of sight: the bar then shows the title of the page. A page that never says keeps the bar of before.
   state titleTold: string[] = []
   state titleUp: string[] = []
+  // How tall each HTML document that a chat drew says it is, newest first (`htmlSized`): a row that comes back into
+  // view has its height at once.
+  state htmlHeights: FrameHeight[] = []
   // The files of the pages that showed, so a page under another page on the stack keeps its own file.
   state pagesKept: PageFile[] = []
   // The pages that the person opened on this phone, newest first (the band of Recent), and the pictures of their first
@@ -381,10 +386,12 @@ component Coconut
   // The open page as one HTML file of the Mac (GET /v1/documents/<id>/page), or of the fixture. It reads again when the
   // Mac says that a page changed, and the old file shows until the new one is ready.
   resource pageFile = openPage(pageId, mode == "live", pageRound, live.pages) when pageId != "" and mode != "pair" as shape PageFile else empty()
+  // The HTML documents of the open chat, written as files that its rows draw (drawHtml).
+  resource drawn = drawHtml(openId, mode == "live", live.version) when openId != "" and mode != "pair" as shape number else empty()
   // A file of a chat with a space agent, full screen (openFile).
   resource fileShown = openFile(fileId, mode == "live") when fileId != "" and mode != "pair" as shape PageFile else empty()
   // A chat reads its rows again for each photo that the phone kept (`media.n`), and its days in the zone of the person.
-  resource chat = loadChat(time.epochAtZero, openId, mode == "live", live.version, time.utcOffset, opened, media.n, streaming) when openId != "" and mode != "pair" as shape Chat else empty()
+  resource chat = loadChat(time.epochAtZero, openId, mode == "live", live.version, time.utcOffset, opened, media.n, streaming, drawn) when openId != "" and mode != "pair" as shape Chat else empty()
   // The photos of the open chat come from the Mac one in each answer (`mediaRound`, see `fetchingMedia`).
   resource media = loadMedia(mediaChat, mode == "live", mediaRound) when mediaChat != "" and mode == "live" as shape Media else empty()
   // Model and Effort in the + menu of a chat: the models of the Mac and the efforts of the model that every chat runs
@@ -472,6 +479,9 @@ component Coconut
   // On a Mac the window draws the bars that UIKit draws on an iPhone: the tab bar, the field of Ask and the bar of a
   // screen get their own look there, and a bottom bar keeps its own space from the edge of the window.
   derive mac = page.platform == "macos"
+  // The most of an HTML document that a chat draws in its row: four screens. A longer one is cut there, and a tap
+  // opens it whole.
+  derive htmlCap = max(480, viewport.height * 4)
   // The field in use with no words: the pins show above it.
   derive barOpen = barFocus and tellDraft.trim() == ""
   // The bar out of view after a scroll down on this screen, never while its field is in use.
@@ -898,6 +908,14 @@ component Coconut
     pagesOpened = [id].concat(pagesOpened.filter(p => p != id)).slice(0, 20)
   action openFile(id: string)
     nav = push(nav, path("file", id))
+  // An HTML document of a chat says how tall it is (`coconut-height:<points>`, inlineHtml of app.ts). The document
+  // is an agent's and runs in a sandbox: the app reads a number from it and nothing else, and keeps it between 44 and
+  // 20,000 points. The row cuts it at `htmlCap`.
+  action htmlSized(id: string, data: string)
+    if data.startsWith("coconut-height:")
+      let tall = match parseNumber(data.slice(15)) { case some(h) => min(20000, max(44, ceil(h))), case none => 0 }
+      if tall > 0 and (htmlTall(htmlHeights, id) != tall or htmlHeights.filter(x => x.id == id).length == 0)
+        htmlHeights = [FrameHeight(id=id, height=tall)].concat(htmlHeights.filter(x => x.id != id)).slice(0, 60)
   action retryPage
     pageRound = pageRound + 1
   // All pages on the stack (a pin, or a sentence of the bar). It reads the Library's list again.
@@ -2367,6 +2385,35 @@ component Coconut
                                 PageCard(m=m, open=openPage(m.detail))
                               else
                                 ProcessRow(m=m)
+                          else if m.kind == "html"
+                            // An agent's message that is one HTML document, drawn in its row: a card as wide as the
+                            // chat allows (12 points from the edges of the screen, and at most 45rem, which a
+                            // wide window of the Mac would pass), as tall as the document says
+                            // (`htmlSized`), with the document's own ground. The frame takes no touch, so a drag over
+                            // it scrolls the chat and never the document, and a tap anywhere on the card opens the
+                            // document full screen, where it scrolls and takes touches. Its scripts run in a sandbox
+                            // with no origin, and the file has the policy that loads nothing from the web. Until the
+                            // phone wrote the file, the row is the card of a file.
+                            column gap=2 width="100%" testId=`entry-${m.id}`
+                              if m.sender != ""
+                                SenderLine(sender=m.sender, mine=m.mine)
+                              if m.detail == ""
+                                button press=openFile(m.id) appearance="none" aria-label=`Open ${m.title}` text-align="start" testId=`open-${m.id}`
+                                  ArtifactCard(m=m)
+                              else
+                                button press=openFile(m.id) appearance="none" aria-label=`Open ${m.title} full screen` display="flex" flex-direction="column" text-align="start" align-self="stretch" margin="0px -12px" max-width="45rem" border-radius=16 overflow="hidden" border-width=0.5 border-style="solid" border-color=hair() background-color="light-dark(#ffffff, #1c1c1e)" testId=`open-${m.id}`
+                                  column position="relative" width="100%"
+                                    iframe m.detail sandbox="allow-scripts" message=htmlSized(m.id) title=m.title width="100%" height=min(htmlTall(htmlHeights, m.id), htmlCap) border="none" pointer-events="none" testId=`html-frame-${m.id}`
+                                    // A document longer than the row shows: a soft shade over its last line, which
+                                    // reads on any ground that the document has.
+                                    if htmlTall(htmlHeights, m.id) > htmlCap
+                                      view position="absolute" left=0 right=0 bottom=0 height=28 background-image="linear-gradient(rgba(0,0,0,0), light-dark(rgba(0,0,0,0.14), rgba(0,0,0,0.5)))" pointer-events="none" aria-hidden=true testId=`html-cut-${m.id}`
+                                  // The foot names the document and says what a tap does.
+                                  row align-items="center" gap=8 width="100%" box-sizing="border-box" padding="10px 14px" border-top-width=0.5 border-top-style="solid" border-top-color=hair()
+                                    image "symbol:document" font="-exact-subheadline" flex-shrink=0 color="-exact-secondary-label" aria-hidden=true
+                                    text m.title font="-exact-footnote" font-weight=600 line-clamp=1 flex=1 min-width=0 testId=`html-title-${m.id}`
+                                    text (htmlTall(htmlHeights, m.id) > htmlCap ? "Read the rest" : "Open") font="-exact-footnote" color=quiet() flex-shrink=0 testId=`html-open-${m.id}`
+                                    image "symbol:forward-chevron" font="-exact-caption1" flex-shrink=0 color="-exact-tertiary-label" aria-hidden=true
                           else if m.kind == "handoff"
                             HandoffRow(m=m, open=openChat(m.detail))
                           // A space agent's chat shows its typing sign; an agent of the Mac its phase and time.
