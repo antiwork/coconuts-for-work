@@ -307,7 +307,9 @@ test "the field over the tabs starts chats with the agent, and the toast opens o
   clock data
   clock settle
   expect state barNote == "Sent “Any refunds today?”"
-  tap "bar-open"
+  // A tap on the words of the toast, not on its Open, opens the chat too.
+  expect tree has "bar-open"
+  tap "bar-note-open"
   clock data
   clock settle
   expect tree has "chat-input"

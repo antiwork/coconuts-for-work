@@ -442,7 +442,12 @@ component AskBar
           Working(word="Thinking")
       else if note != ""
         BarNote(canUndo=canUndo, undo=undo, act=act, still=still)
-          text note font="-exact-subheadline" line-clamp=2 class=Breaks
+          // The toast of a started chat opens it from its words too, as its Open does. The words of an Undo line take no tap.
+          if canUndo and act == "Open"
+            button press=undo appearance="none" display="flex" align-items="center" flex=1 min-width=0 text-align="start" aria-label=`${note}, open the chat` testId="bar-note-open"
+              text note font="-exact-subheadline" line-clamp=2 class=Breaks
+          else
+            text note font="-exact-subheadline" line-clamp=2 class=Breaks
       row align-items="flex-end" gap=8 pointer-events="auto"
         ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=veil(), fill=fieldFill())
           image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
