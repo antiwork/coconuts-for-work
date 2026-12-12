@@ -1147,7 +1147,11 @@ of native modules on Android 16. Set `EXACT` to a clean copy of the pinned SDK, 
 `.github/exact-patches/*.patch` there once, and run
 `bun "$EXACT/scripts/exact.mjs" setup --check --platform android`. The Android frame patch lets a page open from
 the app's own files. The page itself still runs in the sandbox inside that file. A hardware layer keeps
-the local page visible while the keyboard moves. The editor patch keeps multiline fields in the app in
+the local page visible while the keyboard moves. The file viewer opts into window positioning so
+Android places text selection controls and accessible HTML links where the file appears. Closing a
+focused viewer returns focus to the reader and leaves the chat keyboard closed.
+
+The editor patch keeps multiline fields in the app in
 landscape and lets a tap focus an editor in the open dialog. Fields behind the dialog stay out of reach.
 A hardware key can move focus only to an editor on screen. A field scrolled out of view while typing keeps its focus.
 

@@ -2300,7 +2300,9 @@ component Coconut
                     animation=(still ? "fadeIn 150ms ease both" : "riseIn 200ms ease both")
                   if android
                     AndroidHeader(title=recentTitle, test="recent-title", exitTest="recent-back", back=back, still=still, menu="")
-                  scroll id="recent-scroll" scroll=barScrolled display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 testId="recent-list"
+                  // Recent opens from the field on Home. Keep the list at its final height while
+                  // Android closes that keyboard, or the shorter scroll range looks like a turn up.
+                  scroll id="recent-scroll" scroll=barScrolled display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 margin-bottom=(android ? 0 - viewport.keyboardHeight : 0) testId="recent-list"
                     column gap=24 padding="8px 0px 88px"
                       if not android
                         text "Recent" role="heading" aria-level=1 font="-exact-title1" font-size="min(-exact-title1, 58px)" font-weight=600 line-height=(32 / 28) padding="0px 24px" testId="recent-title"

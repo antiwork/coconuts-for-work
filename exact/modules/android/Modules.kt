@@ -7,8 +7,11 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.TextUtils
+import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -29,6 +32,7 @@ import android.widget.TextView
 import dev.exact.canvas.Native
 import dev.exact.canvas.NativeModule
 import dev.exact.canvas.NativeModules
+import dev.exact.canvas.WindowPositioned
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -44,7 +48,7 @@ class Modules : NativeModules {
 
 // Exact cannot put a sandbox on an Android WebView. Use native controls for plain text and PDFs.
 // Only the HTML copy from safeHtml gets a browser, with the sandbox inside it.
-private class Preview(context: Context) : FrameLayout(context) {
+private class Preview(context: Context) : FrameLayout(context), WindowPositioned {
     private val worker = Executors.newSingleThreadExecutor()
     private var source = ""
     private var ink = Color.BLACK
@@ -227,6 +231,16 @@ private class Preview(context: Context) : FrameLayout(context) {
                         includeFontPadding = false
                         breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
                         setTextIsSelectable(true)
+                        // After Copy or Back, a focused text view scrolls its old selection into
+                        // view on a theme change and hands focus to the composer on dismissal.
+                        customSelectionActionModeCallback = object : ActionMode.Callback {
+                            override fun onCreateActionMode(mode: ActionMode, menu: Menu) = true
+                            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
+                            override fun onActionItemClicked(mode: ActionMode, item: MenuItem) = false
+                            override fun onDestroyActionMode(mode: ActionMode) {
+                                post { if (isFocused && !hasSelection()) clearFocus() }
+                            }
+                        }
                     }
                     part.text = sections[position]
                     return part
