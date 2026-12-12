@@ -3947,7 +3947,8 @@ const sources: Sources = {
     // A video or a sound keeps its own ending, so the file viewer plays it and does not show its bytes as text.
     const html = file.html !== undefined || HTML_NAME.test(file.name);
     // `-h` names the drawn copy, so a copy that an older build kept as text is never read as HTML.
-    const path = `${FILES}/${pairs}-${id.replace(/[^A-Za-z0-9-]/g, '')}${html ? '-h.html' : /^\.(pdf|png|jpe?g|gif|heic|webp|mp4|mov|m4v|mp3|m4a|wav|aac)$/.test(ext) ? ext : '.txt'}`;
+    // A document that an agent wrote as a message is named by its words too, so an edited message never opens an old copy.
+    const path = `${FILES}/${pairs}-${id.replace(/[^A-Za-z0-9-]/g, '')}${file.html !== undefined ? `-${htmlMark(file.html)}` : ''}${html ? '-h.html' : /^\.(pdf|png|jpe?g|gif|heic|webp|mp4|mov|m4v|mp3|m4a|wav|aac)$/.test(ext) ? ext : '.txt'}`;
     try {
       if (!(await storage.fs.stat(path).then(() => true, () => false))) {
         let body: Uint8Array;
