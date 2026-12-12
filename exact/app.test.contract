@@ -1678,8 +1678,8 @@ test "Android uses phone wording and hides tabs before pairing" on android
 test "Android waits for the first code before offering to copy or replace it" on android
   answer fetch "https://" method PUT with 201 after 3000
   answer fetch "https://" method GET with 204 after 25000
+  // Land the saved pairing without letting animations advance the delayed response.
   clock data
-  clock settle
   expect text "pair-code-note" == "Getting a code…"
   expect tree missing "pair-code"
   expect tree missing "pair-copy"
