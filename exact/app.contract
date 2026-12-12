@@ -2733,9 +2733,9 @@ component Coconut
                   // The field floats as glass over the page, which scrolls under it (pagesFooted); an older file ends over it.
                   column class=BarLayer position=(pagesFooted.includes(e.params.id) ? "absolute" : "relative") padding-bottom=barFoot
                     if actLine != "" and e.params.id == pageId
-                      BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
+                      BarNote(canUndo=(actUrl != ""), inField=false, undo=undoPageAct, act="Undo", still=still)
                         button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
-                          text actLine font="-exact-subheadline" line-clamp=2 class=Breaks
+                          text actLine font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(actUrl != "" ? 1 : 2) class=Breaks
                     AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // Settings: only what works for the Mac of this phone. The Mac with its connection, Notifications, the main
               // agent in the fixture, and the deleted chats (Restore has no other place). The build line at the foot.
@@ -3028,9 +3028,9 @@ component Coconut
                   if nav.tab == e.name
                     column class=BarLayer position=(pagesFooted.includes(tabPageId) ? "absolute" : "relative") padding-bottom=barFoot
                       if actLine != "" and tabPageId == pageId
-                        BarNote(canUndo=(actUrl != ""), undo=undoPageAct, act="Undo", still=still)
+                        BarNote(canUndo=(actUrl != ""), inField=false, undo=undoPageAct, act="Undo", still=still)
                           button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
-                            text actLine font="-exact-subheadline" line-clamp=2 class=Breaks
+                            text actLine font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(actUrl != "" ? 1 : 2) class=Breaks
                       AskBar(searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // Chat: one list of the inbox and the chats (see below), as the rows of Recent.
               if e.name == "chats"

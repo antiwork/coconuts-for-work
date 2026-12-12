@@ -441,13 +441,13 @@ component AskBar
         row align-self="center" align-items="center" min-height=40 padding="0px 16px" margin-bottom=8 border-radius=20 background-color=graySoft()
           Working(word="Thinking")
       else if note != ""
-        BarNote(canUndo=canUndo, undo=undo, act=act, still=still)
+        BarNote(canUndo=canUndo, inField=true, undo=undo, act=act, still=still)
           // The toast of a started chat opens it from its words too, as its Open does. The words of an Undo line take no tap.
           if canUndo and act == "Open"
             button press=undo appearance="none" display="flex" align-items="center" flex=1 min-width=0 text-align="start" aria-label=`${note}, open the chat` testId="bar-note-open"
-              text note font="-exact-subheadline" line-clamp=2 class=Breaks
+              text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=1
           else
-            text note font="-exact-subheadline" line-clamp=2 class=Breaks
+            text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(canUndo ? 1 : 2) class=Breaks
       row align-items="flex-end" gap=8 pointer-events="auto"
         ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=veil(), fill=fieldFill())
           image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
@@ -477,20 +477,24 @@ component AskBar
 
 // The one line over the field of the one bar: what changed or why words did not go (the caller's slot), on the glass of
 // the bar tinted with the raised surface, so the words behind it never mix with its words. Its control (`act`: Undo, or
-// Open of a chat that the bar started) is a small glass control, which goes under the words when they need the width.
+// Open of a chat that the bar started) is a small glass control at the right, inset 4 at its top, right and bottom. The
+// line is one control row high (44), 16 to the words and 8 to the control. With a control the words keep one line and end
+// with an ellipsis; with none they may take two, so a line of a fault stays whole. It is as wide as its words, up to the
+// row of the field (`inField`: it stands in the bar's padded column; else it keeps the 16 of the screen itself).
 component BarNote
   props
     canUndo: bool
+    inField: bool
     undo: action
     act: string
     still: bool
   slot
   view
-    row align-self="center" align-items="center" flex-wrap="wrap" gap=8 min-height=40 min-width=0 max-width="calc(100% - 32px)" box-sizing="border-box" padding=(canUndo ? "0px 2px 0px 16px" : "0px 16px") margin-bottom=8 border-radius=20 backgroundMaterial="glass" -exact-glass-tint=raised() pointer-events="auto" testId="bar-note"
+    row align-self="center" align-items="center" gap=8 min-height=44 min-width=0 max-width=(inField ? "100%" : "calc(100% - 32px)") box-sizing="border-box" padding=(canUndo ? "4px 4px 4px 16px" : "4px 16px") margin-bottom=8 border-radius=22 backgroundMaterial="glass" -exact-glass-tint=raised() pointer-events="auto" testId="bar-note"
       children
       if canUndo
         Control(first=false, small=true, still=still, disabled=false, pick=undo, slop="4px 0px", label=act, test=(act == "Open" ? "bar-open" : "bar-undo"))
-          text act font="-exact-subheadline" font-weight=600 color=ink()
+          text act font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=ink()
 
 // The layer of the field over a screen: at its foot, the width of the screen. It takes no touch of its own. Nothing is
 // behind the field, so the glass floats over the rows or the page that scroll under it. The screen of the one bar ends
