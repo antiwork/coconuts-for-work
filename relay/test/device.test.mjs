@@ -130,6 +130,19 @@ test('Android binds each route to the app, signer, device, exact payload and rec
   assert.ok((await register()).send_token);
 });
 
+test('an Android phone can retry a renewal when the first reply was lost', async t => {
+  const { relay, register, token } = android(t);
+  const first = await register();
+  const next = token + 'New';
+  assert.ok((await register(first.manage_token, next)).send_token);
+  // The phone still has only its original management token. Retry with a fresh challenge and proof.
+  assert.ok((await register('0'.repeat(64), next)).error);
+  const retry = await register(first.manage_token, next);
+  assert.ok(retry.send_token);
+  assert.equal((await relay.send(first.send_token)).error, 'Unauthorized');
+  assert.equal((await relay.send(retry.send_token)).status, 200);
+});
+
 test('FCM carries the sealed envelope and rotated token, with no plaintext or Apple fallback', async t => {
   const { relay, calls, provider, register, token } = android(t);
   const first = await register();

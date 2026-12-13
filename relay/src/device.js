@@ -129,7 +129,9 @@ export class PushDevice {
         if (data.environment === 'production' && verified.environment !== 'production') return reply({ error: 'Environment mismatch' }, 401);
       }
       const sendToken = randomBytes(32).toString('hex');
-      const manageToken = randomBytes(32).toString('hex');
+      // An Android renewal requires the phone's management token. Keep the verified token for
+      // this route so a lost reply cannot lock the phone out of both renewal and revocation.
+      const manageToken = identity && data.environment === 'fcm' ? input.manage_token : randomBytes(32).toString('hex');
       const registration = { token: data.token, environment: data.environment, deviceId: data.device_id,
         keyId: hash(Buffer.from(data.encryption_key, 'base64')), sendHash: hash(sendToken), manageHash: hash(manageToken), enabled: true, topic: data.app_id,
         active: now };
