@@ -1184,7 +1184,7 @@ Use the same upload key for every build of one app ID. Supply `EXACT_KEYSTORE` (
 Exact signs an APK with a debug key and Android refuses the update. Raise `EXACT_BUILD_NUMBER` for each beta.
 
 ```sh
-EXACT_UPDATE_TRUST=production bun exact.mjs android --release --no-install
+EXACT_UPDATE_TRUST=production sh ../scripts/exact-own-id.sh android --release --no-install
 apk=target/android/app/outputs/apk/release/app-release.apk
 apksigner verify --print-certs "$apk"
 adb -s "$ANDROID_SERIAL" install -r "$apk"
@@ -1195,14 +1195,17 @@ Native libraries can contain absolute paths to the sources and generated JavaScr
 directories without private names for the app, the SDK and `CARGO_HOME`, then inspect the APK before sharing.
 The default APK is for arm64. The Gradle lock and verification files pin the native libraries.
 `google-services.json` is the Android Firebase client configuration. It gives the app no server credentials.
+It names the package of one deployment, so the build runs through `scripts/exact-own-id.sh`, which gives `app.json`
+the id of the company (`bundle_ids.exact`, [company.md](company.md)).
 The beta has no Android notifications yet.
 
 ### Build for your own phone
 
 A build installed by cable is signed by your own Apple team, so it needs a bundle id of that team. Exact reads the id
-only from `app.json` and has no setting for it (a variant only adds a suffix to the id). `scripts/exact-own-id.sh`
-puts your id in place of both ids of `app.json`, runs `bun exact.mjs` with your arguments, and puts `app.json` back
-after the build, also after a failure or Ctrl-C.
+only from `app.json` and has no setting for it (a variant only adds a suffix to the id). `app.json` holds the id of
+the example company. `scripts/exact-own-id.sh` puts the values of your company ([company.md](company.md)) in their
+place, or the id of `COCONUT_EXACT_BUNDLE_ID` when you set it, runs `bun exact.mjs` with your arguments, and puts
+`app.json` back after the build, also after a failure or Ctrl-C.
 
 1. In the Apple Developer portal of your team, register an App ID such as `com.example.coconut` with Push
    Notifications and App Attest. The app's grants need both, and a team wildcard profile allows neither.
@@ -1265,8 +1268,8 @@ not run yet.
 - The ids. The app is `com.gumroad.coconut`. Exact derives the others from it: the notification service
   `com.gumroad.coconut.notifications`, the widgets `com.gumroad.coconut.widgets` and the App Group
   `group.com.gumroad.coconut`. While the app has no widget, the build uses neither the widgets id nor the App Group,
-  and Exact ignores the widgets profile. `app.json` keeps `com.gumroad.coconut.exact`, and `scripts/exact-own-id.sh` puts
-  `COCONUT_EXACT_BUNDLE_ID` in its place for the build only. The Mac build keeps `com.gumroad.coconut.exact`.
+  and Exact ignores the widgets profile. `app.json` keeps the id of the example company, and `scripts/exact-own-id.sh` puts
+  the id of the company in its place for the build only (`COCONUT_EXACT_VARIANT=phone`). The Mac build has `com.gumroad.coconut.exact`.
 - For testers. TestFlight updates the Swift app to the Exact app. Each tester pairs again: the Exact app keeps its
   pairing in its own store, not in the Keychain items of the Swift app. The Swift widgets and the share extension go
   away, because the Exact app has neither.
