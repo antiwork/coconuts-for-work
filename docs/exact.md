@@ -1199,7 +1199,12 @@ Android uses the registration token from `@exact/push`. Settings can also reques
 that already grants permission. A Mac that supports Android advertises `fcm` in `GET /v1/push/config`. The phone
 uses the relay's project number to request a Standard Play Integrity proof. The proof covers the challenge,
 installed package, pairing ID, encryption key, environment and FCM token. Without a verified route the app
-shows the reason in Settings. See [Android notifications](../relay/README.md#android-notifications) for relay setup.
+shows the reason in Settings.
+
+FCM carries the sealed envelope as data. On a wake, the phone checks the expiry and authenticates the message
+with the paired Mac's sender key before showing a local alert through `@exact/notifications`. If the pairing
+changed, the phone drops the alert. Tapping a valid alert opens its chat.
+See [Android notifications](../relay/README.md#android-notifications) for relay setup.
 
 ### Build for your own phone
 

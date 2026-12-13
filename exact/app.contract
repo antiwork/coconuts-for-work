@@ -17,7 +17,7 @@ use Ack, Arranged, Change, FrameHeight, Pasted, Decided, PageWords, Chat, Delive
 use AskBar, AskOffer, BarFound, BarNote, Paras, Working, FileChips, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, barTint, cardFill, primary, quiet, compactAge, AboutLine, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
-use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus from "@exact/push"
+use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus, push as messagePush, PushEvent from "@exact/push"
 use attestationStatus, AttestationStatus from "@exact/attestation"
 use getUserMedia, stopTrack, cameraStatus, MediaStream, MediaStreamTrack, CameraStatus, MediaTrackConstraints from "@exact/media-capture"
 use getSupportedFormats, detectedBarcodes, BarcodeFormats, BarcodeScan from "@exact/barcode-detection"
@@ -359,6 +359,11 @@ component Coconut
   resource attestState = attestationStatus() as shape AttestationStatus
   resource notifyState = pushPermissionState() as shape PushPermissionStatus
   mutation subscribed as shape PushSubscription
+  // FCM data messages wake this handler even with no activity. Keep the work in one queued send.
+  mutation receivedAlert as shape bool queue
+  action receiveAlert(e: PushEvent)
+    if android
+      send receivedAlert = openPush(e.data, time.epochAtZero + performanceNow())
   // The route work is a queued send, not a resource: a resource lets its native calls go (App Attest, Apple's server)
   // when a new answer replaces it, and a socket that opens and closes replaced it in the middle of `attest`.
   mutation phonePushed as shape Ack queue then afterPush
@@ -1915,7 +1920,7 @@ component Coconut
   view
     // Keep a tab's WebView at its full height behind Ask. Resizing it during the Android keyboard animation
     // clears its tiles. The sheet follows the keys using keyboardHeight and the chat still resizes normally.
-    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=goTo interactive-widget=(android and mode != "pair" and not barHidden and (tellOpen or pageId != "") ? "overlays-content" : "resizes-content") accent-color="light-dark(#1c1c1e, #f2f2f7)" testId="app" width="100%" height="100%" display="flex" flex-direction="column" position="relative"
+    main messagePush=receiveAlert navigationKey=`${top(nav).id}` navigationBack="back" navigate=goTo interactive-widget=(android and mode != "pair" and not barHidden and (tellOpen or pageId != "") ? "overlays-content" : "resizes-content") accent-color="light-dark(#1c1c1e, #f2f2f7)" testId="app" width="100%" height="100%" display="flex" flex-direction="column" position="relative"
       // Press and hold a message, as Messages: the screen dims, the message shows lifted on its side, the reactions sit
       // above it in one glass control (the same six, in the same order; a chosen one is marked) and its actions below
       // it in one flat menu with no title. A tap anywhere else closes it. It is the app's own overlay, so UIKit adds no

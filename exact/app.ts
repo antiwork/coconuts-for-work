@@ -21,6 +21,8 @@
 // is its `zero`. So the screens hold times since 1970.
 import type { Answer, Database, NativeModule, Result, Sources, Storage, StreamEvent, StreamSocket, Store } from './app.contract.d.ts';
 import { attest, resetAttestation } from '@exact/attestation';
+import { showNotification } from '@exact/notifications';
+import { openNotification } from './push-envelope.ts';
 import { noPause, random, type Pause } from './crypto.ts';
 import { elementOf, matchLocally } from './layout-map.ts';
 import { dropRoute, pushFault, registerPush, relayOrDirect, unregisterPush, type PushConfig, type PushEnvironment, type PushSubscription, type RelayRoute } from './push.ts';
@@ -3663,6 +3665,16 @@ const sources: Sources = {
     }
     const saved = loadPairing(store);
     return { answered: true, paired: saved !== null, macName: saved?.macName ?? '', deviceId: saved?.deviceId ?? '', fixture: FIXTURE === '1' };
+  },
+
+  // A wake can finish after the person unpaired. Check the pairing again before posting.
+  openPush: async ([data, now], store) => {
+    const device = loadPairing(store)?.deviceId;
+    if (!device) return false;
+    const alert = await openNotification(data, store.get(PUSH), device, now, pause);
+    if (!alert || loadPairing(store)?.deviceId !== device) return false;
+    await showNotification(alert);
+    return true;
   },
 
   // Register the installed app on connection and token changes. APNs takes its environment from the
