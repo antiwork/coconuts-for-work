@@ -614,7 +614,7 @@ test "Settings shows GitHub, and after Sign out the inbox offers the sign-in"
 // as none) offers no sign-in: Settings says nothing, the GitHub screen waits and asks GitHub for no code, and the inbox
 // shows no row. The app asks again, and a read that finds the sign-in shows it.
 test "a read of the GitHub sign-in that could not tell offers no sign-in, and a later read finds it"
-  stored fixture true
+  answer source loadSaved with {"answered": true, "paired": true, "macName": "Mac", "deviceId": "phone"}
   answer source loadGithub with {"answered": false, "signedIn": false, "login": ""}
   answer source loadIssues with {"signedIn": false, "items": [], "fault": "", "loaded": true}
   clock data
@@ -646,7 +646,7 @@ test "a read of the GitHub sign-in that could not tell offers no sign-in, and a 
 
 // In doubt, the inbox of Chat offers no sign-in.
 test "the inbox offers no sign-in while the GitHub sign-in is in doubt"
-  stored fixture true
+  answer source loadSaved with {"answered": true, "paired": true, "macName": "Mac", "deviceId": "phone"}
   answer source loadGithub with {"answered": false, "signedIn": false, "login": ""}
   answer source loadIssues with {"signedIn": false, "items": [], "fault": "", "loaded": true}
   clock data

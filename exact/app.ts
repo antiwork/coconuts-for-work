@@ -4908,10 +4908,11 @@ const sources: Sources = {
   // signed out is not signed in, at once.
   loadGithub: async ([live], store, storage) => {
     if (!live) return { answered: true, signedIn: fixtureGithub.signedIn, login: fixtureGithub.signedIn ? 'fixture' : '' };
-    if (!githubKept(store) && github === undefined && (githubFailed || (githubDoubts < GITHUB_DOUBTS && (await markedGithub(storage))))) {
+    // A Keychain that keeps failing counts too: after the last doubt the person can sign in again.
+    if (!githubKept(store) && github === undefined && githubDoubts < GITHUB_DOUBTS && (githubFailed || (await markedGithub(storage)))) {
       // The Keychain may have answered while the storage was read.
       if (!githubKept(store) && github === undefined) {
-        if (!githubFailed) githubDoubts += 1;
+        githubDoubts += 1;
         return { answered: false, signedIn: false, login: '' };
       }
     }
