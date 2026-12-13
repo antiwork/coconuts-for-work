@@ -94,6 +94,7 @@ type Notify = Result<'loadNotify'>;
 type PageFile = Result<'openPage'>;
 type PageAsk = Result<'readPageAsk'>;
 type Layout = Result<'loadArrangement'>;
+type SpaceSettings = Result<'loadSpaceSettings'>;
 type Found = Result<'findMessages'>;
 type Pull = Result<'loadPull'>;
 type Snippet = Found['messages'][number]['runs'];
@@ -1855,6 +1856,12 @@ const write = async (method: string, path: string, body: unknown, key?: string):
   if (reply.status < 200 || reply.status >= 300) throw Object.assign(new Error(failureOf(reply)), { status: reply.status, code: codeOf(reply), from });
   return reply.body.length > 0 ? JSON.parse(text(reply.body)) : {};
 };
+
+// Whether the Mac refused a route because it does not know it, as a Mac from before the route does: 404 or 405, or its
+// refusal of each unknown route of a phone (503 with the code `team_only`).
+const oldMac = (error: unknown): boolean => !cut(error) && ([404, 405].includes((error as { status?: number }).status ?? 0) || (error as { code?: string }).code === 'team_only');
+// The switches of a space (backend/coconut/space_settings.py).
+const SPACE_FEATURES = ['ai_spend', 'group_chats', 'chat_costs'];
 
 // Whether a write failed with no reply of the Mac: the connection ended, was refused or never opened, or the Mac did not
 // answer in time. A refusal of the Mac has a `status`. This is the one place that tells the two apart.
@@ -4219,7 +4226,7 @@ const sources: Sources = {
     }
   },
 
-  loadHome: ([live, _version, chosenMain, zero]): Home => {
+  loadHome: ([live, _version, chosenMain, groupsOff, zero]): Home => {
     useLive = live;
     launchAt = zero;
     const s = ensure();
@@ -4245,7 +4252,8 @@ const sources: Sources = {
       spaceFiles: spaceAgents.length > 0 ? fileLimit(spaceAgents[0].id, 'direct', live) : 0,
       spaceName: live ? macSpace : s.spaceName,
       // The members that the person can put into a group chat, and whether the Mac has group chats at all.
-      groups: live ? liveSpaces.some((t) => t.people !== undefined) : true,
+      // A space that turned group chats off has none: no New chat, and no group chat in the lists.
+      groups: !groupsOff && (live ? liveSpaces.some((t) => t.people !== undefined) : true),
       groupPeople: (live ? liveSpaces.find((t) => t.people !== undefined)?.people ?? [] : fixtureSpace.people.map((name) => ({ member: name.toLowerCase(), name }))).map((p) => ({ id: p.member, name: p.name })),
       mac: live ? pairing?.macName ?? 'your Mac' : '',
       // A space has no main agent to choose (`main_agent` of `has` is false): only the fixture shows the choice.
@@ -4253,7 +4261,7 @@ const sources: Sources = {
       connected: live && liveState !== undefined && lastError === '',
       // The Coconut chat is always the first row; then the newest (the owner, 2026-11-30: Chats).
       // A direct chat shows once it holds a message.
-      chats: Array.from(s.chats.values()).filter((c) => !c.archived && (c.kind !== 'direct' || c.messages.length > 0 || c.group !== undefined)).map((c) => rowOf(s, c, at))
+      chats: Array.from(s.chats.values()).filter((c) => !c.archived && !(groupsOff && c.group !== undefined) && (c.kind !== 'direct' || c.messages.length > 0 || c.group !== undefined)).map((c) => rowOf(s, c, at))
         .sort((a, b) => Number(b.id === s.mainId) - Number(a.id === s.mainId)
           || b.at - a.at || (a.id < b.id ? -1 : 1)),
       // A chat that an earlier version of the app closed by itself (`selfClosed`) is no chat that the person deleted:
@@ -4301,8 +4309,9 @@ const sources: Sources = {
       const answer = (await write('GET', `/v1/team/rooms/${encodeURIComponent(room)}/spend?range=${encodeURIComponent(range)}&tz=${Math.round(offset)}`, new Uint8Array())) as LvSpend;
       return Array.isArray(answer.buckets) && answer.total ? spendView(answer, ensure(), room) : { ...spendNone, state: 'error', range, error: 'Your Mac gave an answer that this app cannot read.' };
     } catch (error) {
-      // A Mac from before this route does not know it: 404 with no room named, or the refusal of a Mac with a person.
-      if (!cut(error) && [404, 405].includes((error as { status?: number }).status ?? 0)) {
+      // A Mac from before this route does not know it: 404 with no room named, or its refusal of a route that it does
+      // not know (503 with the code `team_only`). A space that turned the AI spend off answers 404 too.
+      if (oldMac(error)) {
         spendOff = true;
         return { ...spendNone, state: 'off', range };
       }
@@ -5435,6 +5444,30 @@ const sources: Sources = {
     rawFile = changed.file;
     lastArranged = JSON.stringify(changed.now);
     return { json: lastArranged, error: '' };
+  },
+
+  // The settings of the space, from the Mac of the space: the parts of the app that it turned off. A Mac from before
+  // the route refuses it: none is off, as the app was. The fixture and a read that fails give no answer, so the view
+  // keeps what the phone has. A part that is on is asked again, also after this Mac answered that it has none.
+  loadSpaceSettings: async ([live, _round]): Promise<SpaceSettings> => {
+    useLive = live;
+    const none: SpaceSettings = { loaded: false, off: [] };
+    if (!live) return none;
+    try {
+      let room = liveSpaces[0]?.space ?? spaceRows.find((r) => r.state === 'active')?.room ?? '';
+      if (room === '') room = ((await write('GET', '/v1/team/rooms', new Uint8Array())) as { rooms?: { room: string; state: string }[] }).rooms?.find((r) => r.state === 'active')?.room ?? '';
+      if (room === '') return none;
+      const answer = (await write('GET', `/v1/team/rooms/${encodeURIComponent(room)}/settings`, new Uint8Array())) as { settings?: { features?: unknown } };
+      const settings = filed(answer) && filed(answer.settings) ? answer.settings : undefined;
+      if (settings === undefined) return none;
+      const features = filed(settings.features) ? (settings.features as Record<string, unknown>) : {};
+      const off = SPACE_FEATURES.filter((f) => features[f] === false);
+      if (!off.includes('ai_spend')) spendOff = false;
+      if (!off.includes('chat_costs')) usageOff = false;
+      return { loaded: true, off };
+    } catch (error) {
+      return oldMac(error) ? { loaded: true, off: [] } : none;
+    }
   },
 
   // The layout: the Mac's file once the connection is ready, else the copy that the phone keeps (`local`). The fixture, a

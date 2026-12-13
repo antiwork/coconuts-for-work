@@ -116,26 +116,36 @@ class TeamPhoneFiles:
             part.unlink(missing_ok=True)
             raise
 
+    def _space_layout_folder(self, room: str, space: dict) -> tuple[str, Path] | None:
+        """The agent whose folder holds the layout of the space, and that folder: the starter agent of the space, or an
+        agent that only this space has. A shared agent cannot supply another space's layout. The caller holds the
+        lock."""
+        agents = {agent['id']: agent for agent in self._all('bots')}
+        for bot in sorted(self.team_store.shares(room), key=lambda bot: bot != space['layout_agent']):
+            folder = agents.get(bot, {}).get('folder') or agents.get(bot, {}).get('home')
+            if (folder and not self.team_store.layout_owned_elsewhere(room, bot)
+                    and (bot == space['layout_agent'] or self.team_store.rooms_of(bot) == [room])):
+                return bot, Path(folder)
+        return None
+
     def _phone_space_layout(self, room: str) -> dict | None:
-        """Send only the tab settings from the space's own folder. A shared agent cannot supply another space's layout."""
+        """Send only the tab settings from the space's own folder: `tabs`, each with its `kind` when the file says one
+        (space_settings.py, which makes the layouts of the space from them)."""
         from .arrangement import NAME, STARTER_LAYOUT, read
         with self.lock:
             space = self.team_store.room(room)
             if space is None:
                 return None
-            agents = {agent['id']: agent for agent in self._all('bots')}
             tabs = None
-            for bot in sorted(self.team_store.shares(room), key=lambda bot: bot != space['layout_agent']):
-                folder = agents.get(bot, {}).get('folder') or agents.get(bot, {}).get('home')
-                if (folder and not self.team_store.layout_owned_elsewhere(room, bot)
-                        and (bot == space['layout_agent'] or self.team_store.rooms_of(bot) == [room])):
-                    layout = read(Path(folder) / NAME)['arrangement']
-                    tabs = layout.get('tabs') if layout else None
-                    if tabs is None and bot == space['layout_agent']:
-                        # An existing file can hold unrelated settings. Inherit the tabs without changing that file.
-                        available, missing = self._starter_tabs(bot)
-                        tabs = [tab for tab in available if tab not in missing]
-                    break
+            found = self._space_layout_folder(room, space)
+            if found:
+                bot, folder = found
+                layout = read(folder / NAME)['arrangement']
+                tabs = layout.get('tabs') if layout else None
+                if tabs is None and bot == space['layout_agent']:
+                    # An existing file can hold unrelated settings. Inherit the tabs without changing that file.
+                    available, missing = self._starter_tabs(bot)
+                    tabs = [tab for tab in available if tab not in missing]
             if tabs is None:
                 # Only legacy spaces inherit the old bar without a dedicated agent.
                 if space['layout_agent'] is not None:
@@ -143,7 +153,7 @@ class TeamPhoneFiles:
                 tabs = read(STARTER_LAYOUT)['arrangement']['tabs']
             if not isinstance(tabs, list):
                 return None
-            fields = ('name', 'symbol', 'key')
+            fields = ('kind', 'name', 'symbol', 'key')
             return {'tabs': [{k: tab[k] for k in fields if isinstance(tab.get(k), str)}
                              for tab in tabs if isinstance(tab, dict)]}
 

@@ -13,7 +13,7 @@
 // values written out where none does, because the SDK snapshot that Exact Build compiles with (2026-11-14) refuses a
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
-use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend, Pull from "./shapes.contract"
+use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, SpaceSettings, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend, Pull from "./shapes.contract"
 use AskBar, SheetCard, ListCard, SheetField, ScreenTitle, SectionHead, SheetDone, CostParts, NoteLine, Retry, SpendRange, GroupName, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, veil, cardFill, primary, quiet, compactAge, Breaks, runAge, otherFill, attention, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
@@ -226,6 +226,8 @@ component Coconut
   derive nowMs = time.epochAtZero + since
   // The person's layout as the phone keeps it (JSON of layout.json): the app reads its text size and `oneBar`.
   state arrangementJson = "" persist
+  // The parts of the app that the space turned off, as the phone keeps them (`space` below).
+  state spaceOff: string[] = [] persist
   // The page tabs that the bar showed last (lines of Layout.tabs), so a start without the Mac shows the same bar, and
   // whether a read of the layout ever gave them: before that, the bar waits for the first read.
   state tabsKept: string[] = [] persist
@@ -403,7 +405,7 @@ component Coconut
   // (`force`); when it ends, the screen reads the reason again.
   action afterPush
     notifyRound = notifyRound + 1
-  resource home = loadHome(mode == "live", live.version, mainPick) with time.epochAtZero when mode != "pair" as shape Home else empty()
+  resource home = loadHome(mode == "live", live.version, mainPick, spaceOff.includes("group_chats")) with time.epochAtZero when mode != "pair" as shape Home else empty()
   // The sign-in to GitHub of this phone (docs/issues.md): the token is in the Keychain, and the screens know only
   // whether there is one and the login name. `githubCode` is the code of a sign-in that waits, `githubPolled` one ask
   // whether the person typed it on github.com, `githubLeft` a sign-out and `githubDropped` a code that the person left.
@@ -448,12 +450,18 @@ component Coconut
   // Every page of the Library: the pins and All pages read it. It waits for the Mac's connection, and its rows show
   // only for the pairing that read them (`pairs`).
   derive spendShown = stack(nav).filter(e => e.name == "spend").length > 0
-  resource spend = loadSpend(mode == "live", spendRange, spendRound, time.utcOffset) when mode != "pair" and (tabKey == "grow" or spendShown) as shape Spend else empty()
+  resource spend = loadSpend(mode == "live", spendRange, spendRound, time.utcOffset) when mode != "pair" and not spaceOff.includes("ai_spend") and (tabKey == "grow" or spendShown) as shape Spend else empty()
   // The section and the detail show the answer of the range that is chosen; until it comes, they say that it loads.
   derive spendReady = spend.state == "ready" and spend.range == spendRange
   resource library = loadPages(mode == "live", libraryOpens, pairsRead) with time.epochAtZero when mode != "pair" as shape PageList else empty()
   // The messages that have the words of the bar while it searches (app.ts, findMessages).
   resource found = findMessages(tellDraft.trim(), findWords, mode == "live", live.version) with time.epochAtZero when searching and findWords.length > 0 and mode != "pair" as shape Found else empty()
+  // The settings of the space (backend/coconut/space_settings.py, `coconuts space settings`): the parts of the app that
+  // the space turned off, of `ai_spend` (the AI spend of Finance), `group_chats` (the group chats and New chat) and
+  // `chat_costs` (what a reply and a chat cost). The phone keeps them, so a launch shows the app of the space at once.
+  // The Mac's answer replaces them for each round of the connection; a Mac without the route answers none off, and
+  // the fixture and a read that fails keep what the phone has. The page tabs are no part of this: see `layout`.
+  resource space = loadSpaceSettings(mode == "live", round) when mode != "pair" as shape SpaceSettings else empty()
   // The layout: the Mac's layout.json (arrangement.json before), read again for each round of the connection, or the phone's copy.
   resource layout = loadArrangement(mode == "live", round, arrangementJson) when mode != "pair" as shape Layout else empty()
   mutation arrangedNow as shape Arranged queue then afterArrange
@@ -1739,6 +1747,10 @@ component Coconut
     else if n == undoAt and latest
       barNote = ""
       layoutBefore = ""
+  task followingSpace when space.loaded and not pending(space) and space.off.join(",") != spaceOff.join(",") key=space.off.join(",")
+    after(1, keepSpaceOff)
+  action keepSpaceOff
+    spaceOff = space.off
   task followingLayout when layout.json != "" and layout.json != arrangementJson and not pending(layout) and not pending(arrangedNow) key=layout.json
     after(1, keepLayout)
   action keepLayout
@@ -2693,7 +2705,7 @@ component Coconut
                     row flex=1 flex-shrink=0 justify-content="flex-end" align-items="center" gap=8
                       // What the chat cost so far, so a person sees a long chat grow dear: the sum in gray on the small glass
                       // control, beside the three dots. A tap opens the sheet.
-                      if chat.cost != ""
+                      if chat.cost != "" and not spaceOff.includes("chat_costs")
                         row pointer-events="auto"
                           Control(first=false, small=true, still=still, disabled=false, pick=openCost(""), slop="4px 0px", label=`This chat cost ${chat.cost}. Show the cost.`, test="chat-cost")
                             text chat.cost font="-exact-footnote" font-size="min(-exact-footnote, 16px)" color=quiet() font-variant-numeric="tabular-nums"
@@ -2814,7 +2826,7 @@ component Coconut
                         // What the turn cost, under the reply that ended it, as quiet as Delivered under a message of the person. A
                         // tap says what it paid for; the touch reaches past the small words to 44 points, into the margin
                         // and the space under them, where nothing else takes a touch.
-                        if m.cost != ""
+                        if m.cost != "" and not spaceOff.includes("chat_costs")
                           button press=openCost(m.id) appearance="none" align-self="flex-start" min-height=24 padding-top=4 -exact-hit-slop="4px 12px 16px 12px" aria-label=`This reply cost ${m.cost}. Show what it paid for.` testId=`cost-${m.id}`
                             text m.cost font="-exact-footnote" color="-exact-secondary-label" font-variant-numeric="tabular-nums"
                     // The space under the last message that the fade above the field lies over.
@@ -3129,7 +3141,7 @@ component Coconut
                   // page: the usage is a record of the agents, which Coconuts keeps (AGENTS.md, the design rules). A
                   // Mac that has no such route shows no section. It stands over the page, as a bar does, so its words
                   // stop growing a little above their size.
-                  if nav.tab == e.name and tabKey == "grow" and spend.state != "off" and (spend.state != "" or pending(spend))
+                  if nav.tab == e.name and tabKey == "grow" and not spaceOff.includes("ai_spend") and spend.state != "off" and (spend.state != "" or pending(spend))
                     column gap=6 padding="2px 16px 10px" border-bottom-width=0.5 border-bottom-style="solid" border-bottom-color=hair() flex-shrink=0 testId="spend"
                       row align-items="center" justify-content="space-between" flex-wrap="wrap" gap="4px 12px"
                         text "AI spend" role="heading" aria-level=3 font="-exact-footnote" font-size="min(-exact-footnote, 20px)" font-weight=600 color=quiet() testId="spend-heading"

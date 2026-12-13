@@ -463,6 +463,13 @@ shape Layout
   tabs: string[]
   read: bool
 
+// The settings of the space as the Mac gives them (`loadSpaceSettings`). `loaded` is false when the Mac gave none: the
+// fixture, and a read that failed. `off` are the parts of the app that the space turned off, of `ai_spend`,
+// `group_chats` and `chat_costs`.
+shape SpaceSettings
+  loaded: bool
+  off: string[]
+
 // The answer of a change of the layout: the file after it, and why it did not happen, or empty.
 shape Arranged
   json: string
