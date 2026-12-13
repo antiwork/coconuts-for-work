@@ -15,9 +15,10 @@ team_turns.member_rules names, and one row in `team_phone_files`. The limits are
 - The agent sends a file into the chat with `POST /v1/gateway/files` (_phone_gateway_file), as in a team chat.
 
 The layout of the member (GET and PUT `/v1/arrangement`, arrangement.py) is `<data>/members/<member>/layout.json`, with
-the same safe read and write (_phone_layout). The answer of a GET also has `space`: the space's file `layout.json` in the
-folder of the space (the folder of the agent that only this space has, _phone_space_folder) as an object, or null. Its
-`tabs` count for a member whose own file has no `tabs`. Only an agent or a person writes that file; no route does.
+the same safe read and write (_phone_layout). The answer of a GET also has `space`: the layouts of the space and the
+layout of the member (space_settings.py), from the space's file `layout.json` in the folder of the space (the folder
+of the agent that only this space has, _space_layout_folder). `coconuts space settings` writes the layouts of that
+file; an agent or a person can edit it too.
 
 A direct chat of a member of the log takes no file, as before. The space of a phone has `direct_files: true`, so the app
 offers files only here.
@@ -164,8 +165,8 @@ class TeamPhoneFiles:
         from .arrangement import NAME, checked, read
         path = self.root / 'members' / member / NAME
         if method == 'GET':
-            # The space's file: `layout.json` in the folder of the member's space, with the same checks. Its `tabs`
-            # count for a member whose own file has none. A PUT never writes it.
+            # The space's file: `layout.json` in the folder of the member's space, with the same checks.
+            # SpaceSettings._phone_layout makes the layouts of the space from it. A PUT never writes it.
             space = self._phone_space_layout(room) if room else None
             if any(folder.is_symlink() for folder in self._phone_member_folders(path)):
                 return {'arrangement': None, 'error': f'{NAME} is not a JSON object.', 'space': space}
