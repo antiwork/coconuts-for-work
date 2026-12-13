@@ -72,7 +72,7 @@ Which tabs show: the member's own `tabs` when the own file has the field (also a
 `tabs` of the space's file (`space` of the answer of `GET /v1/arrangement` of a phone member, Live data).
 An older space without tab settings keeps the original order from `exact/starter-layout.json`. An explicit empty list shows only Chat.
 When a new space gets its own agent, setup creates Finance, Product and Support pages and adds their tabs before Chat.
-Each page starts with one prompt from `skills/coconut/references/starter-space/`. An existing layout takes precedence.
+Each page uses the shared board template and a layout from `skills/coconut/references/starter-space/`. Metrics start without values and lists start empty. An existing layout takes precedence.
 Setup skips a tab when a private or expired page already uses its key.
 The phone keeps the tabs that it showed last (`tabsKept`, kept with `persist`), so a start without the Mac shows the
 same bar. A phone that kept none (the first start after this change) shows the launch ground until the first read of
@@ -316,8 +316,8 @@ message from another side that comes into the open chat plays a soft one, not ea
 person sent from another device, not in the background nor for 3 seconds after the app comes back. A reaction shows as a small capsule on the top corner of the bubble that
 faces the middle, as a tapback of Messages, and a tap on it removes it. In a chat of the fixture's agents it stays in
 memory. A chat with a space agent takes the six reactions of the service, one for the person (`PUT <chat>/messages/<entry>/reaction`). Photos are described below
-(Photos). Ask and chat share a plain plus inside the leading edge of the field. Its tap area is 48 by 48 points.
-The field grows with the text. The attachment button and Send stay on the last line. Send uses
+(Photos). Ask and chat share a plain plus inside the leading edge of the field. The plus and Send each sit in a 48-point square. The single-line field has 24-point corners.
+As the text grows, both controls stay centered on the last line. Send uses
 the system's prominent glass button in the accent (soft black in light, near white in dark), and Stop, while the agent
 works and the field is empty, is the same button. Over the bright blue of the chart of the fixture the placeholder has 2.5:1 in
 light mode until the glass turns dark (then 4.0:1), and 4.5:1 in dark; typed words keep 6.5:1 or more (metrics.md).

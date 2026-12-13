@@ -360,13 +360,22 @@ style InputText
   flex=1
   min-width=0
   padding="10px 8px 10px 16px"
+// The last line reserves one square for each control. Its center stays level with the text in a one-line field.
+style FieldControlSlot
+  width=48
+  height=48
+  align-self="flex-end"
+  flex-shrink=0
+  align-items="center"
+  justify-content="center"
+
 component AttachmentButton
   props
     menu: string
     label: string
     test: string
   view
-    button appearance="none" popovertarget=menu retainFocus=true aria-label=label aria-haspopup="menu" -exact-press-haptic="impact-soft" width=48 height=48 align-self="flex-end" flex-shrink=0 display="flex" align-items="center" justify-content="center" testId=test
+    button appearance="none" popovertarget=menu retainFocus=true aria-label=label aria-haspopup="menu" -exact-press-haptic="impact-soft" display="flex" class=FieldControlSlot testId=test
       image "symbol:add" font="-exact-title3" font-size=20 font-weight=500 color=ink() aria-hidden=true
 
 // The field of a chat: BarBox with the words and the control of Send or Stop. The caller's lines above the words (the About
@@ -394,15 +403,15 @@ component Composer
     sendTest: string
   slot
   view
-    BarBox(keys=keys)
+    BarBox(compact=(keys and not attachment))
       children
       // The inner space stays still outside the words that scroll, and the field shows five whole lines.
-      row align-items="flex-end" padding-right=6
+      row align-items="flex-end" padding-right=(attachment ? 0 : 6)
         if attachment
           AttachmentButton(menu="plus-menu", label="More options", test="composer-plus")
         column align-self="center" flex=1 min-width=0 min-height=(about ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(about ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")
           textarea id=field value=value input=edit paste=paste autofocus=focus rows=1 field-sizing="content" max-height=fiveLines() placeholder=placeholder aria-label=placeholder class=InputText padding-top=0 padding-bottom=0 padding-left=(attachment ? 0 : 16) testId=inputTest
-        row align-items="center" margin-bottom=-2 flex-shrink=0 min-width=44
+        row class=FieldControlSlot width=(attachment ? 48 : 44) height=(attachment ? "48px" : "auto") margin-bottom=(attachment ? 0 : -2)
           if canSend
             ControlRound(first=true, d=30, still=still, keep=true, disabled=busy, pick=send, label="Send", test=sendTest)
               image "symbol:send" font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=onInk()
@@ -460,7 +469,7 @@ component AskBar
           else
             text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(canUndo ? 1 : 2) class=Breaks
       row pointer-events="auto"
-        BarBox(keys=keys)
+        BarBox(compact=false)
           FileChips(count=(files.length + (about != "" ? 1 : 0)))
             if about != ""
               PageChip(title=about, drop=dropAbout, test="bar-about")
@@ -477,11 +486,11 @@ component AskBar
             column flex=1 min-width=0 min-height=(chips ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(chips ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")
               textarea id="bar-field" value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
             if searching
-              row align-self="flex-end" margin=(keys ? "-2px 0px" : "2px 0px") flex-shrink=0
+              row class=FieldControlSlot
                 ControlRound(first=false, d=24, still=still, keep=true, disabled=false, pick=clear, label="Clear", test="bar-clear")
                   image "symbol:close" font="-exact-caption2" font-size="min(-exact-caption2, 13px)" font-weight=600 color=ink()
             if canSend
-              row align-self="flex-end" margin=(keys ? "-2px 6px -2px 0px" : "2px 6px 2px 0px") flex-shrink=0
+              row class=FieldControlSlot
                 ControlRound(first=true, d=30, still=still, keep=true, disabled=false, pick=send, label="Send", test="bar-send")
                   image "symbol:send" font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=onInk()
 
@@ -933,10 +942,10 @@ component ControlMenu
 // its words. The caller's lines go in its slot.
 component BarBox
   props
-    keys: bool
+    compact: bool
   slot
   view
-    column flex=1 min-width=0 min-height=(keys ? 40 : 48) border-radius=(keys ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=veil() background-color=fieldFill() testId="one-bar-box"
+    column flex=1 min-width=0 min-height=(compact ? 40 : 48) border-radius=(compact ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=veil() background-color=fieldFill() testId="one-bar-box"
       children
 
 // The title of a section of Home: 28 semibold on the text edge (24 points).

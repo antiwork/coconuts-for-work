@@ -132,9 +132,11 @@ class TeamPages:
         existing = read_layout(path)['arrangement']
         if os.path.lexists(path) and (existing is None or ('tabs' in existing and existing['tabs'] != available)):
             return
-        for tab in missing:
-            content = (STARTER / (tab['key'] + '.md')).read_text()
-            self._store_page(agent, tab['key'], tab['name'], 'markdown', content, None, ..., 'team')
+        if missing:
+            board = (STARTER.parent / 'board.html').read_text()
+            for tab in missing:
+                content = board + '\n' + (STARTER / (tab['key'] + '.html')).read_text()
+                self._store_page(agent, tab['key'], tab['name'], 'html', content, None, ..., 'team')
         if existing is None:
             # Install the whole file only if another writer has not set the layout.
             with NamedTemporaryFile(dir=folder) as temporary:
