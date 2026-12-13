@@ -610,6 +610,52 @@ test "Settings shows GitHub, and after Sign out the inbox offers the sign-in"
   expect text "issues-sign-in-words" == "Sign in to GitHub to see what is assigned to you"
   expect tree missing "issue-example--shop--412"
 
+// A read of the sign-in to GitHub that could not tell (Exact gives a Keychain item that it could not read at a launch
+// as none) offers no sign-in: Settings says nothing, the GitHub screen waits and asks GitHub for no code, and the inbox
+// shows no row. The app asks again, and a read that finds the sign-in shows it.
+test "a read of the GitHub sign-in that could not tell offers no sign-in, and a later read finds it"
+  stored fixture true
+  answer source loadGithub with {"answered": false, "signedIn": false, "login": ""}
+  answer source loadIssues with {"signedIn": false, "items": [], "fault": "", "loaded": true}
+  clock data
+  clock settle
+  expect state githubTries == 0
+  clock +1000
+  clock data
+  expect state githubTries == 1
+  tap "finance-settings"
+  clock settle
+  clock data
+  expect text "settings-github-state" == ""
+  tap "settings-github"
+  clock settle
+  clock data
+  expect tree has "github-checking"
+  expect tree missing "github-code"
+  expect tree missing "github-start"
+  expect tree missing "github-login"
+  answer source loadGithub with {"answered": true, "signedIn": true, "login": "fixture"}
+  clock +3000
+  clock data
+  clock settle
+  expect text "github-login" == "Signed in as fixture"
+  expect tree missing "github-checking"
+  back
+  clock settle
+  expect text "settings-github-state" == "fixture"
+
+// In doubt, the inbox of Chat offers no sign-in.
+test "the inbox offers no sign-in while the GitHub sign-in is in doubt"
+  stored fixture true
+  answer source loadGithub with {"answered": false, "signedIn": false, "login": ""}
+  answer source loadIssues with {"signedIn": false, "items": [], "fault": "", "loaded": true}
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  expect tree has "chats-list"
+  expect tree missing "issues-sign-in"
+
 // The sign-in: the row of the inbox opens a screen with the code to type on GitHub, Open GitHub and Copy. Once GitHub
 // has the code (the fixture grants it at the first ask), the screen closes and the inbox shows the list.
 test "the sign-in to GitHub shows a code, and the inbox comes back once GitHub grants it"
