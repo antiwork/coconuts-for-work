@@ -1487,6 +1487,7 @@ component Coconut
   action mergePull
     if issueId != "" and not pending(issueActed) and pull.ready
       issueNote = ""
+      closingIssue = top(nav).params.id
       issueAct = "merge"
       send issueActed = actIssue(issueId, "merge", pull.sha, 0, false, pull.method, now)
   action rereadPull

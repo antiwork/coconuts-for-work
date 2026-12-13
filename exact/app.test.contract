@@ -613,6 +613,8 @@ test "a pull request shows its checks, Approve marks it approved, and Merge asks
   clock data
   clock settle
   expect text "chats-title" == "Chat"
+  expect tree missing "issue-title"
+  expect tree missing "issue-gone"
   expect tree missing "issue-example--shop--408"
 
 // Settings has one row for GitHub with the login name. Sign out forgets the sign-in: the row says Sign in, and the
