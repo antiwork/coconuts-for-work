@@ -87,10 +87,10 @@ def run_wrapper(folder: Path, environment: dict) -> bytes:
     """Run scripts/exact-own-id.sh of `folder` with the stand-in for Exact. Return the app.json that Exact would read."""
     (folder / 'exact/exact.mjs').write_text(STAND_IN)
     output = folder / 'seen.json'
-    before = {path: path.read_bytes() for path in (folder / 'exact').glob('*.json')}
+    before = {path: path.read_bytes() for path in (folder / 'exact').iterdir() if path.name != 'exact.mjs'}
     subprocess.run(['sh', str(folder / 'scripts/exact-own-id.sh'), 'ios'], check=True, capture_output=True,
                    env={**os.environ, **environment, 'PROOF_OUTPUT': str(output)})
-    if {path: path.read_bytes() for path in (folder / 'exact').glob('*.json')} != before:
+    if {path: path.read_bytes() for path in (folder / 'exact').iterdir() if path.name != 'exact.mjs'} != before:
         raise Different(f'{folder}: the script did not put the files of exact/ back.')
     return output.read_bytes()
 
