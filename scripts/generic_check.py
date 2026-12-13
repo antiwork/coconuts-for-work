@@ -30,7 +30,7 @@ ALLOWED = (
     ('bundle-id', r'(?:group\.)?com\.gumroad\.coconut[\w.-]*',
      'The bundle IDs and the App Group of the apps, where a file does not read the company file yet.',
      ('docs/exact.md', 'docs/install-and-update.md', 'docs/iphone-install.md', 'docs/relay-transport.md',
-      'docs/review-instance.md', 'exact/app.ts', 'exact/google-services.json', 'mac/',
+      'docs/review-instance.md', 'exact/google-services.json', 'mac/',
       'scripts/deploy.py', 'scripts/host.py', 'scripts/mac_app.py', 'scripts/tunnel-sidecar.swift', 'scripts/tunnel.py',
       'updates/install.sh')),
     ('service-host', r'[\w-]+\.gumroad\.workers\.dev',
