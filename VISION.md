@@ -44,11 +44,12 @@ of the direction: build to it, and do not open it again in a pull request.
 3. **A layout is entirely custom.** Any number of tabs, in any order, each a page or a screen of the app. Chat is a
    tab like the others: the company places it, or leaves it out. The owner (2026-12-13): "entirely custom like n
    tabs including any including chat".
-4. **What each person chose is known and kept.** The service keeps the layout and the choices of each member, and a
-   person who manages the space can read them. The owner (2026-12-13): "it should be known and saved so it's clear
+4. **What each person chose is known and kept.** The service keeps the layout and the choices of each member, and
+   each member of the space can read them. The owner (2026-12-13): "it should be known and saved so it's clear
    what prefs people have".
-5. **A person who manages others can see what they see.** The app shows the space as another member has it. The
-   owner (2026-12-13): "if you don't know, hard to have empathy and manage well".
+5. **Anyone can see what anyone else sees.** The app shows the space as another member has it, to each member of
+   the space and not only to the person who runs it. The owner (2026-12-13): "if you don't know, hard to have
+   empathy and manage well", and "anyone can see anyone else's, managing up is more impt than managing down".
 6. **Money is in view.** Each chat shows what it cost in dollars, and Finance shows what the agents spend by the hour
    and by the day, with a way down to the single turn. The purpose is to spend fewer tokens and to find waste from
    inside the app. The owner (2026-12-10): "must have $ as part of chats that's important to encourage token
