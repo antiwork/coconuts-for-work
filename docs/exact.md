@@ -144,7 +144,7 @@ chats, the work hours and All pages, and shows the main agent only in the fixtur
 `github` and `mail` are null; team_phone_push.py).
 
 The space button (the owner, 2026-12-04: "<company> > personal | settings"). A toolbar row at the top right of Home
-holds a glass capsule, as the plus button, with the name of the space and a small chevron (`spaceName`):
+holds a glass capsule with the name of the space and a small chevron (`spaceName`):
 the name that the space gives (`space_name` of `GET /v1/state`), else the name of the paired Mac
 (`macName` of the pairing), else "Your Mac". The right is the place of an account in Health; the left of iOS is for
 Back. A long name ends in an ellipsis at 12.5 rem. A tap opens a native menu under it, with no title and no icons: the
@@ -316,12 +316,8 @@ message from another side that comes into the open chat plays a soft one, not ea
 person sent from another device, not in the background nor for 3 seconds after the app comes back. A reaction shows as a small capsule on the top corner of the bubble that
 faces the middle, as a tapback of Messages, and a tap on it removes it. In a chat of the fixture's agents it stays in
 memory. A chat with a space agent takes the six reactions of the service, one for the person (`PUT <chat>/messages/<entry>/reaction`). Photos are described below
-(Photos). The composer has the shape of Messages in iOS 26: a glass circle with the plus, 12 points to the
-left of the field, 28 points from the edges of the screen. Every text field of the app has one look (`InputBox`,
-`InputText`, `InputSend`), the composer of Messages in iOS 26: the regular Liquid Glass with no tint and no edge,
-which turns light or dark with what is under it, 40 points high at one line, round at 20 at any height, the words 16
-points in at the body size, and the search field's placeholder gray. The plus is a 40-point glass circle in a 44-point
-tap area, and the field ends 28 points above the bottom of the screen, as Messages' does. Send shows only with words, as in Messages:
+(Photos). Ask and chat share a plain plus inside the leading edge of the field. Its tap area is 48 by 48 points.
+The field grows with the text. The attachment button and Send stay on the last line. Send uses
 the system's prominent glass button in the accent (soft black in light, near white in dark), and Stop, while the agent
 works and the field is empty, is the same button. Over the bright blue of the chart of the fixture the placeholder has 2.5:1 in
 light mode until the glass turns dark (then 4.0:1), and 4.5:1 in dark; typed words keep 6.5:1 or more (metrics.md).
@@ -392,7 +388,7 @@ that made it, so no row comes for a page without that message. The fixture shows
 One look. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`, `glassInteractive`): the parts
 `Control` (a capsule, 44 points high, 36 for a lesser action), and `ControlRound` and `ControlMenu` (a round control of 44, 48
 or 40 points). The first action of a screen has the ink as its tint
-(`-exact-glass-tint`). A control that floats over the content (the plus, the dots, the Back, the bar field and the menus) is
+(`-exact-glass-tint`). A control that floats over the content (the dots, the Back, the bar field and the menus) is
 the regular glass with the tint `veil()`, a light or dark colour at 55% of the ground, so the words under it blur and
 stay out of the way. The clear glass would show them more, so it is not used. The text field of the bar is the same glass
 (`BarBox`) over the ground at 80% (`fieldFill`), so words behind it never read through its words. Everything else is flat: text, rows and pages. A group has no box: a hairline of 0.5 point and space part its
@@ -887,11 +883,9 @@ What each part does:
   each a row of one line with how long it runs ("4 min"), as Health's highlights; the eye at the top left opens
   Recent. 24 points separate the two sections. With neither, a gray "Nothing here yet"
   stands in the middle with "Ask <agent> in the field below." Before the first state of the Mac, the coconut waits.
-- The bar: a round plus (Photo library, Attach file), the field "Ask <agent>" ("Reply to <agent>" in the chat)
-  and Send. The field grows one line at a time to five lines, then scrolls; its inner space stays still outside the
+- The bar contains a plain plus (Photo library, Attach file), the text field, and Send. The field grows one line at a time to five lines, then scrolls; its inner space stays still outside the
   words that scroll, and it shows five whole lines, so no half line shows at its edge. The plus and Send stay on its last
-  line. Each is a piece of glass that floats over the screen, as in Messages: no band behind it, and a list
-  shows under and around it to the foot of the screen. A page scrolls under it in the same way. While the field is in use, a soft ground under it fades what
+  line. The field floats above the list. Rows can scroll under it to the foot of the screen. A page scrolls under it in the same way. While the field is in use, a soft ground under it fades what
   is behind it. A colour says one thing only: blue is a tap and red a danger. Over the field: the pins (the pages pinned in the Library, All pages, Recent) while the field is in use and
   empty; Thinking while the app decides; one line of what happened, with Undo after a change of the layout. The pins
   rise in over 200 ms as the field takes focus and fade out after it. The bar never hides on a scroll, on a list or

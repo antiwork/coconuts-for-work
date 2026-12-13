@@ -360,11 +360,21 @@ style InputText
   flex=1
   min-width=0
   padding="10px 8px 10px 16px"
+component AttachmentButton
+  props
+    menu: string
+    label: string
+    test: string
+  view
+    button appearance="none" popovertarget=menu retainFocus=true aria-label=label aria-haspopup="menu" -exact-press-haptic="impact-soft" width=48 height=48 align-self="flex-end" flex-shrink=0 display="flex" align-items="center" justify-content="center" testId=test
+      image "symbol:add" font="-exact-title3" font-size=20 font-weight=500 color=ink() aria-hidden=true
+
 // The field of a chat: BarBox with the words and the control of Send or Stop. The caller's lines above the words (the About
 // line, the files) go in its slot. Send shows with words; Stop shows while the agent works and the field is empty. Both
 // stay on the bottom line.
 component Composer
   props
+    attachment: bool
     field: string
     value: string
     edit: action
@@ -388,8 +398,10 @@ component Composer
       children
       // The inner space stays still outside the words that scroll, and the field shows five whole lines.
       row align-items="flex-end" padding-right=6
-        column flex=1 min-width=0 min-height=(about ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(about ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")
-          textarea id=field value=value input=edit paste=paste autofocus=focus rows=1 field-sizing="content" max-height=fiveLines() placeholder=placeholder aria-label=placeholder class=InputText padding-top=0 padding-bottom=0 testId=inputTest
+        if attachment
+          AttachmentButton(menu="plus-menu", label="More options", test="composer-plus")
+        column align-self="center" flex=1 min-width=0 min-height=(about ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(about ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")
+          textarea id=field value=value input=edit paste=paste autofocus=focus rows=1 field-sizing="content" max-height=fiveLines() placeholder=placeholder aria-label=placeholder class=InputText padding-top=0 padding-bottom=0 padding-left=(attachment ? 0 : 16) testId=inputTest
         row align-items="center" margin-bottom=-2 flex-shrink=0 min-width=44
           if canSend
             ControlRound(first=true, d=30, still=still, keep=true, disabled=busy, pick=send, label="Send", test=sendTest)
@@ -399,8 +411,7 @@ component Composer
               image "symbol:stop-fill" font="-exact-footnote" font-size="min(-exact-footnote, 16px)" font-weight=600 color=onInk()
 
 // The one bar: the one control at the foot of every screen, above the keys as the chat's composer is. It floats over the
-// screen in a BarLayer. The plus is its own glass control at the left of the field (48 points at rest, 40 in a target of 44
-// while the keys are up); it opens the app's choices (`menu`, a popover). The field is flat (BarBox). In it, over the
+// screen in a BarLayer. The plus opens the attachment menu from inside the field. Above the
 // words, one row of chips: the page that the words are about (`about`, with its x) and the files. Send is the one way
 // to send. The field says when it is in use (`began`, `ended`), so the screen
 // above can change. Send is an ink glass control, with words or files. Over the field: Thinking while the app decides what the
@@ -448,9 +459,7 @@ component AskBar
               text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=1
           else
             text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(canUndo ? 1 : 2) class=Breaks
-      row align-items="flex-end" gap=8 pointer-events="auto"
-        ControlMenu(menu=menu, d=(keys ? 40 : 48), label="Attach", test="bar-plus", keep=true, tint=veil(), fill=fieldFill())
-          image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
+      row pointer-events="auto"
         BarBox(keys=keys)
           FileChips(count=(files.length + (about != "" ? 1 : 0)))
             if about != ""
@@ -462,16 +471,17 @@ component AskBar
           // stays still outside the words that scroll, and the field shows five whole lines (`fiveLines`), so no half
           // line shows against its edge. Under a row of chips the words start close under it. While the bar searches
           // (`searching`), the words stop growing at 22 points, so the results keep the room at the largest text size; and a small round x left of Send clears the field, as in Messages. The
-          // plus and Send stop growing inside their circles.
-          row align-items="flex-end" min-height=(keys ? 40 : 48)
+          // plus and Send stay on the last line.
+          row align-items="center" min-height=48
+            AttachmentButton(menu=menu, label="Attach", test="bar-plus")
             column flex=1 min-width=0 min-height=(chips ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(chips ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")
-              textarea id="bar-field" value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 testId="bar-field"
+              textarea id="bar-field" value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
             if searching
-              row margin=(keys ? "-2px 0px" : "2px 0px") flex-shrink=0
+              row align-self="flex-end" margin=(keys ? "-2px 0px" : "2px 0px") flex-shrink=0
                 ControlRound(first=false, d=24, still=still, keep=true, disabled=false, pick=clear, label="Clear", test="bar-clear")
                   image "symbol:close" font="-exact-caption2" font-size="min(-exact-caption2, 13px)" font-weight=600 color=ink()
             if canSend
-              row margin=(keys ? "-2px 6px -2px 0px" : "2px 6px 2px 0px") flex-shrink=0
+              row align-self="flex-end" margin=(keys ? "-2px 6px -2px 0px" : "2px 6px 2px 0px") flex-shrink=0
                 ControlRound(first=true, d=30, still=still, keep=true, disabled=false, pick=send, label="Send", test="bar-send")
                   image "symbol:send" font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=onInk()
 
@@ -542,7 +552,7 @@ component FileChips
   slot
   view
     if count > 0
-      row flex-wrap="wrap" gap=8 padding="8px 8px 0px 8px" testId="bar-attachments"
+      row flex-wrap="wrap" gap=8 padding="8px 8px 0px 48px" testId="bar-attachments"
         children
 // One file attached to the bar: a small glass control with its name and an x; its tap removes that file only.
 component FileChip
@@ -763,7 +773,7 @@ component WorkingLine
 // pure black), a surface (lists, tiles) and raised (the bar, pins, menus, the person's bubble).
 // The words are white at 90% and the gray words white at 65%. A large colour fill is deeper than the iOS colour, with
 // the same hue; blue words keep the lighter iOS blue of increased contrast, so they read on every level.
-// The tint of the glass that floats over text (the bar, the plus, a pin, the dots of a chat): the ground at half, so the
+// The tint of the glass that floats over text (the bar, a pin, the dots of a chat): the ground at half, so the
 // text behind blurs and stays quiet. It is a tint of the glass, not a layer.
 fn veil(): string = "light-dark(rgba(242,242,247,0.55), rgba(15,15,17,0.55))"
 fn ground(): string = "light-dark(#f2f2f7, #0f0f11)"
@@ -902,8 +912,7 @@ component ControlRound
       column width=d height=d border-radius=(d / 2) backgroundMaterial="glass" -exact-glass-tint=(first ? "light-dark(#1c1c1e, #fafafc)" : veil()) glassInteractive=true align-items="center" justify-content="center" aria-hidden=true
         children
 
-// The same round control as the opener of a menu (`menu` is the id of its popover): the plus of the bar, the three dots of
-// a chat or a page. A press that opens a menu has no press scale, so only the soft tap shows.
+// The round control opens the chat actions menu.
 component ControlMenu
   props
     menu: string
@@ -913,15 +922,13 @@ component ControlMenu
     keep: bool
     // The tint of its glass: `veil`, or the color of the chat (colorTint).
     tint: string
-    // The fill under its glass: `fieldFill` for the plus of a field, as the field has; else "transparent".
-    fill: string
   slot
   view
     button appearance="none" popovertarget=menu retainFocus=keep aria-label=label aria-haspopup="menu" -exact-press-haptic="impact-soft" width=(d < 44 ? 44 : d) height=(d < 44 ? 44 : d) margin=(d < 44 ? "-2px" : "0px") display="flex" align-items="center" justify-content="center" flex-shrink=0 testId=test
-      column width=d height=d border-radius=(d / 2) backgroundMaterial="glass" -exact-glass-tint=tint background-color=fill glassInteractive=true align-items="center" justify-content="center" aria-hidden=true
+      column width=d height=d border-radius=(d / 2) backgroundMaterial="glass" -exact-glass-tint=tint glassInteractive=true align-items="center" justify-content="center" aria-hidden=true
         children
 
-// The field of the one bar and of a chat: the same glass as the plus button and the other controls (`glassInteractive`
+// The field of the one bar and of a chat: the same glass as the other controls (`glassInteractive`
 // off, so the words take the touch), over a fill of the ground (`fieldFill`), so the words behind it do not read through
 // its words. The caller's lines go in its slot.
 component BarBox

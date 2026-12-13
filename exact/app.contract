@@ -2257,7 +2257,7 @@ component Coconut
                   // the inbox of the member, then the work in progress. A tap opens an issue as a page.
                   // Nothing is behind the list or the bar: no wash, no fade, no ground. The glass floats and the list scrolls under it.
                   // The toolbar of Home: the space of this phone at the trailing side, as Health puts the account (the
-                  // leading side of iOS is for Back). A glass capsule as the plus button, the name and a small chevron; a
+                  // leading side of iOS is for Back). A glass capsule with the name and a small chevron; a
                   // tap opens the space menu under it. It floats: the list scrolls under its glass. A phone that is not
                   // paired has no space yet. The search of the bar has no space, so it has no capsule.
                   // The eye at the leading side (Home is the root, so it has no Back): all chats of the agent, as Recent lists them.
@@ -2357,7 +2357,7 @@ component Coconut
                           row padding="12px 16px" margin-bottom=8 border-radius=14 background-color=ink() testId="issue-note"
                             text issueNote font="-exact-subheadline" font-weight=600 color=onInk() line-clamp=3 flex=1 min-width=0
                         row
-                          Composer(field="issue-comment-field", value=commentDraft, edit=typeComment, paste=pasteComment, placeholder="Comment", about=false, canSend=(commentDraft.trim() != ""), send=sendComment, busy=pending(issueActed), running=false, stop=sendComment, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="issue-comment-box", inputTest="issue-comment-field", sendTest="issue-comment-send")
+                          Composer(attachment=false, field="issue-comment-field", value=commentDraft, edit=typeComment, paste=pasteComment, placeholder="Comment", about=false, canSend=(commentDraft.trim() != ""), send=sendComment, busy=pending(issueActed), running=false, stop=sendComment, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="issue-comment-box", inputTest="issue-comment-field", sendTest="issue-comment-send")
                     case none
                       if issues.loaded and not pending(issues)
                         column align-items="center" gap=8 padding="120px 16px 0px" testId="issue-gone"
@@ -2563,7 +2563,7 @@ component Coconut
                             text chat.cost font="-exact-footnote" font-size="min(-exact-footnote, 16px)" color=quiet() font-variant-numeric="tabular-nums"
                       if chat.canDelete or chat.canRename or chat.group
                         row pointer-events="auto"
-                          ControlMenu(menu="agent-menu", d=44, label=(chat.canDelete ? "Agent actions" : "Chat actions"), test="agent-actions", keep=false, tint=colorTint(chatColor), fill="transparent")
+                          ControlMenu(menu="agent-menu", d=44, label=(chat.canDelete ? "Agent actions" : "Chat actions"), test="agent-actions", keep=false, tint=colorTint(chatColor))
                             image "symbol:ellipsis" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=colorInk(chatColor)
                   // pan-left leaves a drag to the right to UIKit, so the swipe back works; a drag to the left shows the times.
                   list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true scroll=transcriptMoved keyboardDismissMode="interactive" flex=1 min-height=0 overflow-x="hidden" touch-action="pan-left pan-y" pan=dragTimes panrelease=releaseTimes testId="transcript"
@@ -2683,18 +2683,11 @@ component Coconut
                     if renameLine != ""
                       row padding="12px 16px" margin-bottom=8 border-radius=14 background-color=ink() testId="rename-line"
                         text renameLine font="-exact-subheadline" font-weight=600 color=onInk() line-clamp=3 flex=1 min-width=0
-                    // The composer of Messages (iOS 26, measured: exact-look/metrics.md): a glass circle of 40 points with the
-                    // plus, 12 points to its left, and a glass field 40 points high, round at 20, its words 16 points in.
-                    // While a paste copies, Send shows without action, so a tap there never stops the agent.
-                    // Send and Stop sit inside the field at its right edge (sendControls): Stop while the agent works, quiet
-                    // when there is a draft and filled when there is none; Send when there is a draft.
-                    row align-items="flex-end" gap=8
-                      // The plus: a file, a photo of the library, the model and the effort. The same size as the plus of the one bar.
-                      ControlMenu(menu="plus-menu", d=(viewport.keyboardHeight > 0 ? 40 : 48), label="More options", test="composer-plus", keep=true, tint=veil(), fill=fieldFill())
-                        image "symbol:add" font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=600 color=ink()
+                    // Send stays disabled while a paste copies its files.
+                    row
                       // The field names who gets the message while the name fits its one line; a longer name (a group chat
                       // takes 80 letters) would stand in three lines in an empty field, so the field then says Message alone.
-                      Composer(field=`chat-input-${e.id}`, value=chatDraft, edit=editChat, paste=pastePhoto, placeholder=(chat.agent.length > 18 ? "Message" : `Message ${chat.agent}`), about=replying, canSend=(canSend or pending(pastedNow)), send=sendChat, busy=(sending or pending(pastedNow)), running=(chat.turn.running and chat.kind != "direct"), stop=stopChat, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="composer-box", inputTest="chat-input", sendTest="composer-send")
+                      Composer(attachment=true, field=`chat-input-${e.id}`, value=chatDraft, edit=editChat, paste=pastePhoto, placeholder=(chat.agent.length > 18 ? "Message" : `Message ${chat.agent}`), about=replying, canSend=(canSend or pending(pastedNow)), send=sendChat, busy=(sending or pending(pastedNow)), running=(chat.turn.running and chat.kind != "direct"), stop=stopChat, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="composer-box", inputTest="chat-input", sendTest="composer-send")
                         if replying
                           ReplyLine(who=replyWho, words=replyQuote, drop=dropMsgReply, still=still)
                         if attached.length > 0
