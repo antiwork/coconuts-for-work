@@ -127,7 +127,8 @@ class TeamPhoneFiles:
             tabs = None
             for bot in sorted(self.team_store.shares(room), key=lambda bot: bot != space['layout_agent']):
                 folder = agents.get(bot, {}).get('folder') or agents.get(bot, {}).get('home')
-                if folder and self.team_store.rooms_of(bot) == [room]:
+                if (folder and not self.team_store.layout_owned_elsewhere(room, bot)
+                        and (bot == space['layout_agent'] or self.team_store.rooms_of(bot) == [room])):
                     layout = read(Path(folder) / NAME)['arrangement']
                     tabs = layout.get('tabs') if layout else None
                     if tabs is None and bot == space['layout_agent']:

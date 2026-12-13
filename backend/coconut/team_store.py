@@ -1704,6 +1704,11 @@ class TeamStore:
     def shared(self, bot: str) -> bool:
         return self.db.execute('SELECT 1 FROM team_shares WHERE bot=? LIMIT 1', (bot,)).fetchone() is not None
 
+    def layout_owned_elsewhere(self, room: str, bot: str) -> bool:
+        """A space keeps its layout when its agent joins or leaves another space."""
+        return self.db.execute('SELECT 1 FROM team_rooms WHERE layout_agent=? AND room<>? LIMIT 1',
+                               (bot, room)).fetchone() is not None
+
     def rooms_of(self, bot: str) -> list[str]:
         """The spaces that this Mac shares the agent with."""
         return [row[0] for row in self.db.execute('SELECT room FROM team_shares WHERE bot=? ORDER BY room', (bot,))]

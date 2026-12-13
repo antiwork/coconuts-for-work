@@ -12,7 +12,7 @@ The app opens on a tab bar: up to three page tabs, then Chat. Each page tab show
 
 A new space starts with Finance, Product, Support and Chat. Its first agent gets a starter page for each page tab. The starter boards use the Finance, Product and Support layouts. Figures and lists stay empty until the space has data.
 
-The space has a file of its own: `layout.json` in the folder of the space, the folder of its agent (an agent shared with only that space). Only its `tabs` count. A member whose own file has no `tabs` field gets the tabs of the space's file. A member's own `tabs` wins, also an empty list. Edit the space's file only when a member asks to change the tabs of the whole space. The app never writes it: Add to tab bar and Remove from tab bar write the member's own file, starting from the space's tabs.
+The space keeps its tabs in `layout.json` in the folder of its starter agent. Sharing that agent with another space keeps the layout in its original space. Only its `tabs` count. A member whose own file has no `tabs` field gets the tabs of the space's file. A member's own `tabs` wins, also an empty list. Edit the space's file only when a member asks to change the tabs of the whole space. The app never writes it: Add to tab bar and Remove from tab bar write the member's own file, starting from the space's tabs.
 
 1. Read `layout.json`.
 2. Change only the fields that the member named. Keep every other field as it is.

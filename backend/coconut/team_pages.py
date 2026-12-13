@@ -166,7 +166,8 @@ class TeamPages:
             space = self.team_store.room(room_id)
             if space is None:
                 raise ServiceError(404, 'This Mac is not in this space.')
-            if space['layout_agent'] == '' and not self.team_store.rooms_of(bot_id):
+            if (space['layout_agent'] == '' and not self.team_store.shared(bot_id)
+                    and not self.team_store.layout_owned_elsewhere(room_id, bot_id)):
                 self._start_space_pages(agent)
                 self.team_store.update_room(room_id, layout_agent=bot_id)
             if self.team_store.share(room_id, bot_id, token_hex(16)):
