@@ -191,9 +191,8 @@ The agent folder is the template of `review/agent`:
   (`vendor/mote/tools.py`). The prompt is `SOUL.md` and the owner, nothing else (`vendor/mote/home.py`).
 - The model is small (`claude-haiku-5-5`), the effort is low, and an answer has at most 2048 tokens.
 - `SOUL.md` says what the agent is, that it has no tools, and what it declines.
-- `layout.json` is the space's file, with the tabs Finance, Product and Support and the keys of `review/pages`
-  (`skills/coconut/references/layout.md`). The app of today shows these tabs itself; with its change for the tab bar,
-  each reviewer's phone takes them from this file.
+- `layout.json` is the space's file: its `tabs` give each reviewer's phone the tabs Finance, Product and Support, with
+  the pages of `review/pages` (`skills/coconut/references/layout.md`).
 
 Do not connect the agent to anything: no `decide.json`, no skills, no calendar.
 
@@ -219,11 +218,11 @@ Two secrets, each stored only as its SHA-256. The relay never has the password o
 ```sh
 # The host token: the desk of the Mac makes it and prints only its hash.
 sudo -u $REVIEW_USER -H $PYTHON "$INSTALL/scripts/review_desk.py" token --data "$DESK"
-(cd relay && npx wrangler secret put REVIEW_HOST_TOKEN_HASH)       # paste the hash
+(cd relay && npx wrangler secret put REVIEW_HOST_TOKEN_HASH --config wrangler.company.toml)       # paste the hash
 
 # The review password: choose a long one, for example five random words. The command asks for it and does not show it.
 $PYTHON scripts/review_desk.py hash
-(cd relay && npx wrangler secret put REVIEW_KEY_HASH)              # paste the hash
+(cd relay && npx wrangler secret put REVIEW_KEY_HASH --config wrangler.company.toml)              # paste the hash
 ```
 
 The password is not typed into a command line, so it is in no shell history. The page and the relay compare it
@@ -234,7 +233,7 @@ Deploy the relay before the secrets, and the page after the relay:
 
 ```sh
 (cd relay && npm ci && npm run deploy)     # adds the ReviewDesk class (migration v7) and two rate limits
-(cd links && npm ci && npx wrangler deploy)   # adds /review, the binding RELAY and one rate limit
+(cd links && npm ci && npm run deploy)        # adds /review, the binding RELAY and one rate limit
 ```
 
 `https://coconut.gumroad.com/review` needs no new DNS record and no new route: the route of `links/wrangler.toml`
@@ -335,7 +334,7 @@ Mac asked the relay for work in the last 90 seconds, and that the review details
 
 ## Turn it off
 
-- At once, for everyone: `(cd relay && npx wrangler secret delete REVIEW_KEY_HASH)`. Each route of the desk then
+- At once, for everyone: `(cd relay && npx wrangler secret delete REVIEW_KEY_HASH --config wrangler.company.toml)`. Each route of the desk then
   answers 503 `{"error": "off"}`, and the page says that the review is closed. A new `wrangler secret put` turns it
   on again, also with a new password.
 - The desk of the Mac: `sudo launchctl bootout system/com.gumroad.coconut.review-desk`.
