@@ -934,7 +934,8 @@ component IssuePage
   view
     column gap=24 padding="32px 24px 0px" testId=`issue-page-${item.key}`
       column gap=8
-        text item.title role="heading" aria-level=1 color=primary() overflow-wrap="anywhere" hyphens="none" class=ScreenTitle testId="issue-title"
+        // The title of a screen (ScreenTitle), written out: a node takes one style, and this one breaks a long word.
+        text item.title role="heading" aria-level=1 font="-exact-title1" font-size="min(-exact-title1, 58px)" font-weight=600 line-height=(32 / 28) color=primary() class=Breaks testId="issue-title"
         text `${item.pullRequest ? "Pull request · " : ""}${item.repo}#${item.number}${item.author != "" ? ` · ${item.author}` : ""}${item.labels.length > 0 ? ` · ${item.labels.join(", ")}` : ""}` font="-exact-footnote" line-height=(16 / 13) color=quiet() class=Breaks testId="issue-meta"
       if item.body.length > 0
         column line-height=(24 / 17) testId="issue-body"

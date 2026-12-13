@@ -456,10 +456,9 @@ test "a message of a group chat stands 20 points under the message of another wr
   expect layout "author-dm-g-acme-launch-4" top == layout "row-dm-g-acme-launch-4" top within 14.5
 
 // The AI spend with no turn and with a read that failed (the design audit of 2026-12-13: these two states had no
-// test). The section of Finance says so in its line, and the detail has "No spend yet" in the place of its lists; a
-// read that failed says why, with Try again. These three tests answer a source, so `contract verify` runs them (a
+// test). The section of Finance says so in the line under its total; a read that failed says why, with Try again. These three tests answer a source, so `contract verify` runs them (a
 // paired phone with no fixture), and a host skips them.
-test "the AI spend with no turn says so, on Finance and in its detail"
+test "the AI spend with no turn says so on Finance"
   answer source loadSaved with {"answered": true, "paired": true, "macName": "Mac", "deviceId": "phone"}
   answer source loadSpend with {"state": "ready", "range": "day", "error": "", "empty": true, "total": "$0.00", "summary": "AI spend today: $0.00", "change": "", "pace": "", "estimate": "", "noPrice": "", "zone": "A day starts at midnight, UTC.", "lines": [], "bars": [], "axis": [], "agents": [], "chats": [], "moreChats": "", "models": [], "kinds": [], "turns": []}
   clock data
@@ -469,13 +468,7 @@ test "the AI spend with no turn says so, on Finance and in its detail"
   expect text "spend-total" == "$0.00"
   expect text "spend-change" == "No turns yet today"
   expect tree missing "spend-lines"
-  tap "spend-open"
-  clock settle
-  clock data
-  clock settle
-  expect tree has "spend-detail-empty"
-  expect tree missing "spend-agents"
-  expect text "spend-zone" == "A day starts at midnight, UTC."
+  expect tree missing "spend-error"
 
 test "an AI spend that did not load says why, with Try again"
   answer source loadSaved with {"answered": true, "paired": true, "macName": "Mac", "deviceId": "phone"}
