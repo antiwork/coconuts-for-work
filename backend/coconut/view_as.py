@@ -121,7 +121,9 @@ class ViewAs:
                                  if INCLUDE_PRIVATE_CHATS else {})})
         chats.sort(key=lambda chat: chat['at'], reverse=True)
         prefs = self.member_prefs(space, member)
-        layout = next(item for item in self.space_layouts(space)['layouts'] if item['id'] == prefs['layout']['id'])
+        # The layouts can change between the two reads: then the first layout stands in, and the next read is right.
+        layouts = self.space_layouts(space)['layouts']
+        layout = next((item for item in layouts if item['id'] == prefs['layout']['id']), layouts[0])
         pages = [{key: page.get(key) for key in ('id', 'key', 'title', 'pinned', 'updated_at')}
                  for page in self._phone_library(space, member)['documents']]
         return {'room': space, 'member': member, 'name': name[0],
