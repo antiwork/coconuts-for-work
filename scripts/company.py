@@ -231,7 +231,10 @@ def check(release: bool) -> str:
             render_file(name, company, variant)
     if is_example(path):
         return 'The company is the example of company.example.json. A release needs a company.json (docs/company.md).'
-    return f'The company is {company["publisher"]}, from {path}.'
+    # A file may be ahead of this commit: a later commit reads a key that this one does not know.
+    unknown = sorted(set(company) - set(json.loads(SCHEMA.read_text(encoding='utf-8'))['properties']))
+    note = f' This commit does not read: {", ".join(unknown)}.' if unknown else ''
+    return f'The company is {company["publisher"]}, from {path}.{note}'
 
 
 def main(arguments: list[str]) -> int:

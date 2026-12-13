@@ -74,7 +74,7 @@ class Schema(unittest.TestCase):
 
     def test_a_wrong_file_says_what_is_wrong(self):
         self.assertEqual(self.problems(lambda value: value.pop('links')), ['company.links is missing'])
-        self.assertEqual(self.problems(lambda value: value.update(colour='red')), ['company.colour is not a known key'])
+        self.assertEqual(self.problems(lambda value: value['links'].update(colour='red')), ['company.links.colour is not a known key'])
         self.assertIn('company.apple_team_id does not match', self.problems(lambda value: value.update(apple_team_id='short'))[0])
         self.assertIn('company.relay.url', self.problems(lambda value: value['relay'].update(url='https://relay.example/'))[0])
         self.assertEqual(self.problems(lambda value: value.update(bundle_ids='one')), ['company.bundle_ids must be an object'])
@@ -189,6 +189,12 @@ class Commands(unittest.TestCase):
         fresh = self.run_tool('check', company_file=False)
         self.assertEqual(fresh.returncode, 0, fresh.stderr)
         self.assertIn('the example of company.example.json', fresh.stdout)
+
+    def test_a_file_may_have_a_key_of_a_later_commit(self):
+        self.file.write_text(json.dumps({**other(), 'app_store_id': '1234567890'}))
+        result = self.run_tool('check', '--release')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('This commit does not read: app_store_id.', result.stdout)
 
     def test_a_release_without_a_company_fails_with_one_line(self):
         for arguments in (('check', '--release'), ('github-env',), ('render', 'updates/wrangler.toml')):

@@ -28,6 +28,9 @@ with it, and the tests run with it.
 | `updates.url`, `updates.worker` | The update feed of Coconut.app (`updates/`). |
 | `exact_updates.public_key` | The public half of the key that signs the over-the-air updates of the Exact app. |
 
+A file may have a key at the top that a commit does not know yet: `check` names it and goes on. So the file of a
+deployment gets a new key before the commit that reads it merges. A wrong or missing known key fails.
+
 No value is a secret: each one is in a shipped app or in a public address. The keys that sign stay secrets of the
 GitHub environments.
 

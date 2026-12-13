@@ -3,7 +3,6 @@
   "title": "The company that builds and hosts one deployment of Coconuts",
   "description": "Who signs the apps and where its services are. Nothing here is a secret: each value is in a shipped app or in a public address. company.example.json is the example company that a fresh clone builds with. docs/company.md says where the file of a real deployment goes.",
   "type": "object",
-  "additionalProperties": false,
   "required": ["publisher", "apple_team_id", "bundle_ids", "cloudflare_account_id", "relay", "links", "updates", "exact_updates"],
   "properties": {
     "$schema": { "type": "string" },
