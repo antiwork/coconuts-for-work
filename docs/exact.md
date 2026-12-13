@@ -166,8 +166,8 @@ scrolled under the bar, the bar names the page, as Health does (2026-12-02). The
 UIKit title with no animation. A page whose Mac never says (an older Mac) names itself in the bar only when a link of
 another page pushed it.
 Notifications have no settings in the app (the owner, 2026-12-09: "remove notification settings from coconut. that is
-managed at OS level these days"). Settings has only iOS's permission ("Turn on notifications" while iOS can still ask,
-"Enable notifications" to iOS Settings after a no) and the line that says when notifications do not reach this phone,
+managed at OS level these days"). Settings offers "Turn on notifications" while the system can still ask,
+"Enable notifications" to open system settings after a no, and a line when notifications do not reach this phone,
 with Try again. The Mac sends every notification: `notifies` of `notification_settings.py` is always true, and
 `of_device` of `push_schedule.py` gives every device the schedule with no work hours. A pause, a choice of what
 notifies and the work hours that an older app saved stay stored and do nothing; the routes
@@ -515,14 +515,19 @@ tap ticks or clears a checkbox at once, and the phone then ticks it on GitHub. W
 on GitHub since the phone read it, or GitHub is out of reach, the checkbox goes back and one line over the field says
 why. The comments follow, oldest first: who wrote each, its age and its words. They load when the page opens and again
 when their count changes. The field at the foot writes a comment. Open on GitHub opens the issue in the browser. Close
-issue closes an issue at once, with no question, and the page goes back to the list; a pull request has no Close issue,
-because it is merged or closed on GitHub. An item that left the inbox while its page is open says so, with Back.
+issue closes an issue at once, with no question, and the page goes back to the list; a pull request has no Close issue.
+A pull request shows above its acts how its checks went and, when it cannot merge now, why (`issue-checks`,
+`issue-merge-state`). Approve (`issue-approve`) approves its head at once and then says Approved. Merge (`issue-merge`)
+is off until GitHub says it can merge, asks first (the alert `merge-pull`, "Merge this pull request?"), and after the
+merge the page goes back to the list. An item that left the inbox while its page is open says so, with Back.
 
 Data (`app.ts`, Issues). The token is in the secret store (`secret.keep coconut-github`), and the grants name
 `https://github.com` (the sign-in) and `https://api.github.com` (everything else). `loadGithub` says whether the phone
 is signed in and as whom. `startGithub` asks for a code, `pollGithub` asks whether the person typed it and keeps the
 token, `dropGithubAsk` drops a code that the person left, and `signOutGithub` forgets the token. `readIssues` is one
-read of the search of GitHub, and `loadIssues` gives the screens the last list with why the last read failed.
+read of the search of GitHub, and `loadIssues` gives the screens the last list with why the last read failed. `loadPull`
+reads one pull request (checks, merge state, the review of the person, the merge methods); `actIssue` with
+`approve` or `merge` sends the review or the merge with the head sha that the page showed.
 `loadIssueComments` reads the comments of one item. `actIssue` writes a comment, a tick or a close to GitHub and puts
 the item of the answer into the list at once. No act is sent twice by itself. The app reads no key of the Mac for the
 inbox: an older Mac still sends `has.issues`, `issues` and `issues_fault`, and the app does not look at them. The fixture
@@ -1237,7 +1242,16 @@ Native libraries can contain absolute paths to the sources and generated JavaScr
 directories without private names for the app, the SDK and `CARGO_HOME`, then inspect the APK before sharing.
 The default APK is for arm64. The Gradle lock and verification files pin the native libraries.
 `google-services.json` is the Android Firebase client configuration. It gives the app no server credentials.
-The beta has no Android notifications yet.
+Android uses the registration token from `@exact/push`. Settings can also request a subscription on a phone
+that already grants permission. A Mac that supports Android advertises `fcm` in `GET /v1/push/config`. The phone
+uses the relay's project number to request a Standard Play Integrity proof. The proof covers the challenge,
+installed package, pairing ID, encryption key, environment and FCM token. Without a verified route the app
+shows the reason in Settings.
+
+FCM carries the sealed envelope as data. On a wake, the phone checks the expiry and authenticates the message
+with the paired Mac's sender key before showing a local alert through `@exact/notifications`. If the pairing
+changed, the phone drops the alert. Tapping a valid alert opens its chat.
+See [Android notifications](../relay/README.md#android-notifications) for relay setup.
 
 ### Build for your own phone
 
@@ -1613,7 +1627,7 @@ Native parts:
 | Part | The former Swift app | On Exact |
 |---|---|---|
 | Noise tunnel | `Tunnel`, now `tunnel/` for the Mac (Noise IK and IKpsk2, 25519, ChaChaPoly, SHA-256; frames of `TunnelFrames`), `URLSessionWebSocketTask` to the relay | TypeScript in the data module (`tunnel.ts`, `crypto.ts`): a stream resource for the socket under `net.websocket`, the same frames. If a phone finds it too slow, a Swift `ExactModule` in `modules/apple/` with the same CryptoKit code. The Mac sidecar keeps `Noise.swift` unchanged |
-| Push | `PushNotifications.swift`, APNs from the service | `@exact/push`: `subscribePush()` and `pushSubscription()` give `{apple: {deviceToken}}`; the app sends it to the service, which sends APNs with `apns-topic` `com.gumroad.coconut.exact` (then the final id) and a top-level `navigate`. Grants `device.notifications purpose.notifications` and `device.push`. Needs the App ID with Push and a key valid for the topic |
+| Push | `PushNotifications.swift`, APNs from the service | `@exact/push` supplies the APNs or FCM token. The phone proves its registration through `@exact/attestation`. The Mac seals each alert and sends it through the relay. |
 | Notification service | `CoconutNotificationService`, `PushShared` (207) | Swift in `exact/notification-service/` (copied for iOS builds to `modules/apple/notification-service`), with a copy of the `PushShared` file `NotificationContent.swift`. It runs no Contract or TypeScript. It gets the app's application identifier as its Keychain group from the patch `notification-service-keychain-group.patch`, so it can read the key the app keeps. It gets no App Group |
 | Share extensions | `CoconutShare`, `ShareShared`, `CoconutMacShare` | `share_target` in `app.json` derives an Apple share extension (presentation `compose` or `confirmation`); a route such as `/share` reads `searchParam(entry, "text")` and `sharedFiles(entry, "files")`, and the app asks for the agent. `apps/fieldnotes` does it. The extension of the Mac is not checked |
 | Mac menu bar | The status item of `mac/Sources` | A `button` with `-exact-menu="status"` is the status item; its `popovertarget` menu is the menu |
