@@ -13,11 +13,11 @@
 // values written out where none does, because the SDK snapshot that Exact Build compiles with (2026-11-14) refuses a
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
-use Ack, Arranged, Change, FrameHeight, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, Spend from "./shapes.contract"
+use Ack, Arranged, Change, FrameHeight, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, Sock, Time, Viewport, Notify, Page, Spend, Pull from "./shapes.contract"
 use AskBar, AskOffer, BarFound, BarNote, Paras, Working, FileChips, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, groundBlack, veil, barTint, cardFill, primary, quiet, compactAge, AboutLine, Breaks, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetGo, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
-use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus from "@exact/push"
+use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus, push as messagePush, PushEvent from "@exact/push"
 use attestationStatus, AttestationStatus from "@exact/attestation"
 use getUserMedia, stopTrack, cameraStatus, MediaStream, MediaStreamTrack, CameraStatus, MediaTrackConstraints from "@exact/media-capture"
 use getSupportedFormats, detectedBarcodes, BarcodeFormats, BarcodeScan from "@exact/barcode-detection"
@@ -187,6 +187,10 @@ component Coconut
   state issueNote = ""
   state issueRound = 0
   state closingIssue = ""
+  // Each read again of the pull request on the page (after an act, and while GitHub works out whether it can merge).
+  state pullRound = 0
+  // The act on the page that went to GitHub last (comment, tick, close, approve or merge), for the words of its control.
+  state issueAct = ""
   // The sign-in to GitHub (docs/issues.md): why the last one ended, the seconds between two asks whether the person
   // typed the code, the time of the next ask, and "Copied" for two seconds after Copy.
   state githubNote = ""
@@ -207,7 +211,7 @@ component Coconut
   state shareKept = "" persist
   // The name in the space button at the top of Home: the name that the space gives (`space_name`), else the name of the paired Mac.
   derive spaceName = home.spaceName != "" ? home.spaceName : (home.mac != "" ? home.mac : "Your Mac")
-  // Notifications have no settings in the app: iOS manages them (the owner, 2026-12-09). Settings has only iOS's
+  // Notifications have no settings in the app: the OS manages them (the owner, 2026-12-09). Settings has only the
   // permission and the line that says when notifications do not reach this phone. Each opening of Settings reads that
   // again (`notifyRound`).
   state notifyRound = 0
@@ -355,16 +359,21 @@ component Coconut
   resource sock = socket(ticket) when ticket != "" and ticket == connectKey as shape Sock else empty()
   resource pump = deliver(sock.n) when sock.n > 0 as shape number else empty()
   resource live = sync(connectKey, sock.status == "open" and sock.key == connectKey, refresh) when connectKey != "" as shape Live else empty()
-  // Notifications (push.ts): the APNs token once the person allowed them, App Attest's environment, and the token sent
+  // Notifications (push.ts): the APNs or FCM token once the person allowed them, the app proof, and the token sent
   // to the Mac with a route of the relay, again after a rotation and on each connection.
   resource pushToken = pushSubscription() as shape option<PushSubscription>
   resource attestState = attestationStatus() as shape AttestationStatus
   resource notifyState = pushPermissionState() as shape PushPermissionStatus
   mutation subscribed as shape PushSubscription
+  // FCM data messages wake this handler even with no activity. Keep the work in one queued send.
+  mutation receivedAlert as shape bool queue
+  action receiveAlert(e: PushEvent)
+    if android
+      send receivedAlert = openPush(e.data, time.epochAtZero + performanceNow())
   // The route work is a queued send, not a resource: a resource lets its native calls go (App Attest, Apple's server)
   // when a new answer replaces it, and a socket that opens and closes replaced it in the middle of `attest`.
   mutation phonePushed as shape Ack queue then afterPush
-  derive pushKey = match pushToken { case some(p) => match p.apple { case some(a) => a.deviceToken, case none => "" }, case none => "" }
+  derive pushKey = match pushToken { case some(p) => match p.android { case some(d) => d.token, case none => match p.apple { case some(a) => a.deviceToken, case none => "" } }, case none => "" }
   task pushing when mode == "live" and pushKey != "" and sock.status == "open" and sock.key == connectKey key=pushKey
     change(pushRegister)
   action pushRegister
@@ -386,7 +395,8 @@ component Coconut
   derive githubUserCode = pending(githubCode) ? "" : (match githubCode { case some(c) => c.code, case none => "" })
   derive githubAddress = match githubCode { case some(c) => c.address, case none => "" }
   derive githubCodeError = pending(githubCode) ? "" : (match githubCode { case some(c) => c.error, case none => "" })
-  // The inbox of the person: the issues and pull requests that GitHub has assigned to them, as the phone reads them
+  // The inbox of the person: the issues and pull requests that GitHub has assigned to them and the pull requests that wait
+  // on their review, as the phone reads them
   // from GitHub (docs/issues.md). `issuesFetched` is one read of GitHub, and `issues` shows the last one. The page of
   // one (`issue`) reads its comments, again when their count changes and at Try again (`issueRound`).
   resource issues = loadIssues(mode == "live", github.signedIn) with time.epochAtZero when mode != "pair" as shape Issues else empty()
@@ -395,11 +405,14 @@ component Coconut
   derive issueId = match issueOpen.at(0) { case some(i) => i.id, case none => "" }
   derive issueCount = match issueOpen.at(0) { case some(i) => i.comments, case none => 0 }
   resource issueTalk = loadIssueComments(issueId, mode == "live", issueCount, issueRound) with time.epochAtZero when issueId != "" as shape IssueComments else empty()
+  // A pull request: its checks, whether it can merge, and whether the person approved it (`pullRound` reads again).
+  derive issuePr = match issueOpen.at(0) { case some(i) => i.pullRequest, case none => false }
+  resource pull = loadPull(issueId, mode == "live", pullRound) when issuePr as shape Pull else empty()
   // A tick shows at once (`issueShown`), and each act goes to GitHub in its turn (`issueActed`).
   mutation issueShown as shape Ack queue refreshes issues
-  mutation issueActed as shape IssueActed queue refreshes issues, github then afterIssueAct
+  mutation issueActed as shape IssueActed queue refreshes issues, github, pull then afterIssueAct
   // The section Inbox shows once the phone knows whether it is signed in to GitHub: the row that offers the sign-in, a
-  // reason why the last read of GitHub failed, or the list. Signed in with nothing assigned, it does not show.
+  // reason why the last read of GitHub failed, or the list. Signed in with nothing waiting, it does not show.
   // A phone that cannot tell yet whether it is signed in (`github.answered`) offers no sign-in.
   derive inboxShown = issues.loaded and ((not issues.signedIn and github.answered) or issues.items.length > 0 or issues.fault != "")
   // The count of the widget is the number of issues of the inbox, once they have loaded: a cold launch keeps the last. An
@@ -769,7 +782,7 @@ component Coconut
       reconnectedAt = performanceNow()
       round = round + 1
 
-  // "Turn on notifications": iOS's own prompt, the one time it can ask; the token then comes as `pushToken`.
+  // "Turn on notifications" asks the system for permission. The token then comes as `pushToken`.
   action turnOnNotifications
     send subscribed = subscribePush()
 
@@ -1193,7 +1206,7 @@ component Coconut
   // Try again (no route to this phone): asks the relay once more.
   action retryNotify
     send phonePushed = registerPhonePush(pushToken, attestState, true)
-  // Notifications that the person refused at iOS's prompt come back only in Settings, on the page of this app.
+  // A person can enable notifications again on this app's page in system settings.
   action openPhoneSettings
     openURL("app-settings:")
   action pickMain(id: string)
@@ -1456,19 +1469,42 @@ component Coconut
   action tickIssue(id: string, index: number, words: string, on: bool)
     issueNote = ""
     send issueShown = showIssueTick(id, index, on)
+    issueAct = "tick"
     send issueActed = actIssue(id, "tick", "", index, on, words, now)
   action sendComment
     if issueId != "" and commentDraft.trim() != "" and not pending(issueActed)
       issueNote = ""
       commentSent = commentDraft
+      issueAct = "comment"
       send issueActed = actIssue(issueId, "comment", commentDraft.trim(), 0, false, "", now)
   action closeIssue
     if issueId != "" and not pending(issueActed)
       issueNote = ""
       closingIssue = top(nav).params.id
+      issueAct = "close"
       send issueActed = actIssue(issueId, "close", "", 0, false, "", now)
   action retryComments
     issueRound = issueRound + 1
+  // Approve goes at once. Merge asks first (merge-pull), and names the head that the person saw: GitHub refuses it
+  // when a push came after.
+  action approvePull
+    if issueId != "" and not pending(issueActed) and pull.sha != ""
+      issueNote = ""
+      issueAct = "approve"
+      send issueActed = actIssue(issueId, "approve", pull.sha, 0, false, "", now)
+  action askMerge
+    if issueId != "" and not pending(issueActed) and pull.ready
+      showModal("merge-pull")
+  action mergePull
+    if issueId != "" and not pending(issueActed) and pull.ready
+      issueNote = ""
+      closingIssue = top(nav).params.id
+      issueAct = "merge"
+      send issueActed = actIssue(issueId, "merge", pull.sha, 0, false, pull.method, now)
+  action rereadPull
+    pullRound = pullRound + 1
+  task pullUnsure when issuePr and pull.unsure and not pending(pull)
+    after(2000, rereadPull)
   // GitHub answered an act: a comment that went leaves the field, a closed issue leaves its page, and an act that
   // did not go says why over the field (a tick goes back by itself). The list is read again.
   action afterIssueAct
@@ -1476,6 +1512,8 @@ component Coconut
       case some(a)
         if not a.ok
           issueNote = a.error != "" ? a.error : "This did not go. Try again."
+          if a.act == "merge"
+            pullRound = pullRound + 1
         else if a.act == "comment" and commentDraft == commentSent
           commentDraft = ""
         else if a.closed and top(nav).name == "issue" and top(nav).params.id == closingIssue
@@ -1932,7 +1970,7 @@ component Coconut
   view
     // Keep a tab's WebView at its full height behind Ask. Resizing it during the Android keyboard animation
     // clears its tiles. The sheet follows the keys using keyboardHeight and the chat still resizes normally.
-    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=goTo interactive-widget=(android and mode != "pair" and not barHidden and (tellOpen or pageId != "") ? "overlays-content" : "resizes-content") accent-color="light-dark(#1c1c1e, #f2f2f7)" testId="app" width="100%" height="100%" display="flex" flex-direction="column" position="relative"
+    main messagePush=receiveAlert navigationKey=`${top(nav).id}` navigationBack="back" navigate=goTo interactive-widget=(android and mode != "pair" and not barHidden and (tellOpen or pageId != "") ? "overlays-content" : "resizes-content") accent-color="light-dark(#1c1c1e, #f2f2f7)" testId="app" width="100%" height="100%" display="flex" flex-direction="column" position="relative"
       // Press and hold a message, as Messages: the screen dims, the message shows lifted on its side, the reactions sit
       // above it in one glass control (the same six, in the same order; a chosen one is marked) and its actions below
       // it in one flat menu with no title. A tap anywhere else closes it. It is the app's own overlay, so UIKit adds no
@@ -2010,6 +2048,13 @@ component Coconut
         button press=deletePage destructive=true commandfor="delete-page" command="close" testId="delete-page-confirm"
           text "Delete"
         button commandfor="delete-page" command="close" testId="delete-page-cancel"
+          text "Cancel"
+      // Merge asks first, with the merge method of the repository.
+      dialog id="merge-pull" role="alertdialog" aria-label="Merge this pull request?" testId="merge-pull"
+        text pull.ask
+        button press=mergePull commandfor="merge-pull" command="close" testId="merge-pull-confirm"
+          text pull.verb
+        button commandfor="merge-pull" command="close" testId="merge-pull-cancel"
           text "Cancel"
       dialog id="unpair-phone" role="alertdialog" aria-label=`Unpair this ${phone}?` testId="unpair-phone"
         text `The chats leave this ${phone}. They stay on the Mac.`
@@ -2269,7 +2314,7 @@ component Coconut
                           column testId="home-issues"
                             if not issues.signedIn
                               button press=openGithub appearance="none" display="flex" flex-direction="row" align-items="center" text-align="start" width="100%" min-height=44 padding="0px 24px" box-sizing="border-box" testId="home-issues-sign-in"
-                                text (issues.fault != "" ? issues.fault : "Sign in to GitHub to see what is assigned to you") font="-exact-footnote" color=quiet() flex=1 min-width=0 class=Breaks
+                                text (issues.fault != "" ? issues.fault : "Sign in to GitHub to see what waits on you") font="-exact-footnote" color=quiet() flex=1 min-width=0 class=Breaks
                             else if issues.fault != ""
                               text issues.fault font="-exact-footnote" color=quiet() padding="0px 24px 8px" class=Breaks testId="home-issues-fault"
                             for it in issues.items key=it.id
@@ -2333,9 +2378,16 @@ component Coconut
                                   text "Try again" font="-exact-subheadline" font-weight=600 color=ink()
                             else if issueTalk.id != it.id and it.comments > 0
                               text "Loading the comments…" font="-exact-footnote" color=quiet() testId="issue-comments-loading"
-                            // The two acts of the page are two controls of one kind, side by side on the text edge (they
-                            // stack at a large text size): Open on GitHub with the link sign, then Close issue.
-                            row flex-wrap="wrap" gap=8 padding-top=16 border-top-width=0.5 border-top-style="solid" border-top-color=hair()
+                            // The acts of the page are controls of one kind, side by side on the text edge (they stack at a
+                            // large text size): Open on GitHub with the link sign, then Close issue for an issue, or Approve
+                            // and Merge for a pull request, the final act last.
+                            // A pull request first says how its checks went, and why it cannot merge now.
+                            if it.pullRequest
+                              column gap=4 padding-top=16 border-top-width=0.5 border-top-style="solid" border-top-color=hair() testId="issue-pull"
+                                text (pull.id == it.id ? pull.checks : "Reading the checks…") font="-exact-footnote" font-weight=(pull.id == it.id and pull.failing ? 600 : 400) color=(pull.id == it.id and pull.failing ? ink() : quiet()) class=Breaks testId="issue-checks"
+                                if pull.id == it.id and pull.note != ""
+                                  text pull.note font="-exact-footnote" color=quiet() class=Breaks testId="issue-merge-state"
+                            row flex-wrap="wrap" gap=8 padding-top=(it.pullRequest ? 12 : 16) border-top-width=(it.pullRequest ? 0 : 0.5) border-top-style="solid" border-top-color=hair()
                               Control(first=false, small=true, still=still, disabled=false, pick=openLink(it.url), slop="4px 0px", label="Open on GitHub, opens in the browser", test="issue-open")
                                 row gap=6 align-items="center"
                                   text "Open on GitHub" font="-exact-subheadline" font-weight=600 color=ink()
@@ -2343,6 +2395,12 @@ component Coconut
                               if not it.pullRequest
                                 Control(first=false, small=true, still=still, disabled=pending(issueActed), pick=closeIssue, slop="4px 0px", label="Close issue", test="issue-close")
                                   text "Close issue" font="-exact-subheadline" font-weight=600 color=ink()
+                              if it.pullRequest and pull.id == it.id and pull.approve != ""
+                                Control(first=false, small=true, still=still, disabled=(pull.approve == "Approved" or pending(issueActed)), pick=approvePull, slop="4px 0px", label=(pull.approve == "Approved" ? "Approved by you" : "Approve pull request"), test="issue-approve")
+                                  text (pull.approve == "Approve" and pending(issueActed) and issueAct == "approve" ? "Approving…" : pull.approve) font="-exact-subheadline" font-weight=600 color=(pull.approve == "Approved" ? quiet() : ink())
+                              if it.pullRequest and pull.id == it.id and pull.merge
+                                Control(first=false, small=true, still=still, disabled=(not pull.ready or pending(issueActed)), pick=askMerge, slop="4px 0px", label=(pull.ready ? "Merge pull request" : `Merge pull request, unavailable. ${pull.why}`), test="issue-merge")
+                                  text (pending(issueActed) and issueAct == "merge" ? "Merging…" : "Merge") font="-exact-subheadline" font-weight=600 color=(pull.ready ? ink() : quiet())
                       // The field of a comment, as the field of a chat, under the page. Why the last act did not go shows
                       // over it.
                       column flex-shrink=0 padding=(mac ? "8px 16px 12px" : android or viewport.keyboardHeight > 0 ? "8px 16px 8px" : "8px 16px 0px") margin-bottom=(android or viewport.keyboardHeight > 0 or mac ? 0 : -6) testId="issue-foot"
@@ -2371,7 +2429,7 @@ component Coconut
                     column gap=16 padding="16px 24px 24px"
                       if github.signedIn
                         text (github.login != "" ? `Signed in as ${github.login}` : "Signed in") font="-exact-body" class=Breaks testId="github-login"
-                        text "Chat shows the issues and pull requests assigned to you. A comment, a checkbox and a close go to GitHub as you." font="-exact-subheadline" color=quiet() class=Breaks
+                        text "Chat shows the issues and pull requests assigned to you, and the pull requests that wait on your review. A comment, a checkbox and a close go to GitHub as you." font="-exact-subheadline" color=quiet() class=Breaks
                         row
                           Control(first=false, small=true, still=still, disabled=pending(githubLeft), pick=signOutGithub, slop="4px 0px", label="Sign out of GitHub", test="github-sign-out")
                             text "Sign out" font="-exact-subheadline" font-weight=600 color=ink()
@@ -2390,7 +2448,7 @@ component Coconut
                         row justify-content="center" testId="github-checking"
                           Working(word="Checking sign-in…", android=android)
                       else
-                        text (githubNote != "" ? githubNote : githubCodeError != "" ? githubCodeError : pending(githubCode) ? "Getting a code from GitHub…" : "Sign in to see the issues and pull requests assigned to you, and to comment, tick a checkbox or close an issue as yourself.") font="-exact-body" color=quiet() class=Breaks testId="github-note"
+                        text (githubNote != "" ? githubNote : githubCodeError != "" ? githubCodeError : pending(githubCode) ? "Getting a code from GitHub…" : "Sign in to see the issues and pull requests assigned to you, and the pull requests that wait on your review. You can comment, tick a checkbox or close an issue as yourself.") font="-exact-body" color=quiet() class=Breaks testId="github-note"
                         if not pending(githubCode)
                           Control(first=true, small=false, still=still, disabled=false, pick=startGithub, slop="0px", label=(githubNote != "" or githubCodeError != "" ? "Get a new code" : "Sign in to GitHub"), test="github-start")
                             text (githubNote != "" or githubCodeError != "" ? "Get a new code" : "Sign in to GitHub") font="-exact-body" font-weight=600 color=onInk() text-align="center"
@@ -2698,23 +2756,22 @@ component Coconut
                         text "GitHub" flex=1
                         text (github.signedIn ? (github.login != "" ? github.login : "Signed in") : github.answered ? "Sign in" : "") color="-exact-secondary-label" line-clamp=1 testId="settings-github-state"
                         image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-                    // Notifications: iOS's permission, its prompt while it can still ask, else iOS Settings when the person
-                    // said no. Everything else of notifications is in iOS Settings.
-                    if not android and mode == "live" and notifyState.available and notifyState.state == "prompt"
+                    // On Android the system can already allow notifications before FCM has a subscription.
+                    if mode == "live" and notifyState.available and (notifyState.state == "prompt" or (android and notifyState.state == "granted" and pushKey == ""))
                       section
-                        button press=turnOnNotifications testId="notify-turn-on"
-                          text "Turn on notifications" flex=1
-                    if not android and mode == "live" and notifyState.available and notifyState.state == "denied"
+                        button press=turnOnNotifications disabled=(android and pending(subscribed)) testId="notify-turn-on"
+                          text (android and pending(subscribed) ? "Turning on notifications…" : android and failed(subscribed) ? "Retry notification setup" : "Turn on notifications") flex=1
+                    if mode == "live" and notifyState.available and notifyState.state == "denied"
                       section
                         button press=openPhoneSettings testId="notify-enable"
                           text "Enable notifications" flex=1
                           image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-                    if notify.noRoute
+                    if (not android and notify.noRoute) or (android and pushKey != "" and (notify.noRoute or failed(phonePushed)))
                       section
                         row
                           column gap=8 align-items="flex-start" padding="4px 0px" flex=1
                             text (notify.noRouteSure ? "Notifications do not reach this phone." : "Notifications may not reach this phone.") testId="notify-no-route"
-                            text notify.noRouteReason font="-exact-subheadline" color="-exact-secondary-label" testId="notify-no-route-reason"
+                            text (android and failed(phonePushed) ? "Could not register this phone with your Mac." : notify.noRouteReason) font="-exact-subheadline" color="-exact-secondary-label" testId="notify-no-route-reason"
                             Control(first=false, small=true, still=still, disabled=false, pick=retryNotify, slop="4px 0px", label="Try again", test="notify-retry")
                               text "Try again" font="-exact-subheadline" font-weight=600 color=ink()
                     // The one bar: Home and one field to ask one agent, and no tab bar. Off is the default, the tab bar
@@ -3092,7 +3149,7 @@ component Coconut
                     // that failed says why over the list.
                     if inboxShown and not issues.signedIn
                       button press=openGithub appearance="none" display="flex" flex-direction="row" align-items="center" text-align="start" width="100%" min-height=44 padding="0px 24px" box-sizing="border-box" testId="issues-sign-in"
-                        text (issues.fault != "" ? issues.fault : "Sign in to GitHub to see what is assigned to you") font="-exact-footnote" color=quiet() flex=1 min-width=0 class=Breaks testId="issues-sign-in-words"
+                        text (issues.fault != "" ? issues.fault : "Sign in to GitHub to see what waits on you") font="-exact-footnote" color=quiet() flex=1 min-width=0 class=Breaks testId="issues-sign-in-words"
                     else if inboxShown and issues.fault != ""
                       text issues.fault font="-exact-footnote" color=quiet() padding="0px 24px 8px" class=Breaks testId="issues-fault"
                     // New group chat: a chat with chosen members of the space, with or without the agent. It is a row of

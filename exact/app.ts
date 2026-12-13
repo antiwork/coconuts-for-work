@@ -21,9 +21,11 @@
 // is its `zero`. So the screens hold times since 1970.
 import type { Answer, Database, NativeModule, Result, Sources, Storage, StreamEvent, StreamSocket, Store } from './app.contract.d.ts';
 import { attest, resetAttestation } from '@exact/attestation';
+import { showNotification } from '@exact/notifications';
+import { openNotification } from './push-envelope.ts';
 import { noPause, random, type Pause } from './crypto.ts';
 import { elementOf, matchLocally } from './layout-map.ts';
-import { dropRoute, pushFault, registerPush, relayOrDirect, unregisterPush, type PushConfig, type PushSubscription, type RelayRoute } from './push.ts';
+import { dropRoute, pushFault, registerPush, relayOrDirect, unregisterPush, type PushConfig, type PushEnvironment, type PushSubscription, type RelayRoute } from './push.ts';
 import {
   MAX_PAYLOAD, PATIENCE, clientToken, connect, fromBase64Url, newBox, newKeys, openBox, pairingPsk, parseSetup, relayTicket, text, toBase64Url, utf8,
   type Box, type Keys, type Link, type Reply, type Setup, type Tunnel,
@@ -59,7 +61,7 @@ export const grants = [
   `secret.keep ${INBOX_COUNT}`, 'fs.read app:/tmp/picked', `fs.read ${UPLOADS}`, `fs.write ${UPLOADS}`, `sqlite.open ${CACHE}`,
   // A pasted picture is a `doc:` file of this launch (pastePhotos). A binary built before this grant cannot take an update that has it.
   'fs.read doc:/',
-  // Notifications through the relay (push.ts): the system prompt, the APNs token and App Attest. A binary built
+  // Notifications through the relay (push.ts): the system prompt, the provider token and app verification. A binary built
   // before these grants cannot take an update that has them.
   'device.notifications purpose.notifications', 'device.push', 'device.attestation',
   // The inbox reads and writes GitHub as the person (docs/issues.md). A binary built before these grants cannot take
@@ -88,6 +90,7 @@ type PageFile = Result<'openPage'>;
 type PageAsk = Result<'readPageAsk'>;
 type Layout = Result<'loadArrangement'>;
 type Found = Result<'findMessages'>;
+type Pull = Result<'loadPull'>;
 type Snippet = Found['messages'][number]['runs'];
 
 // The parts of the fixture that are read here.
@@ -689,6 +692,8 @@ interface LvIssueTask { index: number; text: string; checked: boolean }
 interface LvIssue {
   id: string; repo: string; number: number; url: string; pull_request: boolean; title: string; body: string; tasks: LvIssueTask[]; state: string;
   labels: string[]; assignees: string[]; author: string; comments: number; created_at: string; updated_at: string;
+  // Listed because it waits on the review of the person, who is not assigned to it.
+  review?: boolean;
 }
 interface LvIssueComment { id: number | string; author: string; body: string; url: string; created_at: string }
 // A Mac may send more keys (an older list of questions for the person, and `has.issues`, `issues` and `issues_fault`
@@ -3330,7 +3335,7 @@ let googleConnected: boolean | undefined;
 let notifyRead = -1;
 // The last registration of this run (registerPhonePush): a change of the work hours sends it again with them, since
 // PUT /v1/device/push needs the token, and the route of the relay when the Mac keeps one (push.py registration).
-let lastPush: { subscription: PushSubscription; config: PushConfig; environment: 'development' | 'production'; route?: RelayRoute } | null = null;
+let lastPush: { subscription: PushSubscription; config: PushConfig; environment: PushEnvironment; route?: RelayRoute } | null = null;
 // The fixture's settings, changed in memory.
 const fixtureNotify: NotifySettings = { paused_until: null, people: 'all', agents: 'all', github: 'mentions', mail: 'important' };
 const fixtureSchedule: Schedule = { enabled: true, start: '09:00', end: '18:00', timezone: '', weekdays: [1, 2, 3, 4, 5, 6, 7], outside: 'urgent' };
@@ -3395,16 +3400,20 @@ const readOr = async <T>(path: string, fallback: T): Promise<T> => {
 
 // One try of the relay route and, when the route or the token changed, one registration with the Mac. `force` asks the
 // relay again after an earlier failure (relayOrDirect).
-const pushNow = async (subscription: PushSubscription, environment: 'development' | 'production', deviceId: string,
+const pushNow = async (subscription: PushSubscription, environment: PushEnvironment, deviceId: string,
   appId: string, store: Store, force: boolean): Promise<void> => {
-  const token = subscription.apple?.deviceToken ?? '';
+  const token = subscription.android?.token ?? subscription.apple?.deviceToken ?? '';
   const config = (await write('GET', '/v1/push/config', new Uint8Array())) as PushConfig;
   const route = await relayOrDirect({
     relay: RELAY, appId, fetch, attest, resetAttestation, keys: () => newKeys(), random,
-    get: () => store.get(PUSH), set: (value) => store.set(PUSH, value),
-  }, deviceId, token, environment, config, force, launchAt);
+    get: () => store.get(PUSH), set: (value) => {
+      if (loadPairing(store)?.deviceId === deviceId) store.set(PUSH, value);
+    },
+  }, deviceId, token, environment, config, force || (environment === 'fcm' && token !== lastPush?.subscription.android?.token), launchAt);
+  if (loadPairing(store)?.deviceId !== deviceId) return;
   const signed = [deviceId, token, environment, route?.route_id ?? '', route?.send_token ?? ''].join(':');
   lastPush = { subscription, config, environment, route };
+  if (environment === 'fcm' && !route) return;
   if (signed === pushedAs) return;
   await registerPush(write, subscription, config, environment, route);
   pushedAs = signed;
@@ -3562,6 +3571,20 @@ const githubRefusal = (data: Record<string, unknown>): string => {
   return words !== '' ? `GitHub says: ${words}` : name !== '' ? `GitHub says: ${name}` : 'GitHub did not answer as expected.';
 };
 // One issue or pull request as GitHub gives it (a result of the search, or one issue), as the app keeps it.
+// The two searches of the inbox: what is assigned to the person, and the pull requests that wait on their review
+// (asked of them or of a team of theirs; GitHub drops the ask once they review).
+const INBOX_ASKS = ['is:open assignee:@me archived:false', 'is:open is:pr review-requested:@me archived:false'];
+// The items of both searches as one list: each item once, the newest change first, at most 50. An item that only the
+// second search found is `review`.
+const inboxOf = ([assigned, asked]: unknown[][]): LvIssue[] => {
+  const seen = new Set<string>();
+  const mine = assigned.flatMap(githubItem);
+  const waiting = asked.flatMap(githubItem).map((i) => ({ ...i, review: true }));
+  return [...mine, ...waiting]
+    .filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)))
+    .sort((a, b) => parse(b.updated_at || b.created_at) - parse(a.updated_at || a.created_at))
+    .slice(0, 50);
+};
 const githubItem = (raw: unknown): LvIssue[] => {
   const r = (raw && typeof raw === 'object' ? raw : {}) as {
     repository_url?: string; number?: number; html_url?: string; pull_request?: unknown; title?: string; body?: string | null; state?: string;
@@ -3580,6 +3603,79 @@ const githubItem = (raw: unknown): LvIssue[] => {
     comments: r.comments ?? 0, created_at: r.created_at ?? '', updated_at: r.updated_at ?? '',
   }];
 };
+// A pull request on its page (docs/issues.md, "A pull request"): what GitHub's GraphQL API says of it, and the words
+// of the page. The approvals that this run sent, by `<id> <sha>`, count before GitHub shows them.
+const pullApproved = new Set<string>();
+const PULL_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
+  viewerPermission squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
+  pullRequest(number: $number) { state merged isDraft mergeStateStatus reviewDecision baseRefName headRefOid viewerDidAuthor
+    viewerLatestReview { state commit { oid } }
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } } } }`;
+interface PullCheck { name?: string; status?: string; conclusion?: string | null; context?: string; state?: string }
+interface PullRepo {
+  viewerPermission?: string; squashMergeAllowed?: boolean; mergeCommitAllowed?: boolean; rebaseMergeAllowed?: boolean;
+  pullRequest?: {
+    state?: string; merged?: boolean; isDraft?: boolean; mergeStateStatus?: string; reviewDecision?: string | null; baseRefName?: string; headRefOid?: string;
+    viewerDidAuthor?: boolean; viewerLatestReview?: { state?: string; commit?: { oid?: string } | null } | null;
+    commits?: { nodes?: Array<{ commit?: { statusCheckRollup?: { contexts?: { nodes?: PullCheck[] } } | null } }> };
+  } | null;
+}
+const pullView = (id: string, repo: PullRepo, approved: Set<string>): Pull => {
+  const pr = repo.pullRequest ?? {};
+  const [base, sha, number] = [pr.baseRefName ?? 'main', pr.headRefOid ?? '', id.slice(id.indexOf('#'))];
+  const checks = (pr.commits?.nodes?.at(-1)?.commit?.statusCheckRollup?.contexts?.nodes ?? []).flatMap((c) => {
+    const name = c.name ?? c.context ?? '';
+    if (name === '') return [];
+    const state = c.context !== undefined
+      ? (c.state === 'SUCCESS' ? 'ok' : c.state === 'PENDING' || c.state === 'EXPECTED' ? 'run' : 'bad')
+      : c.status !== 'COMPLETED' ? 'run' : ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(c.conclusion ?? '') ? 'ok' : 'bad';
+    return [{ name, state }];
+  });
+  const [bad, run, all] = [checks.filter((c) => c.state === 'bad'), checks.filter((c) => c.state === 'run'), checks.length];
+  const plural = (n: number): string => (n === 1 ? 'check' : 'checks');
+  const named = bad.slice(0, 2).map((c) => c.name).join(', ') + (bad.length > 2 ? ` +${bad.length - 2}` : '');
+  const line = all === 0 ? 'No checks'
+    : bad.length > 0 ? `${bad.length} of ${all} ${plural(all)} failed: ${named}`
+    : run.length > 0 ? `${run.length} of ${all} ${plural(all)} running`
+    : `${all} ${plural(all)} passed`;
+  const open = pr.state === 'OPEN';
+  const mine = pr.viewerLatestReview?.state === 'APPROVED' && (pr.viewerLatestReview.commit?.oid ?? sha) === sha;
+  const approve = !open || pr.isDraft || pr.viewerDidAuthor ? '' : mine || approved.has(`${id} ${sha}`) ? 'Approved' : 'Approve';
+  const status = pr.mergeStateStatus ?? 'UNKNOWN';
+  const blocked = pr.reviewDecision === 'REVIEW_REQUIRED' ? 'Needs an approving review.'
+    : pr.reviewDecision === 'CHANGES_REQUESTED' ? 'Changes were requested.'
+    : bad.length > 0 ? 'Required checks have not passed.'
+    : run.length > 0 ? 'Waiting for required checks.'
+    : 'Blocked by a branch rule.';
+  const note = pr.merged ? `Merged into ${base}`
+    : !open ? 'Closed without merging'
+    : pr.isDraft || status === 'DRAFT' ? 'Draft. Mark it ready on GitHub.'
+    : status === 'DIRTY' ? `Conflicts with ${base}. Resolve them on GitHub.`
+    : status === 'BEHIND' ? `Behind ${base}. Update the branch on GitHub.`
+    : status === 'BLOCKED' ? blocked
+    : status === 'UNKNOWN' ? 'Checking whether it can merge…'
+    : '';
+  const method = repo.squashMergeAllowed !== false ? 'squash' : repo.mergeCommitAllowed !== false ? 'merge' : 'rebase';
+  const [verb, done] = method === 'squash' ? ['Squash and merge', 'squashed and merged'] : method === 'merge' ? ['Merge', 'merged'] : ['Rebase and merge', 'rebased and merged'];
+  const merge = open && ['ADMIN', 'MAINTAIN', 'WRITE'].includes(repo.viewerPermission ?? '');
+  const ready = merge && sha !== '' && ['CLEAN', 'UNSTABLE', 'HAS_HOOKS'].includes(status);
+  const failed = status === 'UNSTABLE' && bad.length > 0 ? `${bad.length} of ${all} ${plural(all)} failed. ` : '';
+  return {
+    id, checks: line, failing: bad.length > 0, note, approve, merge, ready, why: ready ? '' : note, sha, method, verb,
+    ask: `${failed}${number} will be ${done} into ${base}.`, unsure: open && status === 'UNKNOWN',
+  };
+};
+// GitHub refused an approval or a merge: its own words, or why in the words of the page.
+const pullRefusal = (error: unknown, what: 'approval' | 'merge'): GithubError => {
+  if (!(error instanceof GithubError) || error.status === 0) return new GithubError(0, what === 'merge' ? 'No connection. Not merged.' : 'No connection. Not approved.');
+  if (error.status === 409) return new GithubError(409, 'The branch changed. Look again, then merge.');
+  if (error.status === 403) return new GithubError(403, 'Your GitHub account may not do this here.');
+  if (error.status === 401 || error.status === 429) return error;
+  return new GithubError(error.status, `GitHub did not ${what === 'merge' ? 'merge it' : 'take the approval'}: ${error.message.replace(/^GitHub says: /, '')}`);
+};
+// The address of a pull request at the API of GitHub, from its `id`.
+const pullPath = (id: string): string => issuePath(id).replace(/\/issues\/(\d+)$/, '/pulls/$1');
 // The address of one item at the API of GitHub, from its `id` (`<owner>/<repo>#<number>`), or empty.
 const issuePath = (id: string): string => {
   const found = /^([^/#\s]+)\/([^/#\s]+)#(\d+)$/.exec(id);
@@ -3608,6 +3704,9 @@ const fixtureIssues = (): NonNullable<typeof fixtureInbox> => {
     issue(408, -3 * HOUR, 'Keep the idempotency key on a payout retry',
       'A retry after a timeout made a new key, so a payout could go twice. This keeps the first key.\n\nAll 212 payout specs pass. Merge it on GitHub when you have read it.',
       { pull_request: true, url: 'https://example.com/shop/pull/408', labels: ['payouts'] }),
+    issue(405, -5 * HOUR, 'Show the payout date on the receipt',
+      'Buyers ask when the seller gets paid. The receipt now shows the date of the next payout.\n\nThe receipt specs pass.',
+      { pull_request: true, url: 'https://example.com/shop/pull/405', author: 'mira', review: true }),
     issue(397, -26 * HOUR, 'Which day should the weekly sales report go out?',
       'The report goes out on **Monday at 09:00 UTC** now.\n\nComment with the day you want, or close this issue to keep Monday.', { comments: 1 }),
   ];
@@ -3672,7 +3771,7 @@ const issueView = (i: IssueRow, zero: number): Issue => {
   return {
     id: i.id, key: issueKey(i.id), repo: i.repo.slice(i.repo.indexOf('/') + 1), number: i.number, url: i.url, pullRequest: i.pull_request === true, title: i.title,
     body: parasOf(issueWords(i.body ?? '')), tasks, done: tasks.filter((t) => t.checked).length, labels: i.labels ?? [], author: i.author ?? '',
-    comments: i.comments ?? 0, at: i.at !== undefined ? zero + i.at : parse(i.updated_at || i.created_at),
+    comments: i.comments ?? 0, at: i.at !== undefined ? zero + i.at : parse(i.updated_at || i.created_at), review: i.review === true,
   };
 };
 
@@ -3695,22 +3794,27 @@ const sources: Sources = {
     return { answered: true, paired: saved !== null, macName: saved?.macName ?? '', deviceId: saved?.deviceId ?? '', fixture: FIXTURE === '1' };
   },
 
-  // The APNs token of @exact/push to the Mac, with a route of the relay when the Mac has the relay and the relay takes
-  // this build (PushRegistration.sync), else with no route (relayOrDirect). It runs again when the
-  // token changes and when the connection opens; a token the Mac has already got from this run of the app is not sent
-  // again. The environment is App Attest's, which comes from the same provisioning profile as aps-environment: a
-  // development profile (a build installed by cable) gives development. The app id is the bundle id of the installed
-  // binary (com.gumroad.coconut from TestFlight, else the id of app.json or of scripts/exact-own-id.sh): the relay
-  // checks App Attest against it and uses it as the APNs topic.
+  // A wake can finish after the person unpaired. Check the pairing again before posting.
+  openPush: async ([data, now], store) => {
+    const device = loadPairing(store)?.deviceId;
+    if (!device) return false;
+    const alert = await openNotification(data, store.get(PUSH), device, now, pause);
+    if (!alert || loadPairing(store)?.deviceId !== device) return false;
+    await showNotification(alert);
+    return true;
+  },
+
+  // Register the installed app on connection and token changes. APNs takes its environment from the
+  // provisioning profile via App Attest. Android uses FCM and always requires a verified route.
   registerPhonePush: async ([subscription, status, force], store) => {
-    const apple = (subscription as PushSubscription | null)?.apple;
-    const token = apple?.deviceToken ?? '';
+    const phone = subscription as PushSubscription | null;
     const saved = loadPairing(store);
-    if (!apple || !token || !saved) return { ok: false };
-    const environment = (status as { apple?: { environment?: string } | null })?.apple?.environment === 'development' ? 'development' : 'production';
+    const appId = phone?.android?.appId ?? phone?.apple?.appId;
+    if (!saved || !phone || !appId || !(phone.android?.token ?? phone.apple?.deviceToken)) return { ok: false };
+    const environment = phone.android ? 'fcm' : status?.apple?.environment === 'development' ? 'development' : 'production';
     // `force` (the Notifications screen opens, Try again) asks again only for a phone that has no route after a failure.
-    if (force && (!lastPush || lastPush.route || !pushFault())) return { ok: false };
-    await pushNow(subscription as PushSubscription, environment, saved.deviceId, apple.appId, store, force as boolean);
+    if (force && !phone.android && (!lastPush || lastPush.route || !pushFault())) return { ok: false };
+    await pushNow(phone, environment, saved.deviceId, appId, store, force);
     return { ok: true };
   },
 
@@ -3740,8 +3844,9 @@ const sources: Sources = {
       // No path that the app knows of: the phone has no route, the relay route failed (the reason), and the Mac does not
       // say that it sends direct. A Mac that says `route` and `direct` false is sure (noRouteSure); an older Mac says nothing.
       why = pushFault();
-      cut = lastPush !== null && !lastPush.route && why !== '' && lastPush.config.route !== true && lastPush.config.direct !== true;
-      sure = cut && lastPush?.config.direct === false;
+      cut = lastPush !== null && !lastPush.route && why !== '' &&
+        (lastPush.environment === 'fcm' || (lastPush.config.route !== true && lastPush.config.direct !== true));
+      sure = cut && (lastPush?.environment === 'fcm' || lastPush?.config.direct === false);
       settings = macNotify ? withPending(macNotify, notifyPending) : macNotify;
       if (settings === undefined) error = lastError || 'Your Mac is not connected.';
       schedule = withPending(hoursOf(zone), schedulePending);
@@ -5004,8 +5109,8 @@ const sources: Sources = {
     return { ok: true };
   },
 
-  // One read of the inbox from GitHub: the open issues and pull requests assigned to the person, the newest change
-  // first, at most 50. `at` is the time now. A failed read keeps the last list and says why (`fault` of loadIssues).
+  // One read of the inbox from GitHub: the open issues and pull requests assigned to the person, and the open pull
+  // requests that wait on their review, the newest change first, at most 50. `at` is the time now. A failed read keeps the last list and says why (`fault` of loadIssues).
   // After a rate limit it asks nothing until GitHub allows it again.
   readIssues: async ([live, at], store) => {
     if (!live) return { ok: true };
@@ -5013,9 +5118,9 @@ const sources: Sources = {
     if (!kept) return { ok: false };
     if (at < githubWait) return { ok: false };
     try {
-      const { data } = await githubCall(store, 'GET', `/search/issues?q=${encodeURIComponent('is:open assignee:@me archived:false')}&sort=updated&per_page=50`);
+      const found = await Promise.all(INBOX_ASKS.map((q) => githubCall(store, 'GET', `/search/issues?q=${encodeURIComponent(q)}&sort=updated&per_page=50`)));
       if (github !== kept) return { ok: false };
-      githubItems = ((data as { items?: unknown[] } | null)?.items ?? []).flatMap(githubItem);
+      githubItems = inboxOf(found.map(({ data }) => (data as { items?: unknown[] } | null)?.items ?? []));
       [githubRead, githubFault, githubWait] = [true, '', 0];
       issuesRead();
       return { ok: true };
@@ -5040,6 +5145,36 @@ const sources: Sources = {
 
   // The comments of one item, oldest first (GET /repos/<owner>/<repo>/issues/<number>/comments, every page up to
   // 1,000 comments). It reads again when the count of the item changes.
+  // A pull request of the inbox as its page shows it (shape Pull): one read of GitHub's GraphQL API for its checks, its
+  // merge state, the review of the person and the merge methods of its repository. The fixture has #408 ready to merge.
+  loadPull: async ([id, live, _round], store): Promise<Pull> => {
+    const empty: Pull = { id, checks: '', failing: false, note: '', approve: '', merge: false, ready: false, why: '', sha: '', method: '', verb: '', ask: '', unsure: false };
+    const [, owner, name, number] = /^([^/]+)\/([^#]+)#(\d+)$/.exec(id) ?? [];
+    if (!owner) return empty;
+    if (!live) {
+      const sha = `fixture${number}`;
+      return pullView(id, {
+        viewerPermission: 'WRITE', squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: false,
+        pullRequest: {
+          state: 'OPEN', merged: false, isDraft: false, mergeStateStatus: number === '408' ? 'CLEAN' : 'BLOCKED', reviewDecision: number === '408' ? 'APPROVED' : 'REVIEW_REQUIRED',
+          baseRefName: 'main', headRefOid: sha, viewerDidAuthor: false, viewerLatestReview: pullApproved.has(`${id} ${sha}`) ? { state: 'APPROVED', commit: { oid: sha } } : null,
+          commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [
+            { name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS' },
+            { name: 'build', status: number === '408' ? 'COMPLETED' : 'IN_PROGRESS', conclusion: number === '408' ? 'SUCCESS' : null },
+          ] } } } }] },
+        },
+      }, pullApproved);
+    }
+    try {
+      const { data } = await githubCall(store, 'POST', `${GITHUB_API}/graphql`, { query: PULL_QUERY, variables: { owner, name, number: Number(number) } });
+      const repo = (data as { data?: { repository?: PullRepo | null } } | null)?.data?.repository;
+      if (!repo?.pullRequest) return { ...empty, checks: 'Could not read the checks' };
+      return pullView(id, repo, pullApproved);
+    } catch {
+      return { ...empty, checks: 'Could not read the checks' };
+    }
+  },
+
   loadIssueComments: async ([id, live, _count, _round, zero], store): Promise<IssueComments> => {
     const view = (c: IssueSaid, i: number): IssueComments['comments'][number] => ({
       key: `${c.id ?? i}`, author: c.author, at: c.at !== undefined ? zero + c.at : parse(c.created_at), body: parasOf(c.body ?? ''),
@@ -5093,14 +5228,15 @@ const sources: Sources = {
       };
       if (act === 'comment') say(words.trim());
       else if (act === 'tick') item.tasks = item.tasks.map((t) => (t.index === index ? { ...t, checked } : t));
+      else if (act === 'approve') pullApproved.add(`${id} ${words}`);
       else kept.items = kept.items.filter((i) => i.id !== id);
       item.at = at - launchAt;
-      return { ok: true, error: '', id, act, closed: act === 'close' };
+      return { ok: true, error: '', id, act, closed: act === 'close' || act === 'merge' };
     }
     const [now, where] = [issueRows().find((i) => i.id === id), issuePath(id)];
     if (!now || where === '') {
       ended();
-      return { ok: false, error: 'This is no longer assigned to you.', id, act, closed: false };
+      return { ok: false, error: 'This is no longer in your inbox.', id, act, closed: false };
     }
     try {
       if (act === 'comment') {
@@ -5110,13 +5246,25 @@ const sources: Sources = {
         const fresh = (await githubCall(store, 'GET', where)).data as { body?: string | null } | null;
         const [item] = githubItem((await githubCall(store, 'PATCH', where, { body: issueTicked(fresh?.body ?? '', index, text, checked) })).data);
         if (item) issueActs.set(id, { item, left: 3 });
+      } else if (act === 'approve') {
+        if (!now.pull_request) throw new GithubError(409, 'Only a pull request takes an approval.');
+        await githubCall(store, 'POST', `${pullPath(id)}/reviews`, { event: 'APPROVE', commit_id: words }).catch((error: unknown) => {
+          throw pullRefusal(error, 'approval');
+        });
+        pullApproved.add(`${id} ${words}`);
+      } else if (act === 'merge') {
+        if (!now.pull_request) throw new GithubError(409, 'Only a pull request merges.');
+        await githubCall(store, 'PUT', `${pullPath(id)}/merge`, { merge_method: text, sha: words }).catch((error: unknown) => {
+          throw pullRefusal(error, 'merge');
+        });
+        issueActs.set(id, { item: null, left: 3 });
       } else {
         if (now.pull_request) throw new GithubError(409, 'Merge or close a pull request on GitHub.');
         await githubCall(store, 'PATCH', where, { state: 'closed', state_reason: 'completed' });
         issueActs.set(id, { item: null, left: 3 });
       }
       ended();
-      return { ok: true, error: '', id, act, closed: act === 'close' };
+      return { ok: true, error: '', id, act, closed: act === 'close' || act === 'merge' };
     } catch (error) {
       ended();
       return { ok: false, error: error instanceof GithubError && error.status !== 0 ? error.message : `This did not go. ${OUT_OF_REACH} Try again.`, id, act, closed: false };
