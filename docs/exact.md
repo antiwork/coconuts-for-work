@@ -907,7 +907,7 @@ What each part does:
 - Focus on the empty field of a screen that shows no page (Home, Recent, All pages, the Chat tab) opens the search at
   once, with no words: the three newest chats of Recent under "Chats", in the rows of the search, with no page. The pins
   stay over the field and lead to the pages. Words filter as before, and Send still sends them to the agent. Send is
-  the one way to send: the Ask offer over the words went on 2026-12-10. Leaving the field with no words, or its x, closes the search. A drag of the list keeps the
+  the one way to send: the Ask offer over the words went on 2026-12-10. Leaving the empty field closes the search. A drag of the list keeps the
   keys up while it has no words, so it does not close. Back to a screen that an action left with the field in use, iOS
   gives the field its focus again with no touch; a focus within a second of that return does not count
   (`barBackAt`), so Back never opens the search or the keys by itself. On a page (an open page or a page tab) the field

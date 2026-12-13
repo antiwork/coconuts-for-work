@@ -610,7 +610,7 @@ component Coconut
   // and pages whose names have every word, without case, at most 20 of each, and the messages that app.ts finds.
   // BarFound shows 3 of each kind until See All.
   // Focus on the empty field of a screen that shows no page opens the search with no words (barBegan), which shows the
-  // recent chats; leaving the field with no words closes it (endBarFocus), and so does its x (clearBar).
+  // recent chats; leaving the empty field closes the search (endBarFocus).
   // With the page chip (`barAbout`), the words are a question about the page: no search opens, and the page stays in
   // view, as the chip says where the words go (the owner, 2026-12-11, by Steve Krug). After the x of the chip the words
   // search, as on each other screen.
@@ -2405,7 +2405,7 @@ component Coconut
                             PinCapsule(symbol="symbol:icon.grid", label="All pages", open=openAllPages, test="pin-all-pages", still=still)
                             PinCapsule(symbol="symbol:icon.clock", label=recentTitle, open=openRecent, test="pin-recent", still=still)
                             view width=8 height=1 flex-shrink=0 aria-hidden=true
-                      AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                      AskBar(solid=android, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // An issue or a pull request of the inbox as a page (`issue`), from its row: the title, the body, the task
               // list as checkboxes and the comments (IssuePage), then Close issue (a pull request has none: it is merged or
               // closed on GitHub) and Open on GitHub. The field at the foot writes a comment. An item that left the inbox
@@ -2617,7 +2617,7 @@ component Coconut
                   if searching
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   column class=BarLayer background-image=barGround
-                    AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                    AskBar(solid=android, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // A chat.
               if e.name == "chat"
                 column navigationKey=`${e.id}` navigationBar="none" navigationScroll="transcript" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chat-screen"
@@ -2850,7 +2850,7 @@ component Coconut
                       BarNote(canUndo=(actUrl != ""), inField=false, undo=undoPageAct, act="Undo", still=still)
                         button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
                           text actLine font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(actUrl != "" ? 1 : 2) class=Breaks
-                    AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                    AskBar(solid=android, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // Settings: only what works for the Mac of this phone. The Mac with its connection, Notifications, the main
               // agent in the fixture, and the deleted chats (Restore has no other place). The build line at the foot.
               if e.name == "settings"
@@ -2970,7 +2970,7 @@ component Coconut
                   if searching
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   column class=BarLayer padding-bottom=barFoot
-                    AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                    AskBar(solid=android, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // What another app shared (app.json share_target): the agent, a note with the words, the files, Cancel and Send.
               if e.name == "share"
                 column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="share-form" position="absolute" inset=0 display="flex" flex-direction="column" testId="share-sheet"
@@ -3164,7 +3164,7 @@ component Coconut
                         BarNote(canUndo=(actUrl != ""), inField=false, undo=undoPageAct, act="Undo", still=still)
                           button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
                             text actLine font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(actUrl != "" ? 1 : 2) class=Breaks
-                      AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                      AskBar(solid=android, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
               // Chat: one list of the inbox and the chats (see below), as the rows of Recent.
               if e.name == "chats"
                 column navigationKey=`${e.id}` navigationScroll=(searching ? "found-scroll" : "chats-scroll") position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chats"
@@ -3212,7 +3212,7 @@ component Coconut
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   if nav.tab == e.name
                     column class=BarLayer padding-bottom=barFoot
-                      AskBar(solid=android, field=barField(android, e.id), searching=searching, clear=clearBar, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                      AskBar(solid=android, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
       // The tab bar (UITabBarController, iOS 26's glass): the page tabs of the layout, then Chat, which counts its unread
       // chats. It hides under a chat, the photos, a file and the page of an issue, and the one bar has none. The field of
       // the bar floats over it on each tab.

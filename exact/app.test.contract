@@ -754,7 +754,7 @@ test "words in the field search on Chat, and on a page only after the x of its c
   clock settle
   expect tree has "found-chats"
   expect tree has "found-pages"
-  tap "bar-clear"
+  type "bar-field" ""
   clock settle
   expect tree missing "found"
   tap "tab-chats"
@@ -1733,7 +1733,7 @@ test "hey from the bar starts a new chat, and the toast opens it"
   expect tree has "home"
 
 // Words in the bar on Home show the chats, messages and pages that have them, and Send at the field.
-// Clear brings Home back.
+// Deleting the query shows recent chats while the field has focus.
 test "words in the bar find chats, messages and pages"
   stored fixture true
   clock data
@@ -1751,12 +1751,12 @@ test "words in the bar find chats, messages and pages"
   clock settle
   expect tree has "found-none"
   expect tree has "bar-send"
-  tap "bar-clear"
+  type "bar-field" ""
   clock settle
   expect state tellDraft == ""
-  expect tree missing "found"
+  expect tree has "found-chats"
   expect tree missing "bar-send"
-  expect tree has "home-issues"
+  expect state foundChats.length == 3
   type "bar-field" "Weekly"
   clock data
   clock settle
@@ -1930,7 +1930,7 @@ test "Back leaves Settings"
   expect text "tab-slot1" == "Finance"
 
 // Focus on the empty field of Home opens the search with the three newest chats, no pages and no Send; the pins stay.
-// Words filter it as before; the x closes it. The search has no space capsule. On a page the field keeps its page chip and opens no search.
+// Deleting the query shows recent chats again. The search has no space capsule. On a page the field keeps its page chip and opens no search.
 test "focus on the empty field shows the recent chats and pages, and words filter them"
   stored fixture true
   clock data
@@ -1957,12 +1957,10 @@ test "focus on the empty field shows the recent chats and pages, and words filte
   clock data
   expect tree has "found-chats"
   expect tree has "bar-send"
-  tap "bar-clear"
+  type "bar-field" ""
   clock settle
-  expect tree missing "found"
-  expect tree has "space-button"
-  tap "bar-field"
-  clock settle
+  expect tree has "found-chats"
+  expect tree missing "space-button"
   tap "pin-all-pages"
   clock settle
   clock data

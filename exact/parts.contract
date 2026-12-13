@@ -455,7 +455,6 @@ component AskBar
     solid: bool
     field: string
     searching: bool
-    clear: action
     value: string
     edit: action
     paste: action
@@ -505,16 +504,12 @@ component AskBar
           // scroll inside it. Send stays on the last line. Return starts a new line, as in Messages. The inner space
           // stays still outside the words that scroll, and the field shows five whole lines (`fiveLines`), so no half
           // line shows against its edge. Under a row of chips the words start close under it. While the bar searches
-          // (`searching`), the words stop growing at 22 points, so the results keep the room at the largest text size; and a small round x left of Send clears the field, as in Messages. The
-          // plus and Send stay on the last line.
+          // (`searching`), the words stop growing at 22 points, so the results keep the room at the largest text size.
+          // The plus and Send stay on the last line.
           row align-items="center" min-height=48
             AttachmentButton(menu=menu, label="Attach", test="bar-plus")
             EditorArea(solid=solid, keys=keys, field=field, about=chips)
               textarea id=field value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
-            if searching
-              row class=FieldControlSlot
-                ControlRound(first=false, d=24, still=still, keep=true, disabled=false, pick=clear, label="Clear", test="bar-clear")
-                  image "symbol:close" font="-exact-caption2" font-size="min(-exact-caption2, 13px)" font-weight=600 color=ink()
             if canSend
               row class=FieldControlSlot
                 ControlRound(first=true, d=30, still=still, keep=true, disabled=false, pick=send, label="Send", test="bar-send")
