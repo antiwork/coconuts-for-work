@@ -90,6 +90,10 @@ let commands = [
                     notifications, the pins and how many chats have a color. No message and no title of a chat.
                     <member> is a member ID or a name that one member has. --json prints the answer of the service
                     as JSON: room, default, layouts and members.
+          member views [--space <name or ID>] [--json]
+                    Print who looked at the app as which member of the space, and when, the newest first. Each
+                    member of a space can see what another member sees, and each start is one line. --json prints
+                    the answer of the service as JSON: room and views.
           member invite <name> [<space>] [--of <member ID>] [--json]
                     With the phones on: make a one-time pairing link for a phone of this member, and show it as a QR
                     code. The camera of the phone reads the code and opens Coconuts, which pairs. Prints the link,
@@ -878,6 +882,16 @@ case "agent":
     }
 case "member":
     switch rest.first {
+    case "views"?:
+        let command: MemberViewsCommand
+        do {
+            command = try MemberViewsCommand.parse(Array(rest.dropFirst()))
+        } catch {
+            fail(MemberViewsCommand.usage.lines.joined(separator: "\n"), code: 64)
+        }
+        guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
+        let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
+        serve { await tool.memberViews(command) }
     case "prefs"?:
         let command: MemberPrefsCommand
         do {
