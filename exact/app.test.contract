@@ -877,6 +877,7 @@ test "Chat lists the issues of the inbox, and one opens with its checkboxes and 
   expect tree has "chats-list"
   expect text "issue-example--shop--412-meta" == "shop#412 · 1 of 3"
   expect text "issue-example--shop--408-meta" == "Pull request · shop#408"
+  expect text "issue-example--shop--405-meta" == "Review requested · shop#405"
   expect text "issue-example--shop--397-meta" == "shop#397"
   tap "issue-example--shop--412"
   clock settle
@@ -977,8 +978,50 @@ test "Settings shows GitHub, and after Sign out the inbox offers the sign-in"
   tap "tab-chats"
   clock settle
   expect tree has "chats-list"
-  expect text "issues-sign-in-words" == "Sign in to GitHub to see what is assigned to you"
+  expect text "issues-sign-in-words" == "Sign in to GitHub to see what waits on you"
   expect tree missing "issue-example--shop--412"
+
+// A read of the sign-in to GitHub that could not tell (Exact gives a Keychain item that it could not read at a launch
+// as none) is asked again, after 1 second, then after 3, and asks GitHub for no code; a read that finds the sign-in
+// ends the doubt.
+test "a read of the GitHub sign-in that could not tell is asked again, and a later read finds it"
+  answer source loadSaved with {"answered": true, "paired": true, "macName": "Mac", "deviceId": "phone"}
+  answer source loadGithub with {"answered": false, "signedIn": false, "login": ""}
+  answer source loadIssues with {"signedIn": false, "items": [], "fault": "", "loaded": true}
+  clock data
+  clock settle
+  expect state githubTries == 0
+  expect state github.answered == false
+  clock +1000
+  clock data
+  expect state githubTries == 1
+  expect state githubUserCode == ""
+  clock +3000
+  clock data
+  expect state githubTries == 2
+  answer source loadGithub with {"answered": true, "signedIn": true, "login": "fixture"}
+  clock +3000
+  clock data
+  expect state github.answered == true
+  expect state github.signedIn == true
+  clock +15000
+  clock data
+  expect state githubTries <= 3
+  clock +15000
+  clock data
+  expect state githubTries <= 3
+
+// In doubt, the inbox of Chat offers no sign-in.
+test "the inbox offers no sign-in while the GitHub sign-in is in doubt"
+  answer source loadSaved with {"answered": true, "paired": true, "macName": "Mac", "deviceId": "phone"}
+  answer source loadGithub with {"answered": false, "signedIn": false, "login": ""}
+  answer source loadIssues with {"signedIn": false, "items": [], "fault": "", "loaded": true}
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  expect tree has "chats-list"
+  expect tree missing "issues-sign-in"
 
 // The sign-in: the row of the inbox opens a screen with the code to type on GitHub, Open GitHub and Copy. Once GitHub
 // has the code (the fixture grants it at the first ask), the screen closes and the inbox shows the list.
@@ -2017,3 +2060,93 @@ test "a Keychain with no pairing shows the pairing screen"
   expect tree missing "launch"
   expect tree has "pair"
   expect tree has "pair-status"
+
+test "Android keeps an unsent draft with its chat" on android
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  tap "chat-dm-g-acme-launch"
+  clock data
+  clock settle
+  type "chat-input" "Ready to ship"
+  clock settle
+  tap "chat-back"
+  clock settle
+  tap "chat-fixture-coconut"
+  clock data
+  clock settle
+  expect state chatDraft == ""
+  expect state canSend == false
+  type "chat-input" "Review the changes"
+  clock settle
+  tap "chat-back"
+  clock settle
+  tap "chat-dm-g-acme-launch"
+  clock data
+  clock settle
+  expect state chatDraft == "Ready to ship"
+
+test "Android uses phone wording and hides tabs before pairing" on android
+  expect state phone == "phone"
+  expect tree has "pair-actions"
+  expect tree missing "slot1-settings"
+
+test "Android waits for the first code before offering to copy or replace it" on android
+  answer fetch "https://" method PUT with 201 after 3000
+  answer fetch "https://" method GET with 204 after 25000
+  // Land the saved pairing without letting animations advance the delayed response.
+  clock data
+  expect text "pair-code-note" == "Getting a code…"
+  expect tree missing "pair-code"
+  expect tree missing "pair-copy"
+  expect tree missing "pair-new"
+  expect tree has "pair-link"
+  clock +3000
+  clock data
+  clock settle
+  expect tree missing "pair-code-note"
+  expect tree has "pair-code"
+  expect tree has "pair-copy"
+
+test "On Android a missing code explains why and offers another try" on android
+  fail fetch "https://"
+  clock data
+  clock settle
+  expect text "pair-code-note" == "This phone is not online. Check the connection, then make a new code."
+  expect tree missing "pair-code"
+  expect tree missing "pair-copy"
+  expect tree has "pair-link"
+  expect text "pair-new" == "Try again"
+  pass fetch "https://"
+  answer fetch "https://" method PUT with 201
+  answer fetch "https://" method GET with 204 after 25000
+  tap "pair-new"
+  clock data
+  clock settle
+  expect tree missing "pair-code-note"
+  expect tree has "pair-code"
+  expect tree has "pair-copy"
+
+test "On Android a tap above the words in Recent focuses its field" on android
+  stored fixture true
+  clock data
+  clock settle
+  tap "slot1-settings"
+  clock settle
+  clock data
+  tap "settings-one-bar"
+  clock data
+  clock settle
+  tap "bar-field"
+  clock settle
+  tap "pin-recent"
+  clock settle
+  clock data
+  expect tree has "recent-title"
+  clock settle
+  expect state barFocus == false
+  tap "editor-top"
+  clock settle
+  expect state barFocus == true

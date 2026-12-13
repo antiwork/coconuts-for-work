@@ -351,6 +351,7 @@ shape IssueTask
 // `key` is the same without the `/` and the `#`, for a route and a testId. `repo` is the name of the repository without
 // its owner. `body` is the Markdown of the body without its task list, `tasks` are the checkboxes of that list and
 // `done` counts the ticked ones. `comments` is the count of the comments, and `at` the time of the last change.
+// `review` is a pull request that waits on the review of the person, who is not assigned to it.
 shape Issue
   id: string
   key: string
@@ -366,10 +367,13 @@ shape Issue
   author: string
   comments: number
   at: number
+  review: bool
 
 // Whether this phone is signed in to GitHub, and the login name of the person there (empty when GitHub did not say).
-// The token is never in a shape.
+// The token is never in a shape. `answered` is false while the phone cannot tell (the Keychain did not answer, or showed
+// no sign-in on a phone that was signed in): the screens then offer no sign-in.
 shape GitHub
+  answered: bool
   signedIn: bool
   login: string
 

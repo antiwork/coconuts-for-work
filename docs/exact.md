@@ -27,7 +27,7 @@ in `backend/` is unchanged.
 | `tunnel.ts` | The phone's end of the tunnel (`docs/relay-transport.md`): pairing setups and the rendezvous box, Noise IK and IKpsk2 as the initiator, frames, requests as streams side by side |
 | `crypto.ts` | X25519 and Poly1305 of TweetNaCl, and SHA-256, HMAC, HKDF and ChaCha20 from their specs, in TypeScript: Exact's `crypto.subtle` has no X25519 and no ChaCha20-Poly1305 |
 | `app.forma` | Black and white, not the Swift app's `Theme.swift`, but for the bubble of the person, which is blue as in Messages (the owner, 2026-12-11; see Chat below): the colours without a platform role (the soft black of a control, near white in dark mode, and the ink on it; the blue of the person's bubble and the white on it; the gray bubble; the red of a failure; the three grays of the faces); the contracts name the roles |
-| `app.json`, `assets/` | Manifest (iOS and web hosts, the update channel and its signing key), the icon of the Swift app, and the two charts and the pages of the fixture (`assets/fixture`) |
+| `app.json`, `assets/` | Manifest (iOS, macOS, Android and web hosts, the update channel and its signing key), the app icon, and the charts and pages of the fixture (`assets/fixture`) |
 
 The app opens on a tab bar: up to three page tabs, then Chat. The page tabs are a setting, `tabs` of the layout
 (below), not app code (the owner, 2026-12-10). The app names no tab: the routes are three slots, `slot1` to `slot3`
@@ -105,6 +105,7 @@ the chat), the line of the bar, and the page chip on a screen that shows a page.
 have no field. The tab bar hides under a chat, the photos, a file and the page of an issue. Until 2026-12-10 the tab
 layout had Ask, a button in UIKit's tab bar accessory that opened a field with no plus and no search in a sheet
 (`tell-sheet`); it is gone.
+On Android, the keyboard covers the page. The field stays above the keyboard.
 
 One bar is one switch in Settings, and Show the tab bar in the plus menu of the bar is the way back; the menu shows it
 only in the one bar. Each is one write of `oneBar` (`setOneBar`), with no agent. With the tab bar, Settings has a row
@@ -345,8 +346,9 @@ All pages (`/library`, as All pages of the Swift app) lists every page of the Li
 the newest, with a loader, an empty state, Try again and pull to refresh. It reads `GET /v1/documents` each time it
 opens (`loadPages` in `app.ts`), so a Mac that cannot open a page still lists it. A page of the Library opens full
 screen (`DocumentPage`) from a pin, from All pages, from its row in a chat or from a link: the route shows Back and one
-glass "…" at the right, the page shows its own title and date, and it is an `iframe` with `sandbox="allow-scripts"`,
-which shows the coconut that waits while it loads or tries again.
+glass "…" at the right, the page shows its own title and date, and the coconut waits while the page loads or tries
+again. The page runs inside an `iframe` with `sandbox="allow-scripts"` in the HTML file. The outer frame also sets
+that sandbox on Apple and the web. Android WebView cannot set a sandbox on its top-level frame.
 The Mac's `GET /v1/documents/<id>/page` gives the page as one HTML file of `page_index.py` (the kit and the
 photos inside, no network), for pages in files or in the database. The phone keeps it as
 `app:/tmp/upload/pages/` under a filename specific to the pairing, page ID and version, one file for each page, and at most 20. After an upgrade, open a page online once to cache it for this pairing. Older cache files have no pairing ID. A Mac without that route answers
@@ -435,6 +437,15 @@ chat's. A photo shows the coconut that waits while it loads (`loader.contract`),
 takes no tap yet, and "The photo did not load." when the Mac refuses the file or it is no image the phone reads; the
 next opening of the chat tries again. In the fixture the photos are the charts in `assets/fixture`.
 
+`openFile` keeps a chat attachment in `app:/tmp/upload/files`. Sound and video use the player. An HTML file or
+an agent's HTML message opens in a sandboxed frame with the policy from `safeHtml`. The copy ends in `-h.html`.
+For other files Apple and the web use a frame with an empty sandbox.
+
+Android uses `chat-file` in `modules/android/Modules.kt`. It reads the local file through Exact. A WebView with
+network, file and content access turned off holds the sandboxed HTML frame. Files larger than 8 MiB show a
+notice in place of the HTML preview. The PDF reader draws one page at a time. Plain text stays plain, even
+when it contains markup. The preview ends with a notice if it stops at 524,288 UTF-16 code units.
+
 A question to the person of an earlier version of the app. The app once showed such a question (a "decision" of the
 Mac, with options to tap) on Home and in its chat. It no longer does: the inbox of GitHub issues replaces it. The Mac
 of today sends `decisions` as an empty list in `GET /v1/state`, for an app before 2026-12-10, and an older Mac may
@@ -478,7 +489,8 @@ Mac whose room view has `groups`.
 
 ## Inbox
 
-The inbox of a person is the GitHub issues and pull requests that are assigned to them, shown as they are on GitHub
+The inbox of a person is the GitHub issues and pull requests that are assigned to them, and the pull requests that
+wait on their review, shown as they are on GitHub
 ([issues.md](issues.md)). The phone signs in to GitHub and asks GitHub itself, as that person. The Mac is not involved.
 
 The sign-in (`github`). Settings has one row, GitHub, with the login name of the person or "Sign in". It opens a screen.
@@ -488,11 +500,12 @@ that ended, or a sign-in that the person cancelled on GitHub, says so, with "Get
 sees "Signed in as <login>" and Sign out, which forgets the token. The screen has no tab bar and no Ask field.
 
 The list. The Chat tab starts with the section Inbox, above its chats. Each row has the title (up to three lines), its
-age at the right, and one gray line: "Pull request" for a pull request, the repository and the number, and the ticked
+age at the right, and one gray line: "Review requested" for a pull request that waits on the review of the person and
+is not assigned to them, else "Pull request" for a pull request, the repository and the number, and the ticked
 checkboxes of its task list ("shop#412 · 1 of 3"). A phone that is not signed in has one quiet row in place of the
-list, "Sign in to GitHub to see what is assigned to you", which opens the sign-in; after a 401 of GitHub the row says
+list, "Sign in to GitHub to see what waits on you", which opens the sign-in; after a 401 of GitHub the row says
 "Sign in to GitHub again." When a read of GitHub fails, one quiet line under the heading says why, and the last list
-stays. Signed in with nothing assigned and no such line, there is no section. The list has no pull to refresh: it is
+stays. Signed in with nothing waiting and no such line, there is no section. The list has no pull to refresh: it is
 read again when the Chat tab or Home of the one bar shows, once a minute while it shows, and after each act. Home of the one bar starts with the
 same section (One bar).
 
@@ -877,9 +890,9 @@ What each part does:
 
 - Home, as Health's Summary: no title (the owner wants the space, 2026-12-04), so Inbox starts 8 points under the
   status bar, and nothing lies behind it. Inbox is the section of the Chat tab (Inbox, above): the issues and pull
-  requests assigned to the person, the newest change first, each a flat row (`IssueLine`) that opens the issue as a
+  requests assigned to the person and the pull requests that wait on their review, the newest change first, each a flat row (`IssueLine`) that opens the issue as a
   page; the row that offers the sign-in to GitHub when the phone is not signed in; and one quiet line when a read of
-  GitHub failed. Signed in with nothing assigned, there is no such section. In progress is the chats whose agent runs a turn now (`step > 0`),
+  GitHub failed. Signed in with nothing waiting, there is no such section. In progress is the chats whose agent runs a turn now (`step > 0`),
   each a row of one line with how long it runs ("4 min"), as Health's highlights; the eye at the top left opens
   Recent. 24 points separate the two sections. With neither, a gray "Nothing here yet"
   stands in the middle with "Ask <agent> in the field below." Before the first state of the Mac, the coconut waits.
@@ -1187,6 +1200,43 @@ says takes about 4 seconds. Fix what `diagnostics` lists and build again.
 AppDrop signs each copy with the Apple ID of the person and gives it a bundle id with a suffix. A copy gets no push from
 the Coconuts server and no app extensions (share, notification service, widgets). TestFlight stays for the real app;
 AppDrop is for previews.
+
+### Android
+
+Build in `exact/` with the same Exact commit and patches as the Apple builds. Use JDK 21 for the release check
+of native modules on Android 16. Set `EXACT` to a clean copy of the pinned SDK, apply
+`.github/exact-patches/*.patch` there once, and run
+`bun "$EXACT/scripts/exact.mjs" setup --check --platform android`. The Android frame patch lets a page open from
+the app's own files. The page itself still runs in the sandbox inside that file. A hardware layer keeps
+the local page visible while the keyboard moves. The file viewer opts into window positioning so
+Android places text selection controls and accessible HTML links where the file appears. Closing a
+focused viewer returns focus to the reader and leaves the chat keyboard closed.
+
+The editor patch keeps multiline fields in the app in
+landscape and lets a tap focus an editor in the open dialog. Fields behind the dialog stay out of reach.
+A hardware key can move focus only to an editor on screen. A field scrolled out of view while typing keeps its focus.
+
+The pinned Android host draws its tab accessory under the tabs. The app lifts Ask by the 80 dp that the
+host already reserves for them. Remove this translation when the pin includes expo/exact#3860. In a chat,
+Android Back keeps unsent words with that chat in memory until the app exits or the phone is unpaired.
+
+Use the same upload key for every build of one app ID. Supply `EXACT_KEYSTORE` (a path outside the repository),
+`EXACT_KEYSTORE_PASSWORD`, `EXACT_KEY_ALIAS` and `EXACT_KEY_PASSWORD` from a secret store. Without these settings
+Exact signs an APK with a debug key and Android refuses the update. Raise `EXACT_BUILD_NUMBER` for each beta.
+
+```sh
+EXACT_UPDATE_TRUST=production bun exact.mjs android --release --no-install
+apk=target/android/app/outputs/apk/release/app-release.apk
+apksigner verify --print-certs "$apk"
+adb -s "$ANDROID_SERIAL" install -r "$apk"
+```
+
+Compare the signing certificate with the previous release before installing. An update keeps the pairing.
+Native libraries can contain absolute paths to the sources and generated JavaScript. For a shared build, use
+directories without private names for the app, the SDK and `CARGO_HOME`, then inspect the APK before sharing.
+The default APK is for arm64. The Gradle lock and verification files pin the native libraries.
+`google-services.json` is the Android Firebase client configuration. It gives the app no server credentials.
+The beta has no Android notifications yet.
 
 ### Build for your own phone
 

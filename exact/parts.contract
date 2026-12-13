@@ -378,12 +378,35 @@ component AttachmentButton
     button appearance="none" popovertarget=menu retainFocus=true aria-label=label aria-haspopup="menu" -exact-press-haptic="impact-soft" display="flex" class=FieldControlSlot testId=test
       image "symbol:add" font="-exact-title3" font-size=20 font-weight=500 color=ink() aria-hidden=true
 
+// Android gives its native editor only the lines of text. Make the space on either side
+// of those lines tappable without covering the caret, the selection handles or Send.
+component EditorArea
+  props
+    solid: bool
+    keys: bool
+    field: string
+    about: bool
+  slot
+  derive space = keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)"
+  derive above = about ? "3px" : space
+  action begin
+    focus(field)
+  view
+    column align-self="center" flex=1 min-width=0 min-height=(about ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(solid ? "0px" : above) padding-bottom=(solid ? "0px" : space)
+      if solid
+        view height=above flex-shrink=0 aria-hidden=true press=begin testId="editor-top"
+      children
+      if solid
+        view height=space flex-shrink=0 aria-hidden=true press=begin
+
 // The field of a chat: BarBox with the words and the control of Send or Stop. The caller's lines above the words (the About
 // line, the files) go in its slot. Send shows with words; Stop shows while the agent works and the field is empty. Both
 // stay on the bottom line.
 component Composer
   props
     attachment: bool
+    // Android: the field draws on a solid fill (see BarBox).
+    solid: bool
     field: string
     value: string
     edit: action
@@ -403,13 +426,13 @@ component Composer
     sendTest: string
   slot
   view
-    BarBox(compact=(keys and not attachment))
+    BarBox(compact=(keys and not attachment), solid=solid)
       children
       // The inner space stays still outside the words that scroll, and the field shows five whole lines.
       row align-items="flex-end" padding-right=(attachment ? 0 : 6)
         if attachment
           AttachmentButton(menu="plus-menu", label="More options", test="composer-plus")
-        column align-self="center" flex=1 min-width=0 min-height=(about ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(about ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")
+        EditorArea(solid=solid, keys=keys, field=field, about=about)
           textarea id=field value=value input=edit paste=paste autofocus=focus rows=1 field-sizing="content" max-height=fiveLines() placeholder=placeholder aria-label=placeholder class=InputText padding-top=0 padding-bottom=0 padding-left=(attachment ? 0 : 16) testId=inputTest
         row class=FieldControlSlot width=(attachment ? 48 : 44) height=(attachment ? "48px" : "auto") margin-bottom=(attachment ? 0 : -2)
           if canSend
@@ -428,6 +451,9 @@ component Composer
 // has no dictation, so no microphone shows.
 component AskBar
   props
+    // Android: the field draws on a solid fill (see BarBox).
+    solid: bool
+    field: string
     searching: bool
     clear: action
     value: string
@@ -452,14 +478,14 @@ component AskBar
     still: bool
   derive chips = about != "" or files.length > 0
   view
-    column position="relative" top=(keys ? 0 : 6) padding=(keys ? "0px 16px 8px 16px" : "0px 16px") pointer-events="none" testId="one-bar"
+    column position="relative" top=(keys or solid ? 0 : 6) padding=(keys or solid ? "0px 16px 8px 16px" : "0px 16px") pointer-events="none" testId="one-bar"
       // With the keys up, a band of the ground, the width of the screen, runs from 32 points over the bar down to the
       // keys (`keysFade`), so nothing behind shows around the field. At rest the field floats as glass.
       if keys
         view position="absolute" left=0 right=0 top=-32 bottom="calc(0px - var(--exact-safe-area-inset-bottom))" z-index=-1 background-image=keysFade() aria-hidden=true
       if busy
         row align-self="center" align-items="center" min-height=40 padding="0px 16px" margin-bottom=8 border-radius=20 background-color=graySoft()
-          Working(word="Thinking")
+          Working(word="Thinking", android=solid)
       else if note != ""
         BarNote(canUndo=canUndo, inField=true, undo=undo, act=act, still=still)
           // The toast of a started chat opens it from its words too, as its Open does. The words of an Undo line take no tap.
@@ -469,7 +495,7 @@ component AskBar
           else
             text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(canUndo ? 1 : 2) class=Breaks
       row pointer-events="auto"
-        BarBox(compact=false)
+        BarBox(compact=false, solid=solid)
           FileChips(count=(files.length + (about != "" ? 1 : 0)))
             if about != ""
               PageChip(title=about, drop=dropAbout, test="bar-about")
@@ -483,8 +509,8 @@ component AskBar
           // plus and Send stay on the last line.
           row align-items="center" min-height=48
             AttachmentButton(menu=menu, label="Attach", test="bar-plus")
-            column flex=1 min-width=0 min-height=(chips ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(chips ? 3 : (keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")) padding-bottom=(keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)")
-              textarea id="bar-field" value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
+            EditorArea(solid=solid, keys=keys, field=field, about=chips)
+              textarea id=field value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
             if searching
               row class=FieldControlSlot
                 ControlRound(first=false, d=24, still=still, keep=true, disabled=false, pick=clear, label="Clear", test="bar-clear")
@@ -572,7 +598,7 @@ component FileChip
   view
     Control(first=false, small=true, still=still, disabled=false, pick=remove, slop="4px 0px", label=`Remove ${name}`, test=`bar-attached-${name}`)
       row align-items="center" gap=6
-        image "symbol:sf/paperclip" font="-exact-caption1" font-weight=600 color=ink() aria-hidden=true
+        image "symbol:icon.paperclip" font="-exact-caption1" font-weight=600 color=ink() aria-hidden=true
         text name font="-exact-subheadline" font-weight=600 color=ink() line-clamp=1 max-width=200
         image "symbol:close" font="-exact-caption2" font-weight=600 color=ink() aria-hidden=true
 
@@ -659,9 +685,10 @@ component ColorChoice
 
 component Working
   props
+    android: bool
     word: string
   view
-    row gap=8 align-items="center" min-height=28 animation="fadeIn 150ms ease both" -exact-exit-animation="fadeOut 150ms ease-in both" testId="working"
+    row gap=8 align-items="center" min-height=28 animation="fadeIn 150ms ease both" -exact-exit-animation=(android ? "none" : "fadeOut 150ms ease-in both") testId="working"
       progress width=20 height=20 aria-label=word
       text word font="-exact-subheadline" color=quiet()
 
@@ -734,12 +761,12 @@ component ProcessRow
     row width="100%" box-sizing="border-box" border-top-width=0.5 border-top-style="solid" border-top-color=hair() testId=`process-${m.id}`
       column flex=1 min-width=0 gap=8 padding="4px 0px"
         button press=toggle disabled=(m.failed or m.detail == "") appearance="none" display="flex" flex-direction="row" align-items="center" gap=8 min-height=44 padding=0 width="100%" text-align="start" aria-label=(m.failed ? "A background job failed" : "A background job finished") aria-expanded=shows testId=`process-toggle-${m.id}`
-          image (m.failed ? "symbol:sf/xmark.circle.fill" : "symbol:select-fill") width=20 height=20 color=tint aria-hidden=true
+          image (m.failed ? "symbol:icon.x-circle-fill" : "symbol:select-fill") width=20 height=20 color=tint aria-hidden=true
           column flex=1 min-width=0 gap=1
             text (m.failed ? "A background job failed" : "A background job finished") font="-exact-subheadline" font-weight=600 line-clamp=1
             text m.body font="-exact-footnote" font-variant-numeric="tabular-nums" color="-exact-secondary-label" line-clamp=1
           if not m.failed and m.detail != ""
-            image (open ? "symbol:sf/chevron.down" : "symbol:forward-chevron") width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
+            image (open ? "symbol:icon.chevron-down" : "symbol:forward-chevron") width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
         if shows
           text m.detail font="-exact-footnote" font-family="monospace" padding=8 margin-bottom=4 border-radius=8 background-color=page() overflow-wrap="anywhere" testId=`process-detail-${m.id}`
 
@@ -785,6 +812,8 @@ component WorkingLine
 // The tint of the glass that floats over text (the bar, a pin, the dots of a chat): the ground at half, so the
 // text behind blurs and stays quiet. It is a tint of the glass, not a layer.
 fn veil(): string = "light-dark(rgba(242,242,247,0.55), rgba(15,15,17,0.55))"
+// Android has no backdrop blur here. Give the field and its plus the same opaque glass.
+fn barTint(solid: bool): string = solid ? "light-dark(#ececf1, #2c2c2e)" : veil()
 fn ground(): string = "light-dark(#f2f2f7, #0f0f11)"
 // The fill under the glass of the field: the ground at 80%, so words behind the field are a soft blur of colour, not letters.
 fn fieldFill(): string = "light-dark(rgba(242,242,247,0.8), rgba(15,15,17,0.8))"
@@ -801,7 +830,7 @@ fn fiveLines(): string = "5.97rem"
 fn graySoft(): string = "light-dark(rgba(118,118,128,0.12), rgba(118,118,128,0.24))"
 
 // An issue or a pull request of the inbox as a row of a list (docs/issues.md): the orange dot of a wait, the title in
-// body medium (up to three lines) with its age in gray at the right of its first line. Under it one gray line: "Pull
+// body medium (up to three lines) with its age in gray at the right of its first line. Under it one gray line: "Review requested" for a review, or "Pull
 // request" for a pull request, the repository and the number, and the ticked checkboxes of its task list, "1 of 3".
 // A tap opens it as a page (IssuePage). The title stops growing at 28 points, and the age and the gray line at 20,
 // so the largest text size breaks no word in the middle and the gray line is never larger than the title.
@@ -823,7 +852,7 @@ component IssueLine
           view position="absolute" left=-16 top="min(0.706rem, 19.76px)" margin-top=-4.5 width=9 height=9 border-radius=4.5 background-color=hueInk("orange") aria-label="Needs you"
           text item.title font="-exact-body" font-size="min(-exact-body, 28px)" font-weight=600 line-height=(24 / 17) line-clamp=3 flex=1 min-width=0 class=Breaks
           text age font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-height=(20 / 15) font-variant-numeric="tabular-nums" text-align="right" color=quiet() flex-shrink=0
-        text `${item.pullRequest ? "Pull request · " : ""}${item.repo}#${item.number}${item.tasks.length > 0 ? ` · ${item.done} of ${item.tasks.length}` : ""}` font="-exact-footnote" font-size="min(-exact-footnote, 20px)" line-height=(16 / 13) font-variant-numeric="tabular-nums" color=hueInk("orange") line-clamp=1 testId=`${test}-meta`
+        text `${item.review ? "Review requested · " : item.pullRequest ? "Pull request · " : ""}${item.repo}#${item.number}${item.tasks.length > 0 ? ` · ${item.done} of ${item.tasks.length}` : ""}` font="-exact-footnote" font-size="min(-exact-footnote, 20px)" line-height=(16 / 13) font-variant-numeric="tabular-nums" color=hueInk("orange") line-clamp=1 testId=`${test}-meta`
 
 // An issue or a pull request as a page of its own: the title, one gray line (the repository and the number, who opened
 // it and its labels), the Markdown of the body in blocks (Paras), the task list as checkboxes (`tick` takes
@@ -943,9 +972,10 @@ component ControlMenu
 component BarBox
   props
     compact: bool
+    solid: bool
   slot
   view
-    column flex=1 min-width=0 min-height=(compact ? 40 : 48) border-radius=(compact ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=veil() background-color=fieldFill() testId="one-bar-box"
+    column flex=1 min-width=0 min-height=(compact ? 40 : 48) border-radius=(compact ? 20 : 24) box-sizing="border-box" backgroundMaterial="glass" -exact-glass-tint=barTint(solid) background-color=(solid ? barTint(true) : fieldFill()) testId="one-bar-box"
       children
 
 // The title of a section of Home: 28 semibold on the text edge (24 points).
@@ -979,13 +1009,14 @@ keyframes slideOut
   to opacity=0 translate="402px 0px"
 component SwipeDelete
   props
+    android: bool
     canDelete: bool
     remove: action
     test: string
     still: bool
   slot
   view
-    column overflow="hidden" -exact-layout-transition=(still ? "none" : "300ms ease") -exact-exit-animation=(still ? "none" : "slideOut 300ms ease-in both")
+    column overflow="hidden" -exact-layout-transition=(still ? "none" : "300ms ease") -exact-exit-animation=(still or android ? "none" : "slideOut 300ms ease-in both")
       if canDelete
         scroll swipeContent="row" swipeTrailing="delete" display="flex" overflow-x="scroll" overflow-y="hidden" scrollbar-width="none" scroll-snap-type="x mandatory" width="100%"
           column id="row" appearance="none" width="100%" flex-shrink=0 scroll-snap-align="start"

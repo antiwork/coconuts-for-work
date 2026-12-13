@@ -690,6 +690,8 @@ interface LvIssueTask { index: number; text: string; checked: boolean }
 interface LvIssue {
   id: string; repo: string; number: number; url: string; pull_request: boolean; title: string; body: string; tasks: LvIssueTask[]; state: string;
   labels: string[]; assignees: string[]; author: string; comments: number; created_at: string; updated_at: string;
+  // Listed because it waits on the review of the person, who is not assigned to it.
+  review?: boolean;
 }
 interface LvIssueComment { id: number | string; author: string; body: string; url: string; created_at: string }
 // A Mac may send more keys (an older list of questions for the person, and `has.issues`, `issues` and `issues_fault`
@@ -3540,7 +3542,19 @@ const issueTicks = new Map<string, { checked: boolean; n: number }>();
 // What this phone keeps of the sign-in to GitHub, in the Keychain (secret.keep): the token and the login name. The
 // token is in no file, no log, no state of a screen and no request to the Mac.
 interface GithubKept { token: string; login: string }
+// The sign-in that a read of the Keychain found, or null once this run signed out (or GitHub refused the token). A read
+// that found none or failed leaves it undefined, so the next call reads the Keychain again, as `pairing`: Exact gives an
+// item that it could not read at a launch as none, and the phone then showed Sign in with the token still kept.
 let github: GithubKept | null | undefined;
+// The last read of the sign-in failed: the phone cannot tell whether it is signed in.
+let githubFailed = false;
+// The answers of `loadGithub` that could not tell (`GITHUB_DOUBTS` at most, as `DOUBTS` of the pairing).
+let githubDoubts = 0;
+const GITHUB_DOUBTS = 6;
+// Whether this phone was signed in to GitHub, in the cache (SQLite, table `mark`), with no token: only then is a
+// Keychain that shows no sign-in in doubt. `githubMarked` is what this run last wrote.
+const GITHUB_MARK = 'github';
+let githubMarked: boolean | undefined;
 // A sign-in that waits for the person on github.com: its device code, which stays in this module, and the seconds
 // between two asks.
 let githubAsk: { device: string; interval: number } | null = null;
@@ -3567,16 +3581,38 @@ class GithubError extends Error {
 }
 const githubKept = (store: Store): GithubKept | null => {
   if (github === undefined) {
+    let value: string | null = null;
     try {
-      const value = store.get(GITHUB);
-      const kept = value ? (JSON.parse(value) as Partial<GithubKept>) : null;
-      github = kept && typeof kept.token === 'string' && kept.token !== '' ? { token: kept.token, login: typeof kept.login === 'string' ? kept.login : '' } : null;
+      value = store.get(GITHUB);
+      githubFailed = false;
     } catch {
-      github = null;
+      githubFailed = true;
+    }
+    try {
+      const kept = value ? (JSON.parse(value) as Partial<GithubKept>) : null;
+      if (kept && typeof kept.token === 'string' && kept.token !== '') github = { token: kept.token, login: typeof kept.login === 'string' ? kept.login : '' };
+    } catch {
+      // A damaged value is no sign-in.
     }
   }
-  return github;
+  return github ?? null;
 };
+// The mark that this phone is signed in to GitHub, written when it changes. A write that fails is tried again later.
+const markGithub = (storage: Storage, on: boolean): void => {
+  if (githubMarked === on) return;
+  githubMarked = on;
+  void withCache(storage, async (db) => {
+    await db.execute('CREATE TABLE IF NOT EXISTS mark (name TEXT PRIMARY KEY)');
+    await db.execute(on ? 'INSERT OR IGNORE INTO mark (name) VALUES (?)' : 'DELETE FROM mark WHERE name = ?', [GITHUB_MARK]);
+  }).catch(() => {
+    githubMarked = undefined;
+  });
+};
+// Whether the mark says that this phone was signed in. A storage that is slow or fails could not say no: a doubt.
+const markedGithub = (storage: Storage): Promise<boolean> => within(withCache(storage, async (db) => {
+  const table = await db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'mark'");
+  return table.rows.length > 0 && (await db.query('SELECT 1 FROM mark WHERE name = ?', [GITHUB_MARK])).rows.length > 0;
+}).catch(() => true), true);
 // Sign out: the phone forgets the token and the list. `why` shows where the inbox was.
 const githubOut = (store: Store, why = ''): void => {
   [github, githubAsk, githubItems, githubRead, githubFault, githubWait] = [null, null, [], false, why, 0];
@@ -3638,6 +3674,20 @@ const githubRefusal = (data: Record<string, unknown>): string => {
   return words !== '' ? `GitHub says: ${words}` : name !== '' ? `GitHub says: ${name}` : 'GitHub did not answer as expected.';
 };
 // One issue or pull request as GitHub gives it (a result of the search, or one issue), as the app keeps it.
+// The two searches of the inbox: what is assigned to the person, and the pull requests that wait on their review
+// (asked of them or of a team of theirs; GitHub drops the ask once they review).
+const INBOX_ASKS = ['is:open assignee:@me archived:false', 'is:open is:pr review-requested:@me archived:false'];
+// The items of both searches as one list: each item once, the newest change first, at most 50. An item that only the
+// second search found is `review`.
+const inboxOf = ([assigned, asked]: unknown[][]): LvIssue[] => {
+  const seen = new Set<string>();
+  const mine = assigned.flatMap(githubItem);
+  const waiting = asked.flatMap(githubItem).map((i) => ({ ...i, review: true }));
+  return [...mine, ...waiting]
+    .filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)))
+    .sort((a, b) => parse(b.updated_at || b.created_at) - parse(a.updated_at || a.created_at))
+    .slice(0, 50);
+};
 const githubItem = (raw: unknown): LvIssue[] => {
   const r = (raw && typeof raw === 'object' ? raw : {}) as {
     repository_url?: string; number?: number; html_url?: string; pull_request?: unknown; title?: string; body?: string | null; state?: string;
@@ -3684,6 +3734,9 @@ const fixtureIssues = (): NonNullable<typeof fixtureInbox> => {
     issue(408, -3 * HOUR, 'Keep the idempotency key on a payout retry',
       'A retry after a timeout made a new key, so a payout could go twice. This keeps the first key.\n\nAll 212 payout specs pass. Merge it on GitHub when you have read it.',
       { pull_request: true, url: 'https://example.com/shop/pull/408', labels: ['payouts'] }),
+    issue(405, -5 * HOUR, 'Show the payout date on the receipt',
+      'Buyers ask when the seller gets paid. The receipt now shows the date of the next payout.\n\nThe receipt specs pass.',
+      { pull_request: true, url: 'https://example.com/shop/pull/405', author: 'mira', review: true }),
     issue(397, -26 * HOUR, 'Which day should the weekly sales report go out?',
       'The report goes out on **Monday at 09:00 UTC** now.\n\nComment with the day you want, or close this issue to keep Monday.', { comments: 1 }),
   ];
@@ -3748,7 +3801,7 @@ const issueView = (i: IssueRow, zero: number): Issue => {
   return {
     id: i.id, key: issueKey(i.id), repo: i.repo.slice(i.repo.indexOf('/') + 1), number: i.number, url: i.url, pullRequest: i.pull_request === true, title: i.title,
     body: parasOf(issueWords(i.body ?? '')), tasks, done: tasks.filter((t) => t.checked).length, labels: i.labels ?? [], author: i.author ?? '',
-    comments: i.comments ?? 0, at: i.at !== undefined ? zero + i.at : parse(i.updated_at || i.created_at),
+    comments: i.comments ?? 0, at: i.at !== undefined ? zero + i.at : parse(i.updated_at || i.created_at), review: i.review === true,
   };
 };
 
@@ -3839,7 +3892,7 @@ const sources: Sources = {
   },
 
   // A new pairing code and its box on the relay, which keeps it for 10 minutes.
-  pairCode: async () => {
+  pairCode: async ([, , phone]) => {
     box = newBox();
     setup = null;
     try {
@@ -3847,7 +3900,7 @@ const sources: Sources = {
       if (made.status === 201 || made.status === 200) return { code: box.code, id: box.id, error: '' };
       return { code: '', id: '', error: made.status === 429 ? 'Coconuts is busy. Wait one minute, then make a new code.' : `Coconuts could not make a code (error ${made.status}).` };
     } catch {
-      return { code: '', id: '', error: 'This iPhone is not online. Check the connection, then make a new code.' };
+      return { code: '', id: '', error: `This ${phone} is not online. Check the connection, then make a new code.` };
     }
   },
 
@@ -3875,12 +3928,12 @@ const sources: Sources = {
 
   // A pairing link of the Mac (`coconuts member invite`), which the person pasted or the camera opened: it is the setup,
   // as the answer in the box is, so `pairWait` says ready for the code that shows. `now` is the phone's clock in ms.
-  pairLink: async ([link, now]) => {
+  pairLink: async ([link, now, phone]) => {
     const got = parseSetup(String(link));
     if (!got) return { ok: false, error: 'This is not a pairing link. Copy the whole link from your Mac.' };
     if (got.relay !== RELAY) return { ok: false, error: 'This Mac uses another Coconuts server, which this app cannot reach.' };
     if (got.expires * 1000 < Number(now)) return { ok: false, error: 'This link ended. Make a new one on your Mac.' };
-    if (!box) return { ok: false, error: 'This iPhone is not ready to pair. Try again.' };
+    if (!box) return { ok: false, error: `This ${phone} is not ready to pair. Try again.` };
     setup = got;
     return { ok: true, error: '' };
   },
@@ -4940,10 +4993,22 @@ const sources: Sources = {
   },
 
   // Whether this phone is signed in to GitHub, and as whom (`login`, empty when GitHub did not say). The fixture is signed in.
-  loadGithub: ([live], store) => {
-    if (!live) return { signedIn: fixtureGithub.signedIn, login: fixtureGithub.signedIn ? 'fixture' : '' };
+  // `answered` is false while the phone cannot tell: the read of the Keychain failed, or it shows no sign-in and the
+  // mark says that the phone was signed in. The screens then offer no sign-in and ask again. A phone that this run
+  // signed out is not signed in, at once.
+  loadGithub: async ([live], store, storage) => {
+    if (!live) return { answered: true, signedIn: fixtureGithub.signedIn, login: fixtureGithub.signedIn ? 'fixture' : '' };
+    // A Keychain that keeps failing counts too: after the last doubt the person can sign in again.
+    if (!githubKept(store) && github === undefined && githubDoubts < GITHUB_DOUBTS && (githubFailed || (await markedGithub(storage)))) {
+      // The Keychain may have answered while the storage was read.
+      if (!githubKept(store) && github === undefined) {
+        githubDoubts += 1;
+        return { answered: false, signedIn: false, login: '' };
+      }
+    }
     const kept = githubKept(store);
-    return { signedIn: kept !== null, login: kept?.login ?? '' };
+    if (kept || github === null) markGithub(storage, kept !== null);
+    return { answered: true, signedIn: kept !== null, login: kept?.login ?? '' };
   },
 
   // The start of a sign-in (POST /login/device/code): the code that the person types on github.com, the address of
@@ -5029,8 +5094,8 @@ const sources: Sources = {
     return { ok: true };
   },
 
-  // One read of the inbox from GitHub: the open issues and pull requests assigned to the person, the newest change
-  // first, at most 50. `at` is the time now. A failed read keeps the last list and says why (`fault` of loadIssues).
+  // One read of the inbox from GitHub: the open issues and pull requests assigned to the person, and the open pull
+  // requests that wait on their review, the newest change first, at most 50. `at` is the time now. A failed read keeps the last list and says why (`fault` of loadIssues).
   // After a rate limit it asks nothing until GitHub allows it again.
   readIssues: async ([live, at], store) => {
     if (!live) return { ok: true };
@@ -5038,9 +5103,9 @@ const sources: Sources = {
     if (!kept) return { ok: false };
     if (at < githubWait) return { ok: false };
     try {
-      const { data } = await githubCall(store, 'GET', `/search/issues?q=${encodeURIComponent('is:open assignee:@me archived:false')}&sort=updated&per_page=50`);
+      const found = await Promise.all(INBOX_ASKS.map((q) => githubCall(store, 'GET', `/search/issues?q=${encodeURIComponent(q)}&sort=updated&per_page=50`)));
       if (github !== kept) return { ok: false };
-      githubItems = ((data as { items?: unknown[] } | null)?.items ?? []).flatMap(githubItem);
+      githubItems = inboxOf(found.map(({ data }) => (data as { items?: unknown[] } | null)?.items ?? []));
       [githubRead, githubFault, githubWait] = [true, '', 0];
       issuesRead();
       return { ok: true };
@@ -5125,7 +5190,7 @@ const sources: Sources = {
     const [now, where] = [issueRows().find((i) => i.id === id), issuePath(id)];
     if (!now || where === '') {
       ended();
-      return { ok: false, error: 'This is no longer assigned to you.', id, act, closed: false };
+      return { ok: false, error: 'This is no longer in your inbox.', id, act, closed: false };
     }
     try {
       if (act === 'comment') {
