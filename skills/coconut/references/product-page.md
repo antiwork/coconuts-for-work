@@ -8,7 +8,7 @@ Save it as a board, with the command of `board-page.md`: the key `ship`, the tit
 
 ## The log of releases
 
-The log is one `list` tile with the label `Releases`, the last tile of the board. It says what shipped, newest first: for each release its name or version, its day and one line of what changed. A row opens its source on GitHub.
+The log is one `list` tile with the label `Releases`. On the starter board it is the last tile. On a board with more tiles, put it where a member looks for what shipped. It says what shipped, newest first: for each release its name or version, its day and one line of what changed. A row opens its source on GitHub.
 
 ```
 {"kind": "list", "label": "Releases", "rows": [
