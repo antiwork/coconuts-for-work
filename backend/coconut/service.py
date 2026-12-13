@@ -44,6 +44,7 @@ Routes, each with the token of the bridge file:
 to its harness agent sets it to true. While it is true, the `bot` entry of the agent has `open: true`, so the app offers
 the agent after `@`. A change of `chat` writes the entry again in each space of the agent at the next pass.
 - `GET`, `PUT` and `DELETE /v1/team/rooms/<space>/settings` for `coconuts space settings` (space_settings.py).
+- `GET /v1/team/rooms/<space>/prefs` for `coconuts member prefs` (member_prefs.py).
 - The routes of team.py, `POST /v1/gateway/document` and `DELETE /v1/gateway/document`.
 - `POST /v1/agents/<name or ID>/usage` for `coconuts usage record` (usage.record_outside_run), and
   `GET /v1/agents/usage` for `coconuts spend` (usage.usage_summary), with `GET /v1/agents/spend` for
@@ -71,6 +72,7 @@ from .service_restart import ServiceRestart
 from .team import SCHEMA as TEAM_SCHEMA, Team, member_profile
 from .team_store import ACTIVE, BOT_DIRECTS_EVENT, unicode_text
 from .team_groups import TeamGroups
+from .member_prefs import MemberPrefs
 from .team_phone_files import TeamPhoneFiles
 from .team_phone_pages import TeamPhonePages
 from .team_phone_people import TeamPhonePeople
@@ -154,7 +156,7 @@ def code_version(project: Path) -> str | None:
         return None
 
 
-class Service(SpaceSettings, TeamGroups, TeamPhonePush, TeamPhoneFiles, TeamPhonePages, TeamPhonePeople,
+class Service(MemberPrefs, SpaceSettings, TeamGroups, TeamPhonePush, TeamPhoneFiles, TeamPhonePages, TeamPhonePeople,
               TeamPhones, TeamTurns, Documents, Team, Usage, Spend):
     """The one service object. server.Handler serves it with Handler._service_routes."""
 
