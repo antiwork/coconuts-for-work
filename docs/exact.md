@@ -79,8 +79,8 @@ host. In the fixture the spend is a Thursday at 2:36 PM of a space with the agen
 The company sets what its people see (the owner, 2026-12-13). A space has a few **layouts** with a name; each is a whole
 arrangement of the app: the tabs of the bar in their order, or the one bar. One is the default. A member's only choice
 is which of the space's layouts to use. The operator of the Mac sets them with `coconuts space settings`
-(`backend/coconut/space_settings.py`, `skills/coconut/references/cli.md`), together with the three switches of the
-space (below). View-as, so that a manager knows what the others see, is another pull request.
+(`backend/coconut/space_settings.py`, `skills/coconut/references/cli.md`), together with the switches of the
+space (below; `release_log` is read by the agent, not the app). View-as, so that a manager knows what the others see, is another pull request.
 
 This amends the entries of 2026-12-09 and 2026-12-10 and pull request 740. Until 2026-12-13 a member had tabs of their
 own: up to three page tabs, added and removed with Add to tab bar and Remove from tab bar in the menu of a page (which
@@ -119,6 +119,13 @@ space menu of Home, is also the way back from it.
 
 When a new space gets its own agent, setup creates Finance, Product and Support pages and adds their tabs before Chat.
 Each page uses the shared board template and a layout from `skills/coconut/references/starter-space/`. Metrics start without values and lists start empty. An existing layout takes precedence.
+The Product page has a log of releases by default (the owner, 2026-12-13): the starter board ends with the list
+Releases, which says "No releases yet" until the agent fills it. The agent reads the log from the repository of the
+space on GitHub with `gh`: its releases, else its tags, else its merged pull requests by day, the last 20, newest
+first, each with one line of what changed and a link to its source (`skills/coconut/references/product-page.md`). It
+reads the log again when it writes the page. No code of the app or the service reads GitHub for it, and no clock
+runs it. Setup never rewrites a page that is there, so an older space gets the log when its agent, with the skill of
+this version, next writes its Product page.
 Setup skips a tab when a private or expired page already uses its key.
 
 The phone keeps the bar that it showed last (`tabsKept`, the lines with Chat among them, `oneBarKept` and `keptAs`,
@@ -157,7 +164,8 @@ Support with the keys `grow`, `ship` and `support`, then Chat), Support desk (si
 `stored arrangementJson "{\"layout\":\"<id>\"}"`. The pages of Finance, Product and Support are `assets/fixture/pages/preview-grow.html`,
 `preview-support.html` and `preview-ship.html`: boards of the coconut guide (`skills/coconut/references/board.html`) with
 made-up figures, which `scripts/fixture_boards.py` bakes together with Revenue by category, so that the figures of the
-four pages agree. The same script writes the three boards as the sample pages of the review Mac (`review/pages`,
+four pages agree. The Product page of the fixture has the log of releases of a repository that does not exist,
+`acme/shop`. The same script writes the three boards as the sample pages of the review Mac (`review/pages`,
 [review-instance.md](review-instance.md)), so App Review sees the pages of the screenshots. The fixture's Weekly summary
 has no key, so it cannot be a tab.
 
