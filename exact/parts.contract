@@ -383,18 +383,16 @@ component AttachmentButton
 component EditorArea
   props
     solid: bool
-    keys: bool
+    compact: bool
     field: string
-    about: bool
   slot
-  derive space = keys ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)"
-  derive above = about ? "3px" : space
+  derive space = compact ? "calc((40px - 1.194rem) / 2)" : "calc((48px - 1.194rem) / 2)"
   action begin
     focus(field)
   view
-    column align-self="center" flex=1 min-width=0 min-height=(about ? 0 : (keys ? 40 : 48)) box-sizing="border-box" justify-content="center" padding-top=(solid ? "0px" : above) padding-bottom=(solid ? "0px" : space)
+    column align-self="center" flex=1 min-width=0 min-height=(compact ? 40 : 48) box-sizing="border-box" justify-content="center" padding-top=(solid ? "0px" : space) padding-bottom=(solid ? "0px" : space)
       if solid
-        view height=above flex-shrink=0 aria-hidden=true press=begin testId="editor-top"
+        view height=space flex-shrink=0 aria-hidden=true press=begin testId="editor-top"
       children
       if solid
         view height=space flex-shrink=0 aria-hidden=true press=begin
@@ -412,7 +410,6 @@ component Composer
     edit: action
     paste: action
     placeholder: string
-    about: bool
     canSend: bool
     send: action
     busy: bool
@@ -425,14 +422,15 @@ component Composer
     inputTest: string
     sendTest: string
   slot
+  derive compact = keys and not attachment
   view
-    BarBox(compact=(keys and not attachment), solid=solid)
+    BarBox(compact=compact, solid=solid)
       children
       // The inner space stays still outside the words that scroll, and the field shows five whole lines.
       row align-items="flex-end" padding-right=(attachment ? 0 : 6)
         if attachment
           AttachmentButton(menu="plus-menu", label="More options", test="composer-plus")
-        EditorArea(solid=solid, keys=keys, field=field, about=about)
+        EditorArea(solid=solid, compact=compact, field=field)
           textarea id=field value=value input=edit paste=paste autofocus=focus rows=1 field-sizing="content" max-height=fiveLines() placeholder=placeholder aria-label=placeholder class=InputText padding-top=0 padding-bottom=0 padding-left=(attachment ? 0 : 16) testId=inputTest
         row class=FieldControlSlot width=(attachment ? 48 : 44) height=(attachment ? "48px" : "auto") margin-bottom=(attachment ? 0 : -2)
           if canSend
@@ -475,7 +473,6 @@ component AskBar
     undo: action
     act: string
     still: bool
-  derive chips = about != "" or files.length > 0
   view
     column position="relative" top=(keys or solid ? 0 : 6) padding=(keys or solid ? "0px 16px 8px 16px" : "0px 16px") pointer-events="none" testId="one-bar"
       // With the keys up, a band of the ground, the width of the screen, runs from 32 points over the bar down to the
@@ -503,12 +500,11 @@ component AskBar
           // The field grows one line for each line of its words, as the field of Messages, to about five lines; then the words
           // scroll inside it. Send stays on the last line. Return starts a new line, as in Messages. The inner space
           // stays still outside the words that scroll, and the field shows five whole lines (`fiveLines`), so no half
-          // line shows against its edge. Under a row of chips the words start close under it. While the bar searches
-          // (`searching`), the words stop growing at 22 points, so the results keep the room at the largest text size.
+          // line shows against its edge. During search, the words stop growing at 22 points to leave room for results.
           // The plus and Send stay on the last line.
           row align-items="center" min-height=48
             AttachmentButton(menu=menu, label="Attach", test="bar-plus")
-            EditorArea(solid=solid, keys=keys, field=field, about=chips)
+            EditorArea(solid=solid, compact=false, field=field)
               textarea id=field value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
             if canSend
               row class=FieldControlSlot

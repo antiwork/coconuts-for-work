@@ -627,7 +627,7 @@ test "the field over a page tab shows in the chat what the words are about"
   expect tree missing "bar-about"
   tap "bar-field"
   clock settle
-  expect text "bar-about-title" == "Grow"
+  expect text "bar-about-title" == "Finance"
   expect tree missing "found"
   type "bar-field" "Why 4 unassigned?"
   tap "bar-send"
@@ -639,7 +639,7 @@ test "the field over a page tab shows in the chat what the words are about"
   clock data
   clock settle
   expect tree has "chat-input"
-  expect text "about-dm-t-acme-juno-fixture1-1" == "About: Grow"
+  expect text "about-dm-t-acme-juno-fixture1-1" == "About: Finance"
 
 // Words on a page tab with the chip ask about the page: no search, and the page and its header stay. After the x of
 // the chip they search.
@@ -653,7 +653,7 @@ test "words on a page tab ask about it with the chip and search after its x"
   type "bar-field" "weekly"
   clock data
   clock settle
-  expect text "bar-about-title" == "Grow"
+  expect text "bar-about-title" == "Finance"
   expect tree missing "found"
   expect tree has "tab-page-frame"
   expect tree has "slot1-settings"
@@ -677,7 +677,7 @@ test "words on a page tab ask about it with the chip and search after its x"
   type "bar-field" "weekly"
   clock data
   clock settle
-  expect text "bar-about-title" == "Grow"
+  expect text "bar-about-title" == "Finance"
   expect tree missing "found"
 
 // The x of the page chip sends the words without the page.
@@ -726,8 +726,8 @@ test "a long page title stays inside the field, with the x of its chip"
   tap "bar-field"
   clock settle
   expect text "bar-about-title" == "Revenue by category"
-  expect layout "bar-about" left >= layout "bar-field" left
-  expect layout "bar-about" right <= layout "bar-field" right
+  expect layout "bar-about" left >= layout "one-bar-box" left
+  expect layout "bar-about" right <= layout "one-bar-box" right
   expect layout "bar-about-title" right <= layout "bar-about-drop" centerX
   expect layout "bar-about-drop" right <= layout "bar-about" right
   expect layout "bar-about-drop" width == 40 within 0.5

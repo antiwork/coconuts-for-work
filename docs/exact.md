@@ -413,8 +413,8 @@ pickers, switches, the system alert, the bars of the sheets (Cancel and Save of 
 Create or Save of a group chat, Cancel and Send of the Share sheet, Done of Cost and of Color), the
 lists of Settings and Notifications, and the keyboard.
 
-The field of the bar centers its line by layout: its text column is as high as the field (48 points, 40 with the keys
-up) and centers the line, so the placeholder, the typed line, the plus and the Send arrow share one center.
+The Ask and chat fields use equal space above and below the text. The plus and Send align with the last line,
+including when a chip appears above the text.
 
 ## Photos
 
@@ -940,7 +940,8 @@ What each part does:
   x inside the chip, 6 points after the title and 18 from the edge as in a file chip, with a 40-point tap area. The chip never grows past the field. Home, Recent, All pages and the
   Chat tab show none, so it never meets the pins. With the chip, words go as before: the page names itself. The x (`aboutOffAt`, the route entry of that visit) makes the words generic, as from Home: no page,
   and the field says "Ask <agent>". A new visit of the
-  screen brings the chip back; nothing is stored.
+  screen brings the chip back; nothing is stored. On a page tab, the chip uses the title from the tab header.
+  When a person opens a page from the Library, the chip uses the document title.
 - All pages: the pages of the Library, the pinned ones first. Recent: the newest 20 chats, and nothing else.
   All pages has no count of its pages. A chat row copies the Messages list: a dot in the left padding when it is unread, the name in body
   semibold with the time at the right, and two gray lines of the last message (`ChatLine`). The two lines are gray on
