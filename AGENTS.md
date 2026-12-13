@@ -116,6 +116,8 @@ Read these before you change how data is kept or shared. If a change breaks one,
   space are built, a member's own `tabs` in `layout.json` stand.)
 - Coconuts is for any company. A value of one deployment (an id of an app, a host, a key, a name) comes from the
   company file (`scripts/company.py`), never from the code.
+- A company has its own vision and values (VISION.md, "What is decided"). They are configuration of the company,
+  never text in the code, and the app shows them.
 - Each chat shows what it cost, and Finance shows what the agents spend. A new way to spend tokens comes with its
   cost in view.
 - What a person's screen shows (tabs, pins, text size) is one file, `layout.json`. The notification settings are a

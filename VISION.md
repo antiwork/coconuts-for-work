@@ -61,6 +61,10 @@ of the direction: build to it, and do not open it again in a pull request.
    change them as it changes any layout. The Product page has a log of releases by default (the owner, 2026-12-13).
 9. **A change that a person can see comes with pictures.** Before and after, in the pull request, and the owner
    reviews it (the owner, 2026-12-10).
+10. **Each company has its own vision and values.** They are part of the configuration of the company, set as
+    the company sets any setting, and the app shows them to the people of the company. Coconuts holds no vision or
+    values of one company in its code. The owner (2026-12-13): "The company itself should also have vision and
+    values which will be in app too and config".
 
 A question that this list does not answer is still open. Ask the owner; do not choose in the code in the owner's place.
 
