@@ -70,7 +70,8 @@ def problems(value, schema: dict, where: str = 'company') -> list[str]:
     if schema.get('type') == 'string':
         if not isinstance(value, str):
             return [f'{where} must be a string']
-        if 'pattern' in schema and not re.search(schema['pattern'], value):
+        # JSON Schema ends a pattern at the end of the text. In Python, `$` also matches before a last line break.
+        if 'pattern' in schema and (not re.search(schema['pattern'], value) or value.endswith('\n')):
             return [f'{where} does not match {schema["pattern"]}: {value!r}']
     return []
 

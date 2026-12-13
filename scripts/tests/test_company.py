@@ -80,6 +80,9 @@ class Schema(unittest.TestCase):
         self.assertEqual(self.problems(lambda value: value.update(bundle_ids='one')), ['company.bundle_ids must be an object'])
         # A quote or a backslash in a value would break out of the string that render() writes.
         self.assertTrue(self.problems(lambda value: value.update(publisher='A "quoted" name')))
+        # A line break at the end would break the line of $GITHUB_ENV that carries the value.
+        self.assertTrue(self.problems(lambda value: value.update(publisher='Globex Corporation\n')))
+        self.assertTrue(self.problems(lambda value: value.update(apple_team_id='Z9Y8X7W6V5\n')))
 
     def test_a_file_that_does_not_fit_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
