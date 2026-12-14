@@ -2926,11 +2926,12 @@ component Coconut
                   // touches a side. Its words and symbols grow with the text size a little and then stop (`min`), as the
                   // titles and the items of a UIKit bar do, so the row never grows over the messages.
                   // On Android every chat has a title: its name in one line after Back, as an Android top app bar has it.
-                  row position="absolute" top="calc(var(--exact-safe-area-inset-top) + 0px)" left=0 right=0 z-index=2 align-items="center" gap=8 padding="0px 16px" pointer-events="none" display=(compactChat ? "none" : "flex")
+                  // There Back has the place and the size of the arrow of an Android top app bar, as on Settings.
+                  row position="absolute" top="calc(var(--exact-safe-area-inset-top) + 0px)" left=0 right=0 z-index=2 align-items="center" gap=8 padding=(android ? "0px 16px 0px 6px" : "0px 16px") pointer-events="none" display=(compactChat ? "none" : "flex")
                     row flex=1 flex-shrink=0 justify-content="flex-start" align-items="center" gap=(android ? 4 : 8) min-width=(android ? 0 : none)
                       row pointer-events="auto"
                         ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Back", test="chat-back")
-                          image "symbol:back" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=ink()
+                          image "symbol:back" font="-exact-body" font-size=(android ? "min(-exact-title2, 24px)" : "min(-exact-body, 21px)") font-weight=600 color=ink()
                       // The room of the cost at the other side: its words in its type with the padding of its control.
                       // Android puts the name after Back, not in the middle, so it needs no room.
                       if not android and chat.group and chat.cost != "" and not spaceOff.includes("chat_costs")
@@ -2939,9 +2940,9 @@ component Coconut
                       // The name of a group is the title too, and it opens Members for the person who made the chat.
                       if android and chat.group and chat.canManage
                         button press=openMembers appearance="none" pointer-events="auto" display="flex" align-items="center" flex=1 min-width=0 min-height=44 text-align="start" color=primary() aria-label=`${chat.title}, members` testId="chat-title"
-                          text chat.title role="heading" aria-level=2 font="-exact-title2" font-size="min(-exact-title2, 28px)" line-clamp=1 min-width=0
+                          text chat.title role="heading" aria-level=2 font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=500 line-clamp=1 min-width=0
                       else if android
-                        text chat.title role="heading" aria-level=2 font="-exact-title2" font-size="min(-exact-title2, 28px)" line-clamp=1 flex=1 min-width=0 testId="chat-title"
+                        text chat.title role="heading" aria-level=2 font="-exact-title3" font-size="min(-exact-title3, 24px)" font-weight=500 line-clamp=1 flex=1 min-width=0 testId="chat-title"
                     // A group chat names who is in it: the name over its members, in one capsule as high as the controls. A
                     // name made from its people would say them twice, so only the members show.
                     // For the person who made the chat it presses, as the name of a group does in Messages, and opens
