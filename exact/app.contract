@@ -678,8 +678,12 @@ component Coconut
   derive android = page.platform == "android"
   // The Android fetch error includes the URL and the network stack's diagnostic.
   derive connectionNotice = android and home.banner.startsWith("TypeError: Failed to fetch") ? "Cannot reach your Mac. Check your connection." : home.banner
-  // A landscape keyboard can leave just one message above the composer.
-  derive compactChat = android and viewport.keyboardHeight > 0 and viewport.width > viewport.height + viewport.keyboardHeight
+  // Android resizes chats and issues above the keys. On a short screen the header
+  // and the progress through the inbox can take all the space left for a comment.
+  derive landscapeEditor = android and viewport.width > viewport.height + viewport.keyboardHeight
+  derive compactChat = landscapeEditor and viewport.keyboardHeight > 0
+  derive shortComposer = landscapeEditor and viewport.height < 360
+  derive writingInLandscape = compactChat and shortComposer
   // The most of an HTML document that a chat draws in its row: four screens. A longer one is cut there, and a tap
   // opens it whole.
   derive htmlCap = max(480, viewport.height * 4)
@@ -1705,6 +1709,8 @@ component Coconut
     if issueId != "" and commentDraft.trim() != "" and not pending(issueActed)
       issueNote = ""
       commentSent = commentDraft
+      if writingInLandscape
+        blur("issue-comment-field")
       issueAct = "comment"
       send issueActed = actIssue(issueId, "comment", commentDraft.trim(), 0, false, "", now)
   action closeIssue
@@ -2600,7 +2606,7 @@ component Coconut
                 column navigationKey=`${e.id}` navigationScroll="issue-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="issue-screen"
                   ::view-transition-new
                     animation=(still ? "fadeIn 150ms ease both" : "riseIn 200ms ease both")
-                  if android
+                  if android and not writingInLandscape
                     AndroidHeader(title=(match issueOpen.at(0) { case some(i) => (i.pullRequest ? "Pull request" : "Issue"), case none => "GitHub" }), test="issue-kind", exitTest="inbox-back", back=back, still=still, menu="")
                   match issues.items.filter(i => i.key == e.params.id).at(0)
                     case some(it)
@@ -2640,13 +2646,13 @@ component Coconut
                       // The field of a comment, as the field of a chat, under the page. Why the last act did not go shows
                       // over it.
                       // Going through the inbox: where the person is in it, and Skip, or Next once an act went.
-                      if walkOn
+                      if walkOn and not writingInLandscape
                         WalkBar(at=(walkAt + 1), of=walkKeys.length, acted=walkActed, last=(walkNextKey == "done"), busy=pending(issueActed), next=walkNext(walkActed), still=still)
                       column flex-shrink=0 padding=(mac ? "8px 16px 12px" : android or viewport.keyboardHeight > 0 ? "8px 16px 8px" : "8px 16px 0px") margin-bottom=(android or viewport.keyboardHeight > 0 or mac ? 0 : -6) testId="issue-foot"
                         if issueNote != ""
                           NoteLine(words=issueNote, test="issue-note")
                         row
-                          Composer(solid=android, attachment=false, field="issue-comment-field", value=commentDraft, edit=typeComment, paste=pasteComment, placeholder="Comment", canSend=(commentDraft.trim() != ""), send=sendComment, busy=pending(issueActed), running=false, stop=sendComment, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="issue-comment-box", inputTest="issue-comment-field", sendTest="issue-comment-send")
+                          Composer(solid=android, short=shortComposer, attachment=false, field="issue-comment-field", value=commentDraft, edit=typeComment, paste=pasteComment, placeholder="Comment", canSend=(commentDraft.trim() != ""), send=sendComment, busy=pending(issueActed), running=false, stop=sendComment, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="issue-comment-box", inputTest="issue-comment-field", sendTest="issue-comment-send")
                     case none
                       // The end of going through the inbox: how many the person answered, and the way back.
                       if walkEnded
@@ -3000,11 +3006,11 @@ component Coconut
                       // The field names who gets the message while the name fits its one line; a longer name (a group chat
                       // takes 80 letters) would stand in three lines in an empty field, so the field then says Message alone.
                       // So it does at an accessibility text size, where the two words break in two lines.
-                      Composer(solid=android, attachment=true, field=`chat-input-${e.id}`, value=chatDraft, edit=editChat, paste=pastePhoto, placeholder=(chat.agent.length > 18 or viewport.accessibilityTextSize ? "Message" : `Message ${chat.agent}`), canSend=(canSend or pending(pastedNow)), send=sendChat, busy=(sending or pending(pastedNow)), running=(chat.turn.running and chat.kind != "direct"), stop=stopChat, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="composer-box", inputTest="chat-input", sendTest="composer-send")
+                      Composer(solid=android, short=shortComposer, attachment=true, field=`chat-input-${e.id}`, value=chatDraft, edit=editChat, paste=pastePhoto, placeholder=(chat.agent.length > 18 or viewport.accessibilityTextSize ? "Message" : `Message ${chat.agent}`), canSend=(canSend or pending(pastedNow)), send=sendChat, busy=(sending or pending(pastedNow)), running=(chat.turn.running and chat.kind != "direct"), stop=stopChat, focus=false, keys=(viewport.keyboardHeight > 0), still=still, boxTest="composer-box", inputTest="chat-input", sendTest="composer-send")
                         if replying
-                          ReplyLine(who=replyWho, words=replyQuote, drop=dropMsgReply, still=still)
+                          ReplyLine(who=replyWho, words=replyQuote, drop=dropMsgReply, still=still, short=writingInLandscape)
                         if attached.length > 0
-                          row flex-wrap="wrap" gap=8 padding="8px 12px 0px 12px" testId="attachments"
+                          row flex-wrap=(writingInLandscape ? "nowrap" : "wrap") gap=8 padding=(writingInLandscape ? "0px" : "8px 12px 0px 12px") testId="attachments"
                             for n in attached key=n.path
                               FileChip(name=n.name, remove=detach(n.path), still=still)
                         if attached.length > chat.files
