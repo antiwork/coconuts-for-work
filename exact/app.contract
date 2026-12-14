@@ -3457,7 +3457,7 @@ component Coconut
                     if home.chats.filter(c => not c.empty).length == 0 and issues.items.length == 0
                       text "No chats yet" font="-exact-body" color=quiet() text-align="center" padding-top=120 testId="chats-empty"
                     else
-                      column padding="8px 0px 88px" testId="chats-list"
+                      column padding=(android ? "8px 0px" : "8px 0px 88px") testId="chats-list"
                         if issues.items.length > 1
                           WalkStart(count=issues.items.length, start=startWalk, test="issues-walk")
                         for it, i in issues.items key=it.id
@@ -3467,8 +3467,10 @@ component Coconut
                             ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, time.utcOffset), unread=(c.unread > 0), hue=(c.step > 0 ? "purple" : c.unread > 0 ? "pink" : ""), color=colorOf(layout.colors, colorHeldId, colorHeld, c.id), first=(i == 0 and issues.items.length == 0), open=openChat(c.id), test=`chat-${c.id}`)
                   if searching and searchAt == e.id
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                  // Keep the solid part of Ask outside the Android scroll area. Only the 16-point
+                  // fade overlaps it, so bringing a chat into view stops above the field.
                   if nav.tab == e.name
-                    column class=BarLayer padding-bottom=barFoot
+                    column class=BarLayer position=(android ? "relative" : "absolute") margin-top=(android ? -16 : 0) padding-bottom=barFoot
                       if android
                         AndroidListGround()
                       AskBar(solid=android, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
