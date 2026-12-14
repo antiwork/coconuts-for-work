@@ -2717,10 +2717,12 @@ component Coconut
                                 if pull.id == it.id and pull.note != ""
                                   text pull.note font=(android ? "-exact-subheadline" : "-exact-footnote") color=(android ? ink() : quiet()) class=Breaks testId="issue-merge-state"
                             row flex-wrap="wrap" gap=8 padding-top=(it.pullRequest ? 12 : 16) border-top-width=(it.pullRequest ? 0 : 0.5) border-top-style="solid" border-top-color=hair()
-                              Control(first=false, small=true, still=still, disabled=false, pick=openLink(it.url), slop="4px 0px", label="Open on GitHub, opens in the browser", test="issue-open")
-                                row gap=6 align-items="center"
-                                  text "Open on GitHub" font="-exact-subheadline" font-weight=600 color=ink()
-                                  image "symbol:link" font="-exact-footnote" font-weight=600 color=ink() aria-hidden=true
+                              // Android shows no glass around the controls, so there the words start in line with the text above.
+                              row margin-left=(android ? -16 : 0)
+                                Control(first=false, small=true, still=still, disabled=false, pick=openLink(it.url), slop="4px 0px", label="Open on GitHub, opens in the browser", test="issue-open")
+                                  row gap=6 align-items="center"
+                                    text "Open on GitHub" font="-exact-subheadline" font-weight=600 color=ink()
+                                    image "symbol:link" font="-exact-footnote" font-weight=600 color=ink() aria-hidden=true
                               if not it.pullRequest
                                 Control(first=false, small=true, still=still, disabled=pending(issueActed), pick=closeIssue, slop="4px 0px", label="Close issue", test="issue-close")
                                   text "Close issue" font="-exact-subheadline" font-weight=600 color=ink()
