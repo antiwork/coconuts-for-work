@@ -2441,14 +2441,16 @@ component Coconut
           text "Photo library"
         // Model and Effort (ModelChoice): each opens its list, the one that every chat runs with checked.
         // Android's menu draws a second text as a second line and has no mark for a submenu, so there each row
-        // is one line that names its choice: "Model: Opus 5.5".
+        // is one line that names its choice: "Model: Opus 5.5". A symbol puts its label in the column of the rows above.
         if chat.kind == "agent" and options.models.length > 0
           hr
           if android
             button popovertarget="model-menu" testId="model-item"
+              image "symbol:sparkles"
               text (modelNow != "" ? `Model: ${modelNow}` : "Model")
             if options.efforts.length > 0
               button popovertarget="effort-menu" testId="effort-item"
+                image "symbol:adjust"
                 text (effortNow != "" ? `Effort: ${effortNow}` : "Effort")
           else
             button popovertarget="model-menu" testId="model-item"
