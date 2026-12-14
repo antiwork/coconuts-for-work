@@ -5,6 +5,7 @@ The app reaches the Mac through Coconuts' relay, end-to-end encrypted. The relay
 The Mac needs no VPN and no open port: Coconuts listens only on `127.0.0.1`, and a sidecar keeps an outgoing connection to the relay.
 
 To install Coconuts, see [Set up a Mac for a company](#set-up-a-mac-for-a-company).
+Each host, bundle ID and label on this page is the one of the example company "Acme" (`company.example.json`). The ones of a deployment come from its company file, and a Mac with Coconuts has this page with its own values: see [the company of a deployment](company.md).
 The source package never includes keys, agent data, logs, or builds.
 FileVault or a restart can require login before the service becomes available.
 
@@ -26,7 +27,7 @@ A Mac with no person at it can join a company from a message, as `coconuts membe
 | `coconuts agent key --stdin [--json]` | Keeps the key of a model for the harness, read from standard input. `--remove` removes it. |
 | `coconuts agent use <harness> [--json]` | Chooses the harness of this Mac (`mote`, `claude-code` or `off`), and starts the service again after its running turns. `coconuts agent status` shows each harness. |
 | `coconuts github status`, `coconuts github use <owner>/<name>` | Shows `gh`, its account and the repository of the work of the company, and sets that repository in `github.json` of the agent folder. |
-| `coconuts company join [--name <text>] [--json]` | Joins a company with the invite link on standard input, in the form of the app (`coconut://team/<token>`) or its web form (`https://coconut.gumroad.com/i/<token>`). `--name` is the name of this Mac in the member list. Without it, the service uses "Member". |
+| `coconuts company join [--name <text>] [--json]` | Joins a company with the invite link on standard input, in the form of the app (`coconut://team/<token>`) or its web form (`https://coconuts.acme.example/i/<token>`). `--name` is the name of this Mac in the member list. Without it, the service uses "Member". |
 | `coconuts agent new <name> [--home <path>] [--json]` | Declares an agent for the agent folder that it stands for. See [Set up a Mac for a company](#set-up-a-mac-for-a-company). |
 | `coconuts agent add <agent> [--company <name or ID>] [--json]` | Adds an agent of this Mac to the company. `<agent>` is the ID or the name of the agent. Case does not matter. |
 | `coconuts agent remove <agent> [--company <name or ID>] [--json]` | Removes an agent of this Mac from the company. |
@@ -35,13 +36,17 @@ A Mac with no person at it can join a company from a message, as `coconuts membe
 | `coconuts member [--json]`, `coconuts member remove <ID>` | Prints each phone member of the companies of this Mac, or removes one phone or one member. See [Pair the iPhone](#pair-the-iphone) for `member invite` and `member pair`. |
 | `coconuts chat [--company <name or ID>] [--json]` | With the phones on: prints each group chat of the company, with its ID, its members and its agent. |
 | `coconuts chat create <name> --creator <member> --with <member>[,<member>]... [--agent <name>] [--company <name or ID>]` | Makes a group chat of phone members, as the member after `--creator` would on the phone ([the team log](team-log.md#group-chats-of-phone-members)). Without `--agent`, the chat has no agent. |
+| `coconuts chat add <chat> <member>[,<member>]... [--company <name or ID>] [--json]` | Adds phone members to a group chat. `<chat>` is the ID of the chat, or a name that only one chat has. A new member sees the older messages too. |
+| `coconuts chat remove <chat> <member>[,<member>]... [--company <name or ID>] [--json]` | Removes members from a group chat: they no longer see it. When the member who made the chat goes, the member who is in it the longest takes that place. The last member is never removed: that member leaves the chat on the phone, and the chat goes with its messages. |
+| `coconuts chat send <chat> --agent <agent> --text <text> \| --file <path or -> [--company <name or ID>] [--json]`, `coconuts chat send --to <member> --agent <agent> ...` | Writes a message of an agent of this Mac, outside a turn: into a group chat of that agent, or with `--to` into its direct chat with a phone member. `--file -` reads the message from standard input. The message starts no turn. No form writes a message in the name of a member: the words of a person are only theirs. |
 | `coconuts spend [--days <N>] [--json]` | Prints the spend of the agents of this Mac as JSON. |
 | `coconuts spend --by hour\|day\|agent\|chat\|model\|kind\|turn [--range day\|week\|month] [--tz <minutes>] [--json]` | Prints the spend over time as a table: by hour or by day, or the same turns by agent, chat, model or kind of token, or the dearest turns. With `--json`, one object. |
 | `coconuts company leave --confirm <name of the company> [--company <name or ID>] [--json]` | Leaves the company, and deletes its copy and its keys on this Mac. The name after `--confirm` chooses the company; `--company <ID>` is necessary only when two companies of this Mac have the same name. Without `--confirm`, it prints what a leave does and the exact command for each company. |
 | `coconuts company settings [--company <name or ID>] [--json]` | Prints what the company shows its people: each layout that a member can choose, with its tabs in their order or the one bar, the default layout, each project, and each feature, on or off. |
 | `coconuts company settings set <setting> <value> [<setting> <value>]... [--company <name or ID>] [--json]` | Changes settings of the company, and the phones of its members follow. A setting is `layout.<ID> '<JSON object>'` (a new layout, or the layout with this ID as the object says: `{"name", "oneBar", "tabs"}`, where a tab is `{"kind": "page", "name", "symbol", "key"}` with the key of a page or `{"kind": "chat", "name", "symbol"}` for the chats; at most 12 tabs, in any order), `layout.<ID> remove` (its members are on the default), `layouts <ID>,<ID>...` (the order), `default <ID>` (the layout of a member who chose none), `project.<ID> '<name>'` (a project of the company, such as a business or a product of it, or its new name: a new chat may start in it, and it has its own folder `projects/<ID>` in the folder of the company; at most 20, an ID of a-z, 0-9 and -), `project.<ID> remove` (the project leaves the list; its folder and its chats stay), or `feature.<ai_spend\|group_chats\|chat_costs> on\|off` (the AI spend on Finance, the group chats, and what a reply and a chat cost, for the whole company). A refusal prints the text of the service, and nothing changes. |
-| `coconuts company settings reset [--company <name or ID>] [--json]` | Puts the settings back: each feature on, no project (their folders stay), and the layouts of a company that set none (Default, with the tabs of its `layout.json`, and One bar). |
+| `coconuts company settings reset [--company <name or ID>] [--json]` | Puts the settings back: each feature on, no project (their folders stay), and the two layouts of a company that set none: One bar, and Default with the tabs that the company had before its first layouts (the service keeps them as `tabsBefore` of the `layout.json` of the company; layouts that were set before it kept them leave Default with the page tabs of the last default layout, and Chat last). It deletes no page, no chat and no file of a member: a member whose layout is gone is on Default. |
 | `coconuts member prefs [<member>] [--company <name or ID>] [--json]` | Prints what each phone member of the company chose, so that you know what each person sees: the layout, and whether the member chose it or follows the default of the company, the text size, the notifications, the pins and how many chats have a color. No message and no title of a chat. `<member>` is a member ID or a name that one member has. |
+| `coconuts member layout <member> [<layout ID>\|default] [--company <name or ID>] [--json]` | Prints the layout of one phone member. With a layout ID, places the member on that layout of the company: the company sets what its people see. The member can still choose another layout of the company in Settings, and `member prefs` says who set it (`by` is `company`). `default` takes the placement and the own choice away, so the member follows the default of the company. |
 | `coconuts member views [--company <name or ID>] [--json]` | Prints who looked at the app as which member of the company, and when, the newest first. Each member of a company can see what another member sees, and each start is one line of the log. |
 
 - The invite link is a secret. The tool reads it only from standard input, and no output of the tool has it. In a terminal, the tool asks for the link and does not show it.
@@ -114,7 +119,7 @@ The code works once, for ten minutes, and only for the phone that made it. The p
 
 To unpair a phone, tap **Unpair this iPhone** at the end of Settings on the phone. The chats leave the phone and stay on the Mac, and the phone shows a new code. The Mac keeps its row of the phone, but the phone no longer has the key. `docs/relay-transport.md`, "Pairing code from the iPhone", describes the protocol.
 
-`curl -fsSL https://coconut-updates.gumroad.workers.dev/install | bash` (`updates/install.sh`) installs Coconut.app and starts Coconuts. It pairs no phone. Its last lines say to open Coconuts, and give the two commands above for an agent.
+`curl -fsSL https://coconuts-updates.acme.example/install | bash` (`updates/install.sh`) installs Coconut.app and starts Coconuts. It pairs no phone. Its last lines say to open Coconuts, and give the two commands above for an agent.
 
 ## Set up a Mac for a company
 
@@ -133,7 +138,7 @@ You work in a terminal on that Mac, for example over SSH. In the steps, `coconut
 
 ### Install
 
-1. Download Coconut.app from `https://coconut-updates.gumroad.workers.dev/mac/download`, unzip it, and move it to `/Applications`.
+1. Download Coconut.app from `https://coconuts-updates.acme.example/mac/download`, unzip it, and move it to `/Applications`.
 2. Run `open -g /Applications/Coconut.app --args --set-up`.
 3. Wait one or two minutes. Then run `coconuts status`. Expect `Service: running (/Users/<you>/Coconut)`.
 
@@ -143,7 +148,7 @@ If macOS asks to allow Coconuts in Login Items, allow it in System Settings → 
 
 For a new company of your own, run `coconuts setup company` in place of the three steps below. `coconuts setup` then shows where the set-up stands.
 
-1. Run `coconuts company join --name "Reporter Mac"`, then paste the invite link when the command asks for it. An agent pipes the link to the command instead. The link comes as a `coconut://team/<token>` link or as its web form, `https://coconut.gumroad.com/i/<token>`: on an iPhone, tapping that link opens Coconuts on the join sheet. Expect `This Mac joined Acme.`
+1. Run `coconuts company join --name "Reporter Mac"`, then paste the invite link when the command asks for it. An agent pipes the link to the command instead. The link comes as a `coconut://team/<token>` link or as its web form, `https://coconuts.acme.example/i/<token>`: on an iPhone, tapping that link opens Coconuts on the join sheet. Expect `This Mac joined Acme.`
 2. Run `coconuts agent new Reporter --home <agent folder>`. Give the full path of the agent folder of your agent.
 3. Run `coconuts agent add Reporter`. When this Mac is in more than one company, add `--company "Acme"`.
 
@@ -249,7 +254,7 @@ A confined run can leave code or text that a later process runs or reads outside
 
 - The shell start files, such as `~/.zprofile`. The coconut tool reads the PATH of the login shell (`LoginEnvironment.loginPath()` in `Launch.swift`).
 - The native libraries that Python loads, for example the SQLite library of Homebrew.
-- The preference that names the install folder of Coconuts (`defaults write com.gumroad.coconut.mac InstallDirectory`, `Install.swift`).
+- The preference that names the install folder of Coconuts (`defaults write com.acme.coconuts.mac InstallDirectory`, `Install.swift`).
 - A symbolic link between the path of Python and the real file, which the tool does not keep read-only.
 - The skills, the scripts, the rules and the shared memory of the agent. A run of member A can write an instruction there that a later run of member B follows.
 
