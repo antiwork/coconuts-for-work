@@ -50,7 +50,7 @@ extension TeamTool {
                 data = try await call("GET", route)
             } catch let failure as TeamFailure where failure == .oldService {
                 throw TeamFailure("The Coconuts service on this Mac does not list the preferences of the members. "
-                                  + "Run coconuts update, then try again. The phones must be on (coconuts phones on).")
+                                  + "Run coconuts update, then try again. The phones must be on (coconuts settings phones on).")
             }
             if command.json { return TeamOutput(lines: [try AgentTool.text(data)]) }
             let members = (try Self.object(data)["members"] as? [[String: Any]]) ?? []
