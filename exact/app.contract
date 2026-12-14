@@ -2851,7 +2851,8 @@ component Coconut
                       if github.signedIn
                         text (github.login != "" ? `Signed in as ${github.login}` : "Signed in") font="-exact-body" class=Breaks testId="github-login"
                         text "Chat shows the issues and pull requests assigned to you, and the pull requests that wait on your review. A comment, a checkbox and a close go to GitHub as you." font="-exact-subheadline" color=quiet() class=Breaks
-                        row
+                        // Android shows no glass around Sign out, so there its words start in line with the text above.
+                        row margin-left=(android ? -16 : 0)
                           Control(first=false, small=true, still=still, disabled=pending(githubLeft), pick=signOutGithub, slop="4px 0px", label="Sign out of GitHub", test="github-sign-out")
                             text "Sign out" font="-exact-subheadline" font-weight=600 color=ink()
                       else if githubUserCode != ""
