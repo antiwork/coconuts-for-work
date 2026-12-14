@@ -182,12 +182,14 @@ def layouts_of(file, tabs) -> dict:
 
 def member_layout(config: dict, arrangement) -> tuple[str, str]:
     """The ID of the layout of a member with the own file `arrangement`, and why: "choice" (the `layout` of the file
-    names a layout of the space), "one_bar" (the file has the one bar of before the layouts, and the space has a
-    layout "one-bar" with the one bar) or "default". A layout that the space removed is no choice."""
+    names a layout of the space), "company" (it does, and `placed` of the file names the same layout: the operator
+    put the member on it, member_prefs.member_place, and the member chose no other since), "one_bar" (the file has
+    the one bar of before the layouts, and the space has a layout "one-bar" with the one bar) or "default". A layout
+    that the space removed is no choice."""
     own = arrangement if isinstance(arrangement, dict) else {}
     layouts = {layout['id']: layout for layout in config['layouts']}
     if isinstance(own.get('layout'), str) and own['layout'] in layouts:
-        return own['layout'], 'choice'
+        return own['layout'], 'company' if own.get('placed') == own['layout'] else 'choice'
     if 'layout' not in own and own.get('oneBar') is True and own.get('version') == 2 \
             and layouts.get(ONE_BAR['id'], {}).get('oneBar'):
         return ONE_BAR['id'], 'one_bar'

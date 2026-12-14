@@ -1162,7 +1162,7 @@ public enum SetupCommand: Equatable, Sendable {
         """
 
     public static func parse(_ arguments: [String]) throws -> SetupCommand {
-        // `setup space` and `--space` are the earlier names.
+        // `setup space`, `--space` and `--team` are the earlier names.
         guard arguments.first == "company" || arguments.first == "space" else {
             guard Set(arguments).isSubset(of: ["--json", "--github"]), Set(arguments).count == arguments.count else {
                 throw TeamFailure(lines: [usage], status: 64)
@@ -1172,7 +1172,7 @@ public enum SetupCommand: Equatable, Sendable {
         var options: [String: String] = [:]
         var index = 1, json = false
         while index < arguments.count {
-            let name = arguments[index] == "--company" ? "--space" : arguments[index]
+            let name = CompanyOption.names.contains(arguments[index]) ? "--space" : arguments[index]
             if name == "--json" && !json {
                 json = true
                 index += 1

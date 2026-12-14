@@ -78,6 +78,12 @@ class Layouts(unittest.TestCase):
         self.assertEqual((got['default'], got['configured']), ('desk', True))
         self.assertFalse(layouts_of({'layouts': ['x']}, None)['configured'])
 
+    def test_a_member_that_the_company_placed_says_so_until_the_member_chooses(self):
+        config = layouts_of({'layouts': [DESK, PLAIN]}, None)
+        self.assertEqual(member_layout(config, {'layout': 'plain', 'placed': 'plain'}), ('plain', 'company'))
+        self.assertEqual(member_layout(config, {'layout': 'desk', 'placed': 'plain'}), ('desk', 'choice'))
+        self.assertEqual(member_layout(config, {'placed': 'plain'}), ('desk', 'default'))
+
     def test_a_member_is_on_the_chosen_layout_or_the_default(self):
         config = layouts_of(None, [])
         self.assertEqual(member_layout(config, None), ('default', 'default'))
