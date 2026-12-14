@@ -449,6 +449,7 @@ component AskBar
   props
     // Android: the field draws on a solid fill (see BarBox).
     solid: bool
+    compact: bool
     field: string
     searching: bool
     closeSearch: action
@@ -491,7 +492,7 @@ component AskBar
             text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(canUndo ? 1 : 2) class=Breaks
       row pointer-events="auto"
         BarBox(compact=false, solid=solid)
-          FileChips(count=(files.length + (about != "" ? 1 : 0)))
+          FileChips(count=(compact ? 0 : files.length + (about != "" ? 1 : 0)))
             if about != ""
               PageChip(title=about, drop=dropAbout, test="bar-about")
             for n in files key=n.path
@@ -503,8 +504,16 @@ component AskBar
           // The plus and Send stay on the last line.
           row align-items="center" min-height=48
             AttachmentButton(menu=menu, label="Attach", test="bar-plus")
+            // A second row can land under Android's status icons above a landscape keyboard.
+            if compact and (about != "" or files.length > 0)
+              row align-items="center" gap=6 max-width="50%" min-width=0 margin-right=10 overflow-x="auto" scrollbar-width="none" testId="bar-attachments"
+                if about != ""
+                  column max-width="min(12rem, 100%)" flex-shrink=0
+                    PageChip(title=about, drop=dropAbout, test="bar-about")
+                for n in files key=n.path
+                  FileChip(name=n.name, remove=detach(n.path), still=still)
             EditorArea(solid=solid, compact=false, field=field)
-              textarea id=field value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
+              textarea id=field value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=(compact ? "1.194rem" : fiveLines()) placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
             if solid and searching
               button id="bar-close-search" press=closeSearch appearance="none" display="flex" class=FieldControlSlot aria-label="Close search" testId="bar-close-search"
                 image "symbol:close" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=500 color=ink() aria-hidden=true
