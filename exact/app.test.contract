@@ -1592,6 +1592,7 @@ test "Settings shows GitHub, and after Sign out the inbox offers the sign-in"
   clock settle
   expect tree has "chats-list"
   expect text "issues-sign-in-words" == "Sign in to GitHub to see what waits on you"
+  expect tree missing "issue-example--shop--412"
 
 // The alert at the top of each tab screen (docs/exact.md, "The alert at the top") shows the top priority of GitHub
 // (docs/issues.md, "The top priority"): the one open issue with the label `top priority`. A tap opens it as a row of
@@ -1728,7 +1729,6 @@ test "no connection comes before the top priority in the alert"
   clock +10
   expect tree missing "chats-top-connection"
   expect tree has "chats-top-priority"
-  expect tree missing "issue-example--shop--412"
 
 // A read of the sign-in to GitHub that could not tell (Exact gives a Keychain item that it could not read at a launch
 // as none) is asked again, after 1 second, then after 3, and asks GitHub for no code; a read that finds the sign-in
@@ -1737,8 +1737,6 @@ test "a read of the GitHub sign-in that could not tell is asked again, and a lat
   answer source loadSaved with {"answered": true, "paired": true, "macName": "Mac", "deviceId": "phone"}
   answer source loadGithub with {"answered": false, "signedIn": false, "login": ""}
   answer source loadIssues with {"signedIn": false, "items": [], "top": [], "fault": "", "loaded": true}
-  // The layout too, as the tests of the alert at the top: a made-up layout of `contract verify` keeps its tasks running.
-  answer source loadArrangement with {"json": "{}", "textSize": "medium", "oneBar": false, "tabs": [], "read": false, "layouts": [], "mine": "", "defaultId": ""}
   clock data
   clock settle
   expect state githubTries == 0

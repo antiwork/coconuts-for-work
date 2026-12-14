@@ -39,7 +39,7 @@ Each request has `Authorization: Bearer <token>`, `Accept: application/vnd.githu
 - The comments of one item: `GET /repos/<owner>/<repo>/issues/<number>/comments?per_page=100`, every page (up to 1,000 comments), oldest first.
 - A pull request on its page: one `POST /graphql` for its state, draft, `mergeStateStatus`, `reviewDecision`, head commit, the last review of the person, the check runs and statuses of the head commit, the permission of the person on the repository and its merge methods. It reads again after each act, and every 2 seconds while GitHub still works out whether it can merge (`UNKNOWN`).
 
-The phone reads the list once it is signed in, when the Chat tab or Home of the one bar shows, once a minute while it is on the screen, and after each act. When GitHub limits the rate (403 or 429 with `retry-after` or `x-ratelimit-remaining: 0`), the phone keeps the last list, says so in one quiet line, and asks nothing until the time that GitHub gave. A read that fails for another reason also keeps the last list and says why.
+The phone reads the list once it is signed in, when the Chat tab or Home of the one bar shows, when the app comes to the front, once a minute while the app is on the screen (on any tab, because the top priority shows on every tab), and after each act. When GitHub limits the rate (403 or 429 with `retry-after` or `x-ratelimit-remaining: 0`), the phone keeps the last list, says so in one quiet line, and asks nothing until the time that GitHub gave. A read that fails for another reason also keeps the last list and says why.
 
 ## A pull request
 
@@ -62,7 +62,7 @@ A company has one top priority: the open issue with the label `top priority`. Th
 
 - The label is a label of GitHub with that name, in a repository of an organization or a person that owns a repository of the inbox. The search names those owners, because a search without them would cover every public repository of GitHub. A person with an empty inbox sees no top priority. Coconuts makes no label and sets none: a person or an agent puts it on an issue on GitHub (`gh issue edit <number> --add-label "top priority"`) and takes it off there.
 - There is only one. When more than one open issue has the label, the app shows the one that changed last, and no list of the others. Take the label off the old one.
-- It need not be assigned to the person. Each member who can read the issue on GitHub sees the same one. An issue that is also assigned to the person is a row of their inbox too.
+- It need not be assigned to the person. Members whose inboxes have the same owners see the same one. A member whose inbox also has items of another owner, such as a public organization, can see an issue of that owner there when it has the label and changed later. An issue that is also assigned to the person is a row of their inbox too.
 - The phone reads it with each read of the inbox, as the same person, and stops with it for a rate limit. When this one search fails, the inbox is read all the same and the last top priority stays.
 - A phone that is not signed in to GitHub, and a company with no such issue, show nothing in that place: no empty state, and nothing that asks for a sign-in.
 - A closed issue is no top priority. Close issue on its page takes it from the top at once.

@@ -1770,7 +1770,12 @@ component Coconut
     after(1, fetchIssues)
   task issuesShown when issuesWatched
     after(1, fetchIssues)
-  task issuesTimed when issuesWatched
+  // The top priority shows on every tab, so the read also runs when the app comes to the front on any tab, and once a
+  // minute while the app shows, not only on Chat and Home.
+  derive issuesSeen = mode == "live" and github.signedIn and page.visibilityState == "visible"
+  task issuesFront when issuesSeen
+    after(1, fetchIssues)
+  task issuesTimed when issuesSeen
     every(60000, fetchIssues)
   // The sign-in to GitHub opens as a screen: from the row of the inbox and from Settings. A phone that is not signed in
   // asks GitHub for a code at once.

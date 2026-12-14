@@ -5254,6 +5254,7 @@ const sources: Sources = {
       const found = await Promise.all(INBOX_ASKS.map((q) => githubCall(store, 'GET', `/search/issues?q=${encodeURIComponent(q)}&sort=updated&per_page=50`)));
       if (github !== kept) return { ok: false };
       githubItems = inboxOf(found.map(({ data }) => (data as { items?: unknown[] } | null)?.items ?? []));
+      [githubRead, githubFault, githubWait] = [true, '', 0];
       // The search of the top priority names the owners of the inbox's repositories: without them GitHub would search
       // every public repository. An inbox with no item has no owner, and then no top priority.
       const owners = [...new Set(githubItems.map((i) => i.repo.split('/')[0]))].slice(0, TOP_OWNERS);
@@ -5261,7 +5262,6 @@ const sources: Sources = {
         ({ data }) => ((data as { items?: unknown[] } | null)?.items ?? []).slice(0, 1).flatMap(githubItem)[0] ?? null,
         (error: unknown) => (error instanceof GithubError ? error : new GithubError(0, OUT_OF_REACH)));
       if (github !== kept) return { ok: false };
-      [githubRead, githubFault, githubWait] = [true, '', 0];
       if (!(top instanceof GithubError)) githubTop = top;
       else if (top.status === 429) githubWait = resume(top);
       issuesRead();
