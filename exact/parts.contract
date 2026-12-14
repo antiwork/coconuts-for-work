@@ -459,6 +459,8 @@ component AskBar
     compact: bool
     field: string
     searching: bool
+    // The x in the field empties the search and keeps the field and its keys; Close ends the search.
+    clearSearch: action
     closeSearch: action
     value: string
     edit: action
@@ -497,7 +499,11 @@ component AskBar
               text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=1
           else
             text note font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-clamp=(canUndo ? 1 : 2) class=Breaks
-      row pointer-events="auto"
+      // During a search the iPhone has Close as a round glass control beside the field, as Messages in iOS 26: it shows
+      // with no words too, and it empties the search, lowers the keys and leaves the screen as it was. Android closes the
+      // search with Back and its edge swipe (Material's SearchView): the root's navigationBack names the hidden control
+      // below, so the x in the field only empties it.
+      row pointer-events="auto" align-items="flex-end" gap=(searching and not solid ? 8 : 0)
         BarBox(compact=false, solid=solid)
           FileChips(count=(compact ? 0 : files.length + (about != "" ? 1 : 0)))
             if about != ""
@@ -521,13 +527,22 @@ component AskBar
                   FileChip(name=n.name, remove=detach(n.path), still=still)
             EditorArea(solid=solid, compact=false, field=field)
               textarea id=field value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=(compact ? "1.194rem" : fiveLines()) placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
+            // Clear: only with words in a search. It keeps the focus, so the next words go in at once. The iPhone's is the
+            // small gray filled x of a search field, in a narrow slot that leaves the words their room; Android's is
+            // SearchView's x in a 48 dp slot.
+            if searching and value != ""
+              button press=clearSearch retainFocus=true appearance="none" display="flex" class=FieldControlSlot width=(solid ? 48 : 28) -exact-hit-slop=(solid ? "0px" : "0px 8px") -exact-press-haptic="impact-soft" aria-label="Clear search" testId="bar-clear-search"
+                image (solid ? "symbol:close" : "symbol:icon.x-circle-fill") font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=(solid ? 500 : 400) color=(solid ? ink() : "-exact-tertiary-label") aria-hidden=true
             if solid and searching
-              button id="bar-close-search" press=closeSearch appearance="none" display="flex" class=FieldControlSlot aria-label="Close search" testId="bar-close-search"
-                image "symbol:close" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=500 color=ink() aria-hidden=true
+              button id="bar-close-search" press=closeSearch display="none" testId="bar-close-search"
+                text "Close search"
             if canSend
               row class=FieldControlSlot
                 ControlRound(first=true, d=30, still=still, keep=true, disabled=false, pick=send, label="Send", test="bar-send")
                   image "symbol:send" font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-weight=600 color=onInk()
+        if searching and not solid
+          ControlRound(first=false, d=48, still=still, keep=false, disabled=false, pick=closeSearch, label="Close search", test="bar-close-search")
+            image "symbol:close" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=ink()
 
 // The one line over the field of the one bar: what changed or why words did not go (the caller's slot), on the glass of
 // the bar tinted with the raised surface, so the words behind it never mix with its words. Its control (`act`: Undo, or
