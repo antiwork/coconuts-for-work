@@ -2950,8 +2950,13 @@ component Coconut
                   row position="absolute" top="calc(var(--exact-safe-area-inset-top) + 0px)" left=0 right=0 z-index=2 align-items="center" gap=8 min-height=(android ? 64 : none) padding=(android ? "0px 16px 0px 6px" : "0px 16px") pointer-events="none" display=(compactChat ? "none" : "flex")
                     row flex=1 flex-shrink=0 justify-content="flex-start" align-items="center" gap=(android ? 4 : 8) min-width=(android ? 0 : none)
                       row pointer-events="auto"
-                        ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Back", test="chat-back")
-                          image "symbol:back" font="-exact-body" font-size=(android ? "min(-exact-title2, 24px)" : "min(-exact-body, 21px)") font-weight=600 color=ink()
+                        // The edge of a glass disc shows on the Android ground, so there Back has no glass.
+                        if android
+                          button press=back appearance="none" -exact-press-haptic="impact-soft" width=44 height=44 display="flex" align-items="center" justify-content="center" flex-shrink=0 aria-label="Back" testId="chat-back"
+                            image "symbol:back" font="-exact-body" font-size="min(-exact-title2, 24px)" font-weight=600 color=ink() aria-hidden=true
+                        else
+                          ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Back", test="chat-back")
+                            image "symbol:back" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=ink()
                       // The room of the cost at the other side: its words in its type with the padding of its control.
                       // Android puts the name after Back, not in the middle, so it needs no room.
                       if not android and chat.group and chat.cost != "" and not spaceOff.includes("chat_costs")
