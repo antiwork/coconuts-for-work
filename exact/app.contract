@@ -2959,7 +2959,9 @@ component Coconut
                             text chat.cost font="-exact-footnote" font-size="min(-exact-footnote, 16px)" color=quiet() font-variant-numeric="tabular-nums"
                       if chat.canDelete or chat.canRename or chat.group
                         row pointer-events="auto"
-                          ControlMenu(menu="agent-menu", d=44, label=(chat.canDelete ? "Agent actions" : "Chat actions"), test="agent-actions", keep=false, tint=colorTint(chatColor))
+                          // On Android the glass spreads the colour of a bubble under the dots into a light disc. The solid
+                          // ground hides it, so the dots sit on the ground as Back does.
+                          ControlMenu(menu="agent-menu", d=44, label=(chat.canDelete ? "Agent actions" : "Chat actions"), test="agent-actions", keep=false, tint=(android ? ground() : colorTint(chatColor)))
                             image "symbol:ellipsis" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=colorInk(chatColor)
                   // Android has no blur behind the controls. Keep scrolling messages below them.
                   if android and not compactChat
