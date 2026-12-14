@@ -2915,7 +2915,7 @@ component Coconut
               // A chat.
               if e.name == "chat"
                 column navigationKey=`${e.id}` navigationBar="none" navigationScroll="transcript" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chat-screen"
-                  // The chat has no title and no ground under its top: the Back control and the three dots float over the messages, which
+                  // Except on Android (below), the chat has no title and no ground under its top: Back and the three dots float over the messages, which
                   // scroll under them to the top of the screen, where UIKit's soft edge blurs them under the clock, as on Home. The
                   // three dots open the actions of the agent or the chat, and their glass and symbol take the color of the chat (Color).
                   // The row is a bar: one line of controls 44 points high, in three places as a navigation bar has them. Back
@@ -2925,15 +2925,23 @@ component Coconut
                   // (`chat-cost-room`), so the name is in the middle of the screen with a cost too, and is cut before it
                   // touches a side. Its words and symbols grow with the text size a little and then stop (`min`), as the
                   // titles and the items of a UIKit bar do, so the row never grows over the messages.
+                  // On Android every chat has a title: its name in one line after Back, as an Android top app bar has it.
                   row position="absolute" top="calc(var(--exact-safe-area-inset-top) + 0px)" left=0 right=0 z-index=2 align-items="center" gap=8 padding="0px 16px" pointer-events="none" display=(compactChat ? "none" : "flex")
-                    row flex=1 flex-shrink=0 justify-content="flex-start" align-items="center" gap=8
+                    row flex=1 flex-shrink=0 justify-content="flex-start" align-items="center" gap=(android ? 4 : 8) min-width=(android ? 0 : none)
                       row pointer-events="auto"
                         ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Back", test="chat-back")
                           image "symbol:back" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=ink()
                       // The room of the cost at the other side: its words in its type with the padding of its control.
-                      if chat.group and chat.cost != "" and not spaceOff.includes("chat_costs")
+                      // Android puts the name after Back, not in the middle, so it needs no room.
+                      if not android and chat.group and chat.cost != "" and not spaceOff.includes("chat_costs")
                         row visibility="hidden" aria-hidden=true flex-shrink=0 padding="0px 16px" testId="chat-cost-room"
                           text chat.cost font="-exact-footnote" font-size="min(-exact-footnote, 16px)" font-variant-numeric="tabular-nums"
+                      // The name of a group is the title too, and it opens Members for the person who made the chat.
+                      if android and chat.group and chat.canManage
+                        button press=openMembers appearance="none" pointer-events="auto" display="flex" align-items="center" flex=1 min-width=0 min-height=44 text-align="start" color=primary() aria-label=`${chat.title}, members` testId="chat-title"
+                          text chat.title role="heading" aria-level=2 font="-exact-title2" font-size="min(-exact-title2, 28px)" line-clamp=1 min-width=0
+                      else if android
+                        text chat.title role="heading" aria-level=2 font="-exact-title2" font-size="min(-exact-title2, 28px)" line-clamp=1 flex=1 min-width=0 testId="chat-title"
                     // A group chat names who is in it: the name over its members, in one capsule as high as the controls. A
                     // name made from its people would say them twice, so only the members show.
                     // For the person who made the chat it presses, as the name of a group does in Messages, and opens
@@ -2942,15 +2950,15 @@ component Coconut
                     // capsule in the ground of the screen, which keeps its words readable over the messages. The
                     // words start at the left of their box and the box is in the middle: a long name cut in the
                     // middle of its box loses the end of its ellipsis.
-                    if chat.group and chat.canManage
+                    if not android and chat.group and chat.canManage
                       button press=openMembers appearance="none" pointer-events="auto" display="flex" flex-direction="column" flex-shrink=1 min-width=0 min-height=44 box-sizing="border-box" justify-content="center" align-items="center" text-align="start" padding="4px 16px" border-radius=22 backgroundMaterial="glass" -exact-glass-tint=veil() glassInteractive=true -exact-press-haptic="impact-soft" aria-label=`${chat.title}, members` testId="group-capsule"
                         :active
                           -exact-press-scale = (still ? 1 : 0.97)
                         GroupName(title=chat.title, people=chat.membersLine, named=(not chat.namedByPeople))
-                    else if chat.group
+                    else if not android and chat.group
                       column pointer-events="auto" flex-shrink=1 min-width=0 min-height=44 box-sizing="border-box" justify-content="center" align-items="center" padding="4px 16px" border-radius=22 background-color=ground() testId="group-label"
                         GroupName(title=chat.title, people=chat.membersLine, named=(not chat.namedByPeople))
-                    row flex=1 flex-shrink=0 justify-content="flex-end" align-items="center" gap=8
+                    row flex=(android ? "none" : 1) flex-shrink=0 justify-content="flex-end" align-items="center" gap=8
                       // What the chat cost so far, so a person sees a long chat grow dear: the sum in gray on the small glass
                       // control, beside the three dots. A tap opens the sheet.
                       if chat.cost != "" and not spaceOff.includes("chat_costs")
