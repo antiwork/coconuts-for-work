@@ -46,6 +46,7 @@ TOOL_VARIABLE = 'COCONUT_E2E_TOOL'
 # A CI job that built the command sets this, so that a missing command fails the job and does not skip its tests.
 NEED_TOOL_VARIABLE = 'COCONUT_E2E_NEED_TOOL'
 START_SECONDS = 30
+PORT_TRIES = 3
 STOP_SECONDS = 20
 WAIT_SECONDS = 20
 
@@ -234,7 +235,6 @@ class Scratch:
             helper.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(STAND_IN_HELPER))}\n')
         helper.chmod(0o700)
         self.relay = Relay()
-        self.port, self.tunnel_port = spare_port(), spare_port()
         self.environment = {
             'HOME': str(self.home), 'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'PYTHONUNBUFFERED': '1',
             'PYTHONDONTWRITEBYTECODE': '1', 'COCONUT_TEAM_HELPER': str(helper), 'COCONUT_INSTALL_DIR': str(self.install),
@@ -242,20 +242,32 @@ class Scratch:
         }
         # A test run that ends without the teardown of its class still stops the service.
         atexit.register(self.stop)
+        # Another process can take a spare port between the look for it and the start of the service. The service
+        # then stops at once and says so, and the start tries again with other ports.
+        for attempt in range(PORT_TRIES):
+            self.port, self.tunnel_port = spare_port(), spare_port()
+            if self.listening() or attempt == PORT_TRIES - 1:
+                break
+        if self.process.poll() is not None:
+            text = self.log()
+            self.stop()
+            raise RuntimeError('The scratch service did not start:\n' + text)
+        self.token = json.loads((self.data / 'gateway/bridge.json').read_text())['token']
+        return self
+
+    def listening(self) -> bool:
+        """Start the service process on the chosen ports. True when it answers, False when it stopped because a
+        port was taken. A service that runs and does not answer in START_SECONDS is an error."""
         with open(self.output, 'wb') as output:
             self.process = subprocess.Popen(
                 [sys.executable, '-m', 'coconut', '--data-dir', str(self.data), '--port', str(self.port),
                  '--tunnel-port', str(self.tunnel_port)],
                 cwd=BACKEND, env=self.environment, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + START_SECONDS
-        while True:
-            if self.process.poll() is not None:
-                text = self.log()
-                self.stop()
-                raise RuntimeError('The scratch service stopped at its start:\n' + text)
+        while self.process.poll() is None:
             try:
                 if request(self.port, 'GET', '/health', timeout=2) and (self.data / 'gateway/bridge.json').is_file():
-                    break
+                    return True
             except (OSError, Refused, http.client.HTTPException):
                 pass
             if time.monotonic() > deadline:
@@ -263,8 +275,7 @@ class Scratch:
                 self.stop()
                 raise RuntimeError('The scratch service did not answer:\n' + text)
             time.sleep(.05)
-        self.token = json.loads((self.data / 'gateway/bridge.json').read_text())['token']
-        return self
+        return False
 
     def stop(self) -> None:
         """Stop the service, always: a clean stop first, then a kill. Then the relay and the folder go."""
