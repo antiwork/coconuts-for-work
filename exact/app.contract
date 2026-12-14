@@ -3363,8 +3363,8 @@ component Coconut
                     // A second header leaves no page between the total and Ask on a short phone.
                     // An Android toolbar button draws one label. It opens the full range picker and chart.
                     if shortPage and not writingOnShortPage and nav.tab == e.name and spendOnTab
-                      button press=openSpend aria-label=(spendReady ? spend.summary : "AI spend") testId="spend-open"
-                        text (spendReady ? `AI spend · ${spendRange == "day" ? "Today" : spendRange == "week" ? "7 days" : "30 days"} · ${spend.total} ›` : spend.state == "error" and not pending(spend) ? "AI spend unavailable ›" : "AI spend…") font-weight=600 line-clamp=1 testId="spend-heading"
+                      button press=openSpend font-size="min(-exact-subheadline, 20px)" aria-label=(spendReady ? spend.summary : "AI spend") testId="spend-open"
+                        text (spendReady ? `AI spend ${spend.total} · ${spendRange == "day" ? "Day" : spendRange == "week" ? "Week" : "Month"}` : spend.state == "error" and not pending(spend) ? "AI spend unavailable ›" : "AI spend…") font-weight=600 line-clamp=1 testId="spend-heading"
                     if nav.tab == e.name and library.pages.filter(p => p.id == tabPageId).length > 0
                       button popovertarget=`page-menu-${tabPageId}` aria-label="Page actions" testId=`${e.name}-actions`
                         image "symbol:ellipsis"
