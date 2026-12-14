@@ -570,6 +570,9 @@ component Coconut
   // Model and Effort in the + menu of a chat: the models of the Mac and the efforts of the model that every chat runs
   // with (ModelChoice). They replace the slash menu: a draft that starts with "/" is a message like any other.
   resource options = modelOptions(mode == "live", live.version) when openId != "" and mode != "pair" as shape ModelOptions else empty()
+  // The checked model and effort, which the Android menu names in their rows.
+  derive modelNow = match options.models.filter(o => o.chosen).at(0) { case some(o) => o.title, case none => "" }
+  derive effortNow = match options.efforts.filter(o => o.chosen).at(0) { case some(o) => o.title, case none => "" }
   mutation started as shape Made queue refreshes home then afterStart
   // A write to the Mac is a queue: a newer send of a mutation that takes the newest reply lets the answer in flight go,
   // and an answer let go stops wherever it is on the connection that every answer shares (app.ts, `write`).
@@ -2437,15 +2440,24 @@ component Coconut
           image "symbol:photo"
           text "Photo library"
         // Model and Effort (ModelChoice): each opens its list, the one that every chat runs with checked.
+        // Android's menu draws a second text as a second line and has no mark for a submenu, so there each row
+        // is one line that names its choice: "Model: Opus 5.5".
         if chat.kind == "agent" and options.models.length > 0
           hr
-          button popovertarget="model-menu" testId="model-item"
-            text "Model"
-            text "›" aria-hidden=true
-          if options.efforts.length > 0
-            button popovertarget="effort-menu" testId="effort-item"
-              text "Effort"
+          if android
+            button popovertarget="model-menu" testId="model-item"
+              text (modelNow != "" ? `Model: ${modelNow}` : "Model")
+            if options.efforts.length > 0
+              button popovertarget="effort-menu" testId="effort-item"
+                text (effortNow != "" ? `Effort: ${effortNow}` : "Effort")
+          else
+            button popovertarget="model-menu" testId="model-item"
+              text "Model"
               text "›" aria-hidden=true
+            if options.efforts.length > 0
+              button popovertarget="effort-menu" testId="effort-item"
+                text "Effort"
+                text "›" aria-hidden=true
       column id="model-menu" popover="auto" role="menu" aria-label="Model" position-area="right span-bottom"
         for o, i in options.models key=o.value
           button role="menuitemradio" aria-checked=o.chosen press=chooseModel(o.value) popovertarget="plus-menu" popovertargetaction="hide" testId=`model-${i}`
