@@ -113,7 +113,8 @@ class MemberPrefs:
             if self.team_store.room(space) is None:
                 raise ServiceError(404, NO_SPACE)
             people = sorted(self._team_phone_members(space), key=lambda row: (row['name'].lower(), row['member']))
-        if method == 'PUT' and (set(data) != {'member', 'layout'} or not isinstance(data['layout'], (str, type(None)))):
+        if method == 'PUT' and (set(data) != {'member', 'layout'} or not isinstance(data['member'], str)
+                                or not isinstance(data['layout'], (str, type(None)))):
             raise ServiceError(400, 'Send member and layout: the ID of a layout of the company, or null for its default.')
         wanted = data.get('member')
         if wanted is not None:

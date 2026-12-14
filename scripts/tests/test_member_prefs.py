@@ -107,7 +107,7 @@ class Prefs(unittest.TestCase):
         self.assertEqual(json.loads(file.read_text()), {'text': 'bigger', 'pins': ['plan']})
         # A refusal changes nothing: a layout that the company does not have, a name of nobody, a wrong body.
         for body, status in (({'member': 'Ann', 'layout': 'mine'}, 400), ({'member': 'Zed', 'layout': 'desk'}, 409),
-                             ({'member': 'Ann'}, 400), ({'member': 'Ann', 'layout': 'desk', 'text': 'bigger'}, 400)):
+                             ({'member': 'Ann'}, 400), ({'member': None, 'layout': 'other'}, 400), ({'member': 'Ann', 'layout': 'desk', 'text': 'bigger'}, 400)):
             with self.assertRaises(ServiceError) as refused:
                 self.service.team_request('PUT', BASE + '/prefs', body)
             self.assertEqual(refused.exception.status, status, body)
