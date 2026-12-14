@@ -206,9 +206,8 @@ class Contract(ScratchCase):
         for script in ('scripts/generic_check.py',), ('scripts/company.py', 'check'):
             result = subprocess.run([sys.executable, *script], cwd=ROOT, capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, f'{" ".join(script)}:\n{result.stdout}{result.stderr}'[:2000])
-        self.assertFalse((ROOT / 'company.json').exists() and subprocess.run(
-            ['git', '-C', str(ROOT), 'ls-files', '--error-unmatch', 'company.json'], capture_output=True).returncode == 0,
-            'The company file of a deployment is not a file of this repository.')
+        tracked = subprocess.run(['git', '-C', str(ROOT), 'ls-files', 'company.json'], capture_output=True, text=True)
+        self.assertEqual(tracked.stdout.strip(), '', 'The company file of a deployment is not a file of this repository.')
         example = json.loads((ROOT / 'company.example.json').read_text())
         self.assertIn('Acme', json.dumps(example), 'The example company is the made-up company.')
 

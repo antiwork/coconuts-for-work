@@ -51,7 +51,9 @@ jobs:
           node --test test/*.test.mjs
 
   command:
-    runs-on: macos-15
+    # The image that builds the release of the Mac app (mac-release.yml). The Swift of macos-15 does not compile
+    # mac/Sources/CoconutKit/Setup.swift ("unable to type-check this expression in reasonable time").
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
