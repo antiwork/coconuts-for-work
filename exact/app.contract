@@ -696,8 +696,10 @@ component Coconut
   derive pageHeight = viewport.height + (overlayPage ? 0 : viewport.keyboardHeight)
   derive shortPage = android and shownPage != "" and viewport.width > pageHeight and pageHeight - viewport.keyboardHeight < 500
   derive writingOnShortPage = shortPage and viewport.keyboardHeight > 0
+  // Search on the Chat tab resizes above the keys. The toolbar can take all the space left for Ask.
+  derive shortList = landscapeEditor and top(nav).name == "chats" and viewport.height < 500
   // Leave a gap above the tabs where space allows. With the keyboard open, the field sits on its top edge.
-  derive barFoot = overlayPage and viewport.keyboardHeight > 0 ? `${viewport.keyboardHeight}px` : barHidden or shortPage or viewport.keyboardHeight > 0 ? "var(--exact-safe-area-inset-bottom)" : "calc(var(--exact-safe-area-inset-bottom) + 14px)"
+  derive barFoot = overlayPage and viewport.keyboardHeight > 0 ? `${viewport.keyboardHeight}px` : barHidden or shortPage or shortList or viewport.keyboardHeight > 0 ? "var(--exact-safe-area-inset-bottom)" : "calc(var(--exact-safe-area-inset-bottom) + 14px)"
   // The height that the field covers at the foot of a page, which the page leaves free at its end: the field and 16
   // points, a line for each line of the words (as foundReserve counts them, up to four more), the row of chips, and the
   // line over the field. The frame also runs under the home indicator, and in the tab layout under the tab bar too,
@@ -1537,7 +1539,7 @@ component Coconut
   action barSend
     barAsk(barAbout, barAbout != "" ? aboutPageKey : "")
     // Leave the confirmation and Open below the status icons on a short screen.
-    if writingOnShortPage
+    if writingOnShortPage or (shortList and viewport.keyboardHeight > 0)
       blur(barField(android, top(nav).id))
   action dropBarAbout
     aboutOffAt = top(nav).id
@@ -3487,7 +3489,7 @@ component Coconut
                   // On the web it is a press only: the web gives a link to a path that is no route to the browser, which
                   // loads it. A native bar button with a press drops its link and sends the press through the element
                   // hatches, which the release binary does not have.
-                  if not groupCoversBars
+                  if not groupCoversBars and not (shortList and searching)
                     header display="flex" align-items="center" gap=8 padding="8px 16px"
                       button href="/settings" aria-label="Settings" testId="chats-settings"
                         image "symbol:person-fill"
@@ -3527,10 +3529,10 @@ component Coconut
                   // Keep the solid part of Ask outside the Android scroll area. Only the 16-point
                   // fade overlaps it, so bringing a chat into view stops above the field.
                   if nav.tab == e.name
-                    column class=BarLayer position=(android ? "relative" : "absolute") margin-top=(android ? -16 : 0) padding-bottom=barFoot
+                    column class=BarLayer position=(android and not (shortList and searching) ? "relative" : "absolute") margin-top=(android ? -16 : 0) padding-top=(shortList ? 16 : 24) padding-bottom=barFoot
                       if android
                         AndroidListGround()
-                      AskBar(solid=android, compact=shortPage, closeSearch=clearBar, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
+                      AskBar(solid=android, compact=shortList, closeSearch=clearBar, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
       // The tab bar (UITabBarController, iOS 26's glass): the tabs of the layout in its order, a page each or Chat, which
       // counts its unread chats and has the name and the symbol that the layout gives it. A layout with no Chat has no
       // such tab, and the unread count has no tab to sit on. It hides under a chat, the photos, a file and the page of
