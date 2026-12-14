@@ -2830,7 +2830,7 @@ component Coconut
                           text spend.zone font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-zone"
               if e.name == "github"
                 column navigationKey=`${e.id}` navigationScroll="github-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="github-screen"
-                  header display="flex" align-items="center" gap=8 padding="8px 16px"
+                  header display="flex" align-items="center" gap=8 padding="8px 16px" background-color=(android ? ground() : none)
                     text "GitHub" role="heading" font-weight=600 aria-level=2 flex=1 testId="github-title"
                   scroll id="github-scroll" flex=1 min-height=0 testId="github-scroll"
                     column gap=16 padding="16px 24px 24px"
@@ -3157,7 +3157,8 @@ component Coconut
               // (Restore has no other place) and Unpair. The build line at the foot.
               if e.name == "settings"
                 column navigationKey=`${e.id}` navigationScroll="settings-list" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() testId="settings-sheet"
-                  header display="flex" align-items="center" gap=8 padding="8px 16px"
+                  // Android's top app bar takes the Material surface unless the header names the ground (as a page tab's does).
+                  header display="flex" align-items="center" gap=8 padding="8px 16px" background-color=(android ? ground() : none)
                     text "Settings" role="heading" font-weight=600 aria-level=2 flex=1 testId="settings-title"
                   list id="settings-list" appearance="auto" listStyle="inset-grouped" background-color=ground() width="100%" flex=1 min-height=0
                     section
@@ -3605,7 +3606,7 @@ component Coconut
                   // loads it. A native bar button with a press drops its link and sends the press through the element
                   // hatches, which the release binary does not have.
                   if not groupCoversBars and not (shortList and searching)
-                    header display="flex" align-items="center" gap=8 padding="8px 16px"
+                    header display="flex" align-items="center" gap=8 padding="8px 16px" background-color=(android ? ground() : none)
                       button href="/settings" aria-label="Settings" testId="chats-settings"
                         image "symbol:person-fill"
                       text chatName role="heading" font-weight=600 aria-level=2 flex=1 testId="chats-title"
