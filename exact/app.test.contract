@@ -2709,6 +2709,26 @@ test "Android keeps an unsent draft with its chat" on android
   clock settle
   expect state chatDraft == "Ready to ship"
 
+test "Android closes Ask search and stays in the chat list" on android
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  tap "bar-field"
+  type "bar-field" "Weekly"
+  clock data
+  clock settle
+  expect tree has "found"
+  expect tree has "bar-send"
+  tap "bar-close-search"
+  clock settle
+  expect state tellDraft == ""
+  expect state barFocus == false
+  expect tree missing "found"
+  expect tree missing "bar-close-search"
+  expect tree has "chats-list"
+
 test "Android uses phone wording and hides tabs before pairing" on android
   expect state phone == "phone"
   expect tree has "pair-actions"

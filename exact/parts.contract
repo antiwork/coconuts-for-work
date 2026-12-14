@@ -451,6 +451,7 @@ component AskBar
     solid: bool
     field: string
     searching: bool
+    closeSearch: action
     value: string
     edit: action
     paste: action
@@ -504,6 +505,9 @@ component AskBar
             AttachmentButton(menu=menu, label="Attach", test="bar-plus")
             EditorArea(solid=solid, compact=false, field=field)
               textarea id=field value=value input=edit paste=paste focus=began blur=ended rows=1 field-sizing="content" max-height=fiveLines() placeholder=`Ask ${agent}` aria-label=`Ask ${agent}` autocorrect="off" spellcheck=false class=InputText font-size=(searching ? "min(-exact-body, 22px)" : "-exact-body") padding-top=0 padding-bottom=0 padding-left=0 testId="bar-field"
+            if solid and searching
+              button id="bar-close-search" press=closeSearch appearance="none" display="flex" class=FieldControlSlot aria-label="Close search" testId="bar-close-search"
+                image "symbol:close" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=500 color=ink() aria-hidden=true
             if canSend
               row class=FieldControlSlot
                 ControlRound(first=true, d=30, still=still, keep=true, disabled=false, pick=send, label="Send", test="bar-send")
