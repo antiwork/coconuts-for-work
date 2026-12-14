@@ -88,6 +88,13 @@ class Company(ScratchCase):
         placed anywhere or left out. A member chooses one of them and nothing more: a write of own tabs is refused,
         and a removed layout puts its members on the default."""
         settings = f'{self.base}/settings'
+        first = self.ann.get('/v1/arrangement')['space']['layouts']
+        # A reset gives the company the layouts that it had before its first own layouts, also after a second default.
+        self.scratch.mac('PUT', settings, {'layouts': [QUIET, DESK], 'default': 'quiet'})
+        self.scratch.mac('PUT', settings, {'default': 'desk'})
+        self.reset_settings()
+        self.assertEqual(self.ann.get('/v1/arrangement')['space']['layouts'], first,
+                         'A reset puts back the tabs that the company had, not those of its last default layout.')
         self.scratch.mac('PUT', settings, {'layouts': [DESK, QUIET], 'default': 'desk'})
         seen = self.ann.get('/v1/arrangement')['space']
         self.assertEqual((seen['layout'], seen['by']), ('desk', 'default'), 'A member who chose none is on the default.')

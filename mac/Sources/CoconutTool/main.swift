@@ -82,8 +82,11 @@ let commands = [
                                                 a chat cost, for the whole company.
                     The service checks each value, and a refusal changes nothing.
           company settings reset [--company <name or ID>] [--json]
-                    Put the settings back: each feature on, no project (their folders stay), and the layouts of a
-                    company that set none (Default, with the tabs that the company had, and One bar).
+                    Put the settings back: each feature on, no project (their folders stay), and the two layouts of
+                    a company that set none: One bar, and Default with the tabs that the company had before its
+                    first layouts. (Layouts that were set before Coconuts kept those tabs leave Default with the page
+                    tabs of the last default layout, and Chat last.) The reset deletes no page, no chat and no
+                    file of a member: a member whose layout is gone is on Default.
         """, example: "printf '%s\\n' '<the invite link>' | coconuts company join", flags: nil),
     Command(name: "member", text: """
           member [--json]
