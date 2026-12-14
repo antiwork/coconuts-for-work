@@ -175,7 +175,7 @@ A clone without a company file builds the example company. It cannot be taken fo
 - Coconut.app of the example has its own bundle id, preference domain and labels. Outside of `--preview <folder>` it
   prints one line and quits, and it registers no login item.
 - `scripts/deploy.py` installs a package of the example company only for a preview, and it refuses a package of one
-  company over the install of another.
+  company over the install of another (other names of the login items).
 - `scripts/host.py install-service` and `scripts/tunnel.py install` write no LaunchAgent for it.
 - `updates/install.sh` of the repository stops at its first line of work, `scripts/mac_app.py` signs no build of it,
   and `scripts/mac_feed.py`, `scripts/company_site.py deploy`, `scripts/appstore.py` and each release path refuse it.

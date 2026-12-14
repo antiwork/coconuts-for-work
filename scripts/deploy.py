@@ -211,7 +211,7 @@ def package_company(root):
 
 def check_company(package, root, preview):
     """Refuse a package that must not become the Coconuts of this Mac: one of the example company, which a clone
-    without a company file builds, and one of another company than the one of the install. A preview takes the
+    without a company file builds, and one of another company than the one of the install (other login items). A preview takes the
     example company: it installs only into a new folder and starts no login item."""
     company = company_of(package.files.get(COMPANY_PATH, b''))
     if company is None:
@@ -223,8 +223,9 @@ def check_company(package, root, preview):
         installed = company_of((root / COMPANY_PATH).read_bytes())
     except OSError:
         return
-    if installed is not None and not installed['example'] and installed != company:
-        raise DeployError('This folder holds the Coconuts of another company (its relay or its login items differ). '
+    # The labels of the login items say whose install it is. The relay of a company may move with an update.
+    if installed is not None and not installed['example'] and installed['label_prefix'] != company['label_prefix']:
+        raise DeployError('This folder holds the Coconuts of another company (its login items have other names). '
                           'Nothing was changed.')
 
 

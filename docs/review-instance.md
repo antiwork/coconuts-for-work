@@ -90,6 +90,15 @@ on purpose: the Mac that App Review uses changes only when a person changes it.
 sudo -u $REVIEW_USER -H git clone https://github.com/antiwork/coconuts-for-work.git "$INSTALL"
 ```
 
+A checkout has no company file, so it is the example company and reaches no relay. Give the checkout the company
+file of the deployment before the service starts, and before each `git pull` of a checkout from before the company
+file ([company.md](company.md)):
+
+```sh
+sudo -u $REVIEW_USER -H cp company.json "$INSTALL/company.json"
+sudo -u $REVIEW_USER -H $PYTHON "$INSTALL/scripts/company.py" check    # names the company and the file
+```
+
 `scripts/review_desk.py`, `review/agent` and `review/pages` are in the checkout only. An install from Coconut.app
 does not carry them.
 

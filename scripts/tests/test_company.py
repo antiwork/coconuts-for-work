@@ -457,9 +457,15 @@ class Install(unittest.TestCase):
     def test_a_package_of_another_company_never_replaces_an_install(self):
         (self.root / 'company.json').write_text(json.dumps(other()))
         third = copy.deepcopy(other())
-        third['relay']['url'] = 'https://relay.initech.test'
+        third['mac']['label_prefix'] = 'com.initech.work'
         with self.assertRaisesRegex(self.deploy.DeployError, 'another company'):
             self.deploy.check_company(self.package(third), self.root, False)
+
+    def test_a_company_may_move_its_relay_with_an_update(self):
+        (self.root / 'company.json').write_text(json.dumps(other()))
+        moved = copy.deepcopy(other())
+        moved['relay']['url'] = 'https://relay2.globex.test'
+        self.deploy.check_company(self.package(moved), self.root, False)
 
     def test_the_company_file_is_a_path_of_the_package(self):
         for name in ('company.json', 'company.example.json', 'company.schema.json'):
