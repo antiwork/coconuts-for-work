@@ -15,7 +15,7 @@
 // values written out where none does, because the SDK snapshot that Exact Build compiles with (2026-11-14) refuses a
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
-use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, SpaceSettings, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend, Pull, People, MemberView from "./shapes.contract"
+use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, SpaceSettings, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend, Pull, People, MemberView, ViewPage, ViewChat from "./shapes.contract"
 use AskBar, SheetCard, ListCard, SheetField, ScreenTitle, SectionHead, SheetDone, CostParts, NoteLine, Retry, SpendRange, GroupName, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, WalkStart, WalkBar, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, veil, cardFill, primary, quiet, compactAge, Breaks, runAge, otherFill, attention, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
@@ -124,8 +124,11 @@ style SystemSheet
   width="100%"
   box-sizing="border-box"
 style AndroidSheet
-  width="min(92%, 520px)"
+  // The group sheet requests the full width. Bound it like the other dialogs.
+  width="100%"
+  max-width="min(92%, 520px)"
   max-height="90%"
+  padding-top=12
   overflow-y="auto"
   box-sizing="border-box"
   background-color="light-dark(#ffffff, #1c1c1e)"
@@ -314,6 +317,10 @@ component Coconut
   // The tests read the fixture in place of a Mac: a test starts with `stored fixture true`. It counts only in a build
   // for the tests (`saved.fixture`), and no action writes it, so no tap and no link reaches the fixture.
   state fixture = false persist
+  // A case of the fixture that a test asks for with `stored fixtureCase "<name>"` (app.ts, FIXTURE_CASES): a read or a
+  // write that fails, a company with one layout, a Mac with no list of the members, a company with nothing yet. It
+  // counts only in the fixture, and no action writes it.
+  state fixtureCase = "" persist
   // Streaming of Settings: an agent's reply shows in its chat while the agent writes it. On is the default, and each
   // app keeps its own.
   state streaming = true persist
@@ -441,7 +448,7 @@ component Coconut
   // (`force`); when it ends, the screen reads the reason again.
   action afterPush
     notifyRound = notifyRound + 1
-  resource home = loadHome(mode == "live", live.version, mainPick, spaceOff.includes("group_chats")) with time.epochAtZero when mode != "pair" as shape Home else empty()
+  resource home = loadHome(mode == "live", live.version, mainPick, spaceOff.includes("group_chats"), fixtureCase) with time.epochAtZero when mode != "pair" as shape Home else empty()
   // The sign-in to GitHub of this phone (docs/issues.md): the token is in the Keychain, and the screens know only
   // whether there is one and the login name. `githubCode` is the code of a sign-in that waits, `githubPolled` one ask
   // whether the person typed it on github.com, `githubLeft` a sign-out and `githubDropped` a code that the person left.
@@ -491,10 +498,10 @@ component Coconut
   // Every page of the Library: the pins and All pages read it. It waits for the Mac's connection, and its rows show
   // only for the pairing that read them (`pairs`).
   derive spendShown = stack(nav).filter(e => e.name == "spend").length > 0
-  resource spend = loadSpend(mode == "live", spendRange, spendRound, time.utcOffset) when mode != "pair" and not spaceOff.includes("ai_spend") and (tabKey == "grow" or spendShown) as shape Spend else empty()
+  resource spend = loadSpend(mode == "live", spendRange, spendRound, time.utcOffset, fixtureCase) when mode != "pair" and not spaceOff.includes("ai_spend") and (tabKey == "grow" or spendShown) as shape Spend else empty()
   // The section and the detail show the answer of the range that is chosen; until it comes, they say that it loads.
   derive spendReady = spend.state == "ready" and spend.range == spendRange
-  resource library = loadPages(mode == "live", libraryOpens, pairsRead) with time.epochAtZero when mode != "pair" as shape PageList else empty()
+  resource library = loadPages(mode == "live", libraryOpens, pairsRead, fixtureCase) with time.epochAtZero when mode != "pair" as shape PageList else empty()
   // The messages that have the words of the bar while it searches (app.ts, findMessages).
   resource found = findMessages(tellDraft.trim(), findWords, mode == "live", live.version) with time.epochAtZero when searching and findWords.length > 0 and mode != "pair" as shape Found else empty()
   // The settings of the space (backend/coconut/space_settings.py, `coconuts space settings`): the parts of the app that
@@ -508,16 +515,22 @@ component Coconut
   // the Mac writes each start in its log. `viewId` is the member of the view on the stack, `viewSeen` its answer, and
   // `viewTab` the tab of that member's bar that shows. The page of that tab is a file of its own (`viewFile`), so the
   // page of the person's own tab stays as it is.
-  resource people = loadPeople(mode == "live", round) with time.epochAtZero when settingsShown and mode != "pair" as shape People else empty()
+  resource people = loadPeople(mode == "live", round, fixtureCase) with time.epochAtZero when settingsShown and mode != "pair" as shape People else empty()
   mutation viewGot as shape MemberView
   state viewTab = 0
   derive viewId = match stack(nav).filter(e => e.name == "view").at(-1) { case some(e) => e.params.id, case none => "" }
-  derive viewSeen = (match viewGot { case some(v) => [v], case none => [] }).filter(v => v.id == viewId)
+  // The eye of a layout in Settings: a preview of a layout of the company before the member chooses it. It is the view
+  // of a member with that layout and the person's own pages and chats, made here from what the phone has: the Mac is
+  // asked nothing and logs no view, and nothing is written. The ID of such a view is `layout:<the ID of the layout>`.
+  derive previewId = viewId.startsWith("layout:") ? viewId.slice(7) : ""
+  derive previewPages = library.pages.filter(p => not p.fromSpace).concat(library.pages.filter(p => p.fromSpace))
+  derive previewSeen = layout.layouts.filter(l => previewId != "" and l.id == previewId).map(l => MemberView(id=viewId, name=l.name, error="", oneBar=l.oneBar, tabs=l.tabs, pageIds=l.tabs.map(t => tabPart(t, 3) == "chat" ? "" : (match previewPages.filter(p => p.key == tabPart(t, 2)).at(0) { case some(p) => p.id, case none => tabPart(t, 2) })), lines=["Your pages and chats in this layout. Nothing changes until you choose it."], pages=library.pages.map(p => ViewPage(id=p.id, key=p.key, title=p.title, pinned=p.pinned)), chats=recentChats.map(c => ViewChat(name=c.title, private=false, at=c.at))))
+  derive viewSeen = previewId != "" ? previewSeen : (match viewGot { case some(v) => [v], case none => [] }).filter(v => v.id == viewId)
   derive viewName = match people.members.filter(p => p.id == viewId).at(0) { case some(p) => p.name, case none => (match viewSeen.at(0) { case some(v) => v.name, case none => "" }) }
   derive viewPageId = match viewSeen.at(0) { case some(v) => (match v.pageIds.at(viewTab) { case some(p) => p, case none => "" }), case none => "" }
-  resource viewFile = openPage(viewPageId, mode == "live", 0, live.pages) when viewPageId != "" and mode != "pair" as shape PageFile else empty()
+  resource viewFile = openPage(viewPageId, mode == "live", 0, live.pages, fixtureCase) when viewPageId != "" and mode != "pair" as shape PageFile else empty()
   // The layout: the Mac's layout.json (arrangement.json before), read again for each round of the connection, or the phone's copy.
-  resource layout = loadArrangement(mode == "live", round, arrangementJson) when mode != "pair" as shape Layout else empty()
+  resource layout = loadArrangement(mode == "live", round, arrangementJson, fixtureCase) when mode != "pair" as shape Layout else empty()
   mutation arrangedNow as shape Arranged queue then afterArrange
   // The one bar: the mark before its first send.
   mutation decided as shape Decided queue then afterDecide
@@ -530,7 +543,7 @@ component Coconut
   mutation pageActed as shape Edited queue then afterPageAct
   // The open page as one HTML file of the Mac (GET /v1/documents/<id>/page), or of the fixture. It reads again when the
   // Mac says that a page changed, and the old file shows until the new one is ready.
-  resource pageFile = openPage(pageId, mode == "live", pageRound, live.pages) when pageId != "" and mode != "pair" as shape PageFile else empty()
+  resource pageFile = openPage(pageId, mode == "live", pageRound, live.pages, fixtureCase) when pageId != "" and mode != "pair" as shape PageFile else empty()
   // The HTML documents of the open chat, written as files that its rows draw (drawHtml).
   resource drawn = drawHtml(openId, mode == "live", live.version) when openId != "" and mode != "pair" as shape number else empty()
   // A file of a chat with a space agent, full screen (openFile).
@@ -574,6 +587,7 @@ component Coconut
   derive connectKey = mode == "live" ? `token:${delivery.seq}:${round}` : mode == "pair" and pairing.status == "ready" ? `pair:${pairing.id}` : ""
   derive phone = android ? "phone" : "iPhone"
   derive pairInset = android ? max(24, (viewport.width - 500) / 2) : 24
+  derive compactPair = android and (viewport.height < 700 or viewport.accessibilityTextSize)
   derive pairText = code.code == "" ? "" : `pair ${code.code}`
   // A new code replaces the old one. Do not offer to copy it or ask for another while it changes.
   derive codeError = android and failed(code) ? "This phone could not get a code. Try again." : code.error
@@ -661,6 +675,8 @@ component Coconut
   // Exact on Android refuses a frame with `sandbox` (a WebView cannot keep its rules), so a page shows there with none.
   // The page file still holds the page itself in its own sandboxed frame with a Content-Security-Policy (page_index.py).
   derive android = page.platform == "android"
+  // The Android fetch error includes the URL and the network stack's diagnostic.
+  derive connectionNotice = android and home.banner.startsWith("TypeError: Failed to fetch") ? "Cannot reach your Mac. Check your connection." : home.banner
   // A landscape keyboard can leave just one message above the composer.
   derive compactChat = android and viewport.keyboardHeight > 0 and viewport.width > viewport.height + viewport.keyboardHeight
   // The most of an HTML document that a chat draws in its row: four screens. A longer one is cut there, and a tap
@@ -785,6 +801,11 @@ component Coconut
   derive holdBottom = holdY + holdH + holdMenuH
   derive holdLow = viewport.height > 0 ? viewport.height - 40 : 100000
   derive holdShift = holdTop < 60 ? 60 - holdTop : (holdBottom > holdLow ? holdLow - holdBottom : 0)
+  // Large text can wrap differently in the preview. Center the menu when it may no longer fit in place.
+  derive centerHold = android and (viewport.accessibilityTextSize or holdH + holdCapH + holdMenuH > viewport.height - 100)
+  derive holdInPlace = holdY >= 0 and not centerHold
+  // Growing by 9.5% must leave space on both sides of the bubble for the reactions and actions.
+  derive growHold = not still and (not android or (not centerHold and holdH * 0.0475 < 6))
   derive shownId = match shown { case some(c) => c.id, case none => "" }
   derive shownOk = match shown { case some(c) => c.ok, case none => true }
   derive shownError = match shown { case some(c) => c.error, case none => "" }
@@ -1073,7 +1094,7 @@ component Coconut
       let gone = nav.tab == "chats" ? lines.filter(l => tabPart(l, 3) == "chat").length == 0 : slotOf(lines, nav.tab) == ""
       if not oneBar and lines.length > 0 and gone and top(nav).name == "settings"
         nav = push(select(open(nav, pathOf(nav.tab)), match lines.at(0) { case some(l) => routeOf(l, 0), case none => "chats" }), "/settings")
-      send arrangedNow = setLayout(id, arrangementJson != "" ? arrangementJson : layout.json, mode == "live")
+      send arrangedNow = setLayout(id, arrangementJson != "" ? arrangementJson : layout.json, mode == "live", fixtureCase)
   // The choice shows until a read has it, or until the first read after its write: the space may have removed it.
   task layoutShown when layoutWanting and not pending(layout) and layout.read and (layout.mine == layoutWanted or (layoutWrote and layout.json != layoutFrom)) key=`${layout.json}:${layout.mine}:${layoutWrote}`
     after(1, endLayoutWanted)
@@ -1350,6 +1371,10 @@ component Coconut
     viewTab = 0
     send viewGot = viewMember(id, mode == "live", time.epochAtZero)
     nav = push(nav, path("view", id))
+  // The eye of a layout in Layout: its preview, on the screen of a view. It asks the Mac nothing.
+  action openPreview(id: string)
+    viewTab = 0
+    nav = push(nav, path("view", `layout:${id}`))
   action pickViewTab(i: number)
     viewTab = i
   // Unpair this iPhone, once the dialog asked: the phone keeps nothing of the Mac (`unpair`), Settings closes, and the
@@ -2205,9 +2230,10 @@ component Coconut
         for r in [holdRound] key=r
           view position="absolute" inset=0 backdrop-filter="blur(24px)" animation=(still ? "none" : "holdFade 200ms ease-out both") press=closeHold aria-hidden=true testId="hold-backdrop"
           view position="absolute" inset=0 background-color=(android ? "light-dark(rgba(0,0,0,0.32), rgba(0,0,0,0.65))" : "light-dark(rgba(0,0,0,0.12), rgba(0,0,0,0.6))") animation=(still ? "none" : "holdFade 200ms ease-out both") pointer-events="none" aria-hidden=true
-          column position="absolute" left=0 right=0 top=(holdY >= 0 ? holdTop + holdShift : "auto") bottom=(holdY >= 0 ? "auto" : 0) height=(holdY >= 0 ? "auto" : "100%") justify-content=(holdY >= 0 ? "flex-start" : "center") gap=8 padding="0px 16px" align-items=(heldMine ? "flex-end" : "flex-start") testId="hold-group"
+          column position="absolute" left=0 right=0 top=(holdInPlace ? holdTop + holdShift : "auto") bottom=(holdInPlace ? "auto" : 0) height=(holdInPlace ? "auto" : "100%") justify-content=(holdInPlace ? "flex-start" : "center") gap=8 padding="0px 16px" pointer-events=(android ? "none" : none) align-items=(heldMine ? "flex-end" : "flex-start") testId="hold-group"
             if heldReacts
-              row gap=1 padding=6 border-radius=32 backgroundMaterial="glass" animation=(still ? "none" : "holdFade 200ms ease-out both") testId="hold-reactions"
+              // Android glass leaves chat text visible through the reactions. Center the 305px strip when the two 16px margins would push it off screen.
+              row gap=1 padding=6 border-radius=32 pointer-events=(android ? "auto" : none) align-self=(android and viewport.width < 337 ? "center" : "auto") backgroundMaterial=(android ? "none" : "glass") background-color=(android ? raised() : none) animation=(still ? "none" : "holdFade 200ms ease-out both") testId="hold-reactions"
                 for e in reactionChoices key=e
                   button press=holdReact(e) appearance="none" -exact-press-haptic="impact-soft" position="relative" aria-label=(heldReactions.includes(e) ? `Remove ${e}` : `React with ${e}`) width=48 height=52 border-radius=26 background-color=(heldReactions.includes(e) ? "light-dark(#d1d1d6, #48484a)" : "transparent") display="flex" align-items="center" justify-content="center" testId=`hold-react-${e}`
                     text e font="-exact-title1" font-size="min(-exact-title1, 32px)"
@@ -2217,7 +2243,7 @@ component Coconut
             // runs it rather than sampling it. Under Reduce Motion it stays at its size.
             // The lifted bubble of the person is the bubble of the chat: the same blue, white words, padding, corners
             // and line height (`Bubble`), so its words stand where they stood.
-            column padding=(heldMine ? "10px 15px" : "9px 14px") border-radius=20 width=(holdW > 0 ? holdW : "auto") max-width="87%" box-sizing="border-box" scale=(still ? 1 : 1.095) translate=(still ? "0% 0%" : (heldMine ? "-4.75% 0%" : "4.75% 0%")) animation=(still ? "none" : (heldMine ? "holdLiftMine 240ms cubic-bezier(0.22, 1, 0.36, 1) both" : "holdLiftTheirs 240ms cubic-bezier(0.22, 1, 0.36, 1) both")) background-color=(heldMine ? bubbleFill(sharp) : otherFill()) accent-color=(heldMine ? onBubble() : ink()) testId="hold-bubble"
+            column padding=(heldMine ? "10px 15px" : "9px 14px") border-radius=20 width=(holdW > 0 and not centerHold ? holdW : "auto") max-width=(centerHold ? "100%" : "87%") max-height=(centerHold ? max(44, viewport.height - holdCapH - holdMenuH - 16) : none) overflow=(android ? "hidden" : none) pointer-events=(android ? "auto" : none) box-sizing="border-box" scale=(growHold ? 1.095 : 1) translate=(not growHold ? "0% 0%" : (heldMine ? "-4.75% 0%" : "4.75% 0%")) animation=(still ? "none" : not growHold ? "holdFade 200ms ease-out both" : (heldMine ? "holdLiftMine 240ms cubic-bezier(0.22, 1, 0.36, 1) both" : "holdLiftTheirs 240ms cubic-bezier(0.22, 1, 0.36, 1) both")) background-color=(heldMine ? bubbleFill(sharp) : otherFill()) accent-color=(heldMine ? onBubble() : ink()) testId="hold-bubble"
               if heldMine
                 column color=onBubble() line-height=1.5
                   if heldParas.length > 0
@@ -2230,7 +2256,7 @@ component Coconut
                     Paras(paras=heldParas, blue=false)
                   else
                     text heldBody markup="markdown" line-clamp=12 class=Breaks
-            column width=250 padding="8px 0px" border-radius=20 background-color=raised() box-shadow="inset 0 0 0 0.5px light-dark(rgba(0,0,0,0.12), rgba(255,255,255,0.12))" overflow="hidden" animation=(still ? "none" : "holdFade 200ms ease-out both") testId="hold-actions"
+            column width=250 padding="8px 0px" pointer-events=(android ? "auto" : none) border-radius=20 background-color=raised() box-shadow="inset 0 0 0 0.5px light-dark(rgba(0,0,0,0.12), rgba(255,255,255,0.12))" overflow="hidden" animation=(still ? "none" : "holdFade 200ms ease-out both") testId="hold-actions"
               // As Messages: Reply first, for a message that takes one.
               if heldReacts
                 HoldAction(label="Reply", symbol="symbol:icon.reply", red=false, act=holdReply)
@@ -2485,7 +2511,7 @@ component Coconut
               if e.name == "home" and oneBar
                 column navigationKey=`${e.id}` navigationScroll=(searching ? "found-scroll" : "home-scroll") position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="home-screen"
                   if home.banner != ""
-                    text home.banner font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding="0px 24px 6px" testId="inbox-banner"
+                    text connectionNotice font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding=(android and not searching ? "54px 24px 6px" : "0px 24px 6px") testId="inbox-banner"
                   // Home, as Health's Summary: the large title of the bar, which goes into the bar on a scroll,
                   // the inbox of the member, then the work in progress. A tap opens an issue as a page.
                   // Nothing is behind the list or the bar: no wash, no fade, no ground. The glass floats and the list scrolls under it.
@@ -2505,8 +2531,8 @@ component Coconut
                         image "symbol:icon.chevron-down" font="-exact-caption1" font-weight=600 color=ink() flex-shrink=0 aria-hidden=true
                   scroll id="home-scroll" display="flex" aria-hidden=searching opacity=(searching ? 0 : 1) flex-direction="column" flex=1 min-height=0 keyboardDismissMode="on-drag" testId="home"
                     column position="relative" padding-bottom=(barOpen ? 140 : 88)
-                      // The gap of the toolbar, so the first heading starts under it.
-                      if mode != "pair"
+                      // On Android a connection notice already leaves this space for the floating controls.
+                      if mode != "pair" and (not android or home.banner == "")
                         view height=54 aria-hidden=true
                       // The inbox of the person (docs/issues.md), as the Chat tab shows it, then the work in progress: the
                       // row that offers the sign-in to GitHub, or why the last read failed over the last list.
@@ -2643,7 +2669,7 @@ component Coconut
                       text "AI spend" role="heading" aria-level=1 class=ScreenTitle padding="0px 8px" testId="spend-title"
                       // The choice is as wide as the cards under it, as the segmented control of Stocks and Health.
                       row role="radiogroup" aria-label="Range of the AI spend" width="100%" overflow="hidden" testId="spend-detail-range"
-                        SpendRange(range=spendRange, pick=pickSpend, test="spend-detail-range")
+                        SpendRange(android=android, range=spendRange, pick=pickSpend, test="spend-detail-range")
                       if spend.state == "error" and not pending(spend)
                         Retry(words=spend.error, again=reloadSpend, still=still, test="spend-detail-error", againTest="spend-detail-retry")
                       else if spend.state == "off"
@@ -3065,13 +3091,17 @@ component Coconut
                       section testId="settings-layouts"
                         header
                           text "Layout"
+                        // The row chooses the layout. The eye at its right opens a preview of it and chooses nothing.
                         for l in layoutChoices key=l.id
-                          button press=chooseLayout(l.id) role="radio" aria-checked=(l.id == layoutId) aria-label=`${l.name}: ${l.words}` testId=`settings-layout-${l.id}`
-                            column flex=1 min-width=0 gap=2 align-items="flex-start"
-                              text l.name line-clamp=1 testId=`settings-layout-${l.id}-name`
-                              text l.words font="-exact-footnote" color="-exact-secondary-label" line-clamp=2 text-align="start" testId=`settings-layout-${l.id}-tabs`
-                            if l.id == layoutId
-                              image "symbol:checkmark" font="-exact-body" font-weight=600 color=ink() aria-hidden=true testId=`settings-layout-${l.id}-on`
+                          row align-items="center" gap=4
+                            button press=chooseLayout(l.id) role="radio" aria-checked=(l.id == layoutId) aria-label=`${l.name}: ${l.words}` appearance="none" display="flex" flex-direction="row" align-items="center" gap=12 flex=1 min-width=0 min-height=44 text-align="start" color=primary() testId=`settings-layout-${l.id}`
+                              column flex=1 min-width=0 gap=2 align-items="flex-start"
+                                text l.name line-clamp=1 testId=`settings-layout-${l.id}-name`
+                                text l.words font="-exact-footnote" color="-exact-secondary-label" line-clamp=2 text-align="start" testId=`settings-layout-${l.id}-tabs`
+                              if l.id == layoutId
+                                image "symbol:checkmark" font="-exact-body" font-weight=600 color=ink() aria-hidden=true testId=`settings-layout-${l.id}-on`
+                            button press=openPreview(l.id) aria-label=`Preview ${l.name}` appearance="none" display="flex" align-items="center" justify-content="flex-end" min-width=44 min-height=44 testId=`settings-layout-${l.id}-eye`
+                              image "symbol:icon.eye" font="-exact-body" font-weight=600 color=ink() aria-hidden=true
                         footer
                           text (layoutNote != "" ? layoutNote : `${home.spaceName != "" ? home.spaceName : "Your company"} sets these layouts.`) testId="settings-layout-note"
                     // People: each other member of the space with the layout that the member has, and an eye that
@@ -3102,8 +3132,11 @@ component Coconut
                     if not oneBar
                       section
                         if not hasChat
-                          button press=openRecent testId="settings-chats"
+                          button press=openRecent aria-label=(unreadChats > 0 ? `Chats, ${unreadChats} unread` : "Chats") testId="settings-chats"
                             text "Chats" flex=1
+                            // The count of the unread chats, which has no tab to sit on in such a layout.
+                            if unreadChats > 0
+                              text `${unreadChats}` font-variant-numeric="tabular-nums" color="-exact-secondary-label" testId="settings-chats-unread"
                             image "symbol:forward-chevron" font="-exact-caption1" font-weight=600 color="-exact-tertiary-label" aria-hidden=true
                         button press=openLibrary testId="settings-library"
                           text "All pages" flex=1
@@ -3151,7 +3184,7 @@ component Coconut
                 column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="view-screen"
                   row align-items="center" gap=10 padding="calc(var(--exact-safe-area-inset-top) + 8px) 8px 8px 16px" background-color=ink() flex-shrink=0 testId="view-banner"
                     image "symbol:icon.eye" font="-exact-body" font-weight=600 color=onInk() aria-hidden=true
-                    text `Viewing as ${viewName != "" ? viewName : "a member"}` role="heading" aria-level=2 font="-exact-body" font-size="min(-exact-body, 24px)" font-weight=600 color=onInk() line-clamp=1 flex=1 min-width=0 testId="view-title"
+                    text (previewId != "" ? `Previewing ${viewName != "" ? viewName : "a layout"}` : `Viewing as ${viewName != "" ? viewName : "a member"}`) role="heading" aria-level=2 font="-exact-body" font-size="min(-exact-body, 24px)" font-weight=600 color=onInk() line-clamp=1 flex=1 min-width=0 testId="view-title"
                     button press=back appearance="none" min-height=36 padding="0px 16px" border-radius=18 background-color=onInk() testId="view-done"
                       text "Done" font="-exact-subheadline" font-size="min(-exact-subheadline, 22px)" font-weight=600 color=ink()
                   if pending(viewGot) and viewSeen.length == 0
@@ -3197,10 +3230,10 @@ component Coconut
                               row align-items="center" gap=10 min-height=44 border-bottom-width=0.5 border-bottom-style="solid" border-bottom-color=hair() testId=`view-chat-${i}`
                                 if c.private
                                   image "symbol:lock" font="-exact-footnote" color="-exact-secondary-label" aria-hidden=true
-                                text (c.private ? "Private chat" : c.name) font="-exact-body" font-weight=(c.private ? 400 : 600) color=(c.private ? "-exact-secondary-label" : primary()) line-clamp=1 flex=1 min-width=0 testId=`view-chat-${i}-name`
+                                text (c.private ? "Private chat" : c.name) font="-exact-body" font-size="min(-exact-body, 28px)" font-weight=(c.private ? 400 : 600) color=(c.private ? "-exact-secondary-label" : primary()) line-clamp=1 flex=1 min-width=0 testId=`view-chat-${i}-name`
                                 text compactAge(c.at, now, time.utcOffset) font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" font-variant-numeric="tabular-nums" color="-exact-secondary-label" flex-shrink=0
                             if v.chats.length == 0
-                              text `${v.name} has no chats yet.` font="-exact-body" color="-exact-secondary-label" padding="24px 0px" text-align="center" testId="view-no-chats"
+                              text (previewId != "" ? "No chats yet" : `${v.name} has no chats yet.`) font="-exact-body" color="-exact-secondary-label" padding="24px 0px" text-align="center" testId="view-no-chats"
                       // The bar of the member: a part of this screen, drawn as the tab bar, in the order of the layout.
                       row role="radiogroup" aria-label=`The bar of ${v.name}` flex-shrink=0 padding="6px 8px calc(var(--exact-safe-area-inset-bottom) + 6px)" border-top-width=0.5 border-top-style="solid" border-top-color=hair() overflow-x="auto" scrollbar-width="none" testId="view-bar"
                         if v.oneBar
@@ -3354,7 +3387,7 @@ component Coconut
                       button popovertarget=`page-menu-${tabPageId}` aria-label="Page actions" testId=`${e.name}-actions`
                         image "symbol:ellipsis"
                   if home.banner != ""
-                    text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId=`${e.name}-banner`
+                    text connectionNotice font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId=`${e.name}-banner`
                   // AI spend, near the top of Finance (the owner, 2026-12-12): what the agents of the space cost today,
                   // against yesterday at this time, with the hours of today as bars, the choice of Day, Week and Month,
                   // and two or three lines on what drives it. A tap opens the detail. It is native, not a part of the
@@ -3365,8 +3398,8 @@ component Coconut
                     column gap=6 padding="2px 16px 10px" border-bottom-width=0.5 border-bottom-style="solid" border-bottom-color=hair() flex-shrink=0 testId="spend"
                       row align-items="center" justify-content="space-between" flex-wrap="wrap" gap="4px 12px"
                         text "AI spend" role="heading" aria-level=3 font="-exact-footnote" font-size="min(-exact-footnote, 20px)" font-weight=600 color=quiet() testId="spend-heading"
-                        row role="radiogroup" aria-label="Range of the AI spend" flex-basis="13.5rem" flex-grow=0 max-width="100%" overflow="hidden" testId="spend-range"
-                          SpendRange(range=spendRange, pick=pickSpend, test="spend-range")
+                        row role="radiogroup" aria-label="Range of the AI spend" flex-basis=(android ? "16.5rem" : "13.5rem") flex-grow=0 max-width="100%" overflow="hidden" testId="spend-range"
+                          SpendRange(android=android, range=spendRange, pick=pickSpend, test="spend-range")
                       if spend.state == "error" and not pending(spend)
                         row align-items="center" gap=12 min-height=44 testId="spend-error"
                           text spend.error font="-exact-footnote" font-size="min(-exact-footnote, 20px)" color="-exact-secondary-label" flex=1 min-width=0 class=Breaks testId="spend-error-words"
@@ -3445,7 +3478,7 @@ component Coconut
                         button href="/do/new-group" aria-label="New chat" testId="chats-new-group"
                           image "symbol:compose"
                   if home.banner != ""
-                    text home.banner font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId="chats-banner"
+                    text connectionNotice font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId="chats-banner"
                   scroll id="chats-scroll" aria-hidden=searching opacity=(searching ? 0 : 1) flex=1 min-height=0 testId="chats-scroll"
                     // One list (the owner, 2026-12-10): what waits on the person first, in orange (the issues and pull
                     // requests that GitHub has assigned to them, docs/issues.md), then the chats at work, in purple,
@@ -3460,7 +3493,7 @@ component Coconut
                     if home.chats.filter(c => not c.empty).length == 0 and issues.items.length == 0
                       text "No chats yet" font="-exact-body" color=quiet() text-align="center" padding-top=120 testId="chats-empty"
                     else
-                      column padding="8px 0px 88px" testId="chats-list"
+                      column padding=(android ? "8px 0px" : "8px 0px 88px") testId="chats-list"
                         if issues.items.length > 1
                           WalkStart(count=issues.items.length, start=startWalk, test="issues-walk")
                         for it, i in issues.items key=it.id
@@ -3470,8 +3503,10 @@ component Coconut
                             ChatLine(title=c.title, preview=(c.lead != "" ? `${c.lead} ${c.line}` : c.line), time=compactAge(c.at, now, time.utcOffset), unread=(c.unread > 0), hue=(c.step > 0 ? "purple" : c.unread > 0 ? "pink" : ""), color=colorOf(layout.colors, colorHeldId, colorHeld, c.id), first=(i == 0 and issues.items.length == 0), open=openChat(c.id), test=`chat-${c.id}`)
                   if searching and searchAt == e.id
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="8px", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
+                  // Keep the solid part of Ask outside the Android scroll area. Only the 16-point
+                  // fade overlaps it, so bringing a chat into view stops above the field.
                   if nav.tab == e.name
-                    column class=BarLayer padding-bottom=barFoot
+                    column class=BarLayer position=(android ? "relative" : "absolute") margin-top=(android ? -16 : 0) padding-bottom=barFoot
                       if android
                         AndroidListGround()
                       AskBar(solid=android, closeSearch=clearBar, field=barField(android, e.id), searching=searching, value=tellDraft, edit=editBar, paste=pastePhoto, began=barBegan, ended=barEnded, send=barSend, canSend=(barCanSend and not pending(started) and not pending(decided)), agent=agentName, about=barAbout, dropAbout=dropBarAbout, files=attached, detach=detach, keys=(viewport.keyboardHeight > 0), menu="bar-plus-menu", note=barNote, busy=(pending(decided) or pending(started)), canUndo=(undoOpen or startedOpen), undo=noteAct, act=(startedOpen ? "Open" : "Undo"), still=still)
@@ -3527,10 +3562,11 @@ component Coconut
             progress aria-label="Opening Coconuts" testId="launch-wait"
       if noPairing and not (android and scanOpen)
         column position="absolute" inset=0 z-index=10 display="flex" flex-direction="column" background-color=ground() color=primary() testId="pair"
-          scroll flex=1 min-height=0 testId="pair-scroll"
-            column padding=(android ? `${viewport.height < 700 ? 24 : 64}px ${pairInset}px 24px` : viewport.accessibilityTextSize ? "64px 24px 24px 24px" : "136px 24px 24px 24px") testId="pair-rows"
+          // Keep space at the edges when the instructions scroll past the status bar and the fixed action.
+          scroll flex=1 min-height=0 margin=(android ? "12px 0px 8px" : "0px") testId="pair-scroll"
+            column padding=(android ? `${compactPair ? 12 : 52}px ${pairInset}px ${compactPair ? 12 : 24}px` : viewport.accessibilityTextSize ? "64px 24px 24px 24px" : "136px 24px 24px 24px") testId="pair-rows"
               text "Pair with your Mac" role="heading" aria-level=1 class=ScreenTitle
-              column gap=24 margin-top=32
+              column gap=(compactPair ? 12 : 24) margin-top=(compactPair ? 16 : 32)
                 PairRow(title="Open Coconuts on your Mac")
                   text "Start a chat with Coconut. To join your company, send the command to the person who runs its Mac." font="-exact-body" color="-exact-secondary-label"
                 PairRow(title=(missingCode ? "Pairing code" : "Send this command"))
@@ -3561,7 +3597,7 @@ component Coconut
                 // The other way round, for a person who cannot send the command: the Mac makes a link
                 // (`coconuts member invite`), and the person pastes it here. The camera opens the same link from its QR code.
                 PairRow(title="Or paste a link from your Mac")
-                  input value=linkDraft input=typeLink placeholder="coconut://pair/…" aria-label="Pairing link from your Mac" autocapitalize="none" autocorrect="off" spellcheck=false font="-exact-body" font-family="monospace" border="none" background-color=cardFill() border-radius=10 padding="12px" margin-top=6 width="100%" box-sizing="border-box" testId="pair-link"
+                  input value=linkDraft input=typeLink placeholder=(android and viewport.accessibilityTextSize and viewport.width < 380 ? "coconut://…" : "coconut://pair/…") aria-label="Pairing link from your Mac" autocapitalize="none" autocorrect="off" spellcheck=false font="-exact-body" font-family="monospace" border="none" background-color=cardFill() border-radius=10 padding="12px" margin-top=6 width="100%" box-sizing="border-box" testId="pair-link"
                   if linkNote != ""
                     text linkNote font="-exact-footnote" color="-exact-secondary-label" margin-top=4 testId="pair-link-note"
                 // The Mac prints the link as a QR code (`coconuts member invite`); the back camera reads it. Only a phone
@@ -3581,6 +3617,9 @@ component Coconut
                       if pairWaiting and not android
                         progress aria-label="Waiting for your Mac"
                       text (pairStatus != "" ? pairStatus : "Waiting for your Mac…") font="-exact-body" color="-exact-secondary-label" flex=1 min-width=0
+          // Soften a cut line above the button. Leave the focused link clear of the fade.
+          if compactPair and viewport.keyboardHeight == 0
+            view position="relative" z-index=1 width="100%" flex-shrink=0 height=16 margin-top=-24 margin-bottom=8 pointer-events="none" aria-hidden=true background-image="linear-gradient(light-dark(rgba(242,242,247,0), rgba(15,15,17,0)), light-dark(#f2f2f7, #0f0f11))"
           // One primary action: Copy the sentence; Try again when the iPhone could not make a code, New code once a
           // code ended and no new one came.
           column gap=8 padding=`8px ${pairInset}px 0px` padding-bottom="calc(var(--exact-safe-area-inset-bottom) + 8px)" flex-shrink=0 testId="pair-actions"
@@ -3673,7 +3712,8 @@ component SheetButton
     test: string
   view
     if android
-      button press=run font-size="min(-exact-body, 18px)" disabled=disabled opacity=(disabled ? 0.4 : 1) class=SheetAct testId=test
+      // The native control already dims a disabled action.
+      button press=run font-size="min(-exact-body, 18px)" disabled=disabled class=SheetAct testId=test
         text label
     else
       button href=link disabled=disabled opacity=(disabled ? 0.4 : 1) class=SheetAct testId=test
