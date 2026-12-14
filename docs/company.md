@@ -18,12 +18,13 @@ each part knows the example company: it builds and runs as a preview, and it ins
 
 The file describes two things, and a company fills in one or both.
 
-**A server.** The Coconuts service on the Macs of a company. It reads two values:
+**A server.** The Coconuts service on the Macs of a company. It has three values, and needs the first two:
 
 | Key | What it is |
 |---|---|
 | `relay.url` | The relay: where a Mac makes a new company, registers the route of its phones and sends notifications. |
 | `relay.public_pages_domain` | The zone of the public pages, which that relay serves. |
+| `links.host` | The host of the web form of an invite link. The helper of a service that is built from a clone gets it (`scripts/team.py build`). Without it, that helper makes web links of the example host: share the `coconut://team/…` form. |
 
 **A publisher.** A company that builds its own apps and hosts their services. It fills in each other key too
 (`x-publisher` of the schema lists them, and a build or a deploy without one of them fails with one line):
@@ -37,7 +38,7 @@ The file describes two things, and a company fills in one or both.
 | `updates.url`, `updates.worker` | The update feed of Coconut.app (`updates/`), which also serves the install script at `/install`. |
 | `exact_updates.public_key` | The public half of the key that signs the over-the-air updates of the Exact app. |
 | `app_store.app_id`, `app_store.public_testflight_group` | The iPhone app in App Store Connect, and its public TestFlight group. |
-| `links.host`, `links.zone`, `links.worker` | The invite links (`links/`): the host, which is an associated domain of the apps, its zone, and the name of the Worker. |
+| `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, and where `/iphone` sends a person for the iPhone app. |
 | `cloudflare_account_id` | The account of the Workers. |
@@ -61,7 +62,7 @@ the service on its own Macs: its chats, its pages and its agents are on those Ma
 - **Install the Coconut.app of the publisher.** Its source package carries the company file of the publisher, so the
   service of the Mac has the relay of the app with no file of your own. This is the path of the README.
 - **Or run the service from a clone.** A clone has no company file, so it is the example company and reaches no relay.
-  Write `company.json` with the two values of a server, which the publisher of the app publishes at `/server.json`
+  Write `company.json` with the values of a server, which the publisher of the app publishes at `/server.json`
   of its site (`scripts/company_site.py`): `curl -fsSL <site of the publisher>/server.json > company.json`.
 
 What ties a server to the publisher of its app:

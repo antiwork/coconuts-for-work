@@ -7,8 +7,8 @@ with the values of the company (docs/company.md) and adds two things that only a
 
   /install       a redirect to the install script of its updates, so `curl -fsSL <site>/install | bash` is its one-line
                  install of Coconut.app
-  /server.json   the two values of a server on its relay (`relay.url`, `relay.public_pages_domain`): what the
-                 company file of a company holds that runs its own Macs with the apps of this publisher
+  /server.json   the values of a server (`relay.url`, `relay.public_pages_domain`, `links.host`): what the company
+                 file of a company holds that runs its own Macs with the apps of this publisher
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
@@ -52,8 +52,8 @@ def render(name: str, text: str, company: dict, example: dict | None = None) -> 
 def server_file(company: dict) -> str:
     """What a company with its own Macs and the apps of this publisher puts in its company file."""
     relay = company['relay']
-    return json.dumps({'relay': {'url': relay['url'], 'public_pages_domain': relay['public_pages_domain']}},
-                      indent=2) + '\n'
+    return json.dumps({'relay': {'url': relay['url'], 'public_pages_domain': relay['public_pages_domain']},
+                       'links': {'host': company['links']['host']}}, indent=2) + '\n'
 
 
 def build(output: Path, company: dict) -> Path:

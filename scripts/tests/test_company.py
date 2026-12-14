@@ -503,6 +503,10 @@ class Rendered(unittest.TestCase):
             paths = company.sources([ROOT / 'scripts/team-helper.swift', ROOT / 'tunnel/TeamLog.swift'], Path(scratch), other())
             self.assertEqual(paths[0], ROOT / 'scripts/team-helper.swift')
             self.assertIn('static let webHost = "join.globex.test"', paths[1].read_text())
+            # The file of a server without `links.host`: the helper still compiles, from the committed file.
+            self.assertEqual(company.sources([ROOT / 'tunnel/TeamLog.swift'], Path(scratch), server()), [ROOT / 'tunnel/TeamLog.swift'])
+            hosted = company.sources([ROOT / 'tunnel/TeamLog.swift'], Path(scratch), {**server(), 'links': {'host': 'join.globex.test'}})
+            self.assertIn('static let webHost = "join.globex.test"', hosted[0].read_text())
             same = company.sources([ROOT / 'tunnel/TeamLog.swift'], Path(scratch), company.read(company.EXAMPLE))
             self.assertEqual(same[0].read_text(), (ROOT / 'tunnel/TeamLog.swift').read_text())
 
@@ -516,7 +520,8 @@ class Rendered(unittest.TestCase):
             self.assertIn('https://work.globex.test/og.jpg', (site / 'index.html').read_text())
             self.assertEqual((site / '_redirects').read_text(), '/iphone https://apps.apple.com/app/id9876543210 302\n'
                              '/install https://updates.globex.test/install 302\n')
-            self.assertEqual(json.loads((site / 'server.json').read_text()), server())
+            self.assertEqual(json.loads((site / 'server.json').read_text()), {**server(), 'links': {'host': 'join.globex.test'}})
+            self.assertEqual(company.read(site / 'server.json')['relay'], server()['relay'])
             for name in ('index.html', 'privacy.html', '_redirects', 'server.json', 'wrangler.toml'):
                 self.assertNotIn('acme', (site / name).read_text().lower().replace('acme.workcoconut', ''), name)
 

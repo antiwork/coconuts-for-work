@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "The company of one deployment of Coconuts: its server, and the apps and services of a company that publishes its own",
-  "description": "Two things, apart. A server: the Coconuts service on the Macs of a company reads only `relay.url` and `relay.public_pages_domain`, the relay that its phones reach. A company that uses the standard app fills in nothing else, and takes these two values from the publisher of that app. A publisher: a company that builds its own apps (a fork) and hosts their services fills in each key of `x-publisher` too: who signs, the ids of the apps, the feed of the updates, the Workers. A new key is a new key at the top: an earlier commit accepts a file with a top key that it does not know, and no new key inside an object that it knows. Nothing here is a secret: each value is in a shipped app or in a public address. company.example.json is the example company that a fresh clone builds with. docs/company.md says where the file of a real deployment goes.",
+  "description": "Two things, apart. A server: the Coconuts service on the Macs of a company reads `relay.url` and `relay.public_pages_domain`, the relay that its phones reach, and its helper is built with `links.host`, the host of its invite links. A company that uses the standard app fills in nothing else, and takes these two values from the publisher of that app. A publisher: a company that builds its own apps (a fork) and hosts their services fills in each key of `x-publisher` too: who signs, the ids of the apps, the feed of the updates, the Workers. A new key is a new key at the top: an earlier commit accepts a file with a top key that it does not know, and no new key inside an object that it knows. Nothing here is a secret: each value is in a shipped app or in a public address. company.example.json is the example company that a fresh clone builds with. docs/company.md says where the file of a real deployment goes.",
   "type": "object",
   "required": ["relay"],
-  "x-publisher": ["publisher", "apple_team_id", "bundle_ids", "cloudflare_account_id", "relay.worker", "links", "updates", "exact_updates", "mac", "app_store", "site"],
+  "x-publisher": ["publisher", "apple_team_id", "bundle_ids", "cloudflare_account_id", "relay.worker", "links.host", "links.zone", "links.worker", "updates", "exact_updates", "mac", "app_store", "site"],
   "properties": {
     "$schema": { "type": "string" },
     "publisher": {
@@ -46,9 +46,9 @@
     "links": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["host", "zone", "worker"],
+      "required": ["host"],
       "properties": {
-        "host": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "The host of the invite links (links/) and of the associated domains of the apps." },
+        "host": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "Server and publisher. The host of the invite links (links/) and of the associated domains of the apps. A server names the host of the publisher of its app, so the web form of its invite links opens that app." },
         "zone": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "The Cloudflare zone of that host." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of its Worker." }
       }

@@ -302,7 +302,9 @@ def sources(paths: list, scratch: Path, company: dict) -> list:
         except ValueError:
             name = ''
         text = path.read_text(encoding='utf-8') if name in FILES else ''
-        if name in FILES and all(json.dumps(values(example)[field]) in text for field in FILES[name]):
+        # The file of a server may lack a value of the file (`links.host`): the committed file then stays as it is.
+        if (name in FILES and all(field in values(company) for field in FILES[name])
+                and all(json.dumps(values(example)[field]) in text for field in FILES[name])):
             copy = Path(scratch) / 'company' / name
             copy.parent.mkdir(parents=True, exist_ok=True)
             copy.write_text(render(name, text, company, example=example), encoding='utf-8')
