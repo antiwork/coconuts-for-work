@@ -1085,14 +1085,20 @@ component WalkBar
     busy: bool
     next: action
     still: bool
+    android: bool
   view
     column gap=8 flex-shrink=0 padding="8px 16px 0px" testId="walk-bar"
       row height=3 border-radius=1.5 background-color=graySoft() overflow="hidden" aria-hidden=true
         view width=`${at * 100 / of}%` height=3 border-radius=1.5 background-color=hueInk("orange")
       row align-items="center" gap=12 padding="0px 8px"
         text `${at} of ${of}` font="-exact-subheadline" font-size="min(-exact-subheadline, 24px)" font-weight=600 font-variant-numeric="tabular-nums" color=quiet() flex=1 min-width=0 testId="walk-count"
-        Control(first=acted, small=true, still=still, disabled=busy, pick=next, slop="4px 0px", label=(acted ? (last ? "Done, the last one" : "Next") : (last ? "Skip, the last one" : "Skip")), test="walk-next")
-          text (acted ? (last ? "Done" : "Next") : "Skip") font="-exact-subheadline" font-weight=600 color=(acted ? onInk() : ink())
+        // Android draws the edge of a glass control on the ground as a light patch, so there the button has no glass.
+        if android
+          button press=next disabled=busy appearance="none" display="flex" align-items="center" justify-content="center" padding="0px 16px" min-height=36 border-radius=18 background-color=(acted ? "light-dark(#1c1c1e, #fafafc)" : none) -exact-hit-slop="4px 0px" opacity=(busy ? 0.4 : 1) aria-label=(acted ? (last ? "Done, the last one" : "Next") : (last ? "Skip, the last one" : "Skip")) testId="walk-next"
+            text (acted ? (last ? "Done" : "Next") : "Skip") font="-exact-subheadline" font-weight=600 color=(acted ? onInk() : ink())
+        else
+          Control(first=acted, small=true, still=still, disabled=busy, pick=next, slop="4px 0px", label=(acted ? (last ? "Done, the last one" : "Next") : (last ? "Skip, the last one" : "Skip")), test="walk-next")
+            text (acted ? (last ? "Done" : "Next") : "Skip") font="-exact-subheadline" font-weight=600 color=(acted ? onInk() : ink())
 
 // An issue or a pull request as a page of its own: the title, one gray line (the repository and the number, who opened
 // it and its labels), the Markdown of the body in blocks (Paras), the task list as checkboxes (`tick` takes

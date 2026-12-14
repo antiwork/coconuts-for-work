@@ -2689,8 +2689,10 @@ component Coconut
                 column navigationKey=`${e.id}` navigationScroll="issue-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="issue-screen"
                   ::view-transition-new
                     animation=(still ? "fadeIn 150ms ease both" : "riseIn 200ms ease both")
+                  // On Android a header, as Settings has: the platform's top bar with its Back arrow, on the ground.
                   if android and not writingInLandscape
-                    AndroidHeader(title=(match issueOpen.at(0) { case some(i) => (i.pullRequest ? "Pull request" : "Issue"), case none => "GitHub" }), test="issue-kind", exitTest="inbox-back", back=back, still=still, menu="")
+                    header display="flex" align-items="center" gap=8 padding="8px 16px" background-color=ground()
+                      text (match issueOpen.at(0) { case some(i) => (i.pullRequest ? "Pull request" : "Issue"), case none => "GitHub" }) role="heading" font-weight=600 aria-level=2 flex=1 testId="issue-kind"
                   match issuesAll.filter(i => i.key == e.params.id).at(0)
                     case some(it)
                       scroll id="issue-scroll" flex=1 min-height=0 keyboardDismissMode="on-drag" testId="issue-scroll"
@@ -2730,7 +2732,7 @@ component Coconut
                       // over it.
                       // Going through the inbox: where the person is in it, and Skip, or Next once an act went.
                       if walkOn and not writingInLandscape
-                        WalkBar(at=(walkAt + 1), of=walkKeys.length, acted=walkActed, last=(walkNextKey == "done"), busy=pending(issueActed), next=walkNext(walkActed), still=still)
+                        WalkBar(at=(walkAt + 1), of=walkKeys.length, acted=walkActed, last=(walkNextKey == "done"), busy=pending(issueActed), next=walkNext(walkActed), still=still, android=android)
                       column flex-shrink=0 padding=(mac ? "8px 16px 12px" : android or viewport.keyboardHeight > 0 ? "8px 16px 8px" : "8px 16px 0px") margin-bottom=(android or viewport.keyboardHeight > 0 or mac ? 0 : -6) testId="issue-foot"
                         if issueNote != ""
                           NoteLine(words=issueNote, test="issue-note")
