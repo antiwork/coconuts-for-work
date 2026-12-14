@@ -1212,10 +1212,12 @@ component ControlMenu
     keep: bool
     // The tint of its glass: `veil`, or the color of the chat (colorTint).
     tint: string
+    // False: no glass, only the symbol on the ground.
+    glass: bool
   slot
   view
     button appearance="none" popovertarget=menu retainFocus=keep aria-label=label aria-haspopup="menu" -exact-press-haptic="impact-soft" width=(d < 44 ? 44 : d) height=(d < 44 ? 44 : d) margin=(d < 44 ? "-2px" : "0px") display="flex" align-items="center" justify-content="center" flex-shrink=0 testId=test
-      column width=d height=d border-radius=(d / 2) backgroundMaterial="glass" -exact-glass-tint=tint glassInteractive=true align-items="center" justify-content="center" aria-hidden=true
+      column width=d height=d border-radius=(d / 2) backgroundMaterial=(glass ? "glass" : "none") -exact-glass-tint=tint glassInteractive=true align-items="center" justify-content="center" aria-hidden=true
         children
 
 // The field of the one bar and of a chat: the same glass as the other controls (`glassInteractive`
