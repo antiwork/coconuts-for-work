@@ -3583,8 +3583,12 @@ component Coconut
                     BarFound(chats=foundChats, hits=foundHits, pages=foundPages, colors=layout.colors, words=tellDraft.trim(), searched=(found.q == tellDraft.trim()), all=foundOpen, seeAll=seeAllFound, reserve=foundReserve, top="max(8px, calc(62px - var(--exact-safe-area-inset-top)))", now=now, offset=time.utcOffset, still=still, toChat=foundChat, toPage=foundPage)
                   // The one line of a link of the page: what it did, Undo while it waits, and a tap opens the chat. Then the
                   // field of the bar, over the tab bar, as glass over the page (pagesFooted). Only the tab that shows draws it.
+                  // The Android host passes no messages of a frame, so its page never says that it takes the foot. Fade the
+                  // end of the page into the ground under the field, as the chat list does.
                   if nav.tab == e.name
-                    column class=BarLayer position=(writingOnShortPage or pagesFooted.includes(tabPageId) ? "absolute" : "relative") padding-top=(shortPage ? 4 : 24) padding-bottom=barFoot
+                    column class=BarLayer position=(writingOnShortPage or pagesFooted.includes(tabPageId) ? "absolute" : "relative") margin-top=(android and not writingOnShortPage and not pagesFooted.includes(tabPageId) ? -16 : 0) padding-top=(shortPage ? 4 : 24) padding-bottom=barFoot
+                      if android and not writingOnShortPage and not pagesFooted.includes(tabPageId)
+                        AndroidListGround()
                       if actLine != "" and tabPageId == pageId
                         BarNote(canUndo=(actUrl != ""), inField=false, undo=undoPageAct, act="Undo", still=still)
                           button press=tapPageAct appearance="none" display="flex" align-items="center" gap=6 min-width=0 text-align="start" testId="page-act-line"
