@@ -5,11 +5,11 @@ client to Exact, Exact Build and AppDrop. The former Swift app (`ios/` and `mac/
 in `backend/` is unchanged.
 
 - Exact: github.com/expo/exact at `88fa1f1818895e776f6268caa9503b89ddf2e97b` (2026-11-25). Build with that value as `exact`.
-- Name Coconuts. The iPhone app on TestFlight has the bundle id `com.gumroad.coconut`, the id of the Swift iPhone app,
+- Name Coconuts. The iPhone app on TestFlight has the bundle id `com.acme.coconuts`, the id of the Swift iPhone app,
   so it replaces that app for testers. `exact-testflight.yml` gives it that id through `scripts/exact-own-id.sh`. The
-  Mac build, a cable build and AppDrop use `com.gumroad.coconut.exact`, the id in `app.json`. Never
-  `com.gumroad.coconut.mac`, the id of the Swift Mac app. Phase 6 below still plans the Exact Mac app as
-  `com.gumroad.coconut.mac`. That conflicts with this rule and is not settled.
+  Mac build, a cable build and AppDrop use `com.acme.coconuts.exact`, the id in `app.json`. Never
+  `com.acme.coconuts.mac`, the id of the Swift Mac app. Phase 6 below still plans the Exact Mac app as
+  `com.acme.coconuts.mac`. That conflicts with this rule and is not settled.
 - Data: the Mac's Coconuts once the phone is paired, read through the relay with the tunnel of the Mac (see Live data).
   Before a pairing the app shows only the pairing screen. The tests read `exact/preview.json`, a copy of the preview fixture of the former Swift app,
   and the company Acme of its preview (`exact/team-preview.json`): see "The fixture of the tests".
@@ -72,7 +72,11 @@ for before. A Mac that has no such route shows no section (`spendOff`, as `usage
 page as a bar does, so its words stop growing a little above their size; the detail grows with the text size. The
 chevron of the section and of a row is the letter "›": `symbol:forward-chevron` drew blank in a button of the web
 host. In the fixture the spend is a Thursday at 2:36 PM of a company with the agents Juno and Scout
-(`fixtureSpend` of `app.ts`), whatever the clock of a test says.
+(`fixtureSpend` of `app.ts`), whatever the clock of a test says. The two chats of the company that the spend of the day
+names, the group chat "Launch week" and the chat with Juno, take their cost from it (`spendUsage`): the chat shows the
+sum and the turns of its row of the spend, and the dearest turn of the row stands under a reply of the chat. So the
+chat that a turn of the spend opens shows that turn. The week and the month of the spend have other sums for the same
+chats: only the day agrees.
 
 ### The layouts of a company
 
@@ -150,8 +154,9 @@ layout once the person is at its root (`keepTab`, `tabGone`).
 A layout with no Chat tab: a chat still opens on the stack of the tab that shows (a notification, a link, a found
 chat, the toast of a chat that Send started). Settings has a row **Chats** that opens Recent, only in such a layout.
 The link of the widget opens Recent there too; a link to `/chats` goes to the first tab. The count of unread chats has
-no tab to sit on, so it shows nowhere in the bar, and the inbox of GitHub issues, which is a part of Chat, has no
-screen in such a layout.
+no tab to sit on, so the row Chats has it, as a gray number at its right (`settings-chats-unread`), and it shows
+nowhere in the bar. The inbox of GitHub issues, which is a part of Chat, has no screen in such a layout. Not
+built, and the owner's call: a mark of the unread chats on the person button of each tab, and a place for the inbox.
 
 The three switches of the company (`settings.features` of `GET /v1/team/rooms/<company>/settings`, `loadSpaceSettings`;
 the phone keeps the parts that are off in `spaceOff`): `ai_spend` off shows no AI spend on Finance and reads none;
@@ -177,7 +182,8 @@ is more impt than managing down"). It is a view: it reads and writes nothing.
 
 Where the eye is. Settings has a section **People** under Layout (`settings-members`; it is no row to the page People
 and agents, which stays a page of All pages), with one row for each other member of the company: the
-name, a quiet line with the layout of the member ("Support desk · chosen", "Default · the company’s default", or
+name, a quiet line with the layout of the member ("Support desk · chosen", "Default · the company’s default",
+"Support desk · set by the company" where the operator of the Mac placed the member on it, `by: "company"`, or
 the name alone for the one bar of before the layouts), and an eye at the right (`symbol:icon.eye`, the eye of Recent on
 Home, which Settings does not show). The row and its eye open the view. The foot of the section says who looked at the
 view of the person last ("Leo looked at your view 2 hr ago") and that each member can see what another sees. The list
@@ -192,7 +198,7 @@ The screen (route `view`, `/view/<member ID>`, on the stack over Settings). A ta
 the banner **Viewing as \<name\>** with **Done**, which goes back to Settings. Under it:
 
 - quiet lines: the layout and where it comes from ("Layout: Support desk, chosen by Maya", "the company’s default",
-  "from before the layouts"), the text size when it is not normal, and the pinned pages of the member;
+  "set by the company", "from before the layouts"), the text size when it is not normal, and the pinned pages of the member;
 - what the tab that shows has. A page tab shows its page as the app shows a page (`openPage`, in a file of its own,
   `viewFile`, so the page of the person's own tab stays as it is): a page of a company is the same for each member. The
   Chat tab, and Home of a member on the one bar, list the chats of the member, the newest first: a group chat that
@@ -220,8 +226,17 @@ of People. The app keeps no log of its own.
 In the fixture (`members` and `views` of `team-preview.json`): Maya chose Support desk, with the bigger text and
 Revenue by category pinned, and has the group chat "Launch week" (the person is in it) and two private chats; Leo has
 the default; Ines has the one bar, Revenue this week pinned and two private chats; Leo looked at the view of the person
-two hours before the launch. Not built: an eye on a layout in the Layout list (a preview of a layout with the
-person's own pages and chats).
+two hours before the launch.
+
+The eye of a layout. Each row of Layout in Settings has an eye at its right (`settings-layout-<id>-eye`): a preview of
+that layout before the member chooses it. The row itself still chooses. The preview is the screen of a view
+(`/view/layout:<id>`) with the banner **Previewing \<name of the layout\>** and Done, one quiet line ("Your pages and
+chats in this layout. Nothing changes until you choose it."), the bar of the layout in its order, the page of each
+page tab, and on Chat (or Home of the one bar) the person's own chats by their names, with the pinned pages first on
+Home. The app makes it from what the phone has (`previewSeen` of `app.contract`: the layouts of the last read, the
+list of the Library and the chats), so it asks the Mac nothing, the Mac logs no view, and nothing is written. As in a
+view, no row opens and the screen has no field. A preview on the stack after a start with no read of the layouts says
+that the view has ended.
 
 Chat shows the chats in one level of sections, Working (the agent runs a turn), Unread and Chats, newest first, with
 the rows of Recent; a section with no chat shows no title. Its tab counts the unread chats. No other tab has a badge. Its title and its tab have the name that the layout gives Chat.
@@ -332,7 +347,7 @@ pinned Exact gives the extension the app's Keychain group only when the app has 
 Activity. The app has neither (below), so the patch `.github/exact-patches/notification-service-keychain-group.patch`
 gives the extension the app's application identifier, `<prefix>.<bundle id>`, as its Keychain group. The app keeps
 its items in that group, because it is the app's default group. A build with no team prefix gets no group from the
-patch. The App Store profile of `com.gumroad.coconut.notifications` must allow Keychain Sharing (`<prefix>.*`), or
+patch. The App Store profile of `com.acme.coconuts.notifications` must allow Keychain Sharing (`<prefix>.*`), or
 Exact refuses the build. Each time the app gains or loses the App Group, its files and kept states change place, and
 the pinned Exact moves nothing: the cache of the Mac's state (`coconut.db`) and the kept states (`mainPick`,
 `arrangementJson`) start empty or as an older binary left them, and the Mac fills the cache again.
@@ -689,6 +704,22 @@ of `app.ts` where `useLive` is false. Two things must both hold before a screen 
   file.
 - The kept state `fixture` of `app.contract` is true. No action writes it. A test starts with `stored fixture true`.
   A test without that line starts on the pairing screen.
+
+A test asks the fixture for a case with a second kept state, `stored fixtureCase "<name>"` (`FIXTURE_CASES` of
+`app.ts`). No action writes it, and only the answers of the fixture read it, so it does nothing on a paired phone. The
+web runner skips a test with `answer source` (only `contract verify` answers a source), so the tests of these cases use
+the state and run on each host:
+
+| Case | What the fixture answers |
+|---|---|
+| `layout-unread` | The read of the layout fails: the phone keeps its copy |
+| `layout-refused` | The write of a chosen layout fails |
+| `one-layout` | A Mac of before the layouts: the page tabs alone, so one layout and no choice |
+| `no-people` | A Mac of before the list of the members: no People in Settings |
+| `empty` | A company with no chat, no page and no turn of an agent |
+| `page-unloaded` | No page loads |
+
+The inbox of GitHub has no such case: the test of the empty Chat signs out of GitHub first.
 
 So in a build for a person no tap and no link reaches the fixture. Its code and its files still ship in that build,
 unused. A hand drive has no step that sets a kept state. To see a screen of the fixture, write a test that ends on it
@@ -1397,8 +1428,10 @@ Native libraries can contain absolute paths to the sources and generated JavaScr
 directories without private names for the app, the SDK and `CARGO_HOME`, then inspect the APK before sharing.
 The default APK is for arm64. The Gradle lock and verification files pin the native libraries.
 `google-services.json` is the Android Firebase client configuration. It gives the app no server credentials.
-It names the package of one deployment, so the build runs through `scripts/exact-own-id.sh`, which gives `app.json`
-the id of the company (`bundle_ids.exact`, [company.md](company.md)).
+It names the package and the Firebase project of one company, so the committed file is a stand-in of the example
+company with no project behind it. A company keeps its own `google-services.json` next to its company file, and
+`scripts/exact-own-id.sh` puts it in place for the build, with the id of the company in `app.json`
+(`bundle_ids.exact`, [company.md](company.md)). An Android build of a company without that file fails with one line.
 Android uses the registration token from `@exact/push`. Settings can also request a subscription on a phone
 that already grants permission. A Mac that supports Android advertises `fcm` in `GET /v1/push/config`. The phone
 uses the relay's project number to request a Standard Play Integrity proof. The proof covers the challenge,
@@ -1435,10 +1468,10 @@ existing deployment, your company file needs the `relay.url` of that deployment:
 What follows the id, and what does not:
 
 - Exact derives the App Group, the data folders and the update store from the id. Your build is a second app on the
-  phone, with its own data, so pair it again. Over-the-air updates of the TestFlight app (`com.gumroad.coconut`) do not
+  phone, with its own data, so pair it again. Over-the-air updates of the TestFlight app (`com.acme.coconuts`) do not
   reach it.
 - The relay refuses the build: its App Attest names your team and id, and `relay/wrangler.toml` admits only
-  `com.gumroad.coconut` and `com.gumroad.coconut.exact` of team `APPLE_TEAM_ID`. The app then registers its token with
+  `com.acme.coconuts` and `com.acme.coconuts.exact` of team `APPLE_TEAM_ID`. The app then registers its token with
   the Mac with no relay route (`relayOrDirect` in `exact/push.ts`).
 - A Mac sends nothing to a token without a route. Since 2026-12-05 a Mac has no path to Apple of its own (no APNs key,
   no `apns-provider`). A cable build has a development token and no route, so no notification reaches it. The Mac
@@ -1461,10 +1494,10 @@ its receipt. Native code and a new grant need a new build. The workflow keeps a 
 
 `share_target` in `exact/app.json` lists Coconuts in the iOS share sheet. Text, links, pictures, videos, audio, PDFs, text
 files, zip, JSON and CSV from any app land at the route `/share`. The share extension (`PlugIns/ExactShare.appex`, id
-`com.gumroad.coconut.share`) links no Exact runtime: it writes the share into an inbox in the App Group and the app claims
+`com.acme.coconuts.share`) links no Exact runtime: it writes the share into an inbox in the App Group and the app claims
 it. The route shows the words to edit, the files, and a picker when the company has more than one agent; Send starts a new
-chat with the files, as the Send of the bar does. The extension needs the App ID `com.gumroad.coconut.share` with the App
-Group `group.com.gumroad.coconut`, a profile for it (`EXACT_IOS_SHARE_PROFILE`), and a new TestFlight binary (a new
+chat with the files, as the Send of the bar does. The extension needs the App ID `com.acme.coconuts.share` with the App
+Group `group.com.acme.coconuts`, a profile for it (`EXACT_IOS_SHARE_PROFILE`), and a new TestFlight binary (a new
 extension cannot ship as an update). The app gets the App Group only for the inbox: the pinned Exact writes the group
 to the app as `ExactShareGroup` (`host/apple/extensions.mjs`, `shareInfo`), and only `ExactAppGroup`, which a widget or
 a Live Activity gives, moves the app's stores into the group (`WidgetContainer.swift`). So the share sheet moves no
@@ -1477,14 +1510,14 @@ the sheet with these three, and a share that starts the app cold with the tab ba
 ### TestFlight for the Exact app
 
 The workflow `Exact TestFlight` (`.github/workflows/exact-testflight.yml`) builds the iPhone app under
-`com.gumroad.coconut` and uploads it to the App Store Connect record of the Swift iPhone app (app 6810507745). It has
+`com.acme.coconuts` and uploads it to the App Store Connect record of the Swift iPhone app (`app_store.app_id` of the company file). It has
 not run yet.
 
-- The ids. The app is `com.gumroad.coconut`. Exact derives the others from it: the notification service
-  `com.gumroad.coconut.notifications`, the widgets `com.gumroad.coconut.widgets` and the App Group
-  `group.com.gumroad.coconut`. While the app has no widget, the build uses neither the widgets id nor the App Group,
+- The ids. The app is `com.acme.coconuts`. Exact derives the others from it: the notification service
+  `com.acme.coconuts.notifications`, the widgets `com.acme.coconuts.widgets` and the App Group
+  `group.com.acme.coconuts`. While the app has no widget, the build uses neither the widgets id nor the App Group,
   and Exact ignores the widgets profile. `app.json` keeps the id of the example company, and `scripts/exact-own-id.sh` puts
-  the id of the company in its place for the build only (`COCONUT_EXACT_VARIANT=phone`). The Mac build has `com.gumroad.coconut.exact`.
+  the id of the company in its place for the build only (`COCONUT_EXACT_VARIANT=phone`). The Mac build has `com.acme.coconuts.exact`.
 - For testers. TestFlight updates the Swift app to the Exact app. Each tester pairs again: the Exact app keeps its
   pairing in its own store, not in the Keychain items of the Swift app. The Swift widgets and the share extension go
   away, because the Exact app has neither.
@@ -1502,7 +1535,7 @@ not run yet.
   cryptography. A yearly self-classification report to the U.S. government is a separate duty of the team.
 - The binary starts its own update stream (`EXACT_UPDATE_GENESIS=1`). The artifact `coconut-exact-testflight-receipt`
   keeps its receipt. `push` of `exact-updates.yml` builds with the same id and reads the newest such receipt, so the
-  first push after a TestFlight build starts that binary's stream. AppDrop binaries of `com.gumroad.coconut.exact` are
+  first push after a TestFlight build starts that binary's stream. AppDrop binaries of `com.acme.coconuts.exact` are
   on other streams, and `push` no longer reaches them.
 - A limit of the updates: a new TestFlight binary starts at sequence zero, also when its stream already has a head
   from an earlier `push` (code that changes no native part keeps the compatibility id). The binary can then take that
@@ -1514,11 +1547,11 @@ not run yet.
 Before the first run, a person with the Admin role does these steps once. "Code" means that the code shows the need.
 "Assumption" means that I did not check it.
 
-1. Developer account: the App IDs of team `66LJACJ2U7`. `com.gumroad.coconut` exists (the Swift app) and needs Push
-   Notifications, App Attest and the App Group `group.com.gumroad.coconut`. Code: the grants `device.push` and
-   `device.attestation` in `exact/app.ts`, and "Build for your own phone". `com.gumroad.coconut.widgets` exists (the
-   Swift widgets) and needs the same App Group. `com.gumroad.coconut.notifications` is new (the Swift notification
-   service is `com.gumroad.coconut.notification-service`) and needs the same App Group.
+1. Developer account: the App IDs of team `A1B2C3D4E5`. `com.acme.coconuts` exists (the Swift app) and needs Push
+   Notifications, App Attest and the App Group `group.com.acme.coconuts`. Code: the grants `device.push` and
+   `device.attestation` in `exact/app.ts`, and "Build for your own phone". `com.acme.coconuts.widgets` exists (the
+   Swift widgets) and needs the same App Group. `com.acme.coconuts.notifications` is new (the Swift notification
+   service is `com.acme.coconuts.notification-service`) and needs the same App Group.
 2. Developer account: make an Apple Distribution certificate, and export it with its private key as a `.p12`. Code:
    Exact signs with an identity in a keychain. Assumption: the cloud-managed certificate of `testflight.yml` cannot be
    exported.
@@ -1526,7 +1559,7 @@ Before the first run, a person with the Admin role does these steps once. "Code"
    Store", "Coconut Exact Notifications App Store" and "Coconut Exact Widgets App Store". Make a profile again after a
    change of the capabilities of its App ID. Code: Exact refuses an app profile without `aps-environment` or App
    Attest, and finds the profiles of the extensions in `EXACT_PROFILE_DIR`.
-4. App Store Connect: nothing. The record 6810507745 of `com.gumroad.coconut` exists. Code: `altool` uploads to the
+4. App Store Connect: nothing. The record of `com.acme.coconuts` exists (`app_store.app_id`). Code: `altool` uploads to the
    record of the bundle id.
 5. App Store Connect: an internal TestFlight group with automatic distribution gets the build. Assumption: the group
    of the Swift app does this.
@@ -1535,8 +1568,8 @@ Before the first run, a person with the Admin role does these steps once. "Code"
    Store", `EXACT_IOS_NOTIFICATIONS_PROFILE` holds "Coconut Exact Notifications App Store", and
    `EXACT_IOS_WIDGETS_PROFILE` holds "Coconut Exact Widgets App Store". The job uses the existing `ASC_KEY_ID`,
    `ASC_ISSUER_ID` and `ASC_KEY_P8`.
-7. Relay: nothing. `APP_BUNDLE_IDS` in `relay/wrangler.toml` admits `com.gumroad.coconut`, and the app sends the id of
-   the installed binary (`pushSubscription().apple.appId`). The relay already sends to the topic `com.gumroad.coconut`
+7. Relay: nothing. `APP_BUNDLE_IDS` in `relay/wrangler.toml` admits `com.acme.coconuts`, and the app sends the id of
+   the installed binary (`pushSubscription().apple.appId`). The relay already sends to the topic `com.acme.coconuts`
    for the Swift app.
 
 What such a build has, and what to expect on a phone:
@@ -1662,6 +1695,12 @@ a `push --watch` update.
 
 ## Gaps found
 
+- The name of a group chat is not in the middle of its top row when the chat shows a cost. The two sides of the row
+  have the same share only while each holds what is in it: Back is 44 points wide, and the cost with the three dots is
+  about 118. On a screen 420 points wide the name stands 18 points left of the middle, more on a narrower screen and at
+  a larger text size. The fixture's group chat had no cost until 2026-12-14, so the test of the top row read the name
+  in the middle. It now reads that the name stands between Back and the cost. Whether the name must be in the middle,
+  with less room for it, is not decided.
 - Exact Build compiles with the newest snapshot of its catalog, and the catalog lags main: on 2026-11-17 it listed main
   of 2026-11-14, and the build status said so in `sdk.note`. That snapshot refuses a Forma token name as a colour
   (`background-color="surface.card"`), and has no `"section"` style for `formatDay` and no `"month-day"` style for
@@ -1760,7 +1799,7 @@ sooner once its parts are ready, and the Mac keeps December 31.
 | Nov 26–30 | Exact from the pin of Nov 17 to main, then a new binary from CI on the phones |
 | Dec 1–6 | The rest of phase 2: editing, holding, `BotMentions`, `LiveView` and the chat's part of Not ported; the four tabs of phase 4 |
 | Dec 7–12 | Phase 3, the rest of phase 4, and the widgets, the share extension and the notification service of the iPhone |
-| Dec 13–16 | Phase 6 for the iPhone: the Exact app under `com.gumroad.coconut` on TestFlight, tried on two phones, then the Swift iPhone app stops shipping |
+| Dec 13–16 | Phase 6 for the iPhone: the Exact app under `com.acme.coconuts` on TestFlight, tried on two phones, then the Swift iPhone app stops shipping |
 | Dec 17–31 | Phase 5, the Mac, then its part of phase 6: the Swift Mac app stops shipping |
 
 The tabs (the owner, 2026-12-01): the Exact app first kept the four tabs of the Swift app, Finance, Product, Support and Chat
@@ -1784,7 +1823,7 @@ switch needs it. The Exact Build sign-in of the shared Mac expires on December 1
 | 3 Company | `TeamChat` (2,093), `TeamChatView` (1,710), `TeamViews`, `Team`, `PeopleView` | A second family of chats and a notice board, over the same list |
 | 4 Business and library | The tabs Finance, Product and Support (`BusinessHomeView`, `BusinessWorkspaceView`, `HomeLaunchView(part: .product)`), `BusinessDashboard` and the other Business files, `Library`, `DocumentPage`, `UsageViews`, `DecisionInboxView`, `AgentProject`, `Bento`, `ChatDeckView`, `SupportDeck` (the rows of Support's open chats and their deck) | Routes and tabs (`select(nav, name)`); Markdown for pages; charts as `svg`. Since 2026-11-30 a page of the Library already renders through the page kit in a web view (see Pages), so Markdown for pages may not be needed |
 | 5 Mac | `CoconutMac` (1,599: the window, the sidebar, ⌘K, the inbox), `CoconutApp` (992: the menu bar, Sparkle), `CoconutKit` (2,166: login items, the install, pairing, the service), `CoconutTool` (428), and `ios/Coconut` as the Mac compiles it | `host.macos` in `app.json`; a layout for a wide window with the sidebar of the Swift app; the native parts below. Exact Build builds iOS only, so the Mac app builds on CI |
-| 6 Release | Bundle ids, signing, TestFlight, Sparkle | Name the app `com.gumroad.coconut` so it replaces the Swift app; sign the IPA on CI as `testflight.yml` does (Exact has an EAS and a CI recipe); keys and a channel for updates. The Mac app keeps `com.gumroad.coconut.mac` and ships as `mac-release.yml` ships the Swift one |
+| 6 Release | Bundle ids, signing, TestFlight, Sparkle | Name the app `com.acme.coconuts` so it replaces the Swift app; sign the IPA on CI as `testflight.yml` does (Exact has an EAS and a CI recipe); keys and a channel for updates. The Mac app keeps `com.acme.coconuts.mac` and ships as `mac-release.yml` ships the Swift one |
 
 Native parts:
 
@@ -1803,6 +1842,6 @@ Decisions the first builds should settle: whether Exact Build takes `deploy.stor
 notification service and the share extension, and what a build of this app costs in worker time.
 
 Decisions the Mac phase should settle: `app.id` names the Apple bundle on both hosts, while the Mac's defaults, Keychain
-items and login items are under `com.gumroad.coconut.mac`, so the Mac build needs a variant with `idSuffix` `.mac` or
+items and login items are under `com.acme.coconuts.mac`, so the Mac build needs a variant with `idSuffix` `.mac` or
 its own manifest; whether `host.macos.resources` can place the plists where `SMAppService` reads them
 (`Contents/Library/LaunchAgents`); and how the Exact Mac app is signed and notarized for Sparkle.
