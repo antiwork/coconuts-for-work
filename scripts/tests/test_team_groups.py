@@ -120,7 +120,7 @@ class TeamGroups(unittest.TestCase):
     def test_the_operator_sends_a_message_of_the_agent_and_never_one_of_a_member(self):
         group = self.make(members=(BEN,))
         plain = self.make(agent=None, members=(BEN,), name='People only')
-        sent = self.tool('POST', 'messages', {'chat': 'DevOps', 'agent': 'Juno', 'text': 'The deploy is done.'})
+        sent = self.tool('POST', 'sends', {'chat': 'DevOps', 'agent': 'Juno', 'text': 'The deploy is done.'})
         self.assertEqual((sent['sent'], sent['agent'], sent['group']), (True, 'Juno', group['id']))
         message = self.ask(BEN, 'GET', f'/{group["id"]}/messages')['messages'][0]
         self.assertEqual((message['text'], message['writer'], message['writer_name']), ('The deploy is done.', None, 'Juno'))
@@ -133,10 +133,14 @@ class TeamGroups(unittest.TestCase):
                              ({'agent': 'Juno', 'text': 'Hello.'}, 400),
                              ({'chat': 'DevOps', 'member': 'Ann', 'agent': 'Juno', 'text': 'Hello.'}, 400)):
             with self.assertRaises(ServiceError) as refused:
-                self.tool('POST', 'messages', body)
+                self.tool('POST', 'sends', body)
             self.assertEqual(refused.exception.status, status, body)
         self.assertEqual(len(self.ask(BEN, 'GET', f'/{group["id"]}/messages')['messages']), 1)
         self.assertEqual(self.ask(BEN, 'GET', f'/{plain["id"]}/messages')['messages'], [])
+        # The route of the chat of people of before is still gone for an older tool.
+        with self.assertRaises(ServiceError) as refused:
+            self.tool('POST', 'messages', {'text': 'To everybody.'})
+        self.assertEqual(refused.exception.status, 410)
 
     def test_a_group_needs_a_name_and_members_of_the_space(self):
         for body, status in (({'name': ' ', 'members': [BEN]}, 400), ({'name': 'A', 'members': []}, 400),

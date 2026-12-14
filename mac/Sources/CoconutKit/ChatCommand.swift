@@ -2,7 +2,7 @@ import Foundation
 
 /// `coconuts chat`: the group chats of a company, `chat create` for a new one, `chat add` and `chat remove` for its
 /// members, and `chat send` for a message of an agent. The service does the work: `GET`, `POST` and `PATCH
-/// /v1/team/rooms/<room>/groups` and `POST /v1/team/rooms/<room>/messages` on the main listener, with the token of
+/// /v1/team/rooms/<room>/groups` and `POST /v1/team/rooms/<room>/sends` on the main listener, with the token of
 /// the bridge file (backend/coconut/team_groups.py, `_team_route`, and docs/team-log.md, "Group chats of phone
 /// members"). No rule of a chat is in the tool: a refusal prints the text of the service.
 public enum ChatCommand: Equatable, Sendable {
@@ -123,7 +123,7 @@ extension TeamTool {
                 var body: [String: Any] = ["agent": agent, "text": words]
                 if let chat { body["chat"] = chat }
                 if let member { body["member"] = member }
-                let data = try await chatCall("POST", room, body, part: "messages")
+                let data = try await chatCall("POST", room, body, part: "sends")
                 if json { return TeamOutput(lines: [try AgentTool.text(data)]) }
                 let answer = try Self.object(data)
                 let name = answer["agent"] as? String ?? agent

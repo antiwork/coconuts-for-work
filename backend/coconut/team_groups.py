@@ -119,12 +119,13 @@ class TeamGroups:
           on the phone.
         - `PATCH .../groups` with `{chat, add?, remove?}` adds phone members to a group chat and removes members from
           it. `chat` is the ID of the chat, or a name that only one chat has.
-        - `POST .../messages` with `{agent, text}` and `chat` or `member` writes a message of an agent of this Mac
+        - `POST .../sends` with `{agent, text}` and `chat` or `member` writes a message of an agent of this Mac
           into a group chat of that agent, or into its direct chat with a phone member. No route writes a message in
-          the name of a member: the words of a person are only theirs."""
+          the name of a member: the words of a person are only theirs. (`.../messages` was the route of the chat of
+          people, which is gone, and still answers an older tool so: team.GONE_PARTS.)"""
         parts = path.strip('/').split('/')[2:]
         if not self.team_phones or len(parts) != 3 or parts[0] != 'rooms' or (parts[2], method) not in (
-                ('groups', 'GET'), ('groups', 'POST'), ('groups', 'PATCH'), ('messages', 'POST')):
+                ('groups', 'GET'), ('groups', 'POST'), ('groups', 'PATCH'), ('sends', 'POST')):
             return super()._team_route(method, path, data)
         space = parts[1]
         if method == 'GET':
@@ -135,7 +136,7 @@ class TeamGroups:
                 return {'room': space, 'people': self._group_people(space, ''),
                         'groups': [self._group_view(space, self._group(space, group), creator)
                                    for group, creator in rows]}
-        if parts[2] == 'messages':
+        if parts[2] == 'sends':
             return self._tool_send(space, data)
         if method == 'PATCH':
             return self._tool_group_change(space, data)
@@ -222,7 +223,7 @@ class TeamGroups:
                     'added': [member for member in add if member not in before], 'removed': remove}
 
     def _tool_send(self, space: str, data: dict) -> dict:
-        """POST .../messages of a tool with `{agent, text}` and `chat` (a group chat) or `member` (a phone member):
+        """POST .../sends of a tool with `{agent, text}` and `chat` (a group chat) or `member` (a phone member):
         a message of an agent of this Mac, outside a turn. It takes the path of a send of the harness
         (Service.gateway_message), so the same checks hold: the agent answers in the company, a group chat is the
         chat of that agent, and the member is still there. The message starts no turn."""
