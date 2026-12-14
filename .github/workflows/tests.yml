@@ -55,7 +55,8 @@ jobs:
           node --test test/*.test.mjs
 
   command:
-    runs-on: macos-15
+    # The default image. The tool also builds with the Swift of macos-15 (checked on pull request 754).
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -82,7 +83,9 @@ jobs:
 
   app:
     runs-on: xcode-27
-    timeout-minutes: 30
+    # Measured on pull request 754: 24 minutes. 1 for the cache, 3 for the set-up of the web, 8 for the build of the
+    # app for the web and 12 for the tests.
+    timeout-minutes: 40
     env:
       # The three values of exact-updates.yml, which name its cache. Change them there and here together.
       EXACT_COMMIT: 88fa1f1818895e776f6268caa9503b89ddf2e97b
