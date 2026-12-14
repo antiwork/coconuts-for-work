@@ -2926,8 +2926,9 @@ component Coconut
                   // touches a side. Its words and symbols grow with the text size a little and then stop (`min`), as the
                   // titles and the items of a UIKit bar do, so the row never grows over the messages.
                   // On Android every chat has a title: its name in one line after Back, as an Android top app bar has it.
-                  // There Back has the place and the size of the arrow of an Android top app bar, as on Settings.
-                  row position="absolute" top="calc(var(--exact-safe-area-inset-top) + 0px)" left=0 right=0 z-index=2 align-items="center" gap=8 padding=(android ? "0px 16px 0px 6px" : "0px 16px") pointer-events="none" display=(compactChat ? "none" : "flex")
+                  // There Back has the place and the size of the arrow of an Android top app bar, as on Settings, and the
+                  // row is as high as that bar (64 points), so its controls stand at the same height.
+                  row position="absolute" top="calc(var(--exact-safe-area-inset-top) + 0px)" left=0 right=0 z-index=2 align-items="center" gap=8 min-height=(android ? 64 : none) padding=(android ? "0px 16px 0px 6px" : "0px 16px") pointer-events="none" display=(compactChat ? "none" : "flex")
                     row flex=1 flex-shrink=0 justify-content="flex-start" align-items="center" gap=(android ? 4 : 8) min-width=(android ? 0 : none)
                       row pointer-events="auto"
                         ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Back", test="chat-back")
@@ -2972,9 +2973,10 @@ component Coconut
                           // ground hides it, so the dots sit on the ground as Back does.
                           ControlMenu(menu="agent-menu", d=44, label=(chat.canDelete ? "Agent actions" : "Chat actions"), test="agent-actions", keep=false, tint=(android ? ground() : colorTint(chatColor)))
                             image "symbol:ellipsis" font="-exact-body" font-size="min(-exact-body, 21px)" font-weight=600 color=colorInk(chatColor)
-                  // Android has no blur behind the controls. Keep scrolling messages below them.
+                  // Android has no blur behind the controls. The bar has the ground from the top of the screen to its
+                  // lower edge, and the messages scroll below it.
                   if android and not compactChat
-                    view height=44 flex-shrink=0 aria-hidden=true
+                    view height="calc(var(--exact-safe-area-inset-top) + 64px)" flex-shrink=0 background-color=ground() aria-hidden=true
                   // pan-left leaves a drag to the right to UIKit, so the swipe back works; a drag to the left shows the times.
                   list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true scroll=transcriptMoved keyboardDismissMode="interactive" flex=1 min-height=0 overflow-x="hidden" touch-action="pan-left pan-y" pan=dragTimes panrelease=releaseTimes testId="transcript"
                     // The space at the top, so the first message reads below the controls when the list is at its start.
