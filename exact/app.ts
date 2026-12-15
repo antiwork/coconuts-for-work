@@ -378,7 +378,7 @@ const mailSeen = (): LinkSeen => ({ kind: 'mail', site: 'Gmail', title: 'Gmail',
 // The fixture's links, so a test and a picture show each kind without a network.
 const fixtureLinks: Record<string, LinkSeen> = {
   'https://x.com/acme/status/1867000000000000001': { kind: 'tweet', site: 'X', title: 'Acme @acme', text: 'Thursday at nine: the new plans are live, with a free trial on each of them.', state: '', image: '', locked: false },
-  'https://acme.example/launch': { kind: 'link', site: 'acme.example', title: 'Acme: the launch', text: 'Three plans, one price page, and a free trial on each of them.', state: '', image: '', locked: false },
+  'https://pages.example/launch': { kind: 'link', site: 'pages.example', title: 'Acme: the launch', text: 'Three plans, one price page, and a free trial on each of them.', state: '', image: '', locked: false },
   'https://github.com/acme/site/pull/42': { kind: 'github', site: 'GitHub', title: 'Check the pricing table against the plans', text: 'acme/site #42 · maya · 3 comments', state: 'open', image: '', locked: false },
 };
 const embedOf = (id: string, url: string, i: number): Embed => {
@@ -578,7 +578,7 @@ const build = (): State => {
     groupAgent: 'Juno',
     messages: [
       message(`${FIXTURE_GROUP}-1`, 'text', true, -50 * MINUTE, 'Are we ready for the launch on Thursday? The post is set: https://x.com/acme/status/1867000000000000001', { reads: true }),
-      message(`${FIXTURE_GROUP}-2`, 'text', false, -48 * MINUTE, 'The page is ready: https://acme.example/launch. The pricing table still needs a check in https://github.com/acme/site/pull/42', { author: 'Maya' }),
+      message(`${FIXTURE_GROUP}-2`, 'text', false, -48 * MINUTE, 'The page is ready: https://pages.example/launch. The pricing table still needs a check in https://github.com/acme/site/pull/42', { author: 'Maya' }),
       message(`${FIXTURE_GROUP}-3`, 'text', false, -47 * MINUTE, 'I checked the pricing table against the plans: all three prices match. The reseller agreed too: https://mail.google.com/mail/u/0/#inbox/FMfcgzQXJWDsKmxZ', { author: 'Juno' }),
       message(`${FIXTURE_GROUP}-4`, 'text', false, -20 * MINUTE, 'Then I send the email on Thursday at nine.', { author: 'Leo' }),
     ],

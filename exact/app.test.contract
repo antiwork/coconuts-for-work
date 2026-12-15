@@ -820,7 +820,7 @@ test "a link in a chat shows its card, and a GitHub card opens the issue page of
   clock settle
   expect text "embed-site-dm-g-acme-launch-1-0" == "X"
   expect text "embed-title-dm-g-acme-launch-1-0" == "Acme @acme"
-  expect text "embed-site-dm-g-acme-launch-2-0" == "acme.example"
+  expect text "embed-site-dm-g-acme-launch-2-0" == "pages.example"
   expect text "embed-title-dm-g-acme-launch-2-0" == "Acme: the launch"
   expect text "embed-site-dm-g-acme-launch-2-1" == "GitHub"
   expect text "embed-state-dm-g-acme-launch-2-1" == "Open"
