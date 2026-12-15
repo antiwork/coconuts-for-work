@@ -346,6 +346,7 @@ component Coconut
   state focusRow = ""
   // The next photo of the open chat to keep from the Mac, and the photos that the viewer shows, with the one in view.
   state mediaRound = 0
+  state linkRound = 0
   state viewed: Photo[] = []
   state viewAt = 0
   // Try again of the page that opens (`pageRound`), and each opening of All pages, which reads the Library's list
@@ -564,9 +565,11 @@ component Coconut
   // A file of a chat with a space agent, full screen (openFile).
   resource fileShown = openFile(fileId, mode == "live") when fileId != "" and mode != "pair" as shape PageFile else empty()
   // A chat reads its rows again for each photo that the phone kept (`media.n`), and its days in the zone of the person.
-  resource chat = loadChat(time.epochAtZero, openId, mode == "live", live.version, time.utcOffset, opened, media.n, streaming, drawn) when openId != "" and mode != "pair" as shape Chat else empty()
+  resource chat = loadChat(time.epochAtZero, openId, mode == "live", live.version, time.utcOffset, opened, media.n, streaming, drawn, linkReads.n) when openId != "" and mode != "pair" as shape Chat else empty()
   // The photos of the open chat come from the Mac one in each answer (`mediaRound`, see `fetchingMedia`).
   resource media = loadMedia(mediaChat, mode == "live", mediaRound) when mediaChat != "" and mode == "live" as shape Media else empty()
+  // The cards of the links of the open chat are read a few in each answer (`linkRound`, see `fetchingLinks`).
+  resource linkReads = loadLinks(mediaChat, mode == "live", linkRound) when mediaChat != "" and mode == "live" as shape Media else empty()
   // Model and Effort in the + menu of a chat: the models of the Mac and the efforts of the model that every chat runs
   // with (ModelChoice). They replace the slash menu: a draft that starts with "/" is a message like any other.
   resource options = modelOptions(mode == "live", live.version) when openId != "" and mode != "pair" as shape ModelOptions else empty()
@@ -1017,6 +1020,11 @@ component Coconut
     every(500, nextMedia)
   action nextMedia
     mediaRound = mediaRound + 1
+  // The open chat reads the cards of its links while some wait and the socket is open. A read that failed counts no more.
+  task fetchingLinks when mode == "live" and mediaChat != "" and chat.linksMissing > 0 and sock.status == "open" and not pending(linkReads) and not delivery.staged
+    every(500, nextLinks)
+  action nextLinks
+    linkRound = linkRound + 1
 
   // A pairing link of the Mac: pasted into the field of the pairing screen, or opened by the camera (the `pair`
   // route). The phone takes it as the setup, and the next read of the box says ready. A paired phone keeps its Mac.
@@ -2218,6 +2226,13 @@ component Coconut
   // Open on GitHub of an issue: its address opens in the browser.
   action openLink(url: string)
     openURL(url)
+  // A tap on the card of a link (LinkCard): a GitHub issue or pull request opens as the app's page of it, any other
+  // link in the browser.
+  action openEmbed(url: string, route: string)
+    if route != ""
+      openIssue(route)
+    else
+      openURL(url)
   action retryPhoto(key: string)
     send photoRetried = retryPhoto(key)
   // Model and Effort of the + menu: the model or the effort of every chat.
@@ -2990,7 +3005,7 @@ component Coconut
                             // The reactions sit on the top corner of the bubble that faces the middle, as a tapback of
                             // Messages: a small capsule with a line around it. A tap on one removes it; its touch reaches
                             // 44 points past the 24 of its sign (`-exact-hit-slop`).
-                            Bubble(m=m, hold=holdMessage(m.id), still=still, sharp=sharp, titled=oneVoice, resend=sendChat, source=goQuote(m.quoteRow), about=openPage(m.aboutKey))
+                            Bubble(m=m, hold=holdMessage(m.id), still=still, sharp=sharp, titled=oneVoice, resend=sendChat, source=goQuote(m.quoteRow), about=openPage(m.aboutKey), link=openEmbed)
                               if m.reactions.length > 0
                                 row position="absolute" top=-14 left=(m.mine ? -10 : "auto") right=(m.mine ? "auto" : -10) gap=2 padding="2px 6px" border-radius=14 background-color=raised() border-width=0.5 border-style="solid" border-color=hair() testId=`reactions-${m.id}`
                                   for r in m.reactions key=r

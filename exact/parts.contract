@@ -2,7 +2,7 @@
 // of the Library, a background process, a notice, the day and the New line), the working line, and the parts of Home
 // and the bar. A part draws what it is given. An action is the caller's: a part takes one as a prop, already bound to
 // its item (`choose=openChat(c.id)`), as ItemSections does in the list-detail pattern.
-use ChatColor, ChatRow, CostPart, FoundMessage, FoundPage, Issue, Issues, IssueComment, Message, Photo, Turn, Group, Para, SpendBar from "./shapes.contract"
+use ChatColor, ChatRow, CostPart, Embed, FoundMessage, FoundPage, Issue, Issues, IssueComment, Message, Photo, Turn, Group, Para, SpendBar from "./shapes.contract"
 use CoconutLoader from "./loader.contract"
 
 // The time of a turn to the second, without leading zeros: 9s, 4m 5s, 1h 2m 5s (ConversationActivity.elapsed).
@@ -114,6 +114,73 @@ component Quote
         // The ink of the bubble: a quieter ink did not read on the person's bubble.
         text words font="-exact-subheadline" line-clamp=2 class=Breaks
 
+// The symbol of a link card by its kind, and the word of a GitHub state. The state is a word, never a colour: the app
+// is black and white, so the green, red and purple of GitHub are not used.
+fn embedSymbol(kind: string): string = kind == "github" ? "symbol:icon.embed-code" : kind == "tweet" ? "symbol:icon.embed-at" : kind == "mail" ? "symbol:icon.embed-mail" : "symbol:link"
+fn embedState(state: string): string = state == "open" ? "Open" : state == "closed" ? "Closed" : state == "merged" ? "Merged" : state == "draft" ? "Draft" : ""
+
+// One link of a message as a card (the owner: "Add GitHub and Gmail and Twitter and other embeds in group chat"): the
+// preview of a link in Messages, in black and white. First the site with the symbol of its kind, in quiet ink, and for
+// GitHub the state as a small word in a capsule (a state that is still open or merged is the ink, a closed one or a
+// draft is quiet: the word says which, the weight only helps). Then the title in at most 2 lines, the text in at most
+// 3, and the picture as a square of 48 points at the trailing side. The whole card is one button: a tap opens the
+// link, or the app's own page of an issue (`open`, which takes the url and the route). It is content of the chat and
+// not a control, so it is flat as the photo of a chat is: the quiet surface in a hairline, round at 16, and no glass.
+// It is the same gray under the person's blue bubble: nothing but that bubble takes the blue.
+// While the preview is read (`loading`) the card shows the site and the address in quiet ink and no spinner, and
+// takes the tap all the same. A GitHub link that needs a sign-in (`locked`) says so under what it has; a Gmail link
+// is only its card, since the app never reads mail.
+// Every size but the picture is of a text role, so the card grows with the text size; the picture stays 48 points
+// and the words wrap beside it.
+component LinkCard
+  props
+    e: Embed
+    // Under the person's bubble: the card is at the trailing side and as wide as its words need.
+    mine: bool
+    // A tap: the caller's action, which takes the url and the route.
+    open: action
+  derive label = embedState(e.state)
+  derive live = e.state == "open" or e.state == "merged"
+  action tap
+    open(e.url, e.route)
+  view
+    button press=tap appearance="none" display="flex" flex-direction="row" align-items="flex-start" gap=12 min-height=44 width=(mine ? "auto" : "100%") max-width=(mine ? "100%" : "22rem") padding="10px 12px" box-sizing="border-box" border-radius=16 border-width=0.5 border-style="solid" border-color=hair() background-color=surface() color=primary() text-align="start" aria-label=`${e.site}: ${e.title}` testId=`embed-${e.key}`
+      column flex=1 min-width=0 gap=2
+        row align-items="center" gap=4 min-width=0
+          image embedSymbol(e.kind) font="-exact-footnote" flex-shrink=0 color="-exact-secondary-label" aria-hidden=true
+          text e.site font="-exact-footnote" color="-exact-secondary-label" line-clamp=1 min-width=0 class=Breaks testId=`embed-site-${e.key}`
+          if label != "" and not e.loading
+            text label font="-exact-caption1" font-weight=600 flex-shrink=0 margin-left=2 padding="1px 7px" border-radius=999 border-width=0.5 border-style="solid" border-color=(live ? ink() : hair()) background-color=(live ? ink() : "transparent") color=(live ? onInk() : "-exact-secondary-label") testId=`embed-state-${e.key}`
+        if e.loading
+          text e.url font="-exact-footnote" color="-exact-secondary-label" line-clamp=1 class=Breaks testId=`embed-loading-${e.key}`
+        else
+          if e.title != ""
+            text e.title font="-exact-subheadline" font-weight=600 line-clamp=2 class=Breaks testId=`embed-title-${e.key}`
+          if e.text != ""
+            text e.text font="-exact-footnote" color="-exact-secondary-label" line-clamp=3 class=Breaks testId=`embed-text-${e.key}`
+          if e.locked and e.kind == "github"
+            row align-items="center" gap=4 min-width=0
+              image "symbol:lock" font="-exact-footnote" flex-shrink=0 color="-exact-secondary-label" aria-hidden=true
+              text "Sign in to GitHub to see this" font="-exact-footnote" color="-exact-secondary-label" min-width=0 testId=`embed-locked-${e.key}`
+      // The corner of the picture is the corner of the card less its padding (16 - 10), as the photo of a quote.
+      if e.image != "" and not e.loading
+        image e.image width=48 height=48 border-radius=6 object-fit="cover" flex-shrink=0 background-color="-exact-separator" aria-hidden=true testId=`embed-image-${e.key}`
+
+// The cards of the links of one message (LinkCard), 6 points apart under its bubbles, in the order of the links. The
+// person's are at the trailing side, as the bubble, and no wider than it (Bubble holds them in its 79%); an agent's
+// start at the left edge of its words and are at most 22rem wide, so a card stays a card on a wide screen and still
+// grows with the text size. Over the first card of the person are 4 points more than the 2 between the person's
+// bubbles, and none more than the 10 between an agent's blocks.
+component LinkCards
+  props
+    embeds: Embed[]
+    mine: bool
+    open: action
+  view
+    column gap=6 margin-top=(mine ? 4 : 0) align-items=(mine ? "flex-end" : "flex-start") align-self="stretch" testId="embeds"
+      for e in embeds key=e.key
+        LinkCard(e=e, mine=mine, open=open)
+
 // Every text of a bubble breaks a long unbroken string (a commit hash, a URL, an ID) where it must, so it
 // never runs out of its box; Exact keeps CSS's `overflow-wrap: normal` otherwise. No hyphen is drawn at such a break:
 // in a hash or a URL it would read as part of it.
@@ -208,6 +275,8 @@ component Bubble
     // A tap on the quote, and a tap on the About line.
     source: action
     about: action
+    // A tap on the card of a link (LinkCard): the caller's action, which takes the url and the route of the link.
+    link: action
   // The reactions on the bubble, which the screen draws with their taps.
   slot
   // A tap on a bubble does nothing, as in Messages; the press only gives the bubble its pressed look.
@@ -247,6 +316,9 @@ component Bubble
                 BubbleWords(m=m, g=g, first=(i == 0), source=source, blue=true)
             else
               BubbleWords(m=m, g=g, first=(i == 0), source=source, blue=false)
+        // The links of the message as cards, under its last bubble and over its reactions.
+        if m.embeds.length > 0
+          LinkCards(embeds=m.embeds, mine=m.mine, open=link)
         children
       // What the person looked at when they asked. A tap opens that page. Its touch reaches past its words at the sides
       // only: the bubble is over it and Delivered under it.

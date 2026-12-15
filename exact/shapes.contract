@@ -162,11 +162,36 @@ shape Message
   // The bubbles of a text message, as Grok Bot shows a reply: one for a group of paragraphs, a list with its lead-in
   // line, a code block, and a short closing sentence; at most six. The person's words are one bubble.
   bubbles: Group[]
+  // The links of the message as cards under its bubbles (LinkCard): one for each distinct link, in the order of the
+  // words, at most three.
+  embeds: Embed[]
 
 // One bubble of a message: its blocks of Markdown.
 shape Group
   key: string
   paras: Para[]
+
+// One link of a message, as the card under its bubbles (LinkCard). `key` is the id of the message and the place of
+// the link in it (`<id>-0`). A tap opens `url`; for a GitHub issue or pull request the app opens its own page of it
+// instead (`route`, the key of the issue that openIssue takes, else empty). `kind` is github, tweet, mail or link, and
+// `site` names where the link goes: GitHub, X, Gmail, or the host (nytimes.com). `title` is the title of the issue or
+// the page, or the author of a post with the handle; `text` the line under it (the repository, number, author and
+// comments of an issue; the words of a post; the description of a page). Both may be empty. `state` is of GitHub only: open, closed, merged or draft, else empty.
+// `image` is an https picture (of the page, or a face), else empty. `loading`: the preview is still being read.
+// `locked`: the preview needs a sign-in that the phone does not have (a GitHub link while the phone is not signed in
+// to GitHub). A Gmail link is never read: its card only names Gmail.
+shape Embed
+  key: string
+  url: string
+  route: string
+  kind: string
+  site: string
+  title: string
+  text: string
+  state: string
+  image: string
+  loading: bool
+  locked: bool
 
 // One block of the Markdown of a bubble: a paragraph, a heading, a quote or a whole code block (`text`), or one list
 // item (`item`) with its level (0 for the first), its bullet or number (`mark`), and the space above it in points.
@@ -310,6 +335,8 @@ shape Chat
   toolbar: bool
   live: bool
   missing: number
+  // The links of the chat whose cards wait for their read (`loadLinks`).
+  linksMissing: number
   muted: bool
   // An agent's own chat that the person can delete: its "..." has Delete agent.
   canDelete: bool

@@ -58,3 +58,9 @@ icons
   icon.grid = icon(sf "square.grid.2x2", svg "icons/grid.svg")
   icon.clock = icon(sf "clock", svg "icons/clock.svg")
   icon.x-circle-fill = icon(sf "xmark.circle.fill", svg "icons/x-circle-fill.svg")
+  // The kinds of a link card of a chat (LinkCard): code for GitHub, the at sign for a post of X, the envelope for
+  // mail. No logo of a company: SF Symbols has none of them. Elsewhere than Apple, Material Icons (Apache-2.0): code,
+  // alternate_email, mail_outline. A plain link takes the role `link`.
+  icon.embed-code = icon(sf "chevron.left.forwardslash.chevron.right", svg "icons/embed-code.svg")
+  icon.embed-at = icon(sf "at", svg "icons/embed-at.svg")
+  icon.embed-mail = icon(sf "envelope", svg "icons/embed-mail.svg")
