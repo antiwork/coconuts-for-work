@@ -66,12 +66,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
    The rules of a Markdown page and the default of an HTML page. An HTML page can set its own look in a <style> of
    its own: its rules come after this stylesheet and win.
    1. One column, at most 680 px wide, in the center of a wide window. On a phone the side margin is 24 px, the margin
-      of the app. Each text, table and chart starts on that margin and ends on the margin at the other side.
+      of the app. Each title, text, table and chart starts on that margin and ends on the margin at the other side.
    2. One typeface: the system font. Four sizes, the text styles of the app: footnote 13, subheadline 15, body 17 and
       title 28 (--size-1, --size-2, --size-3 and --size-5). On an iPhone they follow the text size of the person
-      (Dynamic Type). Three weights: regular (400), medium (500) for the title of the page and semibold (600). The title
-      of the page is 28 in medium, in the middle of the column with its date, and the app shows it in its bar once it
-      scrolls away (page.js). A section heading is 17 in semibold, under a hairline.
+      (Dynamic Type). Two weights: regular (400) and semibold (600). The title of the page is 28 in semibold, and the
+      app shows it in its bar once it scrolls away (page.js). A section heading is 17 in semibold, under a hairline.
    3. Ink and gray. The page has two text colors, text and quiet. A link in running text has the text color and an
       underline. Color shows only in a chart and in the rule of a warning or a caution.
    4. No box. A group has the color of the ground, and has no radius and no fill. A table, a record list, a row of
@@ -124,11 +123,10 @@ html { background: var(--bg); -webkit-text-size-adjust: 100%; -webkit-tap-highli
 body { margin: 0 auto; max-width: 728px; padding: 8px 24px 32px; background: var(--bg); color: var(--text);
        font: var(--size-3)/1.4 -apple-system, system-ui, sans-serif; -webkit-text-size-adjust: 100%;
        overflow-wrap: break-word; }
-/* The title of the page and its date stand in the middle of the column, as the title of a screen of the app. */
-header { margin-bottom: 24px; text-align: center; }
+header { margin-bottom: 24px; }
 /* The header shows the title. A page that starts with its own title heading would show it twice. */
 main > h1:first-child { display: none; }
-h1 { font-size: var(--size-5); font-weight: 500; line-height: 1.15; margin: 0 0 4px; }
+h1 { font-size: var(--size-5); font-weight: 600; line-height: 1.15; margin: 0 0 4px; }
 main h1, h2 { font-size: var(--size-3); font-weight: 600; line-height: 1.25; margin: 32px 0 8px; padding-top: 12px;
               border-top: 0.5px solid var(--line); }
 h3 { font-size: var(--size-2); font-weight: 600; margin: 24px 0 8px; }

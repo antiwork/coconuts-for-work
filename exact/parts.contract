@@ -693,13 +693,49 @@ style SheetField
   padding="12px 16px"
   width="100%"
   box-sizing="border-box"
-// The title of a screen in its content: the title 1 role, 28 semibold at the default text size on lines of 32, which
-// grows with the text size to UIKit's own largest (58).
+// The title of a screen in its content: the title 1 role, 28 medium at the default text size on lines of 32, which
+// grows with the text size to UIKit's own largest (58). It stands in the middle, as the title of a bar does.
 style ScreenTitle
+  font="-exact-title1"
+  font-size="min(-exact-title1, 58px)"
+  font-weight=500
+  line-height=1.142857
+  text-align="center"
+// The title of a section of the home of One bar: the same size, semibold, at the leading edge. It is not the title of
+// a screen.
+style SectionTitle
   font="-exact-title1"
   font-size="min(-exact-title1, 58px)"
   font-weight=600
   line-height=1.142857
+// The title of a screen in its bar: medium, in the middle of the bar whatever stands at its sides (90 points are kept
+// for each side, as for the name of a sheet), at the size of a UIKit bar's title, which stops at its 17 points. On an
+// iPhone UIKit draws the title of a bar in the middle itself and takes the weight from here.
+// The bar is `position="relative"`, and the button before the title takes `BarLead`, which sends the buttons after
+// the title to the far edge.
+style BarTitle
+  position="absolute"
+  left="50%"
+  top="50%"
+  translate="-50% -50%"
+  max-width="calc(100% - 180px)"
+  text-align="center"
+  white-space="nowrap"
+  overflow="hidden"
+  text-overflow="ellipsis"
+  font-size="min(-exact-headline, 17px)"
+  font-weight=500
+// The same title in a bar that holds words at its far edge (the AI spend of a short phone, an alert of a phone on its
+// side): in the middle of the room that those words leave, so the two never cross.
+style BarTitleBeside
+  position="relative"
+  flex=1
+  min-width=0
+  text-align="center"
+  font-size="min(-exact-headline, 17px)"
+  font-weight=500
+style BarLead
+  margin-right="auto"
 // The title over a group of rows: 13 semibold in gray.
 style SectionHead
   font="-exact-footnote"
@@ -1226,7 +1262,7 @@ component HomeSection
   props
     title: string
   view
-    text title role="heading" aria-level=2 class=ScreenTitle padding="0px 24px 8px" testId=`home-section-${title.toLowerCase()}`
+    text title role="heading" aria-level=2 class=SectionTitle padding="0px 24px 8px" testId=`home-section-${title.toLowerCase()}`
 
 // A row of one line: the title, and a gray status at the right. A hairline is above it. The title stops growing at 28
 // points and the status at 20, as the rows of Chat.

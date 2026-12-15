@@ -3255,3 +3255,34 @@ test "On Android a tap above the words in Recent focuses its field" on android
   tap "editor-top"
   clock settle
   expect state barFocus == true
+
+// The title of a screen stands in the middle of its bar, whatever stands at its sides, at the largest text too (the
+// owner, 2026-12-15). Back of a pushed screen is a control with no words, so its bar draws the arrow alone.
+test "the title of a tab and of a pushed screen stands in the middle of its bar, and Back has no word"
+  stored fixture true
+  clock data
+  clock settle
+  clock data
+  clock settle
+  expect layout "slot1-title" centerX == layout "slot1" centerX within 1
+  expect layout "slot1-title" left >= layout "slot1-settings" right
+  tap "tab-chats"
+  clock settle
+  expect layout "chats-title" centerX == layout "chats" centerX within 1
+  expect layout "chats-title" left >= layout "chats-settings" right
+  expect layout "chats-title" right <= layout "chats-new-group" left
+  prefer root-font-size "53"
+  clock settle
+  expect layout "chats-title" centerX == layout "chats" centerX within 1
+  expect layout "chats-title" left >= layout "chats-settings" right
+  expect layout "chats-title" right <= layout "chats-new-group" left
+  prefer root-font-size "16"
+  clock settle
+  tap "chats-settings"
+  clock settle
+  expect layout "settings-title" centerX == layout "settings-sheet" centerX within 1
+  expect tree has "settings-back"
+  tap "settings-github"
+  clock settle
+  expect layout "github-title" centerX == layout "github-screen" centerX within 1
+  expect tree has "github-back"

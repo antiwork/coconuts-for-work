@@ -578,7 +578,18 @@ the page. The outer file says in its `ready` that it takes it (`foot: true`); th
 the app ends that page over the field, with no fade (`pagesFooted`). The count can miss a line of the words that wraps
 with no break, so the app counts long words as more lines. Until 2026-12-11 a page ended at the top of the field and
 faded into the ground under it (`pageFade()`). A title of a screen
-is 28 points in the content on the 24-point margin (Home, Recent, All pages), and the native bar holds only the Back. A glass
+is 28 points in the content (Recent, All pages, AI spend), and the native bar holds only the Back. Each title of a
+screen stands in the middle and is medium (500), not semibold (the owner, 2026-12-15): the title in the content
+(`ScreenTitle`), and the title in the bar of a tab, of Chat, of Settings, of GitHub and of a page (`BarTitle`). The
+title in a bar is in the middle of the bar whatever stands at its sides, at the 17 points of a UIKit bar's title, and
+it does not grow with the text size, as a UIKit title does not. On an iPhone UIKit draws that title in the middle
+itself and takes only the weight from the app. A bar that holds words at its far edge (the AI spend of a short phone,
+an alert of an Android phone on its side) has the title in the middle of the room they leave (`BarTitleBeside`). The
+heading of the pairing screen stays at the leading edge, as the welcome screen of Fitness has it, and a title of a
+section of the home of One bar stays semibold at the leading edge (`SectionTitle`). Back is the arrow alone, with no
+word and no name of the screen before (the owner, 2026-12-15). Settings and GitHub declare a Back with no words
+(`settings-back`, `github-back`), which the bar of an iPhone and of the web draw as their own Back; VoiceOver reads
+"Back". An item that left the inbox has the round arrow (`issue-back`) in place of the word. A glass
 control never sits on a glass surface, except Send inside the field. Each control gives `impact-soft` at touch-down
 (`-exact-press-haptic`) and scales to 0.97 on a press, except under Reduce Motion (`still`). A screen with a Back uses the
 native bar, which draws the Back and the arrows as glass; only the chat has `navigationBar="none"`, so its Back and three
