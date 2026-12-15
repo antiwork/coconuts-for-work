@@ -577,20 +577,20 @@ it to the outer file of the page (`{"type":"foot","y":…}`, page_index.py), whi
 the page. The outer file says in its `ready` that it takes it (`foot: true`); the file of an older Mac does not, so
 the app ends that page over the field, with no fade (`pagesFooted`). The count can miss a line of the words that wraps
 with no break, so the app counts long words as more lines. Until 2026-12-11 a page ended at the top of the field and
-faded into the ground under it (`pageFade()`). A title of a screen
-is 28 points in the content (Recent, All pages, AI spend), and the native bar holds only the Back. Each title of a
-screen stands in the middle and is medium (500), not semibold (the owner, 2026-12-15): the title in the content
-(`ScreenTitle`), and the title in the bar of a tab, of Chat, of Settings, of GitHub and of a page (`BarTitle`). The
-title in a bar is in the middle of the bar whatever stands at its sides, at the 17 points of a UIKit bar's title, and
-it does not grow with the text size, as a UIKit title does not. On an iPhone UIKit draws that title in the middle
-itself and takes only the weight from the app. A bar that holds words at its far edge (the AI spend of a short phone,
-an alert of an Android phone on its side) has the title in the middle of the room they leave (`BarTitleBeside`). The
-heading of the pairing screen stays at the leading edge, as the welcome screen of Fitness has it, and a title of a
-section of the home of One bar stays semibold at the leading edge (`SectionTitle`). Back is the arrow alone, with no
-word and no name of the screen before (the owner, 2026-12-15). Settings and GitHub declare a Back with no words
-(`settings-back`, `github-back`), which the bar of an iPhone and of the web draw as their own Back; VoiceOver reads
-"Back". An item that left the inbox has the round arrow (`issue-back`) in place of the word. A glass
-control never sits on a glass surface, except Send inside the field. Each control gives `impact-soft` at touch-down
+faded into the ground under it (`pageFade()`).
+
+The app centers screen titles and uses medium weight (500). Recent, All pages and AI spend use `ScreenTitle` for
+titles in the content. They start at 28 points. Pairing keeps its heading at the leading edge. Section titles on
+the One bar home screen stay semibold and start at the leading edge.
+
+On iPhone, UIKit centers each bar title and sets its size. `NativeBarTitle` supplies the weight. Android draws its
+own Material bars with leading titles. AppKit sets the font of the Mac window title. On the web, `BarTitle` centers
+the title and reserves space on both sides as the buttons grow. The custom Android bars also use `BarTitle`.
+
+Settings, GitHub and pages use a single Back arrow with the accessible label “Back”. Android supplies the arrow
+on Settings and GitHub. An item that left the inbox shows a round Back arrow (`issue-back`).
+
+A glass control never sits on a glass surface, except Send inside the field. Each control gives `impact-soft` at touch-down
 (`-exact-press-haptic`) and scales to 0.97 on a press, except under Reduce Motion (`still`). A screen with a Back uses the
 native bar, which draws the Back and the arrows as glass; only the chat has `navigationBar="none"`, so its Back and three
 dots float over the messages. The native parts keep their own look, because Exact cannot restyle them: menus and
@@ -1212,11 +1212,11 @@ What each part does:
 
 ### Type and grid
 
-The app has two weights, regular (400) and semibold (600), and four sizes: 28 for a title, 17 for text (body), 15 for
-a second line (subheadline) and 13 for a label (footnote), all Exact roles, so Dynamic Type still counts; the lines of
-28, 17 and 15 are on a step of 4 points. A heading of a native bar is drawn by UIKit. Company comes from one scale: 4, 8, 12, 16,
-24, 32. Every screen has one left margin and one right edge of 24 points: a title, a row, a line of words and a section
-head start on the left one, and a time and a control end on the right one. A time sits in one right column,
+The app uses regular (400), medium (500) and semibold (600). In the content, screen titles use medium weight and
+sit in the center. Section headings use semibold and start at the left margin. The four Exact roles support
+Dynamic Type. Titles start at 28 points, body text at 17, a second line at 15 and a label at 13.
+The first three use a 4-point line grid. The spacing scale uses 4, 8, 12, 16, 24 and 32 points.
+Rows and text start at the 24-point left margin. Times and controls end at the 24-point right margin. A time sits in one right column,
 right-aligned with tabular figures. A row has no chevron, and a mark of unread is a dot of 9 points in the left margin. The bar
 and the pins keep 16 and the glass floats in the margin. A control is never wider than the text column. A row is as
 high as its words, with 16 points above and below; only a row someone taps keeps 44 points at least. 4 points separate
@@ -1259,9 +1259,8 @@ sheet) and `ListCard` (the same card on the ground of a screen: white, #1c1c1e i
 stands on the grouped ground; the detail of the AI spend), `SheetField` (the one field of a sheet), `SheetDone` (the
 prominent Done), `CostParts` (what a turn paid for by kind of token, in the Cost sheet of a chat and of the AI
 spend), `NoteLine` (why a change did not go, over the field), `Retry` (a read that failed, with Try again),
-`SpendRange` (Day, Week and Month) and `GroupName` (the words of the capsule of a group chat). The app has two
-weights, so the totals of the AI spend are semibold (600), and the lines under the total of Finance are gray: one
-number leads, as in Stocks and Wallet. A lesser action of a sheet is the small control (Open the chat, as Open on
+`SpendRange` (Day, Week and Month) and `GroupName` (the words of the capsule of a group chat). AI spend totals use
+semibold (600). Finance shows the lines under the total in gray. A lesser action of a sheet is the small control (Open the chat, as Open on
 GitHub). A reaction on a bubble keeps its 24 points and takes a touch of 44 (`-exact-hit-slop`). At an
 accessibility text size the field of a chat says "Message" alone, since the two words break in two lines there. A
 symbol beside words has the role of those words, so it grows with them (the chevrons of Settings, the signs of a

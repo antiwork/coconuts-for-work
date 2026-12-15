@@ -1179,6 +1179,32 @@ test "the top of a group chat stays one bar at the largest text size" on web
   prefer root-font-size "16"
   clock settle
 
+// On Android the name of a chat follows Back in one line, as the title of a top app bar, and the name of a group stands
+// in the same place, not in the middle capsule. A tap on it opens Members for the person who made the group.
+test "on Android the name of a chat follows Back" on android
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  tap "chat-00000000-0000-4000-8000-000000000002"
+  clock settle
+  clock data
+  clock settle
+  expect text "chat-title" == "Support"
+  expect layout "chat-title" left >= layout "chat-back" right
+  expect layout "chat-title" right <= layout "agent-actions" left
+  tap "chat-back"
+  clock settle
+  tap "chat-dm-g-acme-launch"
+  clock settle
+  clock data
+  clock settle
+  expect text "chat-title" == "Launch week"
+  expect tree missing "group-capsule"
+  expect tree missing "group-label"
+  expect layout "chat-title" left >= layout "chat-back" right
+
 // The design audit of 2026-12-13. A row of the task list of an issue is the control: 44 points high at least, and a
 // tap on it ticks the box. The detail of the AI spend stands on cards as wide as its choice of Day, Week and Month,
 // and Open the chat of the Cost sheet of a turn is the small control of the app (36 high), as Open on GitHub.
@@ -1626,6 +1652,24 @@ test "a chat draws an agent's HTML document in its row, and a tap opens it full 
   // The document shows its own title, so the bar of the viewer does not say it again.
   expect text "file-title" == ""
   expect tree has "file-frame"
+
+// An agent's short reply with HTML marks in its words, not a whole document, shows them as Markdown in a bubble:
+// bold, italics, a list and a link, and no tag as text.
+test "a chat shows the HTML marks of an agent's short reply as Markdown"
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  scroll "chat-00000000-0000-4000-8000-000000000005"
+  clock settle
+  tap "chat-dm-t-acme-juno"
+  clock settle
+  clock data
+  expect tree has "entry-dm-t-acme-juno-f"
+  expect tree missing "html-frame-dm-t-acme-juno-f"
+  expect state chat.messages.4.id == "dm-t-acme-juno-f"
+  expect state chat.messages.4.body == "Payouts are **up 12%** this week.\n\n- Held: *three*\n- See [the report](https://example.com/payouts)"
 
 // Streaming: the words that an agent still writes show in the chat, and Settings turns them off for this app.
 test "a reply shows while the agent writes it, and Streaming off in Settings hides it"
@@ -3258,7 +3302,7 @@ test "On Android a tap above the words in Recent focuses its field" on android
 
 // The title of a screen stands in the middle of its bar, whatever stands at its sides, at the largest text too (the
 // owner, 2026-12-15). Back of a pushed screen is a control with no words, so its bar draws the arrow alone.
-test "the title of a tab and of a pushed screen stands in the middle of its bar, and Back has no word"
+test "the title of a tab and of a pushed screen stands in the middle of its bar, and Back has no word" on web, ios, macos
   stored fixture true
   clock data
   clock settle
