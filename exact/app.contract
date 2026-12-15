@@ -2736,8 +2736,8 @@ component Coconut
                       else if issues.loaded and not pending(issues)
                         column align-items="center" gap=8 padding="120px 16px 0px" testId="issue-gone"
                           text "This is no longer in your inbox." font="-exact-body" color=quiet()
-                          Control(first=false, small=true, still=still, disabled=false, pick=back, slop="4px 0px", label="Back", test="issue-back")
-                            text "Back" font="-exact-subheadline" font-weight=600 color=ink()
+                          ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Back", test="issue-back")
+                            image "symbol:back" font="-exact-body" font-size="min(-exact-title3, 21px)" color=ink()
                       else
                         column align-items="center" gap=8 padding="120px 16px 0px" testId="issue-waiting"
                           CoconutLoader(coconut=12, still=still, label="Loading")
