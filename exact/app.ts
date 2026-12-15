@@ -5520,6 +5520,17 @@ const sources: Sources = {
     return count;
   },
 
+  // The widget of the inbox (`widgets` of app.json): the count that the app kept (shareInbox), else none.
+  inboxCount: ([date], store) => {
+    let count = 0;
+    try {
+      count = Number(store.get(INBOX_COUNT)) || 0;
+    } catch {
+      // None kept.
+    }
+    return [{ date, props: { count } }];
+  },
+
   // The one call of the one bar (docs/exact.md, "POST /v1/decide"; backend/coconut/decide.py): one route
   // of the Mac says what the words want. `open` opens a place, `layout` changes the layout here. Any other answer, a Mac without the
   // route (404), one without its settings file (503), any other failure and an answer that takes over DECIDE_WAIT give

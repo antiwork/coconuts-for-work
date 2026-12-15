@@ -76,5 +76,17 @@
   "app": {
     "id": "com.acme.coconuts.exact",
     "name": "Coconuts"
-  }
+  },
+  "widgets": [
+    {
+      "kind": "inbox-count",
+      "title": "Inbox",
+      "description": "How many questions of your agents wait for you.",
+      "families": ["accessoryRectangular"],
+      "component": "InboxCount",
+      "props": "InboxCountProps",
+      "refresh": "inboxCount",
+      "preview": { "count": 2 }
+    }
+  ]
 }

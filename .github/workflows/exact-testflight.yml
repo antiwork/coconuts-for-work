@@ -8,8 +8,8 @@ name: Exact TestFlight
 # app.json keeps the id of the example company. scripts/exact-own-id.sh changes it to the id of the iPhone app
 # (COCONUT_EXACT_VARIANT) for the build and puts it back after. Exact derives the ids of the extensions
 # (<id>.notifications, <id>.widgets, <id>.share) and the App Group (group.<id>) from
-# it. The app has no widget now, so the build uses neither the widgets id nor the App Group (docs/exact.md). The patch
-# notification-service-keychain-group.patch gives the notification service the app's Keychain group. exact-updates.yml
+# it. The app has a widget, so the build uses the widgets id and the App Group (docs/exact.md). The patch
+# app-fs-staging-no-lock.patch keeps Exact from holding a file lock there. exact-updates.yml
 # builds and pushes with the same id, because the stream of the updates depends on it.
 #
 # Exact signs the IPA itself (its `ios --device --archive`, with EXACT_IDENTITY and EXACT_PROFILE). Xcode's cloud
@@ -32,8 +32,8 @@ name: Exact TestFlight
 #   EXACT_IOS_PROFILE                                       the App Store profile of the iPhone app, base64
 #   EXACT_IOS_NOTIFICATIONS_PROFILE                         the profile of <id>.notifications, base64
 #   EXACT_IOS_SHARE_PROFILE                                 the profile of <id>.share, base64: the share sheet
-#   EXACT_IOS_WIDGETS_PROFILE                               the profile of <id>.widgets, base64; unused
-#                                                           while the app has no widget, and Exact ignores it
+#   EXACT_IOS_WIDGETS_PROFILE                               the profile of <id>.widgets, base64, with the
+#                                                           App Group
 #
 # One cache keeps what the build compiles and what depends only on the pinned Exact, its patches, Xcode and host.ios of
 # app.json: Exact's own tools and modules (its target/), the Rust crates under the app, the Swift host, the Cargo
