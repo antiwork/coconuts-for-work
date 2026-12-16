@@ -2,13 +2,16 @@
 (backend/coconut/space_settings.py, team_phones.py, team_turns.py)."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
+from coconut import project_checkouts  # noqa: E402
 from coconut.service import Service  # noqa: E402
 from coconut.service_base import ServiceError  # noqa: E402
 from coconut.team_phones import NO_PROJECT  # noqa: E402
@@ -40,6 +43,20 @@ class SpaceProjects(unittest.TestCase):
                        (ROOM, SHARE, MAC))
         self.service._push_later = lambda delay, *item: None
         self.service.team_request('PUT', f'{ROOMS}/settings', {'projects': [STORE, APP]})
+        # acme/shop clones from a bare repository of the scratch folder, never from GitHub.
+        github = Path(self.root) / 'github'
+        identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com']
+        work = Path(self.root) / 'work'
+        subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(github / 'acme' / 'shop.git')], check=True)
+        subprocess.run(['git', 'init', '-q', '-b', 'main', str(work)], check=True)
+        (work / 'README.md').write_text('Shop\n')
+        for words in (['add', 'README.md'], ['commit', '-q', '-m', 'Shop'],
+                      ['push', '-q', str(github / 'acme' / 'shop.git'), 'main']):
+            subprocess.run(['git', '-C', str(work), *identity, *words], check=True)
+        patch = mock.patch.dict(os.environ, {'COCONUT_GIT_BASE': f'{github}/'})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(project_checkouts._folders.clear)
 
     def send(self, data, repeat=''):
         return self.service.phone_request('POST', f'{DIRECT}/messages', data, (ROOM, ANN), repeat)
@@ -66,7 +83,11 @@ class SpaceProjects(unittest.TestCase):
         self.assertEqual(self.service.phone_request('GET', f'{ROOMS}/settings', {}, (ROOM, ANN))['settings']['projects'][0]['repo'],
                          'acme/shop')
         self.send({'text': 'And the price?', 'thread': thread})
-        self.assertIn('The work of the project is in the GitHub repository acme/shop: its issues', self.rules(thread))
+        rules = self.rules(thread)
+        self.assertIn('The work of the project is in the GitHub repository acme/shop: its issues', rules)
+        # The folder was empty, so it is a checkout of the repository now (project_checkouts.py).
+        self.assertIn('The folder is a checkout of acme/shop', rules)
+        self.assertEqual((folder / 'README.md').read_text(), 'Shop\n')
 
     def test_a_new_chat_in_no_project_has_none(self):
         thread = self.send({'text': 'Hello.', 'thread': 'new'})['thread']

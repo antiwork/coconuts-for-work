@@ -50,8 +50,8 @@ Two things are settings of a space:
 
    A project may name one GitHub repository, `repo`, as `owner/name` (the owner, 2026-12-16: projects map to
    different GitHub repositories). The rules of each turn of a chat in the project name it, so the agent knows where
-   the issues, the pull requests and the top priority of the work are. The service only keeps the name: it clones
-   nothing, and the folder of the project is no checkout of the repository.
+   the issues, the pull requests and the top priority of the work are. The folder of the project is a checkout of the
+   repository, which the service clones and keeps fresh (project_checkouts.py, the owner, 2026-12-16, #801).
 
    A project has its own folder, `projects/<ID>` in the folder of the space (the folder of its starter agent, as for
    the layouts), which the service makes when it keeps the project and again before each turn of a chat in it. A new
@@ -95,6 +95,7 @@ import threading
 from pathlib import Path
 from secrets import token_hex
 
+from . import project_checkouts
 from .service_base import ServiceError
 
 NAME = 'settings.json'
@@ -487,7 +488,9 @@ class SpaceSettings:
                 if settings is not None:
                     self._space_settings_write(space, settings)
                     for project in settings.get(PROJECTS, []):
-                        self.space_project_folder(space, project['id'])
+                        folder = self.space_project_folder(space, project['id'])
+                        if folder and project.get('repo'):
+                            project_checkouts.refresh(folder, project['repo'])
             elif method == 'DELETE':
                 self._space_layouts_write(space, None, None)
                 self._space_settings_write(space, None)

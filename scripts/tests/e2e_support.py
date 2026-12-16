@@ -249,6 +249,8 @@ class Scratch:
             'HOME': str(self.home), 'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'PYTHONUNBUFFERED': '1',
             'PYTHONDONTWRITEBYTECODE': '1', 'COCONUT_TEAM_HELPER': str(helper), 'COCONUT_INSTALL_DIR': str(self.install),
             'COCONUT_AGENTS_HOME': str(self.home / 'agents'), 'TMPDIR': str(self.base), 'LC_ALL': 'C',
+            # The repository of a project clones from here, never from GitHub (project_checkouts.py).
+            'COCONUT_GIT_BASE': f'{self.base}/git/',
         }
         if self.deployment is not None:
             if self.deployment['relay']['url'] == self.STAND_IN:

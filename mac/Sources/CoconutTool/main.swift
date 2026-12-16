@@ -80,7 +80,8 @@ let commands = [
                     project.<ID>.repo <owner/name>
                                                 the GitHub repository of the project, such as acme/shop: the agent
                                                 gets it in each turn of a chat or a session in the project.
-                                                remove clears it. Nothing is cloned.
+                                                remove clears it. Its empty folder becomes a
+                                                checkout of it, fetched before each turn.
                     feature.<ai_spend|group_chats|chat_costs> on|off
                                                 the AI spend on Finance, the group chats, and what a reply and
                                                 a chat cost, for the whole company.
