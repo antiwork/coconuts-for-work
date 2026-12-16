@@ -117,8 +117,8 @@ After at least five minutes in the background, the app can also apply a pending 
 An open chat, a draft, a send, a menu, a drag or a manual refresh blocks the reload.
 The app skips the reload if you touch the screen, open a widget or tap a notification.
 It also skips the reload if the bento takes two seconds or more to refresh.
-A change of native code needs a new build and
-a new `runtimeVersion` in `app.config.ts`.
+When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
+For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5.
 
 ## Notifications
 

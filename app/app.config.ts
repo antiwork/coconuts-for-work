@@ -27,11 +27,11 @@ const config: ExpoConfig = {
   slug: 'coconuts',
   scheme: 'coconut',
   version: '1.0.0',
-  runtimeVersion: '5',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   ios: {
+    runtimeVersion: '6',
     bundleIdentifier: company.bundle_ids?.exact ?? 'com.acme.coconuts.exact',
     appleTeamId: company.apple_team_id,
     supportsTablet: true,
@@ -39,6 +39,7 @@ const config: ExpoConfig = {
     entitlements: { 'com.apple.developer.devicecheck.appattest-environment': 'production' },
   },
   android: {
+    runtimeVersion: '5',
     package: company.bundle_ids?.exact ?? 'com.acme.coconuts.exact',
     adaptiveIcon: { backgroundColor: '#FFFFFF', foregroundImage: './assets/icon.png' },
     ...(existsSync(firebase) ? { googleServicesFile: firebase } : {}),

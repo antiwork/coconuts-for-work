@@ -108,12 +108,12 @@ def update(found: dict) -> None:
     public = OUT / 'public'
     run('npx', 'expo', 'export', '--platform', 'ios', '--platform', 'android', '--platform', 'web', '--output-dir', str(public))
     config = json.loads(run('npx', 'expo', 'config', '--type', 'public', '--json', capture_output=True, text=True).stdout)
-    runtime = config['runtimeVersion']
     metadata = json.loads((public / 'metadata.json').read_text())['fileMetadata']
     manifests = {}
     for platform, files in metadata.items():
         if platform == 'web':
             continue
+        runtime = config[platform]['runtimeVersion']
         manifest = {
             'id': str(uuid.uuid4()), 'createdAt': datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z'),
             'runtimeVersion': runtime, 'metadata': {}, 'extra': {},

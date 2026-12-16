@@ -3,9 +3,13 @@
 The app is `app/`, built with Expo (`docs/app.md`). There is no TestFlight build (the owner, 2026-12-16: "we can go
 to full OTA", or "connect phone to Mac directly").
 
+For over-the-air updates, set `app_updates.url` and `app_updates.certificate` in the [company file](company.md) before the build.
+Use the public certificate. The phone never needs the private key.
+Without `app_updates`, the build disables updates. Adding the settings later requires another install.
+
 - **Install**: connect the iPhone to a Mac with a cable and run `python3 scripts/app.py iphone`. The app is signed by
   the Apple team of the company (`apple_team_id` of the [company file](company.md)).
-- **Update**: `python3 scripts/app.py update` publishes an over-the-air update, and each installed app takes it the
+- **Update**: `python3 scripts/app.py update` publishes an over-the-air update, and each compatible build takes it the
   next time it is open. Only a change of native code needs the cable again.
 - **The web**: the same update puts the app online at the address of its Worker (`app_updates.url`).
 
