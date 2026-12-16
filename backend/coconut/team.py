@@ -61,7 +61,6 @@ from .team_relay import HEX64, TeamRelay, TeamRelayError, relay_origin
 from .team_socket import TeamSocket
 from .team_store import ACTIVE, JOINING, MAX_TICKET_SECONDS, MEMBER_LIMITS, SCHEMA, TeamStore, unicode_text
 from .team_sync import INACTIVE, ROOM_ERRORS, TEAM_EVENT, TeamSync, member_payload, room_error, utc_now
-from .team_typing import TeamTyping
 
 __all__ = ['SCHEMA', 'Team']
 
@@ -184,7 +183,7 @@ def team_errors():
         raise ServiceError(status, room_error(error)) from None
 
 
-class Team(TeamSync, TeamSocket, TeamPages, PublicPages, TeamDirects, TeamEpochs, TeamTyping):
+class Team(TeamSync, TeamSocket, TeamPages, PublicPages, TeamDirects, TeamEpochs):
     """The spaces of this Mac: the routes of the tools, and the thread that copies each log."""
 
     def _init_team(self):

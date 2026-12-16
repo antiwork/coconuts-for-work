@@ -170,37 +170,10 @@ TABLES = ('team_rooms', 'team_entries', 'team_members', 'team_pending', 'team_sh
           'team_direct_pins',
           'team_reactions', 'team_file_pieces', 'team_message_files',
           'team_file_drafts')
-# The table of the reactions and its index for the views. The store makes both in `migrate`, so a store of an older
-# version reads its stored `reaction` entries one time when it gets the table (_read_reactions_again). The state is a
-# function of the newest write of each entry only, so each Mac shows the same reactions for the same log, in whatever
-# order it applies the entries.
+# The reactions are gone (the owner, 2026-12-16). The empty table stays, so a store of an older version and a new one
+# have the same tables.
 REACTIONS_TABLE = '''CREATE TABLE team_reactions (room TEXT NOT NULL, entry TEXT NOT NULL, message TEXT NOT NULL,
     member TEXT NOT NULL, emoji TEXT NOT NULL, seq INTEGER NOT NULL, peer TEXT, bot TEXT, PRIMARY KEY (room, entry))'''
-# The index of the views. It starts with the chat of a message (`room`, `message`, `peer`, `bot`), so a view reads only
-# the rows of its own chat, and then has `member`, `seq` and `emoji`, so SHOWN_REACTIONS reads the rows of each member
-# in one pass in the order of the index, from the index alone.
-REACTIONS_INDEX = '''CREATE INDEX team_reactions_message ON team_reactions
-    (room, message, peer, bot, member, seq, emoji)'''
-# The reactions that show on the messages of one chat: for each message and member, the row with the highest `seq`
-# in that chat (the same `peer` and `bot`), when its emoji is not empty. The values are the space, the entry IDs of
-# the messages as a JSON list, `peer` and `bot`.
-# The inner query has one MAX() and a bare column `emoji`. This is no fault: SQLite gives each bare column of such a
-# query from the row that has the maximum (https://sqlite.org/lang_select.html, "Bare columns in an aggregate query").
-# So `emoji` is the emoji of the newest row of each message and member. The query reads each row of the chat on these
-# messages one time, and runs no subquery for each row.
-# The reaction of one member on one message of one chat: its row with the highest `seq`. The index
-# team_reactions_message has these columns in this order, so one search finds the row. The values are the space, the
-# message, `peer`, `bot` and the member.
-OWN_REACTION = '''SELECT emoji FROM team_reactions WHERE room=? AND message=? AND peer IS ? AND bot IS ? AND member=?
-    ORDER BY seq DESC LIMIT 1'''
-SHOWN_REACTIONS = '''SELECT message, emoji, member FROM (
-    SELECT message, member, emoji, MAX(seq) AS seq FROM team_reactions
-    WHERE room=? AND message IN (SELECT value FROM json_each(?)) AND peer IS ? AND bot IS ?
-    GROUP BY message, member)
-    WHERE emoji!='' ORDER BY seq'''
-# The emoji of a reaction, in the order of the view of a message (docs/team-log.md, "Reactions"): thumbs up, red heart
-# (with the variation selector 16), face with tears of joy, face with open mouth, crying face, folded hands.
-REACTIONS = ('\U0001F44D', '\u2764\ufe0f', '\U0001F602', '\U0001F62E', '\U0001F622', '\U0001F64F')
 ROOM_FIELDS = ('room', 'relay', 'name', 'member', 'admin', 'state', 'epoch', 'seq', 'profile', 'created_at',
                'notifications', 'layout_agent')
 ENTRY_FIELDS = ('id', 'seq', 'first', 'member', 'kind', 'rev', 'at', 'kept', 'payload')
@@ -243,8 +216,6 @@ DIRECTS_EVENT = 'team_directs.updated'
 # The event of each transaction that changes a direct chat with an agent: `{"team": <room>, "bot": <team agent ID>}`.
 # GET /v1/updates then has `team_bot_directs_changed`.
 BOT_DIRECTS_EVENT = 'team_bot_directs.updated'
-# A reader shows the typing sign of an agent for this many seconds after a sign with `on` true (team_typing.py).
-TYPING_BOT_SECONDS = 30
 # The prefix of a mark in `team_marks` for a space whose rows the open of the store corrected, until its event goes out.
 CORRECTED_MARK = 'corrected:'
 # The prefix of a mark in `team_marks` for a direct message that Coconut wrote in its person's seat, while its trigger
@@ -679,17 +650,6 @@ def box_fields(plaintext, to: str) -> dict | None:
     return fields if isinstance(fields, dict) and isinstance(fields.get('to'), str) and fields['to'] == to else None
 
 
-def reaction_views(reactions: list[tuple[str, str]], own: str) -> list[dict]:
-    """The `reactions` of a message for the app: one item for each emoji with a member, in the order of REACTIONS.
-    `reactions` are (emoji, member ID) in the order of the log. `mine` is true when `own`, the member of this Mac, is
-    one of the members."""
-    members: dict[str, list[str]] = {}
-    for emoji, member in reactions:
-        members.setdefault(emoji, []).append(member)
-    return [{'emoji': emoji, 'members': members[emoji], 'mine': own in members[emoji]}
-            for emoji in REACTIONS if emoji in members]
-
-
 def remove_fields(fields: dict) -> dict | None:
     """The member that a `remove` payload takes out of the space, and its name, or None when a field does not fit.
 
@@ -854,7 +814,6 @@ class TeamStore:
         self.db.execute('CREATE INDEX IF NOT EXISTS team_directs_chat ON team_directs (room, member, bot, first)')
         if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='team_reactions'").fetchone():
             self.db.execute(REACTIONS_TABLE)
-            self.db.execute(REACTIONS_INDEX)
         # The link preview of a message as JSON (preview_fields), or null. Only `migrate` adds the column, also to a new
         # store. No version before this column writes a preview, so no stored entry needs a second read: a preview
         # that another Mac wrote before this Mac had the column stays out until an edit of its message.
@@ -1121,10 +1080,6 @@ class TeamStore:
             self.db.execute('DELETE FROM team_direct_waits WHERE room=? AND entry=?', (room['room'], entry['id']))
             if fields['kind'] == 'direct' and opened.get('wait'):
                 self.db.execute('INSERT INTO team_direct_waits (room, entry) VALUES (?, ?)', (room['room'], entry['id']))
-        # The box of a `direct` entry is never a reaction for this Mac (TeamSync._team_open_boxes), so each write over the
-        # entry of a reaction takes the reaction back.
-        if 'direct' in kinds:
-            self._show_reaction(room['room'], entry, None)
         # A trigger is the first write of a direct message of another member to an agent of this Mac. A later write is an
         # edit, and a message that waited for its key is history. A message of the Team chat or of a named chat starts
         # no turn: a space has no such chat since 2026-12-04, and agents of different Macs no longer write there.
@@ -1470,66 +1425,6 @@ class TeamStore:
                 self.directed.add((space, member))
             else:
                 self.bot_directed.add((space, agent))
-
-    def _show_reaction(self, space: str, entry: dict, reaction: dict | None) -> None:
-        """Set the row of an entry that says a reaction, or delete it (docs/team-log.md, "Reactions"). `reaction` is
-        what the newest write of the entry says: the message, the emoji, and `peer` and `bot` of a reaction in a direct
-        chat. It is None for a write that does not fit, a box that does not open for this Mac, and a write of another
-        kind over the entry: then the entry says no reaction, and its row goes.
-
-        Each row holds the newest write of one entry, and an empty emoji keeps its row with its `seq`. A view takes the
-        row with the highest `seq` for each message, member and chat (SHOWN_REACTIONS). So the state depends only on the
-        newest write of each entry, and each Mac shows the same reactions in whatever order it applies the entries.
-
-        A write changes at most the shown reaction of its own member, at the old place of the entry (its message and
-        chat before) and at its new place. So the store compares only that one reaction, before and after, with one
-        index search each (own_reaction), and the chat of a message gets its event only when it changes.
-        """
-        member = entry['member']
-        old = self.db.execute('SELECT message, peer, bot FROM team_reactions WHERE room=? AND entry=?',
-                              (space, entry['id'])).fetchone()
-        chats = {tuple(old)} if old else set()
-        if reaction is not None:
-            chats.add((reaction['message'], reaction['peer'], reaction['bot']))
-        before = {chat: self.own_reaction(space, chat[0], member, chat[1], chat[2]) for chat in chats}
-        if reaction is None:
-            self.db.execute('DELETE FROM team_reactions WHERE room=? AND entry=?', (space, entry['id']))
-        else:
-            self.db.execute('''INSERT INTO team_reactions (room, entry, message, member, emoji, seq, peer, bot)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (room, entry) DO UPDATE SET message=excluded.message,
-                member=excluded.member, emoji=excluded.emoji, seq=excluded.seq, peer=excluded.peer, bot=excluded.bot
-                WHERE excluded.seq >= team_reactions.seq''',
-                            (space, entry['id'], reaction['message'], entry['member'], reaction['emoji'], entry['seq'],
-                             reaction['peer'], reaction['bot']))
-        for chat, shown in before.items():
-            if self.own_reaction(space, chat[0], member, chat[1], chat[2]) != shown:
-                self._reaction_changed(space, *chat)
-
-    def _reaction_changed(self, space: str, message: str, peer: str | None, agent: str | None) -> None:
-        """Note the chat whose message shows other reactions now, for the event of a change of its messages. A reaction
-        on a message that the store does not have changes no chat."""
-        if peer is not None and self.db.execute('SELECT 1 FROM team_directs WHERE room=? AND entry=? AND member=? AND bot IS ?',
-                             (space, message, peer, agent)).fetchone():
-            self._direct_changed(space, {(peer, agent)})
-
-    def own_reaction(self, room: str, message: str, member: str, peer: str | None = None,
-                     bot: str | None = None) -> str:
-        """The emoji that the reaction of `member` on a message of a chat shows (`peer` and `bot` as in reactions_of),
-        or an empty text: the emoji of the row of the member with the highest `seq` there (OWN_REACTION)."""
-        row = self.db.execute(OWN_REACTION, (room, message, peer, bot, member)).fetchone()
-        return row[0] if row else ''
-
-    def reactions_of(self, room: str, entries, peer: str | None = None,
-                     bot: str | None = None) -> dict[str, list[tuple[str, str]]]:
-        """The reactions that show on these direct messages, by entry ID: (emoji, member) in the order of the log. A
-        message takes only the reactions in the boxes of its chat: the other member `peer`, and `bot` for a chat with a
-        agent. So a reaction never shows in another chat than the one that it names. One query reads the reactions of a
-        whole page (SHOWN_REACTIONS)."""
-        result: dict[str, list[tuple[str, str]]] = {}
-        for message, emoji, member in self.db.execute(SHOWN_REACTIONS, (room, json.dumps(sorted(set(entries))), peer,
-                                                                         bot)):
-            result.setdefault(message, []).append((emoji, member))
-        return result
 
     def _show_page(self, space: str, entry: dict, fields: dict, page: dict | None, other: bool) -> None:
         """Set the row of a `page` entry. `page` is what read_entry found valid, or None.

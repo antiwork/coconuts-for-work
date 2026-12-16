@@ -11,7 +11,7 @@ The log knows two kinds of Mac:
 - **A Mac with no person** (see [The one service](#the-one-service)): its agents are the company's. Each page that such an agent saves with the audience "team" goes to the companies of the agent. Since 2026-12-07 each install of Coconuts is this kind.
 - **A person's Mac** (an older release): its agents are the person's, and nobody else can ask them. The person shares a page of an agent with a company by one act on the page, and stops when they want. The agent of the page is then the author of the page in the company, and nothing more. An older release still reads and writes the log, so this section keeps its rules.
 
-Status: the relay has the company (`relay/src/room.js`). The Mac backend makes, joins, leaves and copies a company for the tools on the Mac, and it learns of a new entry at once through the socket of the company (see [Mac](#mac)). It shares the pages that a person shares, and the Library of the phone lists the shared pages of the other Macs (see [Agents and pages](#agents-and-pages)). A message of another member reaches this Mac through the socket in about one second. The Mac keeps the direct messages between two people and serves them to the phone, and the app shows them (see [Direct messages](#direct-messages)). A person writes to an agent of a Mac with no person in a direct chat, and the agent answers there (see [Direct chat with an agent](#direct-chat-with-an-agent)). The admin removes a member (see [Removal](#removal)), and the company then gets a new company key (see [Key change](#key-change)). A person reacts to a message of a direct chat with an emoji (see [Reactions](#reactions)). A message of a person carries the link preview that the app of the sender made (see Link previews). This part is not built yet:
+Status: the relay has the company (`relay/src/room.js`). The Mac backend makes, joins, leaves and copies a company for the tools on the Mac, and it learns of a new entry at once through the socket of the company (see [Mac](#mac)). It shares the pages that a person shares, and the Library of the phone lists the shared pages of the other Macs (see [Agents and pages](#agents-and-pages)). A message of another member reaches this Mac through the socket in about one second. The Mac keeps the direct messages between two people and serves them to the phone, and the app shows them (see [Direct messages](#direct-messages)). A person writes to an agent of a Mac with no person in a direct chat, and the agent answers there (see [Direct chat with an agent](#direct-chat-with-an-agent)). The admin removes a member (see [Removal](#removal)), and the company then gets a new company key (see [Key change](#key-change)). A person reacts to a message of a direct chat with an emoji (see Reactions). A message of a person carries the link preview that the app of the sender made (see Link previews). This part is not built yet:
 
 - A call of `GET .../members` that finds a member that left without a `delete` entry.
 
@@ -422,7 +422,7 @@ Everything else is in `coconut.sqlite3`:
 | `team_marks` | The lasting marks of this Mac, for all its companies. `direct`: an app of the person asked for direct messages. A leave does not remove it. `corrected:<room ID>`: the open of the store corrected a row of the company, and the event for the phone did not go out yet. |
 | `team_removed` | The members that a `remove` entry of the admin took out of the company, each with the entry ID of that entry. See [Removal](#removal). |
 | `team_invites` | The hash of the ticket and the end of each invite that this Mac made. Only the admin's Mac uses them, at a removal. See [Invite and join](#invite-and-join). |
-| `team_reactions` | One row for each `direct` entry whose box is a reaction, from its newest write: the message, the member, the emoji (empty for a reaction that its member took back), the `seq`, the other member of the chat (`peer`) and the `bot` entry. An index on the company, the message, `peer`, `bot`, the member, the `seq` and the emoji gives the reactions of a page in one pass over the rows of its chat. The rows of the `reaction` entries of the Team chat stay, and nothing reads them. See [Reactions](#reactions). |
+| `team_reactions` | One row for each `direct` entry whose box is a reaction, from its newest write: the message, the member, the emoji (empty for a reaction that its member took back), the `seq`, the other member of the chat (`peer`) and the `bot` entry. An index on the company, the message, `peer`, `bot`, the member, the `seq` and the emoji gives the reactions of a page in one pass over the rows of its chat. The rows of the `reaction` entries of the Team chat stay, and nothing reads them. See Reactions. |
 
 A company is `joining` (the relay did not answer the join yet), `active`, `removed` (the relay answered 401) or `gone` (the relay answered 404). The copy of a `removed` or `gone` company stays until the person leaves the company on the Mac. The Library does not show the agents and the pages of such a company.
 
@@ -729,51 +729,6 @@ A person pins a direct chat with an agent, as the person pins an agent.
 - A pinned chat shows where its row shows: in "All" and "People" for a chat with a person, and in "All" and "Agents" for a chat with an agent. The Chats list of the app shows every chat, with no filter.
 - On Mac, "Pinned" shows pinned agents, pinned chats, then pinned pages. An unread message does not move a pinned chat.
 
-#### Reactions
-
-A person reacts to a message with an emoji, as in WhatsApp, in a direct chat with an agent. Each person has one reaction on a message. A new choice replaces the old one. `backend/coconut/team_reactions.py` serves the routes, and `TeamStore` keeps the reactions.
-
-The emoji are exactly these six texts, in this order: 👍 (U+1F44D), ❤️ (U+2764 U+FE0F), 😂 (U+1F602), 😮 (U+1F62E), 😢 (U+1F622) and 🙏 (U+1F64F). An empty text takes the reaction back. The heart has the variation selector 16, and a heart without it is no reaction.
-
-A reaction is a `direct` entry with a box, as a direct message, so the other members do not learn who talks with whom. The plaintext of the box: `{"to": "<member ID>", "message": "<entry ID>", "emoji": "👍", "bot": "<entry ID of the bot entry>"}`. It has no `text`. A person's Mac writes one entry for each message that its person reacts to, and replaces it with the next `rev` for a new emoji and for an empty one. The entry ID is the first 16 bytes of HMAC-SHA256 with the member token of the Mac as the key, over `"coconut room direct reaction" | room ID (32 bytes) | entry ID of the message (16 bytes)`. So a change and a repeat write the same entry, and no other member can take the ID first (rule 3 of a reader). An older Mac wrote a `reaction` entry for a message of the Team chat: it shows nothing now.
-
-- A Mac with no person writes no reaction: it has no person, and its agents never react.
-
-Rules for a Mac that reads a reaction:
-
-1. A box of a `direct` entry is a reaction when it has no `text` and no `on`, its `to` is the member that the reader expects (as for a direct message), its `message` is an entry ID, its `emoji` is one of the six emoji or empty, and its `bot` is an entry ID. A reader takes null as an absent field. A box that does not fit says no reaction: the earlier write of the entry no longer counts. So an emoji of a later version shows nothing on a Mac of today. Only a person's Mac reads it. The typing sign of an agent (rule 12 of [The Mac with no person](#the-mac-with-no-person)) has no `message` and no `emoji`, so neither reader takes the box of the other, and a box with the fields of both is neither. The box opens, waits and gets its try at the end of the read as the box of a direct message does.
-2. Only the newest write of each entry counts, as for each other kind. A `delete` entry over the entry, a write of another kind, a box that does not open for this Mac, and a write that does not fit say no reaction. A member has one reaction on a message in a chat: of the entries of that member that name the message in that chat (the same `peer` and `bot`), the one with the highest `seq` counts, also when its emoji is empty. An empty emoji shows no reaction. So the reactions are a function of the newest write of each entry, and each Mac shows the same reactions for the same log, in whatever order it applies the entries: in the order of the log, only the newest writes, or an entry that waits for its key and comes at the end of the read. An honest Mac writes one entry for each message.
-3. A reaction shows only on a message of the direct chat of the box: the chat of the writer and this Mac with that agent. So a member cannot put a reaction into a chat that it is not part of. The check runs when the Mac reads the chat, because a reaction can come before its message.
-4. A message that does not show has no reaction that shows. A reaction of a member that left stays, as its messages stay.
-5. A reaction changes no unread count and no read position, notifies no phone, starts no turn of an agent, and goes into no text for a model. A Mac with no person opens the box of each `direct` entry for the chats of its agents, but it keeps nothing of the box of a reaction: no row in `team_reactions` and no row in `team_directs`. So a reaction of a person to an agent starts no turn, also as the first entry of that person to the agent and as a new write of an entry, and goes into no context, no page context and no notice. The agent writes no answer and no typing sign for it.
-6. A Mac with an older Coconuts finds no `text` in the box of a reaction, so it shows no direct message.
-
-The routes. Each one has the authorization of the other team routes, and a write with an `Idempotency-Key` is safe to repeat (see [Repeat a write](#repeat-a-write)). The token of the bridge file gets 403 on a person's Mac, and a Mac with no person answers 409 with "No person uses Coconuts on this Mac, so nobody reacts here."
-
-| Request | Answer |
-| --- | --- |
-| `PUT /v1/team/rooms/<room>/directs/<team agent ID>/messages/<id>/reaction`, body `{"emoji": "👍"}` | Sets the reaction of this Mac's person on a message of a direct chat with an agent, and answers `{room, bot, message}`: the message with its new `reactions`. |
-
-- The route sets a value, so a repeat writes nothing: the same emoji, or an empty emoji when the person has no reaction. The app takes a reaction back when the person picks the same emoji again: it sends an empty `emoji`.
-- 400 with "Choose one of these reactions: 👍 ❤️ 😂 😮 😢 🙏." for another value of `emoji`, also for a missing one.
-- 404 with "This message is no longer in the chat." for a message that the chat of the route does not show: unknown, deleted, or in another chat.
-- 409 for a company that is not `active`, as for each write of the chat. A change that needs a write follows [Who can write to an agent](#who-can-write-to-an-agent), with its sentences.
-
-A message in an answer has `reactions`: a list, empty when nobody reacted, with one item for each emoji with at least one member, in the order of the six emoji. `members` are the member IDs, in the order of the log. `mine` is true when the member of this Mac is one of them. For example:
-
-```json
-{"room": "<room ID>", "message": {"id": "<entry ID>", "first": 42, "member": "<member ID of Ada>", "member_name": "Ada",
-  "this_mac": false, "bot": null, "bot_name": null, "text": "Lunch at noon?", "reply_to": null, "reply": null,
-  "chat": null, "mentions": [],
-  "reactions": [{"emoji": "👍", "members": ["<member ID of Grace>"], "mine": true},
-                {"emoji": "❤️", "members": ["<member ID of Lin>", "<member ID of Ada>"], "mine": false}],
-  "created_at": "2026-11-14T12:00:00.000000Z", "edited_at": null}}
-```
-
-Events: a change of the reactions that a message of the store shows adds `team_bot_directs.updated`, the event of a change of its chat, in the same transaction. So an app of today reads the newest page again, and `GET /v1/updates` marks the chat as for an edit. No new event type exists. An older app ignores the field `reactions`.
-
-No log line has an emoji or a name.
-
 #### A question for a person
 
 **This section is the history of a Mac before 2026-12-10.** Since that day a question of an agent for a person is a GitHub issue assigned to them, and Coconuts keeps no card, no decision and no tool of a turn: `POST /v1/gateway/tools` answers 409, a send with `ask` or `close` is `recorded: false`, and the route `POST /v1/decisions/<card>/answer` is gone (`docs/issues.md`, "The work of an agent"). The paragraphs below describe the cards that an older Mac still holds in its chat history, which this code reads and writes nothing of.
@@ -858,7 +813,7 @@ plaintext = {"to": "<member ID>", "text": "...", "reply_to": "<entry ID>"}
 - The seal is ChaChaPoly with the pair key. The nonce is 12 random bytes, new for each seal.
 - The additional data is `room ID (32 bytes) | entry ID (16 bytes) | member ID of the writer (32 bytes)`: 80 bytes. So a box belongs to one company, one entry and one writer.
 - The pair key: X25519 of the own private agreement key and the public agreement key of the other member (the `agreement` of its `member` entry). Then HKDF-SHA256 with an empty salt and 32 bytes of output. The input is the shared secret, and the info is `"coconut room direct" | room ID (32 bytes) | the lower member ID (32 bytes) | the higher member ID (32 bytes)`, compared as bytes. So both Macs make the same key, and a key of one company opens nothing in another company.
-- The plaintext is one JSON object in UTF-8. `to` is the member that the message is for. `text` has 1 to 16,000 code points of valid Unicode text. `reply_to` is the entry ID of a direct message of the same chat, or absent. `preview` is the link preview of a message of a person, or absent: see Link previews. A reader takes null as an absent field, and ignores a field that it does not know. A message of a chat with an agent also has `bot`, and can have `page` or `on`: see [Direct chat with an agent](#direct-chat-with-an-agent). A box without `text` can be a reaction: see [Reactions](#reactions).
+- The plaintext is one JSON object in UTF-8. `to` is the member that the message is for. `text` has 1 to 16,000 code points of valid Unicode text. `reply_to` is the entry ID of a direct message of the same chat, or absent. `preview` is the link preview of a message of a person, or absent: see Link previews. A reader takes null as an absent field, and ignores a field that it does not know. A message of a chat with an agent also has `bot`, and can have `page` or `on`: see [Direct chat with an agent](#direct-chat-with-an-agent). A box without `text` can be a reaction: see Reactions.
 - An edit is a new write of the same entry ID with the next `rev` and a new box. A removal is a `delete` entry over it. The rules of an entry (`rev`, the member of an entry) do not change.
 
 `TeamLog.swift` has the pair key, the seal and the open of a box. The helper has the operations `seal_direct` and `open_direct`. See [Test vectors](#test-vectors).
@@ -902,9 +857,9 @@ Only a paired device reaches these routes on a person's Mac: `tool_route` refuse
 | `PATCH /v1/team/rooms/<room>/directs/<member>/messages/<id>`, body `{text}` | Changes the text of a message of this Mac's person, with a new box, and answers `{room, member, message}`. The reply stays. The link preview stays only while the new text contains its `url`. The same text writes nothing. A message of the other member answers 403. A member that can no longer get a direct message answers 409. |
 | `DELETE /v1/team/rooms/<room>/directs/<member>/messages/<id>` | Removes a message of this Mac's person with a `delete` entry, and answers `{room, member, id, deleted: true}`. A repeat gives the same answer and writes nothing. |
 | `POST /v1/team/rooms/<room>/directs/<member>/read`, body `{first}` | Moves the read position of the chat, and answers `{room, member, read, unread}`. |
-| `PUT /v1/team/rooms/<room>/directs/<member>/messages/<id>/reaction`, body `{emoji}` | Sets the reaction of this Mac's person on a message of the chat, and answers `{room, member, message}`. See [Reactions](#reactions). |
+| `PUT /v1/team/rooms/<room>/directs/<member>/messages/<id>/reaction`, body `{emoji}` | Sets the reaction of this Mac's person on a message of the chat, and answers `{room, member, message}`. See Reactions. |
 
-A message in an answer: `id`, `first`, `this_mac`, `text`, `reply_to`, `reply` (`id`, `this_mac` and the first 200 code points of `text` of the message that `reply_to` names in the same chat, or null), `reactions` (see [Reactions](#reactions)), `preview` (as in the Team chat, see Link previews), `created_at` and `edited_at`.
+A message in an answer: `id`, `first`, `this_mac`, `text`, `reply_to`, `reply` (`id`, `this_mac` and the first 200 code points of `text` of the message that `reply_to` names in the same chat, or null), `reactions` (see Reactions), `preview` (as in the Team chat, see Link previews), `created_at` and `edited_at`.
 
 When a direct chat of two people changes on this Mac, the Mac adds one `team_directs.updated` event with `{"team": <room ID>, "member": <member ID>}` in the same transaction: a new message, an edit, a removal, a new time from the relay, a new name of the other member, a new, changed or removed reaction, or a new read position. `GET /v1/updates` then has `team_directs_changed`: a list of `{team, member}`. The type is in the `known` set, so an app of today does not read its whole state again. A change of `direct` of a member adds `team.updated`, as each other change of a member.
 
@@ -1010,7 +965,7 @@ The routes of the direct messages take a company agent ID in the place of the me
 | `PATCH .../directs/<team agent ID>/messages/<id>`, body `{text}` | Changes the text of a message of this Mac's person, with a new box, and answers `{room, bot, message}`. `bot`, `page` and `reply_to` stay. The link preview stays only while the new text contains its `url`. The same text writes nothing. A message of the agent answers 403. |
 | `DELETE .../directs/<team agent ID>/messages/<id>` | Removes a message of this Mac's person with a `delete` entry, and answers `{room, bot, id, deleted: true}`. A message of the agent answers 403. |
 | `POST .../directs/<team agent ID>/read`, body `{first}` | Moves the read position, and answers `{room, bot, read, unread}`. |
-| `PUT .../directs/<team agent ID>/messages/<id>/reaction`, body `{emoji}` | Sets the reaction of this Mac's person on a message of the chat, and answers `{room, bot, message}`. See [Reactions](#reactions). |
+| `PUT .../directs/<team agent ID>/messages/<id>/reaction`, body `{emoji}` | Sets the reaction of this Mac's person on a message of the chat, and answers `{room, bot, message}`. See Reactions. |
 
 A message in an answer has the fields of a direct message (`id`, `first`, `this_mac`, `text`, `reply_to`, `reply`, `reactions`, `preview`, `created_at`, `edited_at`) and `page`:
 
@@ -1103,10 +1058,10 @@ The person can ask the Coconut agent of their Mac to write to an agent of a comp
 
 #### The Mac with no person
 
-`backend/coconut/team_turns.py` and `backend/coconut/team_typing.py` hold these rules.
+`backend/coconut/team_turns.py` holds these rules.
 
 1. It writes `direct: true` in the `bot` entry of each agent whose record has `chat` true.
-2. It reads the `direct` entries of the other members: it opens each box with the pair key of the writer. A box with `to` this Mac and a `bot` that is an entry ID is a message of the chat of the writer with that agent, and goes into `team_directs`, with its `page`. A box without `bot` shows nothing there. It keeps no read position and sends no notification. The helper opens the boxes before the transaction and without the lock of the service, and the wait for a `member` entry that comes later and the repair of an own entry hold as on a person's Mac. A message of the chat shows there only while `bot` names a `bot` entry of this Mac that the store has a name for. A message that waited for its key is history: it starts no turn. A box of a reaction (see [Reactions](#reactions)) is no message: this Mac keeps nothing of it, so a reaction starts no turn and goes into no context.
+2. It reads the `direct` entries of the other members: it opens each box with the pair key of the writer. A box with `to` this Mac and a `bot` that is an entry ID is a message of the chat of the writer with that agent, and goes into `team_directs`, with its `page`. A box without `bot` shows nothing there. It keeps no read position and sends no notification. The helper opens the boxes before the transaction and without the lock of the service, and the wait for a `member` entry that comes later and the repair of an own entry hold as on a person's Mac. A message of the chat shows there only while `bot` names a `bot` entry of this Mac that the store has a name for. A message that waited for its key is history: it starts no turn. A box of a reaction (see Reactions) is no message: this Mac keeps nothing of it, so a reaction starts no turn and goes into no context.
 3. A `direct` entry starts a turn of an agent of this Mac when each of these holds (the rules of [An agent answers](#an-agent-answers)):
    - This Mac sees the entry for the first time, and its `rev` is 1.
    - Its member is another member than this Mac, and that member is in the member list.
@@ -1120,7 +1075,7 @@ The person can ask the Coconut agent of their Mac to write to an agent of a comp
 9. In a turn, the agent has no tool of Coconuts since 2026-12-10: `POST /v1/gateway/tools` (`TeamTurns.gateway_tool`) answers 409 for every tool, because a question for a person is a GitHub issue (`docs/issues.md`). An adapter of an older harness reads that refusal.
 10. A send of the harness outside a turn in such a chat (`POST /v1/gateway/messages`) is a direct message of the agent to that member, while the agent answers in the company and the member is in the member list (see [A send outside a turn](#a-send-outside-a-turn)).
 11. The stops and the notices of a failed turn are those of [An agent answers](#an-agent-answers), as direct messages in the chat. A removal of the trigger message, a member that leaves or is removed, an agent whose chat goes off, an agent that leaves the company and a leave of this Mac stop the turn. A turn that a stop of the service cut off posts its notice in the same direct chat at the next start. Each message of the agent goes out only while the agent answers in the company, the request stands, and the person is in the member list. No call to the helper or the relay holds the lock of the service.
-12. The typing sign: while the adapter shows the turn, the Mac writes one `direct` entry that is not kept, with a box for the person: `{"to": "<member ID>", "bot": "<entry ID>", "on": true}`. It writes it again every 20 seconds, and `on` false at each end of the turn. The entry ID is the first 16 bytes of HMAC-SHA256 with the member token of the Mac as the key, over `"coconut room direct typing" | room ID (32 bytes) | entry ID of the bot entry (16 bytes) | member ID of the person (32 bytes)`. A person's Mac that reads such a box with `on` true and an `at` of the relay under 60 seconds old shows the agent as typing in that chat for 30 seconds from the read. `on` false ends it. A message of the agent does not end it. The state lives in memory only. `typing` of an item of `bot_directs` is the whole number of seconds that are left, or null. A change adds `team_typing.updated` with `{"team": <room ID>}`. A Mac with an older Coconuts finds no valid `text` in the box and shows nothing. The typing of the person is not sent.
+12. No typing sign: since 2026-12-16 the Mac writes none. A phone member reads `typing` from the turn that waits or runs.
 
 #### Older versions
 
@@ -1198,7 +1153,7 @@ The tool checks the result, and a failure exits with 1:
 
 The room view of a phone has `members`: the other people of the company, for a list that a member picks another person from, each `{"member": "<member ID>", "name": "<name>", "bot_only": false, "this_mac": false}`. It lists the members of the log with a Mac and the phone members without a link, and not the reader, the member that the reader is linked to, or a Mac with no person. A member with a Mac reads the same list from `members` of `GET /v1/team/rooms`, and takes the members with `this_mac` false and `bot_only` false.
 
-A phone member reacts on a message of its chat with `PUT .../directs/<agent>/messages/<message>/reaction` and `{emoji}`, as on a full Mac (see [Reactions](#reactions)). The row is in `team_reactions` of this Mac only, with no entry of the log, so no other Mac sees it.
+A phone member reacts on a message of its chat with `PUT .../directs/<agent>/messages/<message>/reaction` and `{emoji}`, as on a full Mac (see Reactions). The row is in `team_reactions` of this Mac only, with no entry of the log, so no other Mac sees it.
 
 When this Mac forgets a company (`TeamStore.remove_room`), the phone members of the company, their devices and their codes go in the same transaction, also while the setting is off.
 
