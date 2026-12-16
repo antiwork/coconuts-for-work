@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS team_triggers (number INTEGER PRIMARY KEY AUTOINCREME
     bot TEXT NOT NULL, entry TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, UNIQUE (room, bot, entry));
 CREATE TABLE IF NOT EXISTS github_reviews (room TEXT NOT NULL, event INTEGER NOT NULL, repository TEXT NOT NULL,
     bot TEXT NOT NULL, number INTEGER NOT NULL, head TEXT NOT NULL, state TEXT NOT NULL, note TEXT,
-    queued_at REAL NOT NULL, started_at REAL, ended_at REAL, review INTEGER,
+    queued_at REAL NOT NULL, started_at REAL, ended_at REAL, review INTEGER, kind TEXT NOT NULL DEFAULT 'review',
     PRIMARY KEY (room, event));
 CREATE INDEX IF NOT EXISTS github_reviews_recent ON github_reviews(room, queued_at);
 CREATE TABLE IF NOT EXISTS team_agent_mail (number INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL,
@@ -836,6 +836,8 @@ class TeamStore:
                              ('alert_resolved', 'INTEGER')):
             if column not in columns:
                 self.db.execute(f'ALTER TABLE team_messages ADD COLUMN {column} {kind}')
+        if 'kind' not in {row[1] for row in self.db.execute('PRAGMA table_info(github_reviews)')}:
+            self.db.execute("ALTER TABLE github_reviews ADD COLUMN kind TEXT NOT NULL DEFAULT 'review'")
         if 'runs' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_triggers)')}:
             self.db.execute('ALTER TABLE team_triggers ADD COLUMN runs INTEGER NOT NULL DEFAULT 0')
         # A trigger that an older version started had one run. This version counts each run as it starts it, so the

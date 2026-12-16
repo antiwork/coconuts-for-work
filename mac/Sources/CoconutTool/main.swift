@@ -278,6 +278,10 @@ let commands = [
           github reviews status [--company <name or ID>] [--json]
                     Show the last check, recent requests, queue times, run times and costs.
                     Automatic reviews start only after you enable them. See docs/github-reviews.md.
+                    The same list has the issue assignments of docs/github-assignments.md.
+          github wake [--company <name or ID>] [--json]
+                    Tell the service to check GitHub soon. A webhook receiver runs it after it verified the
+                    signature of GitHub. It takes no payload and changes nothing while automatic requests are off.
         """, example: "coconuts github use ada/engine", flags: nil),
     Command(name: "confine", text: """
           confine [--member <member ID>] [--store <folder>]... [--own <path>]... [--read-only <path>]...
@@ -1349,14 +1353,18 @@ case "agent":
         fail("This is not a form of coconuts agent. Run coconuts help agent.", code: 64)
     }
 case "github":
-    if rest.first == "reviews" {
+    if rest.first == "reviews" || rest.first == "wake" {
         let words = finishWords(command, Array(rest.dropFirst()), options: Set(CompanyOption.names), flags: ["--json"])
-        guard (words.positional.isEmpty || words.positional == ["status"]), words.options.count <= 1 else {
+        let wake = rest.first == "wake"
+        guard (words.positional.isEmpty || !wake && words.positional == ["status"]), words.options.count <= 1 else {
             fail("Run coconuts help github.", code: 64)
         }
         guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
         let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
         let company = words.options.values.first, json = words.flags.contains("--json")
+        if wake {
+            serve { await tool.githubWake(company: company, json: json) }
+        }
         if words.positional == ["status"] {
             serve { await tool.githubReviewStatus(company: company, json: json) }
         }

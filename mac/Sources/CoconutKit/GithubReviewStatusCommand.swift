@@ -12,6 +12,7 @@ extension TeamTool {
             var file: String
             var repository: String?
             var account: String?
+            var kinds: [String]?
             var every: Int
             var check: Check
             var deliveries: [Delivery]
@@ -24,6 +25,7 @@ extension TeamTool {
 
             struct Delivery: Decodable {
                 var event: Int
+                var kind: String?
                 var url: String
                 var state: String
                 var note: String?
@@ -54,7 +56,8 @@ extension TeamTool {
             case "held":
                 lines = ["Automatic reviews paused."]
             default:
-                lines = ["Automatic reviews on. Repository: \(answer.repository ?? "?"). GitHub account: \(answer.account ?? "?")."]
+                let kinds = (answer.kinds ?? ["review"]).map { $0 == "review" ? "reviews" : "issue assignments" }
+                lines = ["Automatic \(kinds.joined(separator: " and ")) on. Repository: \(answer.repository ?? "?"). GitHub account: \(answer.account ?? "?")."]
                 let now = Date().timeIntervalSince1970
                 lines.append(answer.check.okAt.map { "Last successful check: \(time(max(0, Int(now - $0)))) ago. Interval: \(time(answer.every))." }
                     ?? "No successful check yet. Interval: \(time(answer.every)).")
@@ -63,7 +66,7 @@ extension TeamTool {
             lines += answer.deliveries.map { one in
                 // A cost that the usage record does not have is unknown, never zero.
                 let cost = one.costUsd.map { String(format: "%@$%.4f", one.costEstimated ? "about " : "", $0) } ?? "unknown"
-                let state = one.state + (one.published ? ", review on GitHub" : "") + (one.note.map { " (\($0))" } ?? "")
+                let state = one.state + (one.published ? (one.kind == "assignment" ? ", result on GitHub" : ", review on GitHub") : "") + (one.note.map { " (\($0))" } ?? "")
                 return "\(one.url)  event \(one.event)  \(state)  wait \(time(one.waitSeconds))  "
                     + "run \(one.runSeconds.map(time) ?? "-")  cost \(cost)"
             }
