@@ -6,8 +6,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.View
@@ -15,6 +17,8 @@ import android.widget.RemoteViews
 import java.io.File
 import java.text.DateFormat
 import java.time.Instant
+import kotlin.math.max
+import kotlin.math.sqrt
 
 // The Home Screen widget of the Android app (docs/app.md, Home Screen widgets): one thing of the bento of the member,
 // which the person picks when adding it (CoconutWidgetConfigure). A page of any HTML shows as the picture that the Mac
@@ -82,13 +86,22 @@ class CoconutWidgetProvider : AppWidgetProvider() {
       }
     }
 
-    private fun pictureOf(context: Context, item: Item, size: String, appearance: String) =
-      item.pictures["$size-$appearance"]
+    // A picture of the page, made smaller when needed: the system refuses a widget update whose bitmaps pass
+    // 1.5 times the bytes of the screen, and both appearances go in each update, so each gets at most a third.
+    private fun pictureOf(context: Context, item: Item, size: String, appearance: String): Bitmap? {
+      val picture = item.pictures["$size-$appearance"]
         ?.let { File(Shelf.folder(context), it) }?.takeIf { it.exists() }
-        ?.let { BitmapFactory.decodeFile(it.path) }
+        ?.let { BitmapFactory.decodeFile(it.path) } ?: return null
+      val screen = context.resources.displayMetrics
+      val most = screen.widthPixels.toLong() * screen.heightPixels * 4 * 3 / 2 / 3
+      if (picture.byteCount <= most) return picture
+      val ratio = sqrt(most.toDouble() / picture.byteCount)
+      return Bitmap.createScaledBitmap(picture, max(1, (picture.width * ratio).toInt()), max(1, (picture.height * ratio).toInt()), true)
+    }
 
     private fun timeOf(context: Context, item: Item): String {
       if (item.kind == "running") return context.getString(R.string.coconut_widget_now)
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return "" // java.time is there from Android 8
       val at = try { Instant.parse(item.at).toEpochMilli() } catch (_: Exception) { return "" }
       return DateUtils.formatSameDayTime(at, System.currentTimeMillis(), DateFormat.SHORT, DateFormat.SHORT).toString()
     }
