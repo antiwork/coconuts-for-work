@@ -1,7 +1,7 @@
 # Vision
 
 The owner set this direction on 2026-12-10, on 2026-12-13 added what is decided (below), and on 2026-12-16 made
-the bento of widgets the one view of the app. It is the direction of the company, and only the owner changes it.
+the session with an agent the one thing of the app, seen as a widget or as a chat. It is the direction of the company, and only the owner changes it.
 
 **Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.**
 
@@ -38,47 +38,49 @@ of the direction: build to it, and do not open it again in a pull request.
 1. **Coconuts is for any company.** The repository holds no name, host or key of one company. What belongs to one
    deployment is in its company file, outside the repository, and a clone without that file builds as a made-up
    company. The owner (2026-12-13): "it's meant to be used by others".
-2. **The company gives the bentos, and each member makes one their own.** The company gives a few bentos, as its
-   configuration and not as app code, and a member starts from one of them. A member then changes their own bento
-   easily: adds a widget by asking a question (3), adds a widget they like from the bento of another member (5), and
-   moves or removes widgets. The service saves each bento, and what a member changed is known and seen like the rest
-   (4, 5). The owner (2026-12-13): "very important the company sets what people see. the middle ground is the
-   ability to update to one of a few company provided layouts". The owner (2026-12-16): "Members can more easily
-   customize their own bento but yes it'll save".
-3. **The app is one bento of widgets.** The main and only view is a grid of widgets of different sizes, set off
-   from each other as on a pin board. There is no tab bar and no list of chats. A widget is the display of a session
-   of the agent: the sessions at work now, the most important thing, a page of the company, any HTML. A tap on a
-   widget opens its chat. A widget starts with a question: a person asks, a session of the agent answers it on its
-   display, and that display is the widget. The person and the agent then change it by turns in its chat, each from
-   their side. Asking is the way in. The app has no "new chat": that is what people use every other app for. A
-   bento is entirely custom: any number of widgets, in any order. The same widgets go on
-   the Home Screen of a phone, so a person need not open the app to watch the company. Coconuts is for watching the
-   work of a company, and it does not compete with chat apps on a list of chats. The owner (2026-12-13): "entirely
-   custom". The owner (2026-12-15): "the interface is through widgets, each widget is a mote session using the
+2. **The company gives the bentos, and each member makes one their own.** A bento is a set of sessions. The company
+   gives a few, as its configuration and not as app code, and a member starts from one of them. A member then
+   changes their own bento easily: starts a session by asking a question (3), takes a session they like from the
+   bento of another member (5), and moves or removes sessions. The service saves each bento, and what a member
+   changed is known and seen like the rest (4, 5). The owner (2026-12-13): "very important the company sets what
+   people see. the middle ground is the ability to update to one of a few company provided layouts". The owner
+   (2026-12-16): "Members can more easily customize their own bento but yes it'll save".
+3. **There is one thing: a session with an agent.** A widget and a chat are two views of it, and not two things. As a
+   widget, a session shows what it has to show. As a chat, it is the turns of the person and the agent. There are
+   no pages and no tabs, and nothing else to learn. The app is one bento: a grid of widgets of different sizes, set
+   off from each other as on a pin board, with no tab bar and no list of chats. A tap on a widget opens the same
+   session as a chat. A session starts with a question: a person asks, the agent answers on the widget, and the
+   person and the agent then change it by turns, each from their side. Asking is the way in. The app has no "new
+   chat": that is what people use every other app for. A bento is entirely custom: any number of sessions, in any
+   order. The same widgets go on the Home Screen of a phone, so a person need not open the app to watch the
+   company. Coconuts is for watching the work of a company, and it does not compete with chat apps on a list of
+   chats. The owner (2026-12-15): "the interface is through widgets, each widget is a mote session using the
    display primitive, and when tapped it opens that chat". The owner (2026-12-16): "make a bento the main / only
    view and get rid of tabs and the chat list too. competing with everyone else with a chat list is too hard and
    the coconuts is focus observability of stuff", in an "offset grid like Pinterest". And: "question → widget via
    mote session with display to answer q → can be updated via chat turns both ways and that's the entry point not
-   like new chat that's what ppl use all other things for".
+   like new chat that's what ppl use all other things for". And: "reduce number of abstract concepts ... no pages.
+   no tabs. just sessions with agents which represent as widgets. sessions = widgets = chats just diff views of
+   the same thing."
 4. **What each person chose is known and kept.** The service keeps the bento and the choices of each member, and
    each member of the company can read them. The owner (2026-12-13): "it should be known and saved so it's clear
    what prefs people have".
-5. **Anyone can see what anyone else sees.** The app shows the bento of another member, with its widgets as that
+5. **Anyone can see what anyone else sees.** The app shows the bento of another member, with its sessions as that
    member has them, to each member of the company and not only to the person who runs it. The owner (2026-12-13): "if you don't know, hard to have
    empathy and manage well", and "anyone can see anyone else's, managing up is more impt than managing down".
-   A member switches between their own bento and the bento of any other member, and adds a widget they like from it
-   to their own. The owner (2026-12-16): "any member can see and switch between theirs and any other members and
+   A member switches between their own bento and the bento of any other member, and takes a session they like from
+   it to their own. The owner (2026-12-16): "any member can see and switch between theirs and any other members and
    add a widget they like to their own screen".
-6. **Money is in view.** Each chat shows what it cost in dollars, and Finance shows what the agents spend by the hour
-   and by the day, with a way down to the single turn. The purpose is to spend fewer tokens and to find waste from
-   inside the app. The owner (2026-12-10): "must have $ as part of chats that's important to encourage token
-   frugality and should be easy to debug cost and optimize easily from within".
+6. **Money is in view.** Each session shows what it cost in dollars, as a widget and as a chat, and one session
+   shows what the agents spend by the hour and by the day, with a way down to the single turn. The purpose is to
+   spend fewer tokens and to find waste from inside the app. The owner (2026-12-10): "must have $ as part of chats
+   that's important to encourage token frugality and should be easy to debug cost and optimize easily from within".
 7. **The service first, then the command, then the app.** Each thing that Coconuts can do is in the service, then
    in the `coconuts` command for an agent and an operator, and the app is one client of it. No feature is in the
    app alone (the owner, 2026-12-11).
-8. **A company starts with Finance, Product and Support.** They are widgets on the first bento, each with a page
-   that the agent writes, and the company can change them as it changes any bento. The Product page has a log of
-   releases by default (the owner, 2026-12-13).
+8. **A company starts with Finance, Product and Support.** They are three sessions of the agent on the first bento,
+   and the company changes them as it changes any session: by talking to them. Product shows a log of releases by
+   default (the owner, 2026-12-13).
 9. **A change that a person can see comes with pictures.** Before and after, in the pull request, and the owner
    reviews it (the owner, 2026-12-10).
 10. **Each company has its own vision and values.** They are part of the configuration of the company, set as

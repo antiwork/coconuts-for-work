@@ -131,10 +131,12 @@ Read these before you change how data is kept or shared. If a change breaks one,
   number of tabs in any order, each a page or a screen of the app, Chat among them or not. A company has a few
   layouts, and a member chooses one of them and nothing more. The service keeps each member's choice, and each
   member of the company can read it and can see the app as that member has it.
-- The app is becoming one bento of widgets, built with Expo (VISION.md, "What is decided", 3 and 11): no tab bar
-  and no list of chats, a widget is the display of a session and a tap opens its chat, and the same widgets go on
-  the Home Screen. A question makes a widget, and the app has no "new chat". The rules here that speak of tabs describe the app built with Exact, which stays as it is until
-  the Expo app replaces it. Start nothing new on tabs or on the list of chats, and build a new view as a widget.
+- There is one thing in the app: a session with an agent (VISION.md, "What is decided", 3 and 11). A widget and a
+  chat are two views of it. There are no pages, no tabs, no list of chats and no "new chat": a question starts a
+  session, the app is one bento of widgets, and the same widgets go on the Home Screen. The app is built with Expo.
+  The rules and the words here that speak of pages and tabs describe the app built with Exact and the service of
+  today, which stay as they are until the Expo app replaces them. Start nothing new on pages, tabs or the list of
+  chats, and add no new concept: build a new view as a session.
 - Coconuts is for any company. A value of one deployment (an id of an app, a host, a key, a name) comes from the
   company file (`scripts/company.py`), never from the code.
 - A company has its own vision and values (VISION.md, "What is decided"). They are configuration of the company,
