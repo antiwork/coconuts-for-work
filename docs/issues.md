@@ -65,6 +65,7 @@ A company has one top priority: the open issue with the label `top priority`. Th
 - It need not be assigned to the person. Members whose inboxes have the same owners see the same one. A member whose inbox also has items of another owner, such as a public organization, can see an issue of that owner there when it has the label and changed later. An issue that is also assigned to the person is a row of their inbox too.
 - The phone reads it with each read of the inbox, as the same person, and stops with it for a rate limit. When this one search fails, the inbox is read all the same and the last top priority stays.
 - A phone that is not signed in to GitHub, and a company with no such issue, show nothing in that place: no empty state, and nothing that asks for a sign-in.
+- The Mac reads it too, once a minute with its read of the inbox for a phone that handed it the GitHub token (Notices on the phone), and keeps the last answer with the time of that read. That is what a Home Screen widget shows while the app is closed: `coconuts member widgets <member>` prints it.
 - A closed issue is no top priority. Close issue on its page takes it from the top at once.
 
 When the phone has no connection to its Mac, the same place says that first, and the top priority comes back with the connection.

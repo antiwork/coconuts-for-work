@@ -16,7 +16,7 @@
 // token name as a colour. A thing that a person presses is Liquid Glass (`backgroundMaterial="glass"`) and everything else is flat (docs/exact.md, One look).
 // Colours, fonts, sizes and the safe area are the platform's unless a row says otherwise.
 use Ack, Arranged, Change, Pasted, Decided, PageWords, Chat, DeliveryState, Edited, Found, Home, Issues, IssueComments, IssueActed, GitHub, GitHubCode, GitHubPoll, Layout, Live, Made, Media, ModelOptions, PageAsk, PageFile, PageList, PairCode, PairLinked, PairState, Photo, Saved, SpaceSettings, Sock, Time, Viewport, Notify, Page, FrameHeight, Spend, Pull, People, MemberView, ViewPage, ViewChat from "./shapes.contract"
-use AskBar, TopAlert, SheetCard, ListCard, SheetField, ScreenTitle, SectionHead, SheetDone, CostParts, NoteLine, Retry, SpendRange, GroupName, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, InboxNote, InboxItems, WalkStart, WalkBar, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, veil, cardFill, primary, quiet, compactAge, Breaks, runAge, otherFill, attention, hueInk, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
+use AskBar, TopAlert, SheetCard, ListCard, SheetField, ScreenTitle, BarTitle, NativeBarTitle, BarLead, SectionHead, SheetDone, CostParts, NoteLine, Retry, SpendRange, GroupName, BarFound, BarNote, Paras, Working, FileChip, GroupChoice, ColorChoice, colorNames, colorLabel, colorInk, colorTint, colorOf, fadeIn, riseIn, IssueLine, InboxNote, InboxItems, WalkStart, WalkBar, IssuePage, HomeSection, HomeLine, ChatLine, PinCapsule, BarLayer, ground, veil, cardFill, primary, quiet, compactAge, Breaks, runAge, otherFill, attention, hueInk, Composer, HoldAction, PairRow, ArtifactCard, Bubble, HandoffRow, Switch, DayPill, PageCard, NewLine, NoticeCard, PhotoTile, ProcessRow, SenderLine, SwipeDelete, WorkingLine, TypingDots, ReplyLine, PageTile, ink, hair, raised, onInk, Control, ControlRound, ControlMenu, fadeOut, MacTab, SheetHead, SheetAct, SheetName, bubbleFill, onBubble, SpendBars, SpendLine from "./parts.contract"
 use EmptyState from "exact:content"
 use CoconutLoader from "./loader.contract"
 use subscribePush, pushSubscription, pushPermissionState, PushSubscription, PushPermissionStatus, push as messagePush, PushEvent from "@exact/push"
@@ -696,6 +696,7 @@ component Coconut
   // Exact on Android refuses a frame with `sandbox` (a WebView cannot keep its rules), so a page shows there with none.
   // The page file still holds the page itself in its own sandboxed frame with a Content-Security-Policy (page_index.py).
   derive android = page.platform == "android"
+  derive nativeBar = android or page.platform == "ios"
   // The Android fetch error includes the URL and the network stack's diagnostic.
   derive connectionNotice = android and home.banner.startsWith("TypeError: Failed to fetch") ? "Cannot reach your Mac. Check your connection." : home.banner
   // Android resizes chats and issues above the keys. On a short screen the header
@@ -2769,8 +2770,8 @@ component Coconut
                       else if issues.loaded and not pending(issues)
                         column align-items="center" gap=8 padding="120px 16px 0px" testId="issue-gone"
                           text "This is no longer in your inbox." font="-exact-body" color=quiet()
-                          Control(first=false, small=true, still=still, disabled=false, pick=back, slop="4px 0px", label="Back", test="issue-back")
-                            text "Back" font="-exact-subheadline" font-weight=600 color=ink()
+                          ControlRound(first=false, d=44, still=still, keep=false, disabled=false, pick=back, label="Back", test="issue-back")
+                            image "symbol:back" font="-exact-body" font-size="min(-exact-title3, 21px)" color=ink()
                       else
                         column align-items="center" gap=8 padding="120px 16px 0px" testId="issue-waiting"
                           CoconutLoader(coconut=12, still=still, label="Loading")
@@ -2863,8 +2864,12 @@ component Coconut
                           text spend.zone font="-exact-footnote" color="-exact-secondary-label" class=Breaks testId="spend-zone"
               if e.name == "github"
                 column navigationKey=`${e.id}` navigationScroll="github-scroll" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="github-screen"
-                  header display="flex" align-items="center" gap=8 padding="8px 16px" background-color=(android ? ground() : none)
-                    text "GitHub" role="heading" font-weight=600 aria-level=2 flex=1 testId="github-title"
+                  header display="flex" align-items="center" gap=8 padding="8px 16px" position="relative" background-color=(android ? ground() : none)
+                    // Android supplies its own Back arrow.
+                    if not android
+                      button id="back" press=back aria-label="Back" testId="github-back"
+                        image "symbol:back"
+                    text "GitHub" role="heading" aria-level=2 class=(nativeBar ? NativeBarTitle : BarTitle) testId="github-title"
                   scroll id="github-scroll" flex=1 min-height=0 testId="github-scroll"
                     column gap=16 padding="16px 24px 24px"
                       if github.signedIn
@@ -3162,16 +3167,18 @@ component Coconut
               // flash shows around it.
               if e.name == "page"
                 column navigationKey=`${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() class=FadeRoute testId="page"
-                  // The top row has a title only when the large title of the page has scrolled out of sight, as in Health. A page
-                  // that a link of another page pushed names itself in the row, so Back reads as a way back, unless its frame
+                  // A chat can open a page by key before the Library knows its ID. Keep Back available even if the page fails.
+                  // Nested pages show their title until the frame reports whether the large title is visible.
                   if android
                     if not writingOnShortPage
                       AndroidHeader(title=((titleTold.includes(e.params.id) ? titleUp.includes(e.params.id) : pageDepth > 1 and firstPageId != e.params.id) and pageFile.id == e.params.id ? pageFile.title : ""), test="page-title", exitTest="page-back", back=back, still=still, menu=(library.pages.filter(p => p.id == e.params.id).length > 0 ? `page-menu-${e.params.id}` : ""))
-                  else if library.pages.filter(p => p.id == pageId).length > 0 or titleTold.includes(e.params.id) or pageDepth > 1 and firstPageId != e.params.id
+                  else
                     header display="flex" align-items="center" gap=8 padding="8px 16px" position="relative" z-index=3 background-color=ground()
-                      text ((titleTold.includes(e.params.id) ? titleUp.includes(e.params.id) : pageDepth > 1 and firstPageId != e.params.id) ? (match library.pages.filter(p => p.id == e.params.id).at(0) { case some(p) => p.title, case none => (pageFile.id == e.params.id ? pageFile.title : "") }) : "") role="heading" font-weight=600 aria-level=2 flex=1 testId="page-title"
+                      button id="back" press=back aria-label="Back" testId="page-back"
+                        image "symbol:back"
+                      text ((titleTold.includes(e.params.id) ? titleUp.includes(e.params.id) : pageDepth > 1 and firstPageId != e.params.id) ? (match library.pages.filter(p => p.id == e.params.id).at(0) { case some(p) => p.title, case none => (pageFile.id == e.params.id ? pageFile.title : "") }) : "") role="heading" aria-level=2 class=(nativeBar ? NativeBarTitle : BarTitle) testId="page-title"
                       if library.pages.filter(p => p.id == pageId).length > 0
-                        button popovertarget=`page-menu-${pageId}` aria-label="Page actions" testId="page-actions"
+                        button popovertarget=`page-menu-${pageId}` aria-label="Page actions" margin-left="auto" testId="page-actions"
                           image "symbol:ellipsis"
                   if pageNote != ""
                     text pageNote font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId="page-note"
@@ -3208,8 +3215,12 @@ component Coconut
               if e.name == "settings"
                 column navigationKey=`${e.id}` navigationScroll="settings-list" position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() testId="settings-sheet"
                   // Android's top app bar takes the Material surface unless the header names the ground (as a page tab's does).
-                  header display="flex" align-items="center" gap=8 padding="8px 16px" background-color=(android ? ground() : none)
-                    text "Settings" role="heading" font-weight=600 aria-level=2 flex=1 testId="settings-title"
+                  header display="flex" align-items="center" gap=8 padding="8px 16px" position="relative" background-color=(android ? ground() : none)
+                    // Android supplies its own Back arrow.
+                    if not android
+                      button id="back" press=back aria-label="Back" testId="settings-back"
+                        image "symbol:back"
+                    text "Settings" role="heading" aria-level=2 class=(nativeBar ? NativeBarTitle : BarTitle) testId="settings-title"
                   list id="settings-list" appearance="auto" listStyle="inset-grouped" background-color=ground() width="100%" flex=1 min-height=0
                     section
                       column gap=2 padding-top=6 padding-bottom=6
@@ -3543,13 +3554,13 @@ component Coconut
                     // "Settings, 3 unread". Its type is the bar's, so it follows the text size as the bar does. With
                     // nothing unread, and in a layout with Chat, whose tab has the count, it is the person.
                     if not hasChat and unreadChats > 0
-                      button href="/settings" aria-label=`Settings, ${unreadChats} unread` testId=`${e.name}-settings`
+                      button href="/settings" aria-label=`Settings, ${unreadChats} unread` class=BarLead testId=`${e.name}-settings`
                         row min-width=28 height=28 padding="0px 8px" box-sizing="border-box" align-items="center" justify-content="center" border-radius=14 background-color=ink() testId=`${e.name}-unread`
                           text `${unreadChats}` font-weight=600 color=onInk()
                     else
-                      button href="/settings" aria-label="Settings" testId=`${e.name}-settings`
+                      button href="/settings" aria-label="Settings" class=BarLead testId=`${e.name}-settings`
                         image "symbol:person-fill"
-                    text slotName(tabLines, e.name) role="heading" font-weight=600 aria-level=2 flex=1 testId=`${e.name}-title`
+                    text slotName(tabLines, e.name) role="heading" aria-level=2 class=(nativeBar ? NativeBarTitle : BarTitle) testId=`${e.name}-title`
                     // A second header leaves no page between the total and Ask on a short phone.
                     // An Android toolbar button draws one label. It opens the full range picker and chart.
                     if shortPage and not writingOnShortPage and nav.tab == e.name and spendOnTab
@@ -3656,10 +3667,10 @@ component Coconut
                   // loads it. A native bar button with a press drops its link and sends the press through the element
                   // hatches, which the release binary does not have.
                   if not groupCoversBars and not (shortList and searching)
-                    header display="flex" align-items="center" gap=8 padding="8px 16px" background-color=(android ? ground() : none)
-                      button href="/settings" aria-label="Settings" testId="chats-settings"
+                    header display="flex" align-items="center" gap=8 padding="8px 16px" position="relative" background-color=(android ? ground() : none)
+                      button href="/settings" aria-label="Settings" class=BarLead testId="chats-settings"
                         image "symbol:person-fill"
-                      text chatName role="heading" font-weight=600 aria-level=2 flex=1 testId="chats-title"
+                      text chatName role="heading" aria-level=2 class=(nativeBar ? NativeBarTitle : BarTitle) testId="chats-title"
                       if alertInBar and lostShown
                         button press=retryConnection color=attention() aria-label=`${page.onLine ? "Not connected to your Mac" : "No internet connection"}. ${lostDetail}. Tap to try again now` testId="chats-top-connection"
                           text (page.onLine ? "Not connected to your Mac" : "No internet connection")
@@ -3760,7 +3771,7 @@ component Coconut
           // Keep space at the edges when the instructions scroll past the status bar and the fixed action.
           scroll flex=1 min-height=0 margin=(android ? "12px 0px 8px" : "0px") testId="pair-scroll"
             column padding=(android ? `${compactPair ? 12 : 52}px ${pairInset}px ${compactPair ? 12 : 24}px` : viewport.accessibilityTextSize ? "64px 24px 24px 24px" : "136px 24px 24px 24px") testId="pair-rows"
-              text "Pair with your Mac" role="heading" aria-level=1 class=ScreenTitle
+              text "Pair with your Mac" role="heading" aria-level=1 class=ScreenTitle text-align="start"
               column gap=(compactPair ? 12 : 24) margin-top=(compactPair ? 16 : 32)
                 PairRow(title="Open Coconuts on your Mac")
                   text "Start a chat with Coconut. To join your company, send the command to the person who runs its Mac." font="-exact-body" color="-exact-secondary-label"
@@ -3887,10 +3898,10 @@ component AndroidHeader
     still: bool
     menu: string
   view
-    row align-items="center" gap=8 padding="8px" flex-shrink=0
+    row align-items="center" justify-content="space-between" gap=8 padding="8px" flex-shrink=0 position="relative"
       ControlRound(first=false, d=48, still=still, keep=false, disabled=false, pick=back, label="Back", test=exitTest)
         image "symbol:back" font="-exact-body" font-size="min(-exact-title3, 21px)" color=ink()
-      text title role="heading" aria-level=2 flex=1 font-weight=600 line-clamp=1 testId=test
+      text title role="heading" aria-level=2 class=BarTitle testId=test
       if menu != ""
         ControlMenu(menu=menu, d=48, label="Page actions", test="page-actions", keep=false, tint=veil(), glass=true)
           image "symbol:ellipsis" font="-exact-body" font-size="min(-exact-title3, 21px)" color=ink()

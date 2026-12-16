@@ -173,6 +173,11 @@ class Company(ScratchCase):
         self.assertNotIn('private words', json.dumps(view))
         self.assertNotIn('private answer', json.dumps(view))
         self.assertIs(view['private_chats'], False)
+        # The same view of the widgets of Ann: her list in the order of her layout, and nothing of her chat.
+        look = self.ben.get(f'{self.base}/widgets?member={self.ann.member}')
+        self.assertEqual((look['member_name'], look['viewer'], look['layout']['id']), ('Ann', self.ben.member, 'quiet'))
+        self.assertEqual([widget['id'] for widget in look['widgets']][:3], ['sessions', 'top-priority', 'page:grow'])
+        self.assertNotIn('private', json.dumps(look).replace('"private": true', '').replace('"private": false', ''))
         # No setting opens them: the route of `coconuts company settings` has no such switch, and a view that a
         # phone asks to be open is the same view.
         for body in ({'features': {'private_chats': True}}, {'features': {'include_private_chats': True}},
@@ -191,6 +196,35 @@ class Company(ScratchCase):
         self.assertIn('Ben', [line['viewer_name'] for line in self.ann.get(f'{self.base}/view-as')['views']])
         # A view only reads.
         self.assertEqual(self.ben.status('PUT', f'{self.base}/view-as/{self.ann.member}', {}), 405)
+
+    def test_a_widget_shows_the_own_sessions_and_keeps_a_chat_of_another_member_closed(self):
+        """The widgets (the owner, 2026-12-16: "active sessions, most important thing, and other things any html"), with
+        decision 5: a member reads what the own widgets show. While the agent works for a member, that member has the
+        session with the name of the agent, and another member has one row with nothing of it. The pages of the
+        company come as displays, a board with its tiles. A session ends with its turn."""
+        chat = self.agent_chat(self.ann)
+        self.ann.send('POST', chat + '/messages', {'text': 'The private words of Ann.'})
+        mine = wait_for(lambda: self.ann.get(f'{self.base}/widgets')['sessions'], 'the session of Ann')
+        self.assertEqual((mine['working'] + mine['waiting'], len(mine['items'])), (1, 1))
+        own = mine['items'][0]
+        self.assertEqual((own['kind'], own['private'], own['agent']), ('direct', False, self.AGENT))
+        other = self.ben.get(f'{self.base}/widgets')
+        self.assertEqual([sorted(item) for item in other['sessions']['items']], [['kind', 'private', 'since', 'state']],
+                         'A session in the chat of another member is a row with nothing of it.')
+        self.assertNotIn('private words', json.dumps(other))
+        self.assertEqual(self.ben.status('GET', f'{self.base}/widgets?member={self.ann.member}'), 409,
+                         'A look into the widgets of another member is a view, which starts with a start.')
+        tool = self.scratch.mac('GET', f'{self.base}/widgets?member=Ben')
+        self.assertEqual(tool['sessions'], other['sessions'], 'The command reads what the widgets of a member show.')
+        # The starter pages of the company are boards: each is a display with its tiles.
+        finance = next(display for display in other['displays'] if display['title'] == 'Finance')
+        self.assertEqual((finance['agent'], finance['tiles'][0]['kind']), (self.AGENT, 'hero'))
+        self.assertEqual(other['top_priority']['state'], 'signed_out')
+        # A service outside Coconut.app has no tool that draws a page, and says so.
+        self.assertEqual(self.ben.status('GET', f'{self.base}/widgets/picture?page={finance["key"]}&size=small'), 503)
+        self.scratch.answer(self.home, 'A private answer.')
+        wait_for(lambda: not self.ann.get(f'{self.base}/widgets')['sessions']['items'], 'the end of the session')
+        self.assertEqual(self.ben.status('POST', f'{self.base}/widgets', {}), 405)
 
     def test_a_phone_of_another_company_sees_nothing_of_this_one(self):
         """Decision 5 has a border: the company. A phone of a member of another company on the same Mac gets 403 for

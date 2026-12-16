@@ -94,6 +94,8 @@ CAPABILITIES = (
     ('see what each member chose', 'member prefs'),
     ('see the layout of a member, and place the member on a layout of the company', 'member layout <member>'),
     ('see who looked at the app as which member', 'member views'),
+    ('see what the Home Screen widgets of a member show', 'member widgets <member>'),
+    ('save a page as the picture of a widget', 'member widgets picture <member>'),
     ('pair the phone of a member', 'member invite <name>'),
     ('remove a phone or a member', 'member remove'),
     ('declare an agent and add it to the company', 'agent add <agent>'),
