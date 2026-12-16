@@ -1648,7 +1648,8 @@ the sheet with these three, and a share that starts the app cold with the tab ba
 
 ### TestFlight for the Exact app
 
-The workflow `Exact TestFlight` (`.github/workflows/exact-testflight.yml`) builds the iPhone app under
+The TestFlight workflow, `scripts/testflight.py` and `scripts/appstore.py` are gone since 2026-12-16 (docs/iphone-install.md). What follows
+says how they worked. The workflow `Exact TestFlight` (`.github/workflows/exact-testflight.yml`) built the iPhone app under
 `com.acme.coconuts` and uploads it to the App Store Connect record of the Swift iPhone app (`app_store.app_id` of the company file). It has
 not run yet.
 

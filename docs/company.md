@@ -137,7 +137,6 @@ byte. It fails when a value of the example company is left in what the tool read
 | `updates/wrangler.toml`, `updates/install.sh` | The workflow "Mac release" renders the first and deploys it, and `scripts/mac_feed.py` writes the install script of the company into the feed. |
 | `site/` | `python3 scripts/company_site.py build` writes the site of the company into `build/site`, and `deploy` deploys it. |
 | `tunnel/TeamLog.swift` | It has the host of the invite links. `scripts/mac_app.py` compiles and packages the file of the company, and `scripts/team.py build` compiles it in a checkout. |
-| `app-store/listing.json` | `scripts/appstore.py listing` puts the review page of the company (`links.host`) in place of the example's. |
 | `README.md`, `docs/`, `skills/` | They name the hosts and the ids of the example company. The source package of an install carries them with the values of its company (`render_text`), so the agent of a Mac reads the install command and the labels of its own deployment. |
 
 A plain `bun exact.mjs` builds the example company, which is right for the tests and the web build. Such an app
@@ -146,16 +145,6 @@ cannot pair: the relay of the example company does not exist. A plain
 
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
 `COMPANY_APPLE_TEAM_ID` and `COMPANY_DEVELOPER_ID` from the step.
-
-## Prove that a file is right
-
-`scripts/company_proof.py` compares what a company file gives with what an earlier commit built from its own files:
-`exact/app.json` byte for byte, each Worker configuration, each page of the links Worker, and the identities that the
-workflows pick.
-
-```sh
-COCONUTS_COMPANY=<file> python3 scripts/company_proof.py --against <commit>
-```
 
 ## Coconut.app and an installed service
 
@@ -187,7 +176,7 @@ A clone without a company file builds the example company. It cannot be taken fo
   company over the install of another (other names of the login items).
 - `scripts/host.py install-service` and `scripts/tunnel.py install` write no LaunchAgent for it.
 - `updates/install.sh` of the repository stops at its first line of work, `scripts/mac_app.py` signs no build of it,
-  and `scripts/mac_feed.py`, `scripts/company_site.py deploy`, `scripts/appstore.py` and each release path refuse it.
+  and `scripts/mac_feed.py`, `scripts/company_site.py deploy` and each release path refuse it.
 
 ## What is left in the repository
 

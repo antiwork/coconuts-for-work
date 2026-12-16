@@ -298,7 +298,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(tracked, '')
 
     def test_each_release_workflow_loads_the_company_before_it_builds(self):
-        for name in ('exact-testflight.yml', 'exact-updates.yml', 'exact-mac.yml', 'mac-release.yml'):
+        for name in ('exact-updates.yml', 'exact-mac.yml', 'mac-release.yml'):
             text = (ROOT / '.github/workflows' / name).read_text()
             self.assertIn('uses: ./.github/actions/company', text, name)
             self.assertIn('json: ${{ secrets.COCONUTS_COMPANY_JSON || vars.COCONUTS_COMPANY_JSON }}', text, name)
@@ -308,8 +308,8 @@ class Repository(unittest.TestCase):
             self.assertLess(jobs.index('uses: ./.github/actions/company'), min(builds), name)
 
     def test_each_job_that_reads_a_value_of_the_company_loads_it_first(self):
-        # The feed that the plan of a Mac release reads, and the app of App Store Connect, are values of the company.
-        for name, reads in (('mac-release.yml', 'mac_feed.py latest-build'), ('app-store.yml', 'scripts/appstore.py "$')):
+        # The feed that the plan of a Mac release reads is a value of the company.
+        for name, reads in (('mac-release.yml', 'mac_feed.py latest-build'),):
             jobs = (ROOT / '.github/workflows' / name).read_text()
             jobs = jobs[jobs.index('\njobs:'):]
             self.assertLess(jobs.index('uses: ./.github/actions/company'), jobs.index(reads), name)
@@ -577,10 +577,6 @@ class Rendered(unittest.TestCase):
         self.assertEqual(stand_in['client'][0]['client_info']['android_client_info']['package_name'], example['bundle_ids']['exact'])
         self.assertEqual(stand_in['project_info']['project_id'], 'acme-coconuts-example')
 
-    def test_the_listing_names_the_review_page_of_the_company(self):
-        import appstore
-        self.assertIn('https://join.globex.test/review', appstore.listing_text(other())['reviewNotes'])
-        self.assertEqual(appstore.listing_text(company.read(company.EXAMPLE)), json.loads(appstore.LISTING.read_text()))
 
 
 if __name__ == '__main__':

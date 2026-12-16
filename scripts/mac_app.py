@@ -27,7 +27,7 @@ Store Connect API key, staples the ticket, and makes the zip archive that Sparkl
   mac_app.py notarize --key AuthKey.p8 --key-id <id> --issuer <issuer>
   mac_app.py archive
 
-The version is the day of the build in UTC, as 2026.12.9, like the iPhone app (.github/workflows/exact-testflight.yml).
+The version is the day of the build in UTC, as 2026.12.9.
 The build number is the commit count of HEAD.
 """
 from __future__ import annotations

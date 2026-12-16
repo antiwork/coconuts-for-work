@@ -287,7 +287,7 @@ The app reads `--set-up` and `--remove` only when it starts, so a command for an
 ## Releases
 
 The release agent starts `mac-release.yml` twice a day. Sparkle in Coconut.app installs a published Mac build on
-each Mac. `exact-testflight.yml` ships the iPhone app (`docs/exact.md`).
+each Mac. `scripts/app.py` ships the iPhone app (`docs/iphone-install.md`).
 
 Sparkle runs only inside the app, and the service keeps running when the person quits the app. So while the app does not
 run, the service reads the update feed every 30 minutes, and when a newer build is out it opens the app in the background
