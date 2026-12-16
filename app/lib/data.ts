@@ -30,6 +30,7 @@ export interface Session {
 export interface Person { id: string; name: string }
 
 export interface Bento {
+  viewUntil?: number;
   idle?: Session;
   room: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[]; kept: boolean;
 }
@@ -38,7 +39,7 @@ export interface Message { id: string; mine: boolean; text: string; at: string; 
 
 interface Room {
   room: string; name: string; state: string; member: string; member_name: string;
-  members: { member: string; name: string; bot_only: boolean }[]; bots: { id: string; name: string; direct: boolean }[];
+  bots: { id: string; name: string; direct: boolean }[];
 }
 interface Thread { id: string; title: string | null; typing: number | null; last_message: { this_mac: boolean; text: string; created_at: string } }
 interface Widget {
@@ -47,6 +48,7 @@ interface Widget {
   cost?: { cost_usd: number; turns: number } | null; open?: { chat?: string; thread?: string; member?: string };
 }
 export interface Widgets {
+  view_seconds?: number;
   widgets: Widget[];
   sessions: { items: { title?: string; state?: string; chat?: string; thread?: string; member?: string }[] };
   top_priority: { state: string; as_of: string | null; title?: string; url?: string };
@@ -90,21 +92,39 @@ export const fromWidgets = (found: Widgets, me: Person, of = me): Session[] => {
   return out;
 };
 
-const missing = (error: unknown): boolean => [404, 405].includes((error as { status?: number }).status ?? 0);
+const missing = (error: unknown): boolean => {
+  const { status, code } = error as { status?: number; code?: string };
+  return status === 404 || status === 405 || (status === 503 && code === 'team_only');
+};
 
-export const loadBento = async (mac: Mac, member: string | null): Promise<Bento> => {
+type Company = Pick<Bento, 'room' | 'company' | 'me' | 'people' | 'agent'>;
+
+const loadCompany = async (mac: Mac): Promise<Company> => {
   const rooms = (await mac.get<{ rooms: Room[] }>('/v1/team/rooms', { 'X-Coconut-Team': 'direct' })).rooms;
   const room = rooms.find((r) => r.state === 'active');
   if (!room) throw new Error('Your Mac is in no company yet.');
   const base = `/v1/team/rooms/${enc(room.room)}`;
   const me: Person = { id: room.member, name: room.member_name };
-  const people = room.members.filter((m) => !m.bot_only).map((m) => ({ id: m.member, name: m.name }));
+  // Rooms can list a linked Mac ID. Widgets take the phone IDs from prefs.
+  const { members } = await mac.get<{ members: { member: string; name: string }[] }>(`${base}/prefs`).catch((error) => {
+    if (missing(error)) return { members: [] };
+    throw error;
+  });
+  const people = members.filter((m) => m.member !== me.id).map((m) => ({ id: m.member, name: m.name }));
   const bot = room.bots.find((b) => b.direct) ?? null;
   const agent = bot && { id: bot.id, name: bot.name };
-  const of = (member !== null && people.find((p) => p.id === member)) || me;
-  const bento = { room: room.room, company: room.name, agent, me, people, of };
+  return { room: room.room, company: room.name, agent, me, people };
+};
+
+export const loadBento = async (mac: Mac, member: string | null, known?: Company): Promise<Bento> => {
+  const { room, company, agent, me, people } = known ?? await loadCompany(mac);
+  const base = `/v1/team/rooms/${enc(room)}`;
+  const of = people.find((p) => p.id === member) ?? me;
+  const bento = { room, company, agent, me, people, of };
+  // Count the round trip against the time left in the view that the Mac recorded.
+  const start = Date.now();
   const found = await mac.get<Widgets>(`${base}/widgets${of === me ? '' : `?member=${enc(of.id)}`}`).catch((error) => {
-    if (missing(error)) return null;
+    if (of === me && missing(error)) return null;
     throw error;
   });
   if (found) {
@@ -112,9 +132,9 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
     const card = found.sessions.items.length === 0 && found.widgets.find((w) => w.kind === 'sessions');
     const idle = card ? session({ id: card.id, kind: 'running', title: 'Active sessions', active: [],
       body: 'No active sessions', at: card.as_of }) : undefined;
-    return { ...bento, sessions: fromWidgets(found, me, of), idle, kept: true };
+    const viewUntil = start + (found.view_seconds ?? 0) * 1000;
+    return { ...bento, sessions: fromWidgets(found, me, of), idle, kept: true, viewUntil };
   }
-  if (of !== me) throw new Error('Update Coconuts on the Mac to see the bento of another member.');
   const threads = agent ? (await mac.get<{ threads: Thread[] }>(`${base}/directs/${enc(agent.id)}/threads`)).threads : [];
   const sessions = threads.map((t) => session({
     id: `ask:${t.id}`, kind: 'chat', thread: t.id, chat: agent?.id ?? null, owner: me.id, pinned: true, working: t.typing !== null, at: t.last_message.created_at,

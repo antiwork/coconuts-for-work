@@ -103,12 +103,13 @@ class ViewAs:
         self._view_started = {**self._view_started, (space, viewer, member): time.monotonic()}
         return {'room': space, 'member': member, 'name': names[member], 'seconds': START_SECONDS}
 
-    def _view_seen(self, space: str, viewer: str, member: str) -> None:
-        """Write the line of a look at another member of the space, when the last hour has none. It refuses nobody of
-        the space: 404 for no member of it."""
+    def _view_seen(self, space: str, viewer: str, member: str) -> int:
+        """Record a view if needed and return the full seconds left before the next view needs a new line."""
         started = self._view_started.get((space, viewer, member))
-        if started is None or time.monotonic() - started > START_SECONDS:
-            self._view_start(space, viewer, member)
+        remaining = START_SECONDS - (time.monotonic() - started) if started is not None else 0
+        if remaining <= 0:
+            return self._view_start(space, viewer, member)['seconds']
+        return int(remaining)
 
     def _view_chat(self, space: str, viewer: str, member: str, kind: str, chat: str, what: str, data: dict) -> dict:
         """A chat of another member of the space, as that member reads it."""

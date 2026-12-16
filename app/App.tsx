@@ -556,7 +556,10 @@ function Chat({ mac, bento, session, change, onChange, onClose }: { mac: Mac; be
 function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const [company, setCompany] = useState<Bento | null>(null);
   const [bento, setBento] = useState<Bento | null>(null);
+  const visited = useRef(new Map<string | null, Bento>()).current;
+  const switching = useRef<Bento | undefined>(undefined);
   const [member, setMember] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
   const [open, setOpen] = useState<Session | null>(null);
@@ -592,12 +595,36 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     onUnpaired();
   }, [mac, onUnpaired]);
 
+  // Reading another member records a view on the Mac. Cache only the people we actually visit.
+  const select = (id: string | null) => {
+    if (!company || request.current < 0 || id === member) return;
+    request.current++;
+    switching.current = company;
+    setMember(id);
+    setFailure('');
+    const saved = visited.get(id);
+    setBento(saved && (id === null || (saved.viewUntil ?? 0) > Date.now()) ? saved : null);
+  };
+
   const read = useCallback(async () => {
     if (request.current < 0) return;
     const current = ++request.current;
     try {
-      const found = await loadBento(mac, member);
+      const known = switching.current;
+      switching.current = undefined;
+      const found = await loadBento(mac, member, known);
       if (current !== request.current) return;
+      if (!known) {
+        const ids = new Set<string | null>([null, ...found.people.map((p) => p.id)]);
+        for (const id of visited.keys()) if (!ids.has(id)) visited.delete(id);
+      }
+      visited.set(found.of.id === found.me.id ? null : found.of.id, found);
+      if (member !== null && found.of.id !== member) {
+        setMember(null);
+        setOpen(null);
+        setMenu(null);
+      }
+      setCompany(found);
       setBento(found);
       if (pending.current && found.of.id === found.me.id) {
         const target = pending.current(found);
@@ -609,14 +636,22 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     } catch (error) {
       if (current !== request.current) return;
       if (error instanceof Unpaired) disconnect();
-      else setFailure(failureOf(error));
+      else {
+        if (member !== null) {
+          visited.delete(member);
+          setBento(null);
+          setOpen(null);
+          setMenu(null);
+        }
+        setFailure(failureOf(error));
+      }
     } finally {
       if (current === request.current) {
         needsRead.current = false;
         setPulling(false);
       }
     }
-  }, [mac, member, disconnect, openSession]);
+  }, [mac, member, disconnect, openSession, visited]);
 
   useEffect(() => {
     let going = true;
@@ -653,7 +688,9 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     // Notifications and widgets both open a session on the member's own, refreshed bento.
     const take = (find: NonNullable<typeof pending.current>) => {
       pending.current = find;
+      switching.current = undefined;
       setMember(null);
+      setBento(visited.get(null) ?? null);
       changed();
     };
     const tap = onTap((chat) => take(({ sessions, me }) =>
@@ -669,7 +706,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       token();
       tap();
     };
-  }, [mac, changed]);
+  }, [mac, changed, visited]);
 
   const unpair = (): void => setMenu({ title: mac.name, note: build(), choices: [{ text: 'Unpair this phone', bad: true, onPress: disconnect }] });
 
@@ -735,15 +772,15 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
       >
         <Pressable onLongPress={unpair} style={{ paddingHorizontal: 6 }}>
-          <Text testID="company" style={{ color: t.ink, fontSize: 34, fontWeight: '700' }}>{bento?.company ?? 'Coconuts'}</Text>
+          <Text testID="company" style={{ color: t.ink, fontSize: 34, fontWeight: '700' }}>{company?.company ?? 'Coconuts'}</Text>
         </Pressable>
-        {bento !== null && bento.people.length > 0 && (
+        {company !== null && company.people.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 6 }}>
-            {[bento.me, ...bento.people].map((person) => {
-              const chosen = person.id === (member ?? bento.me.id);
+            {[company.me, ...company.people].map((person) => {
+              const chosen = person.id === (member ?? company.me.id);
               return (
-                <Pressable key={person.id} testID={`person-${person.name}`} onPress={() => setMember(person.id === bento.me.id ? null : person.id)} style={{ backgroundColor: chosen ? t.mine : t.card, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 }}>
-                  <Text style={{ color: chosen ? t.onMine : t.ink, fontSize: 15, fontWeight: '600' }}>{person.id === bento.me.id ? 'You' : person.name}</Text>
+                <Pressable key={person.id} testID={`person-${person.name}`} onPress={() => select(person.id === company.me.id ? null : person.id)} style={{ backgroundColor: chosen ? t.mine : t.card, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 }}>
+                  <Text style={{ color: chosen ? t.onMine : t.ink, fontSize: 15, fontWeight: '600' }}>{person.id === company.me.id ? 'You' : person.name}</Text>
                 </Pressable>
               );
             })}
@@ -753,7 +790,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         {bento !== null && bento.sessions.length === 0 && (
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
-        {bento !== null && <Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={openSession} drag={drag} />}
+        {bento !== null && <Grid key={bento.of.id} sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={openSession} drag={drag} />}
       </Animated.ScrollView>
       {bento !== null && mine && bento.agent && (
         <Ask
