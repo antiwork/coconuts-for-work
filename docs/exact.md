@@ -372,10 +372,11 @@ opened payload takes the place of the relay's, so a tap opens its `navigate`. Th
 app clears none yet. The extension reads the app's Keychain
 items (service the app's bundle ID, accounts `coconut-push` and `coconut-pairing`). The
 pinned Exact gives the extension the app's Keychain group only when the app has one, that is with widgets or a Live
-Activity. The app has neither (below), so the patch `.github/exact-patches/notification-service-keychain-group.patch`
+Activity. The app has a widget (below), so Exact gives the group itself. For an app with neither, the patch
+`.github/exact-patches/notification-service-keychain-group.patch`
 gives the extension the app's application identifier, `<prefix>.<bundle id>`, as its Keychain group. The app keeps
 its items in that group, because it is the app's default group. A build with no team prefix gets no group from the
-patch. The App Store profile of `com.acme.coconuts.notifications` must allow Keychain Sharing (`<prefix>.*`), or
+patch. The patch does nothing while the app has a widget; it stays for the day the widget goes again. The App Store profile of `com.acme.coconuts.notifications` must allow Keychain Sharing (`<prefix>.*`), or
 Exact refuses the build. Each time the app gains or loses the App Group, its files and kept states change place, and
 the pinned Exact moves nothing: the cache of the Mac's state (`coconut.db`) and the kept states (`mainPick`,
 `arrangementJson`) start empty or as an older binary left them, and the Mac fills the cache again.
@@ -399,12 +400,16 @@ at its start: after an edit of them, start it again. `exact-updates.yml` builds 
 Exact's `release` on a fresh checkout, where the copy is absent. `bun exact.mjs update` writes `exact.mjs` again: put
 these lines back after it, or iOS builds lose the extension (and get a new compatibility id).
 
-The app has no widget until the pinned Exact keeps no file lock in the App Group. An app with a widget gets an App
-Group, Exact keeps the app's stores there, and one store holds a file lock for the life of the process. iOS then
-ends the app at each suspension (`RUNNINGBOARD 0xdead10cc`). A widget with a count was in `app.json` `widgets` until
-that fault. Its component (now `InboxCount`) and its resource (now `inboxShared`) stay. Its refresh is removed,
-because the type check of `app.ts` refuses a source that no widget names. To add the widget again, put back the
-`widgets` entry of commit d2b00837 and the refresh of commit 28445716, with the names of today. The text below says how it works then.
+The app has one widget, the count of the inbox (`widgets` in `app.json`, kind `inbox-count`). It is back as a test:
+an app with a widget gets an App Group, Exact keeps the app's stores there, and in the pinned Exact one of them, the
+staging directory of each app root (`app_fs_staging.rs`), held a file lock for the life of the process. iOS then
+ended the app at each suspension (`RUNNINGBOARD 0xdead10cc`), and the widget was removed for it (commit 058bb2cc).
+The patch `.github/exact-patches/app-fs-staging-no-lock.patch` is that file as Exact has it since its commit
+e65895d00: on iOS the name of the launch directory carries the process id and the process holds no lock. Not proven
+on a phone yet: the simulator does not end an app for a lock, so only a TestFlight build shows it (open the app, go
+to the Home Screen, wait 30 seconds, open it again, ten times; no new report with `0xdead10cc` in Analytics Data).
+If iOS still ends the app, revert the commit that added the widget; the patch can stay. `coconut.db` is also in the
+App Group then, and SQLite locks it during a transaction.
 
 The widget (`InboxCount` in `app.contract`) is for the Lock Screen
 (`accessoryRectangular`): the title Inbox and the count of the issues of the inbox. The resource `inboxShared` writes the
@@ -1613,8 +1618,7 @@ not run yet.
 
 - The ids. The app is `com.acme.coconuts`. Exact derives the others from it: the notification service
   `com.acme.coconuts.notifications`, the widgets `com.acme.coconuts.widgets` and the App Group
-  `group.com.acme.coconuts`. While the app has no widget, the build uses neither the widgets id nor the App Group,
-  and Exact ignores the widgets profile. `app.json` keeps the id of the example company, and `scripts/exact-own-id.sh` puts
+  `group.com.acme.coconuts`. The app has a widget, so the build uses the widgets id, its profile and the App Group. `app.json` keeps the id of the example company, and `scripts/exact-own-id.sh` puts
   the id of the company in its place for the build only (`COCONUT_EXACT_VARIANT=phone`). The Mac build has `com.acme.coconuts.exact`.
 - For testers. TestFlight updates the Swift app to the Exact app. Each tester pairs again: the Exact app keeps its
   pairing in its own store, not in the Keychain items of the Swift app. The Swift widgets and the share extension go
@@ -1675,8 +1679,8 @@ What such a build has, and what to expect on a phone:
 - The notification service. It opens each notification that a Mac seals for the relay, and shows its real title and
   text. A tap opens the chat, at the reply when the notification names one (`navigate`). The workflow fails when the IPA has no
   `PlugIns/ExactNotificationService.appex`.
-- No widget. The widget with the count of the inbox stays out until the pinned Exact keeps no file lock in the App Group: with it,
-  iOS ended the app at each suspension (`0xdead10cc`).
+- One widget, the count of the inbox on the Lock Screen. It is a test of the patch `app-fs-staging-no-lock.patch`: without it,
+  iOS ended the app at each suspension (`0xdead10cc`). Not proven on a phone yet (above).
 - A Mac with a service from before `navigate` in sealed payloads sends none: the alert shows its text, and a tap opens
   the app where it was. The Mac gets the change with its next update.
 
