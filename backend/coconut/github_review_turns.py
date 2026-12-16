@@ -82,7 +82,8 @@ Before each GitHub write, use gh to read the current login, issue and latest ass
 Stop unless you are {account}, the issue is open and event {event} still assigns it to you.
 Check the local setting with coconuts github reviews status --company {company} --json.
 Stop unless assignments remain enabled for this repository and account. If any check fails, stop.
-Post one comment with the result and a link to each pull request you opened. End the comment with
+For code changes, use a new branch and open a draft pull request. Never push to the default branch or main.
+If the company rules conflict, stop and ask for guidance. Post one comment with the result and PR links. End it with
 <!-- coconuts-request:{event} --> so the service can confirm delivery.
 Never close the issue, merge or deploy, and never change settings.'''
 
@@ -393,6 +394,7 @@ class GithubReviewTurns:
             # Rotate the bounded batch. A set of old requests must never hide newer ones.
             start = next((i for i, item in enumerate(ready) if item['number'] > self._reviews_after), 0)
             batch = (ready[start:] + ready[:start])[:MAX_REQUESTS]
+            checked = set()
             for request in batch:
                 if self.stopping.is_set():
                     return
@@ -405,42 +407,57 @@ class GithubReviewTurns:
                 except READ_ERRORS as failure:
                     check['error'] = _why(failure)
                     continue
+                checked.add(request['number'])
                 if event is not None:
                     found[event] = request
-            # A review can take longer than the interval. Stop it on withdrawal, a new head or a new request.
+            # An active turn can outlast a check. Verify it even when the batch moves on.
+            available = set(bound['kinds']) - unavailable
+            by_number = {request['number']: request for request in ready}
             for event, (old, number, head, kind, turn) in active.items():
-                if old == bound and kind in unavailable:
-                    continue
-                request = next((r for r in ready if r['number'] == number), None)
-                if (old != bound or not request or request['head'] != head
-                        or (event not in found and asked(api, ident, number, token, until, trust, request['kind']) != event)):
+                if old != bound:
                     self.gateway_bridge.cancel(turn)
+                elif kind in available:
+                    request = by_number.get(number)
+                    if not request or request['head'] != head:
+                        self.gateway_bridge.cancel(turn)
+                        continue
+                    if number in checked:
+                        stale = event not in found
+                    else:
+                        try:
+                            stale = asked(api, ident, number, token, until, trust, kind) != event
+                        except READ_ERRORS as failure:
+                            check['error'] = _why(failure)
+                            continue
+                    if stale:
+                        self.gateway_bridge.cancel(turn)
             self._reviews_queue(bound, found, check)
             if check['error'] is None:
-                # The list covers every number. Only the current batch has a fresh event ID.
-                pending = {r['number'] for r in ready} | drafts
-                checked = {request['number'] for request in batch}
-                with self.transaction():
-                    for event, number, kind in self.db.execute(
-                            'SELECT event, number, kind FROM github_reviews WHERE room=? AND repository=? AND state=?',
-                            (bound['room'], bound['repository'], RETRY)).fetchall():
-                        if kind in bound['kinds'] and (number not in pending or (number in checked and event not in found)):
-                            self._review_set(bound['room'], event, state=WITHDRAWN, note='the request no longer stands',
-                                             ended_at=time.time())
                 check['ok_at'] = time.time()
-                # GitHub can show the review later. Retry only the read, within the remaining time for this pass.
-                with self.lock:
-                    recent = self.db.execute(
-                        'SELECT event, number, head, kind FROM github_reviews WHERE room=? AND repository=? AND review IS NULL '
-                        'AND state IN (?, ?, ?) AND ended_at>=? ORDER BY ended_at DESC LIMIT ?',
-                        (bound['room'], bound['repository'], FINISHED, FAILED, INTERRUPTED,
-                         time.time() - STALL_SECONDS, RECENT)).fetchall()
-                for event, number, head, kind in recent:
-                    if kind not in bound['kinds']:
-                        continue
-                    if self.stopping.is_set() or time.monotonic() >= until or not self._reviews_still(bound):
-                        break
-                    self._review_confirm(bound, ident, token, event, number, head, until, kind)
+            if not available:
+                return
+            # Only a complete list proves absence. Only successful event reads can supersede a retry.
+            pending = set(by_number) | drafts
+            with self.transaction():
+                for event, number, kind in self.db.execute(
+                        'SELECT event, number, kind FROM github_reviews WHERE room=? AND repository=? AND state=?',
+                        (bound['room'], bound['repository'], RETRY)).fetchall():
+                    if kind in available and (number not in pending or (number in checked and event not in found)):
+                        self._review_set(bound['room'], event, state=WITHDRAWN, note='the request no longer stands',
+                                         ended_at=time.time())
+            # GitHub can show a result later. Retry only the read, within the remaining time for this pass.
+            with self.lock:
+                recent = self.db.execute(
+                    'SELECT event, number, head, kind FROM github_reviews WHERE room=? AND repository=? AND review IS NULL '
+                    'AND state IN (?, ?, ?) AND ended_at>=? ORDER BY ended_at DESC LIMIT ?',
+                    (bound['room'], bound['repository'], FINISHED, FAILED, INTERRUPTED,
+                     time.time() - STALL_SECONDS, RECENT)).fetchall()
+            for event, number, head, kind in recent:
+                if kind not in available:
+                    continue
+                if self.stopping.is_set() or time.monotonic() >= until or not self._reviews_still(bound):
+                    break
+                self._review_confirm(bound, ident, token, event, number, head, until, kind)
         except Held as held:
             for _, _, _, _, turn in active.values():
                 self.gateway_bridge.cancel(turn)

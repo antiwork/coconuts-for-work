@@ -18,7 +18,8 @@ Without these two options, reviews are on and assignments are off. Set both to t
 Remove the file to stop both. Existing open assignments count, including those from before setup.
 
 The service checks the latest assignment on each open issue. It skips pull requests, self-assignments and assignments from people without write access.
-The agent checks the issue again before it acts. It reports the result on the issue.
+Before each write, the agent must check GitHub and the local setting. It reports the result on the issue.
+The instructions require a new branch and a draft PR for code changes. Use GitHub branch protection to enforce this rule.
 If the same issue stays open, it does not start a second session. A new assignment has its own event ID.
 
 ## Check GitHub after a webhook
