@@ -1,0 +1,70 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/coconut_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@color/coconut_widget_background"
+  android:clipToOutline="true">
+
+  <!-- Both pictures are set; the launcher shows the one of its appearance (values-night), so a switch to dark or
+       light needs no new drawing. The whole picture shows, as the widget's cells are rarely the picture's shape. -->
+  <FrameLayout
+    android:id="@+id/coconut_widget_picture"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="gone">
+
+    <ImageView
+      android:id="@+id/coconut_widget_picture_light"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:scaleType="fitCenter"
+      android:visibility="@integer/coconut_widget_light_visibility" />
+
+    <ImageView
+      android:id="@+id/coconut_widget_picture_dark"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:scaleType="fitCenter"
+      android:visibility="@integer/coconut_widget_dark_visibility" />
+  </FrameLayout>
+
+  <LinearLayout
+    android:id="@+id/coconut_widget_words"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+      android:id="@+id/coconut_widget_title"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:maxLines="3"
+      android:ellipsize="end"
+      android:textColor="@color/coconut_widget_text"
+      android:textSize="16sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:id="@+id/coconut_widget_line"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1"
+      android:layout_marginTop="4dp"
+      android:ellipsize="end"
+      android:textColor="@color/coconut_widget_soft"
+      android:textSize="14sp" />
+  </LinearLayout>
+
+  <TextView
+    android:id="@+id/coconut_widget_time"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom|end"
+    android:layout_margin="8dp"
+    android:paddingStart="6dp"
+    android:paddingEnd="6dp"
+    android:background="@color/coconut_widget_chip"
+    android:textColor="@color/coconut_widget_soft"
+    android:textSize="11sp" />
+</FrameLayout>

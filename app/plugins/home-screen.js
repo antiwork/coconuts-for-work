@@ -1,0 +1,111 @@
+// The Home Screen widget of the iPhone app (docs/app.md, Home Screen widgets). `expo prebuild` runs this: it copies
+// `home-screen/` into the native project, adds the widget extension `CoconutHomeScreen` with the bundle id of the app and
+// `.widgets`, embeds it, and gives the app and the extension one App Group, `group.<bundle id>`, where the app keeps what
+// each widget shows (modules/coconut-widgets). Both Info.plists name the group in `CoconutAppGroup`. A build by cable
+// (`-allowProvisioningUpdates`) registers the group and the App ID of the extension itself; a release build needs them
+// on developer.apple.com (Identifiers). Android needs no plugin: the widget lives in modules/coconut-widgets/android.
+const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject } = require('expo/config-plugins');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const NAME = 'CoconutHomeScreen';
+const SOURCES = ['CoconutWidget.swift'];
+// AppIntentConfiguration, the way a person picks what a widget shows, needs iOS 17.
+const TARGET = '17.0';
+
+const appGroup = (bundle) => `group.${bundle}`;
+
+const plist = (bundle) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>$(DEVELOPMENT_LANGUAGE)</string>
+  <key>CFBundleDisplayName</key><string>Coconuts</string>
+  <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+  <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+  <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>CoconutAppGroup</key><string>${appGroup(bundle)}</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>
+  </dict>
+</dict>
+</plist>
+`;
+
+const entitlements = (bundle) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array><string>${appGroup(bundle)}</string></array>
+</dict>
+</plist>
+`;
+
+const withFiles = (config) => withDangerousMod(config, ['ios', (config) => {
+  const into = path.join(config.modRequest.platformProjectRoot, NAME);
+  fs.mkdirSync(into, { recursive: true });
+  for (const file of SOURCES) fs.copyFileSync(path.join(config.modRequest.projectRoot, 'home-screen', file), path.join(into, file));
+  fs.writeFileSync(path.join(into, `${NAME}-Info.plist`), plist(config.ios.bundleIdentifier));
+  fs.writeFileSync(path.join(into, `${NAME}.entitlements`), entitlements(config.ios.bundleIdentifier));
+  return config;
+}]);
+
+const withAppGroup = (config) => withEntitlementsPlist(config, (config) => {
+  const groups = new Set(config.modResults['com.apple.security.application-groups'] ?? []);
+  groups.add(appGroup(config.ios.bundleIdentifier));
+  config.modResults['com.apple.security.application-groups'] = [...groups];
+  return config;
+});
+
+const withAppInfo = (config) => withInfoPlist(config, (config) => {
+  config.modResults.CoconutAppGroup = appGroup(config.ios.bundleIdentifier);
+  return config;
+});
+
+const withTarget = (config) => withXcodeProject(config, (config) => {
+  const project = config.modResults;
+  if (project.pbxTargetByName(NAME)) return config;
+  const objects = project.hash.project.objects;
+  objects.PBXTargetDependency = objects.PBXTargetDependency ?? {};
+  objects.PBXContainerItemProxy = objects.PBXContainerItemProxy ?? {};
+
+  const bundle = config.ios.bundleIdentifier;
+  const files = [...SOURCES, `${NAME}-Info.plist`, `${NAME}.entitlements`];
+  const made = project.addPbxGroup(files, NAME, NAME);
+  const main = project.getFirstProject().firstProject.mainGroup;
+  project.addToPbxGroup(made.uuid, main);
+
+  const target = project.addTarget(NAME, 'app_extension', NAME, `${bundle}.widgets`);
+  project.addBuildPhase(SOURCES, 'PBXSourcesBuildPhase', 'Sources', target.uuid);
+  project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
+  project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);
+
+  const configurations = project.pbxXCBuildConfigurationSection();
+  const app = project.getFirstTarget().firstTarget;
+  const appList = project.pbxXCConfigurationList()[app.buildConfigurationList];
+  const appSettings = appList.buildConfigurations.map((c) => configurations[c.value]?.buildSettings).find(Boolean) ?? {};
+  for (const key of Object.keys(configurations)) {
+    const settings = configurations[key].buildSettings;
+    if (!settings || settings.PRODUCT_NAME !== `"${NAME}"`) continue;
+    Object.assign(settings, {
+      CODE_SIGN_ENTITLEMENTS: `${NAME}/${NAME}.entitlements`,
+      CODE_SIGN_STYLE: 'Automatic',
+      CURRENT_PROJECT_VERSION: appSettings.CURRENT_PROJECT_VERSION ?? '1',
+      DEVELOPMENT_TEAM: appSettings.DEVELOPMENT_TEAM ?? config.ios.appleTeamId ?? '""',
+      IPHONEOS_DEPLOYMENT_TARGET: TARGET,
+      MARKETING_VERSION: appSettings.MARKETING_VERSION ?? config.version ?? '1.0.0',
+      SWIFT_VERSION: '5.0',
+      TARGETED_DEVICE_FAMILY: '"1,2"',
+      LD_RUNPATH_SEARCH_PATHS: '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
+    });
+  }
+  return config;
+});
+
+module.exports = (config) => withTarget(withAppInfo(withAppGroup(withFiles(config))));

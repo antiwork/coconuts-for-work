@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <receiver android:name="expo.modules.coconutwidgets.CoconutWidgetProvider" android:exported="false" android:label="@string/coconut_widget_name">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/coconut_widget_info" />
+    </receiver>
+    <activity android:name="expo.modules.coconutwidgets.CoconutWidgetConfigure" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.DayNight" android:label="@string/coconut_widget_choose">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
