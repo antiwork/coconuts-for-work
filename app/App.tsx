@@ -129,6 +129,19 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
 
 const toneOf = (t: Theme, tone?: string): string => (tone === 'good' ? t.good : tone === 'bad' ? t.bad : t.ink);
 
+// The bars of a tile, the newest last and the strongest: each as high as its share of the highest.
+function Bars({ bars }: { bars: number[] }) {
+  const t = useTheme();
+  const top = Math.max(...bars, 0);
+  return (
+    <View testID="bars" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 36, marginTop: 10 }}>
+      {bars.map((bar, i) => (
+        <View key={i} style={{ flex: 1, height: Math.max(2, top > 0 ? Math.round((36 * Math.max(bar, 0)) / top) : 2), borderRadius: 3, backgroundColor: i === bars.length - 1 ? t.ink : t.faint }} />
+      ))}
+    </View>
+  );
+}
+
 function Tiles({ tiles, whole }: { tiles: Tile[]; whole: boolean }) {
   const t = useTheme();
   const numbers = tiles.filter((tile) => tile.kind !== 'list');
@@ -142,7 +155,9 @@ function Tiles({ tiles, whole }: { tiles: Tile[]; whole: boolean }) {
               {tile.value ?? '—'}<Text style={{ fontSize: 14, fontWeight: '500', color: t.soft }}>{tile.unit ? ` ${tile.unit}` : ''}</Text>
             </Text>
             <Text numberOfLines={2} style={{ color: t.soft, fontSize: 13 }}>{tile.label}</Text>
-            {tile.delta && <Text style={{ color: tile.delta.rise ? t.good : t.bad, fontSize: 13 }}>{tile.delta.up ? '↑' : '↓'} {tile.delta.text}</Text>}
+            {/* `up` says whether the change is good, and `rise` where the arrow points (board-page.md). */}
+            {tile.delta && <Text style={{ color: tile.delta.up ? t.good : t.bad, fontSize: 13 }}>{tile.delta.rise ? '↑' : '↓'} {tile.delta.text}</Text>}
+            {tile.kind === 'hero' && i === 0 && (tile.bars ?? []).some((bar) => bar > 0) && <Bars bars={tile.bars ?? []} />}
           </View>
         ))}
       </View>

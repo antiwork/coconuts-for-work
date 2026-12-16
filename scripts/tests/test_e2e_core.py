@@ -182,7 +182,7 @@ class Company(ScratchCase):
         # The same view of the widgets of Ann: her list in the order of her layout.
         look = self.ben.get(f'{self.base}/widgets?member={self.ann.member}')
         self.assertEqual((look['member_name'], look['viewer'], look['layout']['id']), ('Ann', self.ben.member, 'quiet'))
-        self.assertEqual([widget['id'] for widget in look['widgets']][:3], ['sessions', 'top-priority', 'page:grow'])
+        self.assertEqual([widget['id'] for widget in look['widgets']][:4], ['sessions', 'top-priority', 'spend', 'page:grow'])
         # The company has no switch that closes a chat.
         for body in ({'features': {'private_chats': True}}, {'private_chats': True}):
             self.assertEqual(self.scratch.mac_status('PUT', f'{self.base}/settings', body), 400, body)
@@ -336,7 +336,7 @@ class Company(ScratchCase):
         self.assertEqual((ids[:2], ids[-1]), ([failed['id'], 'top-priority'], widget['id']))
         on = {item['id']: item['pinned'] for item in self.ann.get(f'{self.base}/widgets')['widgets'] if item['layout']}
         self.assertEqual((on['sessions'], on['top-priority'], on['page:grow'], on[widget['id']]), (True, True, True, False))
-        for pinned in ('sessions', 'top-priority', 'page:grow'):
+        for pinned in ('sessions', 'top-priority', 'spend', 'page:grow'):
             self.assertEqual(self.ann.status('DELETE', f'{self.base}/widgets/{pinned}'), 403,
                              'The company keeps its sessions on every bento. A member moves them.')
             self.assertEqual(self.scratch.mac_status('DELETE', f'{self.base}/widgets/{pinned}', {'member': 'Ann'}), 403)

@@ -86,9 +86,9 @@ class Member(unittest.TestCase):
             self.assertEqual(self.service.bento_rules(ROOM, member, thread, 'Ann', '/agents/juno'), '')
 
     def test_a_member_moves_each_session_and_removes_none_that_the_company_gives(self):
-        self.assertEqual(self.on(), ['sessions', 'top-priority'])
+        self.assertEqual(self.on(), ['sessions', 'top-priority', 'spend'])
         self.phone('PUT', BASE + '/widgets', {'order': ['top-priority']})
-        self.assertEqual(self.on(), ['top-priority', 'sessions'])
+        self.assertEqual(self.on(), ['top-priority', 'sessions', 'spend'])
         # The sessions that the company gives are pinned, and each entry says so.
         for pinned in bento.FIXED:
             with self.assertRaises(ServiceError) as refused:
@@ -97,14 +97,14 @@ class Member(unittest.TestCase):
             with self.assertRaises(ServiceError) as refused:
                 self.service.team_request('DELETE', f'{BASE}/widgets/{pinned}', {'member': 'Ann'})
             self.assertEqual(refused.exception.status, 403)
-        self.assertEqual([widget['pinned'] for widget in self.phone('GET', BASE + '/widgets')['widgets']], [True, True])
-        self.assertEqual(self.on(BEN), ['sessions', 'top-priority'], 'The order of Ann is not the order of Ben.')
+        self.assertEqual([widget['pinned'] for widget in self.phone('GET', BASE + '/widgets')['widgets']], [True, True, True])
+        self.assertEqual(self.on(BEN), ['sessions', 'top-priority', 'spend'], 'The order of Ann is not the order of Ben.')
         self.assertEqual(self.phone('POST', BASE + '/widgets', {'add': 'sessions'})['added'], 'sessions')
-        self.assertEqual(self.on(), ['top-priority', 'sessions'], 'An add of a session that is there changes nothing.')
+        self.assertEqual(self.on(), ['top-priority', 'sessions', 'spend'], 'An add of a session that is there changes nothing.')
         self.assertEqual(json.loads(self.file().read_text()), {'added': [], 'order': ['top-priority'], 'asked': []})
         # A file of before the rule names a session of the company as removed: it is read as not removed.
         self.keep(removed=['sessions', 'top-priority'], order=['top-priority'])
-        self.assertEqual(self.on(), ['top-priority', 'sessions'])
+        self.assertEqual(self.on(), ['top-priority', 'sessions', 'spend'])
         for call in (('DELETE', BASE + '/widgets/page:none'), ('DELETE', BASE + '/widgets/ask:' + ONE),
                      ('POST', BASE + '/widgets', {'add': 'page:none'}), ('POST', BASE + '/widgets', {'add': 'ask:' + ONE})):
             self.refused(404, *call)
@@ -134,7 +134,7 @@ class Member(unittest.TestCase):
         self.assertEqual(prefs['Ann']['added'][0]['by'], BEN)
         # Ben removes it: Ann still has it. A session that no bento has is added by nobody.
         self.phone('DELETE', BASE + '/widgets/ask%3A' + ONE, member=BEN)
-        self.assertEqual((self.on(BEN), self.on()[-1]), (['sessions', 'top-priority'], 'ask:' + ONE))
+        self.assertEqual((self.on(BEN), self.on()[-1]), (['sessions', 'top-priority', 'spend'], 'ask:' + ONE))
         self.phone('DELETE', BASE + '/widgets/ask:' + ONE)
         self.refused(404, 'POST', BASE + '/widgets', add)
 
@@ -165,7 +165,7 @@ class Member(unittest.TestCase):
         (elsewhere / bento.FILE).write_text(json.dumps({'order': ['top-priority']}))
         self.file().parent.parent.mkdir(parents=True, exist_ok=True)
         os.symlink(elsewhere, self.file().parent)
-        self.assertEqual(self.on(), ['sessions', 'top-priority'])
+        self.assertEqual(self.on(), ['sessions', 'top-priority', 'spend'])
 
 
 if __name__ == '__main__':
