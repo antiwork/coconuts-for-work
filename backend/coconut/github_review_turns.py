@@ -159,13 +159,17 @@ class GithubReviewTurns:
             except READ_ERRORS as error:
                 check['error'] = reason(error)
 
-        for event, (old, number, kind, head, turn) in active.items():
-            if old != bound or (kind in complete and (ready.get(number) != (kind, head) or checked.get(number, event) != event)):
-                self.gateway_bridge.cancel(turn)
-        if self.stopping.is_set() or not self._reviews_still(bound):
-            return
         room, repo, bot = bound['room'], bound['repository'], bound['bot']
-        with self.transaction():
+        # A session can start while GitHub answers. Check again under the same lock that protects session starts.
+        with self._turns_gate, self.transaction():
+            if self.stopping.is_set() or not self._reviews_still(bound):
+                return
+            for event, (old, number, kind, head, turn) in self._reviews_active.items():
+                running.add(number)
+                changed = ready.get(number) != (kind, head) or checked.get(number, event) != event
+                if old != bound or (kind in complete and changed):
+                    self.gateway_bridge.cancel(turn)
+
             # Make room for new work even when every session slot is busy.
             for event, number, kind, owner in self.db.execute(
                     'SELECT event, number, kind, bot FROM github_reviews WHERE room=? AND repository=? AND state IN (?,?)',
