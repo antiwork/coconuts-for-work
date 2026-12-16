@@ -215,8 +215,6 @@ def values(company: dict, variant: str = 'exact') -> dict[str, str]:
         'service_label': lambda: f'{mac["label_prefix"]}.service',
         'relay_label': lambda: f'{mac["label_prefix"]}.relay',
         'tunnel_label': lambda: f'{mac["label_prefix"]}.tunnel',
-        'app_store_id': lambda: company['app_store']['app_id'],
-        'testflight_group': lambda: company['app_store']['public_testflight_group'],
         'review_url': lambda: f'https://{links["host"]}/review',
         'review_health_url': lambda: f'{relay["url"]}/v1/review/health',
         'site_url': lambda: site['url'],

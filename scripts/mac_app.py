@@ -65,7 +65,7 @@ ARCHIVE_LIMIT = 25 * 1024 * 1024
 FEED_URL = VALUES['feed_url']
 # The public half of the EdDSA key in the secret SPARKLE_ED_PRIVATE_KEY. Sparkle installs only archives that it signed.
 ED_PUBLIC_KEY = VALUES['sparkle_public_key']
-# The source of the app icon. scripts/app-icon.py draws it.
+# The source of the app icon.
 ICON_SOURCE = MAC / 'icon.png'
 # SwiftPM keeps its build and the downloaded packages here. The release takes sign_update from
 # mac/.build/artifacts/sparkle/Sparkle/bin.

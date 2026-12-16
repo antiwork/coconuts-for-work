@@ -26,9 +26,7 @@ def other():
         'relay': {'url': 'https://relay.globex.test', 'worker': 'globex-relay', 'public_pages_domain': 'globexpages.test'},
         'links': {'host': 'join.globex.test', 'zone': 'globex.test', 'worker': 'globex-links'},
         'updates': {'url': 'https://updates.globex.test', 'worker': 'globex-updates'},
-        'exact_updates': {'public_key': '7yJmbOTSyKjyaqiRgxt7KQnXIMHM351qO/WrYKB1qC8='},
         'mac': {'label_prefix': 'org.globex.work.run', 'sparkle_public_key': 'mJ8dBqY1sLk0u2bq6x8WcT1mZp3n9Jr4Hq5eV7aKf0E='},
-        'app_store': {'app_id': '9876543210', 'public_testflight_group': '11111111-2222-4333-8444-555555555555'},
         'site': {'url': 'https://work.globex.test', 'worker': 'globex-site', 'support_email': 'help@globex.test',
                  'iphone_url': 'https://apps.apple.com/app/id9876543210'},
     }
