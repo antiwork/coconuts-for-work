@@ -33,7 +33,8 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 - On the own bento a long press lifts a widget, and a drag moves it to the place of the widget under the finger: down,
   it comes after that one; up, before it. Near the top or the bottom of the screen the bento scrolls. The new order goes
   to the service (`PUT .../widgets`), so it is the same after a restart and on each device of the member. A session that
-  the company gives moves too. A long press without a drag opens the menu: move the session to the top, or remove one
+  the company gives moves too. The phone tracks the drag on the UI thread. It gives haptic feedback when
+  the member lifts or moves a widget. Nearby widgets move into place after the drop. Reduce Motion disables the animation. A long press without a drag opens the menu: move the session to the top, or remove one
   that the member added.
 - A Mac of before these routes shows the conversations with the agent, and a question starts one.
 - A red band at the very top says that the Mac is not reachable, else the top priority of the company. A tap tries
@@ -166,7 +167,7 @@ active session or lets the member pick one. When the last session ends, the widg
 Unpairing clears the saved text and pictures. A thing that leaves the bento leaves its widget with a line that
 says to choose another.
 
-What a build needs: native code, so a new build (`runtimeVersion` 4), not an over-the-air update. A build by cable
+What a build needs: native code, so a new build (`runtimeVersion` 5), not an over-the-air update. A build by cable
 (`scripts/app.py iphone`, `-allowProvisioningUpdates`) registers the App Group and the App ID `<bundle id>.widgets`
 itself. A release build needs both on developer.apple.com (Identifiers): App Groups with `group.<bundle id>` on the
 app ID, and an app ID for `<bundle id>.widgets` with the same group and a profile.

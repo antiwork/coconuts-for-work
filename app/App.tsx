@@ -3,9 +3,14 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Image, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
-  useColorScheme, useWindowDimensions, type HostInstance, type ScrollViewInstance,
+  ActivityIndicator, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  useColorScheme, useWindowDimensions, type HostInstance,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { GestureDetector, GestureHandlerRootView, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
+import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle,
+  useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, dollars, loadBento, loadMessages, moved, pictureOf, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
@@ -180,9 +185,78 @@ function Tiles({ tiles, whole }: { tiles: Tile[]; whole: boolean }) {
   );
 }
 
-interface Drag {
-  lifted: string | null; target: string | null; offset: Animated.ValueXY;
-  place: (id: string, view: HostInstance | null) => void; onLift: (session: Session) => void; onLet: (session: Session) => void;
+const settle = LinearTransition.duration(180);
+const haptic = () => {
+  if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => undefined);
+};
+
+type Rect = { id: string; x: number; y: number; w: number; h: number };
+type Drag = ReturnType<typeof useDrag>;
+
+function useDrag(enabled: boolean, move: (from: string, to: string) => void, hold: (s: Session) => void) {
+  const { height } = useWindowDimensions();
+  const [lifted, setLifted] = useState<string | null>(null);
+  const views = useRef(new Map<string, HostInstance>()).current;
+  const rects = useSharedValue<Rect[]>([]);
+  const scroller = useAnimatedRef<Animated.ScrollView>();
+  const offset = useSharedValue(0);
+  const content = useSharedValue(0);
+  const viewport = useSharedValue(0);
+  const start = useSharedValue(0);
+  const finger = useSharedValue({ x: 0, y: 0, dx: 0, dy: 0 });
+  const onScroll = useAnimatedScrollHandler((e) => { offset.value = e.contentOffset.y; });
+  const edge = useFrameCallback(({ timeSincePreviousFrame }) => {
+    const { y, dx, dy } = finger.value;
+    if (Math.hypot(dx, dy) < 6) return;
+    const direction = y < 110 ? -1 : y > height - 130 ? 1 : 0;
+    if (!direction) return;
+    const next = Math.max(0, Math.min(content.value - viewport.value, offset.value + direction * 0.8 * Math.min(timeSincePreviousFrame ?? 0, 32)));
+    if (next !== offset.value) scrollTo(scroller, 0, next, false);
+  }, false);
+  useEffect(() => {
+    edge.setActive(lifted !== null);
+    return () => edge.setActive(false);
+  }, [lifted, edge]);
+
+  // Block the browser's own scroll only after the hold has lifted a widget.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !lifted) return;
+    const prevent = (event: TouchEvent) => event.preventDefault();
+    window.addEventListener('touchmove', prevent, { passive: false });
+    return () => window.removeEventListener('touchmove', prevent);
+  }, [lifted]);
+
+  const target = useDerivedValue(() => {
+    const { x, y } = finger.value;
+    const row = y + offset.value - start.value;
+    let nearest = Infinity;
+    let to = '';
+    for (const r of rects.value) {
+      if (x >= r.x && x <= r.x + r.w && row >= r.y && row <= r.y + r.h) return r.id;
+      const distance = Math.hypot(x - r.x - r.w / 2, row - r.y - r.h / 2);
+      if (distance < nearest) [nearest, to] = [distance, r.id];
+    }
+    return to;
+  });
+  const lift = (id: string) => {
+    setLifted(id);
+    haptic();
+    rects.value = Array.from(views, ([key, view]) => {
+      const { x, y, width: w, height: h } = view.getBoundingClientRect();
+      return { id: key, x, y, w, h };
+    });
+  };
+  const finish = (session: Session, to: string, moved: boolean, canceled: boolean) => {
+    setLifted(null);
+    rects.value = [];
+    if (canceled) return;
+    if (!moved) return hold(session);
+    if (to && session.id !== to) {
+      haptic();
+      move(session.id, to);
+    }
+  };
+  return { enabled, lifted, views, lift, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, target };
 }
 
 const Shown = React.createContext<{ mac: Mac; bento: Bento } | null>(null);
@@ -212,21 +286,60 @@ function Picture({ session, large }: { session: Session; large: boolean }) {
 function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => void; drag: Drag }) {
   const t = useTheme();
   const lifted = drag.lifted === session.id;
-  const target = drag.target === session.id && !lifted;
+  const { id } = session;
+  const { lift, finish, offset, start, finger, target } = drag;
+  const held = useRef(false);
+  const begin = () => {
+    held.current = true;
+    lift(id);
+  };
+  const end = (to: string, moved: boolean, canceled: boolean) => finish(session, to, moved, canceled);
+  const enabled = drag.enabled && session.kind !== 'running';
+  const reduced = useReducedMotion();
+  // The detector sets these on mount. Gesture Handler reads the config again after a render.
+  const web = { touchAction: 'pan-y', userSelect: drag.lifted === null ? 'auto' : 'none' } as const;
+  const config: PanGestureConfig & typeof web = {
+    touchAction: web.touchAction, userSelect: web.userSelect, enabled, activateAfterLongPress: 450,
+    onActivate: (e) => {
+      'worklet';
+      start.value = offset.value;
+      finger.value = { x: e.absoluteX, y: e.absoluteY, dx: 0, dy: 0 };
+      scheduleOnRN(begin);
+    },
+    onUpdate: (e) => {
+      'worklet';
+      finger.value = { x: e.absoluteX, y: e.absoluteY, dx: e.translationX, dy: e.translationY };
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      scheduleOnRN(end, target.value, Math.hypot(e.translationX, e.translationY) >= 6, e.canceled);
+    },
+  };
+  const pan = usePanGesture(config);
+  const movement = useAnimatedStyle(() => ({
+    opacity: target.value === id && !lifted ? 0.55 : 1,
+    transform: [
+      { translateX: lifted ? finger.value.dx : 0 },
+      { translateY: lifted ? finger.value.dy + offset.value - start.value : 0 },
+      { scale: withTiming(lifted && !reduced ? 1.035 : 1, { duration: 130 }) },
+    ],
+  }));
   const answered = session.body !== '' || session.tiles.length > 0 || session.page !== null;
   const strong = session.kind === 'priority';
   const foot = [session.working && session.kind === 'chat' ? 'Working…' : '', session.by, dollars(session.cost), ago(session.at)].filter((part) => part !== '').join(' · ');
   return (
-    <Animated.View
-      ref={(view: HostInstance | null) => drag.place(session.id, view)}
-      style={{
-        zIndex: lifted ? 10 : 0, elevation: lifted ? 10 : 0, borderRadius: 24, opacity: target ? 0.45 : 1, ...(drag.lifted === null ? {} : { userSelect: 'none' } as object),
-        transform: lifted ? [...drag.offset.getTranslateTransform(), { scale: 1.04 }] : [],
+    <GestureDetector gesture={pan} {...web}>
+    <Animated.View layout={settle}
+      ref={(view: HostInstance | null) => { if (view) drag.views.set(id, view); else drag.views.delete(id); }}
+      style={[{
+        zIndex: lifted ? 10 : 0, elevation: lifted ? 10 : 0, borderRadius: 24,
         shadowColor: '#000000', shadowOpacity: lifted ? 0.25 : 0, shadowRadius: 16, shadowOffset: { width: 0, height: 8 },
-      }}
+      }, movement]}
     >
     <Pressable
-      testID={`widget-${session.id}`} onPress={onOpen} onLongPress={() => drag.onLift(session)} onPressOut={() => drag.onLet(session)}
+      testID={`widget-${session.id}`} onPressIn={() => { held.current = false; }}
+      onPress={() => { if (!held.current) onOpen(); }}
+      onLongPress={() => { if (!enabled) drag.hold(session); }}
       style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 10, opacity: pressed && !lifted ? 0.7 : 1 })}
     >
       <Text numberOfLines={answered ? 2 : 5} style={{ color: answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
@@ -238,6 +351,7 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
       {foot !== '' && <Text style={{ color: t.soft, fontSize: 12 }}>{foot}</Text>}
     </Pressable>
     </Animated.View>
+    </GestureDetector>
   );
 }
 
@@ -262,14 +376,14 @@ function Grid({ sessions, onOpen, drag }: { sessions: Session[]; onOpen: (sessio
   return (
     <View style={{ gap: 12 }}>
       {blocks.map((block, i) => (Array.isArray(block) ? (
-        <View key={i} style={{ flexDirection: 'row', gap: 12, zIndex: block.some((column) => column.some(holds)) ? 10 : 0 }}>
+        <Animated.View layout={settle} key={i} style={{ flexDirection: 'row', gap: 12, zIndex: block.some((column) => column.some(holds)) ? 10 : 0 }}>
           {block.map((column, c) => (
             <View key={c} style={{ flex: 1, gap: 12, marginTop: c === 1 && column.length > 0 ? 26 : 0, zIndex: column.some(holds) ? 10 : 0 }}>
               {column.map((session) => <Widget key={session.id} session={session} onOpen={() => onOpen(session)} drag={drag} />)}
             </View>
           ))}
-        </View>
-      ) : <View key={block.id} style={{ zIndex: holds(block) ? 10 : 0 }}><Widget session={block} onOpen={() => onOpen(block)} drag={drag} /></View>))}
+        </Animated.View>
+      ) : <Animated.View layout={settle} key={block.id} style={{ zIndex: holds(block) ? 10 : 0 }}><Widget session={block} onOpen={() => onOpen(block)} drag={drag} /></Animated.View>))}
     </View>
   );
 }
@@ -464,6 +578,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const changed = useCallback(() => setChange((n) => n + 1), []);
 
   const request = useRef(0);
+  const needsRead = useRef(true);
   const disconnect = useCallback(async () => {
     if (request.current < 0) return;
     request.current = -1;
@@ -495,13 +610,13 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       if (current !== request.current) return;
       if (error instanceof Unpaired) disconnect();
       else setFailure(failureOf(error));
+    } finally {
+      if (current === request.current) {
+        needsRead.current = false;
+        setPulling(false);
+      }
     }
   }, [mac, member, disconnect, openSession]);
-
-  useEffect(() => {
-    read();
-    return () => { if (request.current >= 0) request.current++; };
-  }, [read, change]);
 
   useEffect(() => {
     let going = true;
@@ -570,110 +685,30 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     ] : [{ text: 'Add to my bento', onPress: () => act(add(mac, bento, session.id)) }] });
   };
 
-  // A long press lifts a session of the own bento; a drag then moves it to the place of the session under the finger,
-  // and near the top or the bottom of the screen the bento scrolls. A long press without a drag opens the menu.
-  const { height } = useWindowDimensions();
-  const [lifted, setLifted] = useState<string | null>(null);
-  const [target, setTarget] = useState<string | null>(null);
-  const offset = useRef(new Animated.ValueXY()).current;
-  const views = useRef(new Map<string, HostInstance>()).current;
-  const rects = useRef(new Map<string, { x: number; y: number; w: number; h: number }>()).current;
-  const scroller = useRef<ScrollViewInstance>(null);
-  const scroll = useRef({ y: 0, start: 0, most: 0, content: 0, view: 0 });
-  const live = useRef({ id: null as string | null, to: null as string | null, moved: false, x: 0, y: 0, dx: 0, dy: 0, edge: null as ReturnType<typeof setInterval> | null });
-  const end = (): void => {
-    const now = live.current;
-    if (now.edge !== null) clearInterval(now.edge);
-    live.current = { ...now, id: null, to: null, moved: false, edge: null };
-    offset.setValue({ x: 0, y: 0 });
-    setLifted(null);
-    setTarget(null);
-  };
-  const follow = (): void => {
-    const now = live.current;
-    const shift = scroll.current.y - scroll.current.start;
-    offset.setValue({ x: now.dx, y: now.dy + shift });
-    const y = now.y + shift;
-    let to: string | null = null;
-    let near = Infinity;
-    rects.forEach((r, id) => {
-      const inside = now.x >= r.x && now.x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
-      const far = inside ? -1 : Math.hypot(now.x - (r.x + r.w / 2), y - (r.y + r.h / 2));
-      if (far < near) [near, to] = [far, id];
-    });
-    if (to !== now.to) {
-      now.to = to;
-      setTarget(to);
-    }
-    const speed = now.y < 110 ? -14 : now.y > height - 130 ? 14 : 0;
-    if (speed === 0 && now.edge !== null) {
-      clearInterval(now.edge);
-      now.edge = null;
-    } else if (speed !== 0 && now.edge === null) {
-      now.edge = setInterval(() => {
-        const step = live.current.y < 110 ? -14 : 14;
-        const next = Math.max(0, Math.min(scroll.current.most, scroll.current.y + step));
-        if (next === scroll.current.y) return;
-        scroll.current.y = next;
-        scroller.current?.scrollTo({ y: next, animated: false });
-        follow();
-      }, 16);
-    }
-  };
-  const drop = (): void => {
-    const { id, to } = live.current;
-    end();
-    if (bento === null || id === null || to === null || id === to) return;
+  const [saving, setSaving] = useState(false);
+  const drag = useDrag(!saving && mine && !!bento?.kept, (id, to) => {
+    if (!bento) return;
     const order = moved(bento.sessions.map((s) => s.id), id, to);
     const byId = new Map(bento.sessions.map((s) => [s.id, s]));
     setBento({ ...bento, sessions: order.map((one) => byId.get(one) as Session) });
-    act(putOrder(mac, bento, order));
+    setSaving(true);
+    act(putOrder(mac, bento, order).finally(() => setSaving(false)));
+  }, hold);
+
+  const refresh = () => {
+    if (request.current < 0) return;
+    request.current++; // Invalidate any earlier read before showing the indicator.
+    setPulling(true);
+    changed();
   };
-  const dropOf = useRef(drop);
-  dropOf.current = drop;
-  const endOf = useRef(end);
-  endOf.current = end;
-  const followOf = useRef(follow);
-  followOf.current = follow;
-  const pan = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponderCapture: () => live.current.id !== null,
-    onMoveShouldSetPanResponder: () => live.current.id !== null,
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: () => {
-      live.current.moved = true;
-    },
-    onPanResponderMove: (_, g) => {
-      Object.assign(live.current, { x: g.moveX, y: g.moveY, dx: g.dx, dy: g.dy });
-      followOf.current();
-    },
-    onPanResponderRelease: () => dropOf.current(),
-    onPanResponderTerminate: () => endOf.current(),
-  }), []);
-  const drag: Drag = {
-    lifted, target, offset,
-    place: (id, view) => {
-      if (view === null) views.delete(id);
-      else views.set(id, view);
-    },
-    onLift: (session) => {
-      if (bento === null || !bento.kept || !mine || session.kind === 'running' || session.kind === 'priority') {
-        hold(session);
-        return;
-      }
-      live.current = { ...live.current, id: session.id, to: null, moved: false, dx: 0, dy: 0 };
-      scroll.current.start = scroll.current.y;
-      rects.clear();
-      views.forEach((view, id) => view.measureInWindow((x, y, w, h) => rects.set(id, { x, y, w, h })));
-      setLifted(session.id);
-    },
-    onLet: (session) => {
-      setTimeout(() => {
-        if (live.current.id !== session.id || live.current.moved) return;
-        end();
-        hold(session);
-      }, 0);
-    },
-  };
+
+  // A lift pauses reads. Only a change or an interrupted read needs a refresh on release.
+  useEffect(() => { needsRead.current = true; }, [read, change, saving]);
+  useEffect(() => {
+    if (!needsRead.current || drag.lifted !== null || saving) return;
+    read();
+    return () => { if (request.current >= 0) request.current++; };
+  }, [read, change, drag.lifted, saving]);
 
   const shown = open === null ? null : bento?.sessions.find((s) => s.id === open.id) ?? open;
   const top = bento?.sessions.find((s) => s.kind === 'priority') ?? null;
@@ -691,17 +726,13 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
           </Text>
         </Pressable>
       )}
-      <ScrollView
-        ref={scroller} scrollEnabled={lifted === null} scrollEventThrottle={16}
-        onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          Object.assign(scroll.current, { y: contentOffset.y, content: contentSize.height, view: layoutMeasurement.height });
-          scroll.current.most = Math.max(0, contentSize.height - layoutMeasurement.height);
-        }}
-        onContentSizeChange={(_, h) => Object.assign(scroll.current, { content: h, most: Math.max(0, h - scroll.current.view) })}
-        onLayout={(e) => Object.assign(scroll.current, { view: e.nativeEvent.layout.height, most: Math.max(0, scroll.current.content - e.nativeEvent.layout.height) })}
+      <Animated.ScrollView
+        ref={drag.scroller} scrollEnabled={drag.lifted === null} scrollEventThrottle={16}
+        onScroll={drag.onScroll}
+        onContentSizeChange={(_, h) => { drag.content.value = h; }}
+        onLayout={(e) => { drag.viewport.value = e.nativeEvent.layout.height; }}
         style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => { setPulling(true); read().finally(() => setPulling(false)); }} />}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
       >
         <Pressable onLongPress={unpair} style={{ paddingHorizontal: 6 }}>
           <Text testID="company" style={{ color: t.ink, fontSize: 34, fontWeight: '700' }}>{bento?.company ?? 'Coconuts'}</Text>
@@ -722,8 +753,8 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         {bento !== null && bento.sessions.length === 0 && (
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
-        {bento !== null && <View {...pan.panHandlers}><Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={openSession} drag={drag} /></View>}
-      </ScrollView>
+        {bento !== null && <Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={openSession} drag={drag} />}
+      </Animated.ScrollView>
       {bento !== null && mine && bento.agent && (
         <Ask
           draft="ask" placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
@@ -770,9 +801,11 @@ function Root() {
 
 export default function App() {
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <SafeAreaProvider>
       <StatusBar style="auto" />
       <Root />
     </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
