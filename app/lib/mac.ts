@@ -4,7 +4,7 @@ import {
   toBase64,
 } from './tunnel';
 import { Platform } from 'react-native';
-import { keep, kept } from './store';
+import { keep, kept, setBackgroundAccess } from './store';
 
 const GIVEN = process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
 // A page reaches the relay only through `/relay` of its own address: the relay answers no page of another address.
@@ -199,6 +199,8 @@ export const savedMac = async (): Promise<Mac | null> => {
     return null;
   }
 };
+
+export const allowWidgetRefresh = (enabled: boolean) => setBackgroundAccess(SAVED, enabled);
 
 export const forget = (): Promise<void> => keep(SAVED, null);
 

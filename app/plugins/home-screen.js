@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const NAME = 'CoconutHomeScreen';
-const SOURCES = ['CoconutWidget.swift'];
+const SOURCES = ['CoconutWidget.swift', 'WidgetChoice.swift'];
 // AppIntentConfiguration, the way a person picks what a widget shows, needs iOS 17.
 const TARGET = '17.0';
 
@@ -50,7 +50,10 @@ const entitlements = (bundle) => `<?xml version="1.0" encoding="UTF-8"?>
 const withFiles = (config) => withDangerousMod(config, ['ios', (config) => {
   const into = path.join(config.modRequest.platformProjectRoot, NAME);
   fs.mkdirSync(into, { recursive: true });
-  for (const file of SOURCES) fs.copyFileSync(path.join(config.modRequest.projectRoot, 'home-screen', file), path.join(into, file));
+  for (const file of SOURCES) {
+    const source = file === 'WidgetChoice.swift' ? 'modules/coconut-widgets/ios' : 'home-screen';
+    fs.copyFileSync(path.join(config.modRequest.projectRoot, source, file), path.join(into, file));
+  }
   fs.writeFileSync(path.join(into, `${NAME}-Info.plist`), plist(config.ios.bundleIdentifier));
   fs.writeFileSync(path.join(into, `${NAME}.entitlements`), entitlements(config.ios.bundleIdentifier));
   return config;

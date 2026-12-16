@@ -1,5 +1,6 @@
 package expo.modules.coconutwidgets
 
+import android.appwidget.AppWidgetManager
 import android.util.Base64
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
@@ -12,6 +13,13 @@ class CoconutWidgetsModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("CoconutWidgets")
+
+    AsyncFunction("configured") {
+      val manager = AppWidgetManager.getInstance(context)
+      CoconutWidgetProvider.widgets(context, manager).map { widget ->
+        mapOf("id" to Shelf.chosen(context, widget).orEmpty(), "size" to CoconutWidgetProvider.sizeOf(manager.getAppWidgetOptions(widget)))
+      }
+    }
 
     Function("has") { name: String ->
       Shelf.safe(name) && File(Shelf.folder(context), name).exists()

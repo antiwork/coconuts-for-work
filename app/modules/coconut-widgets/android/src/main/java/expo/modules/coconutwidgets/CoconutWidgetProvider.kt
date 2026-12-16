@@ -37,9 +37,12 @@ class CoconutWidgetProvider : AppWidgetProvider() {
   }
 
   companion object {
+    fun widgets(context: Context, manager: AppWidgetManager) =
+      manager.getAppWidgetIds(ComponentName(context, CoconutWidgetProvider::class.java))
+
     fun drawAll(context: Context) {
       val manager = AppWidgetManager.getInstance(context)
-      for (widget in manager.getAppWidgetIds(ComponentName(context, CoconutWidgetProvider::class.java))) draw(context, manager, widget)
+      for (widget in widgets(context, manager)) draw(context, manager, widget)
     }
 
     fun draw(context: Context, manager: AppWidgetManager, widget: Int) {
@@ -75,7 +78,7 @@ class CoconutWidgetProvider : AppWidgetProvider() {
 
     // The size of the picture that fits the widget best, from its size in dp: as wide as it is high is `small`,
     // wider than high `medium`, else `large` (lib/home-screen.ts, backend SIZES).
-    private fun sizeOf(options: Bundle): String {
+    fun sizeOf(options: Bundle): String {
       val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
       val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
       if (width == 0 || height == 0) return "medium"

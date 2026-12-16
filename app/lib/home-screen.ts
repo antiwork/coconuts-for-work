@@ -1,10 +1,10 @@
 // Home Screen widgets (docs/app.md, Home Screen widgets). A widget on the Home Screen cannot reach the Mac: the tunnel
 // and its keys live in the app. So each time the app reads the own bento, it gives the native widgets what each thing
 // of the bento shows: its title, a line of text, the time, and for a page of any HTML the pictures that the Mac draws
-// (`GET .../widgets/picture`) in each size and appearance. The native side keeps them in the App Group of the app
+// (`GET .../widgets/picture`) in each pinned size and both appearances. The native side keeps them in the App Group of the app
 // (iPhone) or in its files (Android) and asks the system to draw the widgets again. The person picks which thing of
 // the bento a widget shows when adding it; a tap opens it in the app (`coconut://widget/<id>`).
-import type { Shelf } from '../modules/coconut-widgets';
+import type { Choice, Shelf } from '../modules/coconut-widgets';
 import type { Bento, Session, Tile } from './data';
 import type { Mac } from './mac';
 
@@ -80,6 +80,7 @@ const pictureOf = (mac: Mac, bento: Bento, page: string, size: Size, appearance:
 // (modules/coconut-widgets), null on the web; `scale` the pixels of a point of the screen (1 to 3).
 // A refresh can finish after the next one, or after an unpair. Only the latest can write.
 let revision = 0;
+export const widgetRevision = () => revision;
 let writing = Promise.resolve();
 let lastShown = '';
 
@@ -95,11 +96,13 @@ export const clearWidgets = async (shelf: Shelf | null): Promise<void> => {
   // An empty snapshot also removes the old PNGs and redraws every widget.
   if (shelf) await write(shelf, JSON.stringify({ company: '', as_of: '', items: [] }), {});
 };
-export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale: number): Promise<void> => {
+export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale: number, choices?: Choice[]): Promise<void> => {
   if (shelf === null || bento.of.id !== bento.me.id || !bento.kept) return;
   const current = ++revision;
   await writing; // A pending clear can remove a cached picture.
   if (current !== revision) return;
+  // A failed system lookup must not block text updates or evict cached images.
+  const pinned = choices ?? await shelf.configured?.().catch(() => null);
   const items = itemsOf(bento);
   const pictures: Record<string, string> = {};
   for (const [i, s] of bento.sessions.entries()) {
@@ -107,8 +110,16 @@ export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale
     const item = items[i];
     for (const [key, name] of Object.entries(item.pictures)) {
       if (current !== revision) return;
-      if (shelf.has(name)) continue;
       const [size, appearance] = key.split('-') as [Size, Appearance];
+      if (pinned && !pinned.some((widget) => widget.size === size && (widget.id ? widget.id === s.id : i === 0))) {
+        delete item.pictures[key];
+        continue;
+      }
+      if (shelf.has(name)) continue;
+      if (pinned === null) {
+        delete item.pictures[key];
+        continue;
+      }
       try {
         pictures[name] = (await pictureOf(mac, bento, s.page, size, appearance, scale)).replace(/^data:image\/png;base64,/, '');
       } catch {
