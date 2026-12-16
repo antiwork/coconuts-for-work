@@ -70,6 +70,17 @@
         "public_key": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "The public half of the Ed25519 key that signs the over-the-air updates of the Exact app (deploy.signing.keys.coconut of exact/app.json)." }
       }
     },
+    "app_updates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "certificate", "deploy"],
+      "description": "The over-the-air updates of the Expo app of app/ (scripts/app.py).",
+      "properties": {
+        "url": { "type": "string", "pattern": "^https?://[A-Za-z0-9.:-]+$", "description": "Where the static folder of the updates is served. The app asks `<url>/manifest`." },
+        "certificate": { "type": "string", "description": "The PEM certificate of the key that signs each update. An app takes no update that the key did not sign." },
+        "deploy": { "type": "string", "description": "The command that puts the folder online. `{dir}` is the folder. No shell reads it." }
+      }
+    },
     "mac": {
       "type": "object",
       "additionalProperties": false,
