@@ -1,3 +1,5 @@
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -51,23 +53,66 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
     };
   }, [round, finish]);
 
+  const [scanning, setScanning] = useState(false);
+  const [permission, request] = useCameraPermissions();
+  const taken = useRef(false);
+
+  const take = useCallback((value: string): boolean => {
+    const setup = setupOfLink(value);
+    if (!setup || taken.current) return false;
+    taken.current = true;
+    setScanning(false);
+    finish(setup).finally(() => {
+      taken.current = false;
+    });
+    return true;
+  }, [finish]);
+
+  useEffect(() => {
+    Linking.getInitialURL().then((url) => url && take(url)).catch(() => undefined);
+    const heard = Linking.addEventListener('url', ({ url }) => take(url));
+    return () => heard.remove();
+  }, [take]);
+
   const pasted = (value: string): void => {
     setLink(value);
-    const setup = setupOfLink(value);
-    if (setup) finish(setup);
+    take(value);
   };
+  const scan = async (): Promise<void> => {
+    const allowed = permission?.granted || (await request()).granted;
+    if (allowed) setScanning(true);
+    else setNote('Coconuts may not use the camera. Allow it in Settings, or use the command.');
+  };
+  const command = box ? `coconuts member pair ${box.code} ` : '';
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.ground }} contentContainerStyle={{ padding: 28, paddingTop: insets.top + 56, gap: 18 }} keyboardShouldPersistTaps="handled">
       <Text style={{ color: t.ink, fontSize: 34, fontWeight: '700' }}>Coconuts</Text>
-      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Pair this phone with the Mac of your company. On that Mac, run:</Text>
-      <View style={{ backgroundColor: t.card, borderRadius: 22, padding: 20, gap: 10 }}>
-        {box ? (
-          <Text selectable testID="pair-code" style={{ color: t.ink, fontSize: 17, lineHeight: 26, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>
-            coconuts member pair {box.code} &lt;your name&gt;
-          </Text>
-        ) : <ActivityIndicator />}
+      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Pair with the Mac of your company. On that Mac, run this and scan its code:</Text>
+      <View style={{ backgroundColor: t.card, borderRadius: 22, padding: 20 }}>
+        <Text selectable style={{ color: t.ink, fontSize: 17, lineHeight: 26, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>coconuts member invite &lt;your name&gt;</Text>
       </View>
+      {scanning ? (
+        <View style={{ height: 320, borderRadius: 22, overflow: 'hidden', backgroundColor: '#000000' }}>
+          <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a pairing code of Coconuts.'); }} />
+        </View>
+      ) : (
+        <Pressable testID="scan" onPress={scan} style={({ pressed }) => ({ backgroundColor: t.mine, borderRadius: 22, padding: 18, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+          <Text style={{ color: t.onMine, fontSize: 17, fontWeight: '600' }}>Scan the QR code</Text>
+        </Pressable>
+      )}
+      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Or run this on the Mac, with your name at the end:</Text>
+      <Pressable
+        testID="copy" disabled={!box} onPress={() => Clipboard.setStringAsync(command).then(() => setNote('Copied. Paste it in the Terminal of the Mac and add your name.'))}
+        style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 22, padding: 20, gap: 10, opacity: pressed ? 0.7 : 1 })}
+      >
+        {box ? (
+          <>
+            <Text testID="pair-code" style={{ color: t.ink, fontSize: 17, lineHeight: 26, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>{command}&lt;your name&gt;</Text>
+            <Text style={{ color: t.soft, fontSize: 13 }}>Tap to copy</Text>
+          </>
+        ) : <ActivityIndicator />}
+      </Pressable>
       {note !== '' && <Text style={{ color: t.soft, fontSize: 15 }}>{note}</Text>}
       {note !== '' && box === null && (
         <Pressable onPress={() => setRound((n) => n + 1)}><Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Try again</Text></Pressable>

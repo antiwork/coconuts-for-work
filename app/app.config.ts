@@ -35,7 +35,7 @@ const config: ExpoConfig = {
     adaptiveIcon: { backgroundColor: '#FFFFFF', foregroundImage: './assets/icon.png' },
   },
   web: { favicon: './assets/favicon.png' },
-  plugins: ['expo-secure-store'],
+  plugins: ['expo-secure-store', ['expo-camera', { cameraPermission: 'Coconuts reads the pairing code of your Mac.', recordAudioAndroid: false, microphonePermission: false }]],
   updates: real && updates
     ? { url: `${updates.url}/manifest`, checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0, codeSigningCertificate: certificate, codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' } }
     : { enabled: false },

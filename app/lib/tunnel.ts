@@ -77,7 +77,8 @@ export interface Setup {
   name: string;
 }
 
-const validRelay = (relay: string): boolean => /^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(relay);
+const validRelay = (relay: string): boolean => /^https:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(relay)
+  || (/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(relay) && relay === process.env.EXPO_PUBLIC_COCONUTS_RELAY);
 const make = (relay: string, route: string, macKey: Uint8Array | null, secret: Uint8Array | null, code: string, expires: number, name: string): Setup | null => {
   if (!validRelay(relay) || !/^[0-9a-f]{64}$/.test(route) || macKey?.length !== 32 || secret?.length !== 32) return null;
   const trimmed = name.trim();

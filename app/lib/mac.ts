@@ -5,7 +5,8 @@ import {
 import { Platform } from 'react-native';
 import { keep, kept } from './store';
 
-export const RELAY = Platform.OS === 'web' && typeof location !== 'undefined' ? `${location.origin}/relay` : process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
+const GIVEN = process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
+export const RELAY = Platform.OS === 'web' && typeof location !== 'undefined' && !GIVEN.startsWith('http://127.0.0.1:') ? `${location.origin}/relay` : GIVEN;
 const DIRECT = process.env.EXPO_PUBLIC_COCONUTS_DIRECT ?? '';
 const SAVED = 'coconuts.pairing';
 const LONG = 45000;
@@ -210,7 +211,7 @@ export const setupOfBox = async (box: Box, going: () => boolean): Promise<Setup 
 export const setupOfLink = (link: string): Setup | null => parseSetup(link);
 
 export const pair = async (setup: Setup, device: string): Promise<Mac> => {
-  if (setup.relay !== RELAY) throw new Error('This Mac uses another Coconuts server, which this app cannot reach.');
+  if (setup.relay !== GIVEN) throw new Error('This Mac uses another Coconuts server, which this app cannot reach.');
   const keys = await newKeys();
   const { link, close } = await socketOf(setup.route, `Ticket ${relayTicket(setup.secret)}`).catch((error) => {
     throw error instanceof Unpaired ? new Error('This code no longer works.') : error;

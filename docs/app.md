@@ -30,6 +30,17 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
 there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address.
 
+## Pair
+
+The pairing screen has three ways. The camera reads the QR code that `coconuts member invite <name>` prints on the
+Mac (the camera of the phone itself also opens the app with it: the code is a `coconut://pair/` link). The command
+`coconuts member pair <code> <name>` stands on the screen, and a tap copies it. A pairing link can be pasted.
+
+`python3 scripts/app_scratch.py` starts a scratch Mac on this machine: the real service, the real relay Worker
+(`wrangler dev`) and the real Swift tunnel, with the company Acme. `curl '127.0.0.1:8798/link?member=Ann'` gives a
+pairing link and `curl '127.0.0.1:8798/code?code=<code>&member=Ann'` answers a code. An app built with
+`EXPO_PUBLIC_COCONUTS_RELAY=http://127.0.0.1:8797` pairs with it.
+
 ## Run it
 
 It needs Node 22.
