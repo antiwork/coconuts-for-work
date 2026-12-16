@@ -57,7 +57,7 @@ class Prefs(unittest.TestCase):
         self.assertEqual(ann, {'member': ANN, 'name': 'Ann', 'layout': {'id': 'other', 'name': 'Other', 'by': 'choice'},
                                'text': {'value': 'bigger', 'by': 'choice'}, 'colors': 1, 'pins': ['plan'],
                                'notifications': {'paused_until': None, 'agents': 'all', 'by': 'default'},
-                               'unread': ['tabs']})
+                               'unread': ['tabs'], 'bento': {'added': [], 'removed': [], 'order': []}})
         # The one bar of before the layouts decides the layout of Ben, so it is not unread.
         self.assertEqual((ben['layout'], ben['unread']), ({'id': 'one-bar', 'name': 'One bar', 'by': 'one_bar'}, []))
         self.assertEqual(ben['notifications'], {'paused_until': None, 'agents': 'urgent', 'by': 'choice'})
@@ -125,7 +125,7 @@ class Prefs(unittest.TestCase):
         got = self.service.phone_request('GET', BASE + '/prefs', {'member': 'Cat'}, (ROOM, ANN))
         # What a member sees, with the pins, which a view of the member shows too. The notifications are a person's
         # own quiet hours, and only the operator reads them (the owner's call, 2026-12-14).
-        self.assertEqual([sorted(member) for member in got['members']], [['layout', 'member', 'name', 'pins', 'text']] * 3)
+        self.assertEqual([sorted(member) for member in got['members']], [['bento', 'layout', 'member', 'name', 'pins', 'text']] * 3)
         self.assertEqual([member['pins'] for member in got['members']], [[], ['plan', 'support'], []])
         for word in ('notifications', 'paused_until', 'urgent', 'colors', 'chat-1'):
             self.assertNotIn(word, json.dumps(got))

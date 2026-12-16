@@ -77,9 +77,10 @@ let commands = [
                                                 or its new name. A new chat may start in it, with its own folder
                                                 in the folder of the company. At most 20, an ID of a-z, 0-9 and -.
                     project.<ID> remove         the project leaves the list. Its folder and its chats stay.
-                    feature.<ai_spend|group_chats|chat_costs> on|off
-                                                the AI spend on Finance, the group chats, and what a reply and
-                                                a chat cost, for the whole company.
+                    feature.<ai_spend|group_chats|chat_costs|own_bento> on|off
+                                                the AI spend on Finance, the group chats, what a reply and a chat
+                                                cost, and whether a member changes the own bento (asks, takes,
+                                                moves, removes), for the whole company.
                     The service checks each value, and a refusal changes nothing.
           company settings reset [--company <name or ID>] [--json]
                     Put the settings back: each feature on, no project (their folders stay), and the two layouts of
@@ -115,6 +116,16 @@ let commands = [
                     tiles when it is a board. Each part says how old it is. The order is the layout of the member:
                     the two of each member, the pages of the layout, then each other page. A private chat has the
                     name of its agent and no title. --json prints the answer of the service.
+          member widgets take <member> <session ID> [--from <member>] [--company <name or ID>] [--json]
+          member widgets order <member> <session ID>,<session ID>... [--company <name or ID>] [--json]
+          member widgets remove <member> <session ID> [--company <name or ID>] [--json]
+                    Arrange the bento of a member: the sessions on the screen of the member, which start as the
+                    sessions of the layout. take puts a session there: one of the company (page:<key>), one that
+                    the member took off, or with --from one that another member asked for (ask:<ID>): then both
+                    have the same session, and only the member who asked reads its chat. order moves the named
+                    sessions to the front, in this order. remove takes a session off: the session stays, and so
+                    does its place on each other bento. A member starts a session in the app with a question:
+                    no command asks, because the ask is a message of the member.
           member widgets picture <member> <page key> --out <file.png> [--size small|medium|large]
                                  [--appearance light|dark] [--company <name or ID>]
                     Save a page of the company as the picture that a widget of that size shows: the top of the page,

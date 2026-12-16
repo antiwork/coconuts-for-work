@@ -368,6 +368,8 @@ class TeamTurns:
         # lock: another turn thread and the sync use the same connection.
         own_rules = member_rules(self.root, request['member'], record['home'], True)
         own_rules += self._team_project_rules(space, person, share, thread)
+        # A conversation that a question started shows as a widget: its answer is a display (bento.py).
+        own_rules += self.bento_rules(space, person, thread, name, record['home']) if hasattr(self, 'bento_rules') else ''
         with self.lock:
             chat_name, rules = f'{name} · {room_row["name"]}', RULES_DIRECT.format(name=name, team=room_row['name'])
             if self.team_store.seated(space, row['entry']):

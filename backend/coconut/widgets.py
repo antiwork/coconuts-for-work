@@ -27,12 +27,18 @@ Each answer says how old it is: `as_of` of the whole answer is the time of the s
 of its read, and a display has `updated_at`, the time of the save of its page. A widget shows that time.
 
 One list serves the Home Screen and a grid in the app: `widgets`, the widgets of the member in their order. Each has
-`id`, `kind` (`sessions`, `top_priority` or `display`), `title`, `size` (the size that fits what it shows: `small`,
+`id`, `kind` (`sessions`, `top_priority`, `display`, or `asked` for a session that a member started with a question,
+bento.py), `title`, `size` (the size that fits what it shows: `small`,
 `medium` or `large`), `as_of`, `open` (what a tap opens: `{"kind": "chat", "chat", "page"}`, `{"kind": "issue", "key",
 "url"}`, `{"kind": "page", "page"}`, `{"kind": "chats"}` or `{"kind": "issues"}`), and a display also `page` (its key
-in `displays`), `picture` (true when it has no tile, so the widget asks for the picture) and `layout` (true when the
-layout of the member has the page as a tab). The order is the layout of the member: the company sets the layouts and a
-member chooses one, which the service keeps (`coconuts member prefs`), so nobody keeps a second list of widgets.
+in `displays`) and `picture` (true when it has no tile, so the widget asks for the picture). `layout` is true for a
+session on the bento of the member, and false for a session of the company that the member can take. The bento is the
+starting set of the layout of the member (the company sets the layouts and a member chooses one), as the member
+changed it: asked, took, moved and removed (bento.py). The service keeps both, and `coconuts member prefs` shows them.
+
+Each entry is one session with an agent, seen as a widget (VISION.md, "What is decided", 3). Until the harness gives a
+session a display, a page of the agent is what a session shows: a page for the people of the company is a session of
+the company, and its chat is the conversation of the member about that page.
 
 A member looks into the widgets of another member of the company with `?member=<member ID>`. It is a view of that
 member (view_as.py): it needs a started view, which is one line of the log, it only reads, a direct chat of the member
@@ -257,11 +263,13 @@ class Widgets:
                              'tiles': display['tiles'] if display else []})
         return displays
 
-    def _widget_list(self, space: str, member: str, sessions: dict, top: dict, displays: list[dict], at: str) -> tuple:
+    def _widget_list(self, space: str, member: str, sessions: dict, top: dict, displays: list[dict], at: str,
+                     own: bool = True) -> tuple:
         """The widgets of a member, in their order, and the layout that orders them: the sessions, the top priority,
-        the pages of the layout of the member as its tabs have them, then each other page that the member sees. The
-        company sets the layouts and a member chooses one (space_settings.py, member_prefs.py), so the service knows
-        the widgets of each member and keeps no second choice. Each widget says what a tap opens."""
+        the pages of the layout of the member as its tabs have them, as the member changed that set (bento.py), then
+        each other page that the member sees. The company sets the layouts and a member chooses one
+        (space_settings.py, member_prefs.py), and the service keeps what the member changed of it, so it knows the
+        bento of each member. Each widget says what a tap opens."""
         prefs = self.member_prefs(space, member)['layout']
         layouts = self.space_layouts(space)['layouts']
         layout = next((item for item in layouts if item['id'] == prefs['id']), layouts[0])
@@ -272,15 +280,19 @@ class Widgets:
                    'as_of': top.get('as_of') or at, 'layout': True,
                    'open': {'kind': 'issue', 'key': top['key'], 'url': top['url']} if top['state'] == 'ok'
                    else {'kind': 'issues'}}]
-        order = {key: place for place, key in reversed(list(enumerate(placed)))}
-        for display in sorted(displays, key=lambda display: order.get(display['key'], len(order))):
+        start, others = listed, []
+        for display in sorted(displays, key=lambda display: placed.index(display['key']) if display['key'] in placed
+                              else len(placed)):
             first = display['tiles'][0] if display['tiles'] else None
-            size = 'large' if first is None or first['kind'] == 'list' else 'medium' if first['kind'] == 'hero' or first.get('bars') else 'small'
-            listed.append({'id': f'page:{display["key"]}', 'kind': 'display', 'title': display['title'], 'size': size,
-                           'as_of': display['updated_at'], 'layout': display['key'] in order, 'page': display['key'],
-                           'picture': not display['tiles'],
-                           'open': {'kind': 'chat', 'chat': display['chat'], 'page': display['key']} if display['chat']
-                           else {'kind': 'page', 'page': display['key']}})
+            size = 'large' if first is None or first['kind'] == 'list' else \
+                'medium' if first['kind'] == 'hero' or first.get('bars') else 'small'
+            (start if display['key'] in placed else others).append({
+                'id': f'page:{display["key"]}', 'kind': 'display', 'title': display['title'], 'size': size,
+                'as_of': display['updated_at'], 'layout': True, 'page': display['key'], 'picture': not display['tiles'],
+                'open': {'kind': 'chat', 'chat': display['chat'], 'page': display['key']} if display['chat']
+                else {'kind': 'page', 'page': display['key']}})
+        # The member makes the starting set their own: bento.py takes off, adds and orders.
+        listed = self.bento_arrange(space, member, start, others, own)
         return listed, {'id': layout['id'], 'name': layout['name'], 'by': prefs['by']}
 
     def widget_glance(self, space: str, member: str, viewer: str | None = None, titles: bool = True) -> dict:
@@ -296,7 +308,7 @@ class Widgets:
                 raise ServiceError(404, NO_SPACE if row is None else NOT_ONE.format(member))
             sessions = self._widget_sessions(space, member, viewer, titles)
         at, top, displays = now(), self.github_top(viewer or member), self._widget_displays(space, member)
-        widgets, layout = self._widget_list(space, member, sessions, top, displays, at)
+        widgets, layout = self._widget_list(space, member, sessions, top, displays, at, viewer is None and titles)
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,
                 **({'viewer': viewer} if viewer is not None else {}), 'layout': layout, 'widgets': widgets,
                 'sessions': sessions, 'top_priority': top, 'displays': displays,

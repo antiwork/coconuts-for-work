@@ -121,10 +121,12 @@ class Routes(unittest.TestCase):
             self.assertEqual(refused.exception.status, 409)
 
     def test_a_widget_only_reads_and_only_in_the_own_company(self):
-        for method in ('POST', 'PUT', 'DELETE'):
+        # No write takes a member: a phone writes only the own list of its member (test_bento.py).
+        for method, path, status in (('POST', '/widgets', 400), ('PUT', '/widgets', 400), ('DELETE', '/widgets', 400),
+                                     ('POST', '/widgets/picture', 405)):
             with self.assertRaises(ServiceError) as refused:
-                self.phone(method, BASE + '/widgets', {'member': BEN})
-            self.assertEqual(refused.exception.status, 405)
+                self.phone(method, BASE + path, {'member': BEN})
+            self.assertEqual(refused.exception.status, status, (method, path))
         with self.assertRaises(ServiceError) as refused:
             self.phone('GET', f'/v1/team/rooms/{"c" * 64}/widgets')
         self.assertEqual(refused.exception.status, 403)

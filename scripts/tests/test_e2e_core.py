@@ -8,6 +8,7 @@ The docstring of a test names the decision or the flow that it protects. When a 
 broke. test_e2e_command.py runs the same seams through the built command.
 """
 import json
+import re
 from pathlib import Path
 import sys
 import unittest
@@ -147,7 +148,7 @@ class Company(ScratchCase):
         operator = self.scratch.mac('GET', f'{self.base}/prefs?member={self.ann.member}')['members'][0]
         self.assertEqual(operator['notifications']['agents'], 'urgent', 'The operator reads how a member is notified.')
         for person in self.ben.get(f'{self.base}/prefs')['members']:
-            self.assertEqual(sorted(person), ['layout', 'member', 'name', 'pins', 'text'],
+            self.assertEqual(sorted(person), ['bento', 'layout', 'member', 'name', 'pins', 'text'],
                              'A member reads what another member sees, and not how that member is notified.')
 
     def test_anyone_can_see_what_anyone_else_sees(self):
@@ -224,7 +225,153 @@ class Company(ScratchCase):
         self.assertEqual(self.ben.status('GET', f'{self.base}/widgets/picture?page={finance["key"]}&size=small'), 503)
         self.scratch.answer(self.home, 'A private answer.')
         wait_for(lambda: not self.ann.get(f'{self.base}/widgets')['sessions']['items'], 'the end of the session')
-        self.assertEqual(self.ben.status('POST', f'{self.base}/widgets', {}), 405)
+        self.assertEqual(self.ben.status('POST', f'{self.base}/widgets/picture', {}), 405)
+
+    def harness(self, reply: str, display: str | None = None, outcome: str = 'success', usage: dict | None = None) -> dict:
+        """The stand-in harness takes one turn, saves the display of the widget that the rules of the turn name, as
+        an agent does with `coconuts page save`, writes one reply and ends the turn."""
+        turn = self.scratch.take(self.home)
+        key = re.search(r'the key `(widget-[0-9a-f]+)`', turn['team']['rules'])
+        if display is not None:
+            board = {'accent': 'green', 'tiles': [{'kind': 'hero', 'label': 'Sold this week', 'value': display}]}
+            self.scratch.mac('POST', '/v1/gateway/document', {
+                'home': self.home, 'key': key.group(1), 'title': 'Sales this week', 'format': 'html', 'audience': 'people',
+                'content': '<main></main>\n<script type="application/json" id="display-state">' + json.dumps(board)
+                           + '</script>\n'})
+        events = [{'kind': 'typing'}] + ([{'kind': 'send', 'message_id': 'reply-1', 'text': reply}] if reply else [])
+        for event in events + [dict({'kind': 'done', 'outcome': outcome}, **({'usage': usage} if usage else {}))]:
+            self.scratch.mac('POST', '/v1/gateway/events', dict(event, turn_id=turn['id']))
+        return dict(turn, key=key and key.group(1))
+
+    def asked(self, phone, member: str | None = None) -> list[dict]:
+        read = phone.get(f'{self.base}/widgets' + (f'?member={member}' if member else ''))
+        return [widget for widget in read['widgets'] if widget['kind'] == 'asked']
+
+    def test_the_question_of_a_member_makes_a_session_that_its_chat_changes(self):
+        """The core loop (the owner, 2026-12-16: "question → widget via session with display to answer q → can be
+        updated via chat turns both ways"). A member asks, and has a widget at once that works. The session writes
+        its display, and the widget has it, with what the session cost. A message of the member in the chat of the
+        widget leads to a new display. Another member sees the widget and its display, and nothing of its chat."""
+        asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What sold this week?\nBy product.'}, key='5a1c1e2e-0000-4000-8000-00000000a5c1')
+        widget = asked['widget']
+        thread = widget['open']['thread']
+        self.assertEqual((widget['id'], widget['kind'], widget['state'], widget['title'], widget['page'], widget['display']),
+                         (f'ask:{thread}', 'asked', 'working', 'What sold this week?', None, None))
+        again = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What sold this week?\nBy product.'}, key='5a1c1e2e-0000-4000-8000-00000000a5c1')
+        self.assertEqual(again['widget']['id'], widget['id'], 'A repeat of the ask finds the first widget.')
+        self.assertEqual([item['id'] for item in self.asked(self.ann)], [widget['id']])
+        # The widget sits after the tiles of the company, and before each page that the layout does not have.
+        listed = self.ann.get(f'{self.base}/widgets')['widgets']
+        place = [item['id'] for item in listed].index(widget['id'])
+        self.assertTrue(all(item['layout'] for item in listed[:place]) and not any(
+            item['layout'] for item in listed[place + 1:]), [(item['id'], item['layout']) for item in listed])
+        # The turn of the ask is a turn of the chat of the member, with one rule more: the display and its key.
+        turn = self.harness('Sales by product are in the widget.', '$1,204', usage={
+            'harness': 'mote', 'model': 'claude-sonnet-4-5', 'input_tokens': 10, 'output_tokens': 5, 'cost_usd': 0.02})
+        self.assertEqual((turn['text'], turn['team']['member_name']), ('What sold this week?\nBy product.', 'Ann'))
+        self.assertEqual(turn['key'], 'widget-' + thread[:16])
+        ready = wait_for(lambda: [item for item in self.asked(self.ann)
+                                  if item['state'] == 'ready' and item['cost']['turns'] and item['page']],
+                         'the display of the widget')[0]
+        self.assertEqual((ready['title'], ready['page'], ready['picture'], ready['size'], ready['line']),
+                         ('Sales this week', turn['key'], False, 'medium', 'Sales by product are in the widget.'))
+        self.assertEqual((ready['display']['tiles'][0]['value'], ready['cost']['cost_usd'], ready['cost']['turns']),
+                         ('$1,204', 0.02, 1))
+        self.assertGreaterEqual(ready['as_of'], widget['asked_at'])
+        # The display is no page of the Library, and a read by its key shows it.
+        self.assertNotIn(turn['key'], [page['key'] for page in self.ann.get('/v1/documents')['documents']])
+        self.assertIn('display-state', self.ann.get('/v1/documents/' + turn['key'])['content'])
+        # Both ways: the member writes in the chat of the widget, and the session saves a new display.
+        chat = f'{self.base}/directs/{ready["open"]["chat"]}'
+        self.ann.send('POST', chat + '/messages', {'text': 'Without refunds.', 'thread': thread})
+        self.assertEqual(self.asked(self.ann)[0]['state'], 'working')
+        second = self.harness('Without refunds now.', '$1,150')
+        self.assertEqual((second['text'], second['key']), ('Without refunds.', turn['key']))
+        wait_for(lambda: [item for item in self.asked(self.ann)
+                          if item['state'] == 'ready' and item['display']['tiles'][0]['value'] == '$1,150'],
+                 'the new display of the widget')
+        texts = [message['text'] for message in self.ann.get(f'{chat}/messages?thread={thread}')['messages']]
+        self.assertEqual(texts[::-1], ['What sold this week?\nBy product.', 'Sales by product are in the widget.',
+                                       'Without refunds.', 'Without refunds now.'])
+        # The agent saves the display by itself, with no turn, and the widget has it.
+        self.scratch.mac('POST', '/v1/gateway/document', {
+            'home': self.home, 'key': turn['key'], 'title': 'Sales this week', 'format': 'markdown',
+            'audience': 'people', 'content': 'Sold: $1,300.'})
+        wait_for(lambda: self.asked(self.ann)[0]['picture'], 'the display that the agent saved by itself')
+        # The company knows the bento, and another member sees the session and what it shows, with the chat closed.
+        mine = next(person for person in self.ben.get(f'{self.base}/prefs')['members'] if person['name'] == 'Ann')
+        self.assertEqual([(item['id'], item['by']) for item in mine['bento']['added']], [(widget['id'], self.ann.member)])
+        self.assertEqual(self.scratch.mac('GET', f'{self.base}/prefs?member=Ann')['members'][0]['bento'], mine['bento'])
+        take = {'take': widget['id'], 'from': self.ann.member}
+        self.ben.send('POST', f'{self.base}/view-as', {'member': self.ann.member})
+        look = self.asked(self.ben, self.ann.member)[0]
+        self.assertEqual((look['id'], look['title'], look['state'], look['page'], look['open'], look['by']['name']),
+                         (widget['id'], 'Sales this week', 'ready', turn['key'], {'kind': 'none'}, 'Ann'))
+        for words in ('What sold', 'refunds', 'in the widget'):
+            self.assertNotIn(words, json.dumps(self.ben.get(f'{self.base}/widgets?member={self.ann.member}')))
+            self.assertNotIn(words, json.dumps(self.scratch.mac('GET', f'{self.base}/widgets?member=Ann')))
+        self.assertNotIn('line', look)
+        self.assertEqual(self.ben.status('GET', f'{chat}/messages?thread={thread}'), 404,
+                         'The chat of the session of Ann is no chat of Ben.')
+        self.assertEqual(self.asked(self.ben), [], 'A session on the bento of Ann is not on the bento of Ben.')
+        # Ben takes the session to the own bento: the same session, what it shows and what it cost, and not its chat.
+        self.assertEqual(self.ben.send('POST', f'{self.base}/widgets', take)['taken'], widget['id'])
+        taken = self.asked(self.ben)[0]
+        self.assertEqual((taken['id'], taken['own'], taken['by']['name'], taken['page'], taken['open'], taken['cost']),
+                         (widget['id'], False, 'Ann', turn['key'], {'kind': 'none'}, self.asked(self.ann)[0]['cost']))
+        self.assertNotIn('line', taken)
+        self.assertEqual(self.ben.status('POST', f'{self.base}/widgets', {'take': 'ask:' + '0' * 32,
+                                                                           'from': self.ann.member}), 404)
+        # A turn that fails says so on the widget, in words for a person.
+        failed = self.ann.send('POST', f'{self.base}/widgets', {'text': 'And last week?'})['widget']
+        self.harness('', outcome='error')
+        reason = wait_for(lambda: [item.get('reason') for item in self.asked(self.ann) if item['id'] == failed['id']
+                                   and item['state'] == 'failed'], 'the session of the turn that failed')[0]
+        self.assertIn('could not finish', reason)
+        # The bento of a member is their own: Ann moves a session to the front, takes a session of the company off and
+        # takes it back, and removes a session. No member changes the bento of another.
+        self.ann.send('PUT', f'{self.base}/widgets', {'order': [failed['id'], 'top-priority']})
+        ids = [item['id'] for item in self.ann.get(f'{self.base}/widgets')['widgets'] if item['layout']]
+        self.assertEqual((ids[:2], ids[-1]), ([failed['id'], 'top-priority'], widget['id']))
+        self.ann.send('DELETE', f'{self.base}/widgets/sessions')
+        gone = {item['id']: item['layout'] for item in self.ann.get(f'{self.base}/widgets')['widgets']}
+        self.assertIs(gone['sessions'], False)
+        self.assertEqual(self.ann.get(f'{self.base}/prefs')['members'][0]['bento']['removed'], ['sessions'])
+        self.ann.send('POST', f'{self.base}/widgets', {'take': 'sessions'})
+        self.assertIn('sessions', [item['id'] for item in self.ann.get(f'{self.base}/widgets')['widgets'] if item['layout']])
+        for method, path, body in (('DELETE', f'/widgets/{failed["id"]}', None), ('PUT', '/widgets', {'order': [], 'member': self.ann.member})):
+            self.assertIn(self.ben.status(method, self.base + path, body), (400, 404), path)
+        self.assertEqual(self.ann.send('DELETE', f'{self.base}/widgets/{failed["id"]}')['removed'], failed['id'])
+        self.assertEqual([item['id'] for item in self.asked(self.ann)], [widget['id']])
+        self.assertTrue(self.ann.get(f'{chat}/messages?thread={failed["open"]["thread"]}')['messages'],
+                        'A session that left the bento is still a conversation of the chat.')
+        # Ann takes the first session off too. Ben still has it, and a message of Ann there still changes what it shows.
+        self.ann.send('DELETE', f'{self.base}/widgets/{widget["id"]}')
+        self.assertEqual((self.asked(self.ann), [item['id'] for item in self.asked(self.ben)]), ([], [widget['id']]))
+        self.ann.send('POST', chat + '/messages', {'text': 'In euros.', 'thread': thread})
+        self.assertEqual(self.harness('In euros now.', '€1,060')['key'], turn['key'])
+        wait_for(lambda: [item for item in self.asked(self.ben) if (item['display'] or {}).get('tiles')
+                          and item['display']['tiles'][0]['value'] == '€1,060'], 'the new display on the bento of Ben')
+        self.ann.send('POST', f'{self.base}/widgets', {'take': widget['id']})
+        self.assertEqual([(item['id'], item['own']) for item in self.asked(self.ann)], [(widget['id'], True)])
+        # The company turns the own bentos off: the starting set for each member, and no ask, take, move or remove.
+        self.scratch.mac('PUT', f'{self.base}/settings', {'features': {'own_bento': False}})
+        for method, path, body in (('POST', '/widgets', {'text': 'One more?'}), ('POST', '/widgets', {'take': 'sessions'}),
+                                   ('PUT', '/widgets', {'order': []}), ('DELETE', '/widgets/sessions', None)):
+            self.assertEqual(self.ann.status(method, self.base + path, body), 403, (method, path))
+        self.assertEqual((self.asked(self.ann), self.asked(self.ben)), ([], []))
+        self.scratch.mac('PUT', f'{self.base}/settings', {'features': {'own_bento': True}})
+        self.assertEqual([item['id'] for item in self.asked(self.ann)], [widget['id']])
+        # The operator arranges a bento with the routes of the command, and asks nothing for a member.
+        self.assertEqual(self.scratch.mac('DELETE', f'{self.base}/widgets/{widget["id"]}', {'member': 'Ann'})['removed'],
+                         widget['id'])
+        self.assertEqual(self.scratch.mac('POST', f'{self.base}/widgets', {'member': 'Ann', 'take': widget['id'],
+                                                                           'from': 'Ben'})['taken'], widget['id'])
+        self.assertEqual(self.scratch.mac_status('POST', f'{self.base}/widgets', {'member': 'Ann', 'text': 'As Ann?'}), 400)
+        for body in ({}, {'text': ''}, {'text': 'A question', 'member': self.ben.member}):
+            self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', body), 400, body)
+        for phone in (self.ann, self.ben):
+            self.scratch.mac('DELETE', f'{self.base}/widgets/{widget["id"]}', {'member': phone.name})
 
     def test_a_phone_of_another_company_sees_nothing_of_this_one(self):
         """Decision 5 has a border: the company. A phone of a member of another company on the same Mac gets 403 for
