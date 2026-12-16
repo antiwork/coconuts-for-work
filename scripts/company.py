@@ -10,7 +10,7 @@ No script, workflow or Worker names a company. Each reads it here, from one JSON
 
 A release must not carry the example company, so each release path asks for `--release`, which fails on 4.
 
-Some tools read a value only from a file of their own (exact/app.json, a wrangler.toml). The committed file holds the
+Some tools read a value only from a file of their own (a wrangler.toml). The committed file holds the
 values of the example company, and FILES lists which. `render` puts the values of the company in their place and keeps
 every other byte.
 
@@ -19,7 +19,6 @@ every other byte.
     company.py github-env                   the values that a workflow needs, as lines for $GITHUB_ENV
     company.py github-masks                 one `::add-mask::` line for each value, so a log of GitHub hides it
     company.py render <file>                write a wrangler.toml of FILES as wrangler.company.toml next to it
-    company.py exact -- <command...>        run a command with the files of exact/ of the company, then put them back
 """
 from __future__ import annotations
 
@@ -44,9 +43,6 @@ BUNDLE_ID = re.compile(r'[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+')
 # The files that hold the values of the example company, and the names of values() that each holds. A value is always
 # a whole quoted string of the file.
 FILES = {
-    'exact/app.json': ('app_json_id', 'exact_public_key'),
-    # The relay of the app, which is in its grants. Exact takes only a literal there.
-    'exact/app.ts': ('relay_url', 'relay_socket'),
     'links/wrangler.toml': ('links_worker', 'cloudflare_account_id', 'links_route', 'links_zone', 'phone_id', 'mac_id',
                             'apple_team_id', 'relay_worker', 'links_host', 'download_url'),
     'relay/wrangler.toml': ('relay_worker', 'cloudflare_account_id', 'pages_route', 'pages_domain', 'phone_id',
@@ -61,9 +57,6 @@ FILES = {
 # The files of FILES that the source package of an install carries with the values of the company (scripts/mac_app.py).
 PACKAGED = ('tunnel/TeamLog.swift',)
 RENDERED_NAME = 'wrangler.company.toml'
-# The Android Firebase client file of a company. The committed one is a stand-in of the example company, with no
-# project behind it. A company keeps its own next to its company file, under the same name.
-FIREBASE = 'exact/google-services.json'
 
 
 class CompanyError(Exception):
@@ -198,7 +191,6 @@ def values(company: dict, variant: str = 'exact') -> dict[str, str]:
         'phone_id': lambda: ids['phone'],
         'exact_id': lambda: ids['exact'],
         'mac_id': lambda: ids['mac'],
-        'app_json_id': lambda: ids[variant],
         # The ids that may register a route at the relay: the TestFlight build and a build with the id of app.json.
         'app_ids': lambda: f'{ids["phone"]},{ids["exact"]}',
         'cloudflare_account_id': lambda: company['cloudflare_account_id'],
@@ -214,7 +206,6 @@ def values(company: dict, variant: str = 'exact') -> dict[str, str]:
         'updates_url': lambda: updates['url'],
         'updates_worker': lambda: updates['worker'],
         'download_url': lambda: f'{updates["url"]}/mac/download',
-        'exact_public_key': lambda: company['exact_updates']['public_key'],
         # Coconut.app: the feed that Sparkle reads, the key of its archives, and the script of the one-line install.
         'feed_url': lambda: f'{updates["url"]}/mac/appcast.xml',
         'install_url': lambda: f'{updates["url"]}/install',
@@ -326,55 +317,6 @@ def write_wrangler(name: str, company: dict) -> Path:
     return target
 
 
-def firebase_file(company: dict, command: list[str], beside: Path) -> bytes | None:
-    """The Android Firebase file of the company for a build: `google-services.json` next to its company file. None for
-    the example company, which builds with the committed stand-in. An Android build of another company without the
-    file fails: it would carry a file that names no project, and its phones would get no notification."""
-    if made_up(company):
-        return None
-    path = Path(beside).parent / 'google-services.json'
-    if path.is_file():
-        return path.read_bytes()
-    if 'android' in command:
-        raise CompanyError(f'An Android build needs the Firebase file of your company at {path} (google-services.json '
-                           'of your Firebase project, docs/company.md).')
-    return None
-
-
-def with_app_json(command: list[str], company: dict, variant: str, own_id: str | None = None,
-                  company_file: Path | None = None) -> int:
-    """Run `command` while the files of exact/ hold the values of the company, and put the committed files back after
-    it, also after a failure or a signal. Exact reads the id and the update key only from app.json, and the relay
-    only as text of app.ts. `own_id` is a bundle id for a build signed by another Apple team (docs/exact.md,
-    "Build for your own phone")."""
-    if own_id is not None:
-        if not BUNDLE_ID.fullmatch(own_id):
-            raise CompanyError(f'Not a bundle id: {own_id}')
-        company = {**company, 'bundle_ids': {**company['bundle_ids'], variant: own_id}}
-    saved = {ROOT / name: (ROOT / name).read_bytes() for name in FILES if name.startswith('exact/')}
-    texts = {path: render(path.relative_to(ROOT).as_posix(), content.decode('utf-8'), company, variant).encode('utf-8')
-             for path, content in saved.items()}
-    firebase = firebase_file(company, command, source() if company_file is None else company_file)
-    if firebase is not None:
-        saved[ROOT / FIREBASE] = (ROOT / FIREBASE).read_bytes()
-        texts[ROOT / FIREBASE] = firebase
-
-    def stop(number, frame):
-        raise KeyboardInterrupt
-
-    for number in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, stop)
-    try:
-        for path, text in texts.items():
-            path.write_bytes(text)
-        return subprocess.run(command).returncode
-    except KeyboardInterrupt:
-        return 130
-    finally:
-        for path, content in saved.items():
-            path.write_bytes(content)
-
-
 def check(release: bool) -> str:
     """Validate the example, the company and each file of FILES. Return one line that says where the company is from."""
     example = read(EXAMPLE)
@@ -387,8 +329,7 @@ def check(release: bool) -> str:
         return (f'The company file {path} describes a server: its relay is {company["relay"]["url"]}. It has no key '
                 'of a publisher, so it builds no app and deploys no Worker (docs/company.md).')
     for name in FILES:
-        for variant in ('exact', 'phone') if name.startswith('exact/') else ('exact',):
-            render_file(name, company, variant)
+        render_file(name, company)
     if is_example(path):
         return 'The company is the example of company.example.json. A release needs a company.json (docs/company.md).'
     # A file may be ahead of this commit: a later commit reads a key that this one does not know.
@@ -421,8 +362,6 @@ def main(arguments: list[str]) -> int:
     commands.add_parser('github-masks')
     rendering = commands.add_parser('render')
     rendering.add_argument('file')
-    exact = commands.add_parser('exact')
-    exact.add_argument('rest', nargs=argparse.REMAINDER)
     options = parser.parse_args(arguments)
     try:
         if options.command == 'check':
@@ -439,17 +378,9 @@ def main(arguments: list[str]) -> int:
         elif options.command == 'github-masks':
             for text in masks(load(release=True), read(EXAMPLE)):
                 print(f'::add-mask::{text}')
-        elif options.command == 'render':
+        else:
             # Wrangler deploys what this prints, so it never renders the example company.
             print(write_wrangler(options.file, load(release=True)))
-        else:
-            command = options.rest[1:] if options.rest[:1] == ['--'] else options.rest
-            if not command:
-                raise CompanyError('company.py exact -- <command...>')
-            # On GitHub a build is a release: it never carries the example company.
-            company = load(release=os.environ.get('GITHUB_ACTIONS') == 'true')
-            return with_app_json(command, company, os.environ.get('COCONUT_EXACT_VARIANT') or 'exact',
-                                 os.environ.get('COCONUT_EXACT_BUNDLE_ID') or None)
     except CompanyError as error:
         print(f'company: {error}', file=sys.stderr)
         return 1

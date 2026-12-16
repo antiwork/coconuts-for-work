@@ -30,7 +30,7 @@ WORDS = ('gumroad', 'antiwork', 'gumclaw', 'slavingia', 'sahil')
 ALLOWED = (
     ('repository', r'antiwork/(?:coconuts-for-work|coconut|exact\w*)(?![\w-])',
      'This repository, under its name of today and its name of before, and the Exact toolchain.',
-     ('.github/exact-patches/', '.github/pull_request_template.md', 'docs/review-instance.md', 'site/index.html',
+     ('.github/pull_request_template.md', 'docs/review-instance.md', 'site/index.html',
       'skills/coconut/references/app-changes.md')),
     ('harness', r'slavingia/mote',
      'The repository of the mote harness, which the installer vendors.',
@@ -47,7 +47,7 @@ ALLOWED = (
 )
 
 # Files that the check does not read: the check and its test name the words, and vendored code is not ours.
-SKIP = ('scripts/generic_check.py', 'scripts/tests/test_generic_check.py', 'vendor/', 'exact/node_modules/')
+SKIP = ('scripts/generic_check.py', 'scripts/tests/test_generic_check.py', 'vendor/')
 
 _WORDS = re.compile('|'.join(WORDS), re.IGNORECASE)
 

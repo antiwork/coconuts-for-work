@@ -33,7 +33,7 @@ class GenericCheck(unittest.TestCase):
                      'zone_name = "gumroad.com"', 'mail support@gumroad.com',
                      'The downloaded app is not signed by Gumroad.'):
             self.assertEqual([word.lower() for word in self.flagged(line)], ['gumroad'], line)
-            for name in ('docs/exact.md', 'mac/Sources/CoconutKit/Install.swift', 'updates/install.sh', 'README.md'):
+            for name in ('docs/app.md', 'mac/Sources/CoconutKit/Install.swift', 'updates/install.sh', 'README.md'):
                 self.assertEqual(len(generic_check.findings(line, name)), 1, f'{name}: {line}')
 
     def test_an_allowed_use_does_not_hide_another_word_of_the_line(self):
@@ -52,7 +52,7 @@ class GenericCheck(unittest.TestCase):
     def test_an_allowed_use_passes_only_in_its_files(self):
         line = 'Copyright (c) 2026 Gumroad, Inc.'
         self.assertEqual(generic_check.findings(line, 'LICENSE.md'), [])
-        for name in ('relay/wrangler.toml', '.github/workflows/exact-mac.yml', 'exact/app.json', 'LICENSE.md.txt'):
+        for name in ('relay/wrangler.toml', 'LICENSE.md.txt'):
             self.assertEqual([word for _, word, _ in generic_check.findings(line, name)], ['Gumroad'], name)
         self.assertEqual(generic_check.findings('/VISION.md @slavingia', '.github/CODEOWNERS'), [])
         self.assertEqual(len(generic_check.findings('/VISION.md @slavingia', 'README.md')), 1)

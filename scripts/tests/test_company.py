@@ -111,17 +111,6 @@ class Render(unittest.TestCase):
             text = (ROOT / name).read_text()
             self.assertEqual(company.render(name, text, example), text, name)
 
-    def test_app_json_gets_the_id_and_the_key_and_keeps_each_other_byte(self):
-        text = (ROOT / 'exact/app.json').read_text()
-        for variant, identifier in (('exact', 'org.globex.work.exact'), ('phone', 'org.globex.work')):
-            rendered = company.render('exact/app.json', text, other(), variant)
-            app = json.loads(rendered)
-            self.assertEqual((app['id'], app['app']['id']), (identifier, identifier))
-            self.assertEqual(app['deploy']['signing']['keys'], {'coconut': '7yJmbOTSyKjyaqiRgxt7KQnXIMHM351qO/WrYKB1qC8='})
-            back = rendered.replace(identifier, 'com.acme.coconuts.exact').replace(
-                '7yJmbOTSyKjyaqiRgxt7KQnXIMHM351qO/WrYKB1qC8=', 'Z1oN1Pv1LVuqqe3GAzrr1LGlzD9sX5L+F/2uLT16Qhs=')
-            self.assertEqual(back, text)
-
     def test_each_worker_gets_the_values_of_the_company(self):
         links = tomllib.loads(company.render_file('links/wrangler.toml', other()))
         self.assertEqual(links['name'], 'globex-links')
@@ -143,19 +132,12 @@ class Render(unittest.TestCase):
         for name in company.FILES:
             rendered = company.render_file(name, other())
             read_by_tool = '\n'.join(line for line in rendered.splitlines() if not line.lstrip().startswith(('#', '//')))
-            # The fixture of the app has a company with the name Acme, which is no value of the company file.
-            left = r'acme\.example' if name == 'exact/app.ts' else r'acme|a1b2c3d4e5|0{32}'
-            self.assertNotRegex(read_by_tool.lower(), left, name)
+            self.assertNotRegex(read_by_tool.lower(), r'acme|a1b2c3d4e5|0{32}', name)
 
     def test_a_value_that_is_not_in_files_fails_the_render(self):
         text = (ROOT / 'updates/wrangler.toml').read_text() + '\n[vars]\nMAC_BUNDLE_ID = "com.acme.coconuts.mac"\n'
         with self.assertRaisesRegex(company.CompanyError, "still holds 'com.acme.coconuts'"):
             company.render('updates/wrangler.toml', text, other())
-
-    def test_a_file_that_lost_an_example_value_fails_the_render(self):
-        text = (ROOT / 'exact/app.json').read_text().replace('com.acme.coconuts.exact', 'org.globex.work')
-        with self.assertRaisesRegex(company.CompanyError, 'does not hold the example value of app_json_id'):
-            company.render('exact/app.json', text, other())
 
     def test_a_company_may_share_a_value_with_the_example(self):
         value = other()
@@ -164,18 +146,17 @@ class Render(unittest.TestCase):
 
 
 class Commands(unittest.TestCase):
-    """The commands on a copy of the files, so a test never changes exact/app.json of the checkout."""
+    """The commands on a copy of the files, so a test never changes a file of the checkout."""
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.root = Path(self.folder.name)
-        for name in ('scripts/company.py', 'scripts/exact-own-id.sh', 'company.example.json', 'company.schema.json', *company.FILES):
+        for name in ('scripts/company.py', 'company.example.json', 'company.schema.json', *company.FILES):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_bytes((ROOT / name).read_bytes())
         self.file = self.root / 'globex.json'
         self.file.write_text(json.dumps(other()))
-        self.app = self.root / 'exact/app.json'
 
     def run_tool(self, *arguments, company_file=True, **environment):
         base = {key: value for key, value in os.environ.items()
@@ -185,18 +166,6 @@ class Commands(unittest.TestCase):
             base[company.ENVIRONMENT] = str(self.file)
         return subprocess.run([sys.executable, str(self.root / 'scripts/company.py'), *arguments], capture_output=True,
                               text=True, env={**base, **environment})
-
-    def seen(self, **environment):
-        """The id of app.json while a command runs, and the result of the tool."""
-        show = [sys.executable, '-c', 'import json; print(json.load(open("exact/app.json"))["app"]["id"])']
-        before = self.app.read_bytes()
-        result = subprocess.run([sys.executable, str(self.root / 'scripts/company.py'), 'exact', '--', *show],
-                                capture_output=True, text=True, cwd=self.root,
-                                env={**os.environ, 'HOME': str(self.root / 'home'), 'GITHUB_ACTIONS': '',
-                                     'COCONUT_EXACT_VARIANT': '', 'COCONUT_EXACT_BUNDLE_ID': '',
-                                     company.ENVIRONMENT: str(self.file), **environment})
-        self.assertEqual(self.app.read_bytes(), before, 'app.json is put back')
-        return result.stdout.strip(), result
 
     def test_check_says_where_the_company_is_from(self):
         self.assertIn(f'The company is Globex Corporation, from {self.file}', self.run_tool('check', '--release').stdout)
@@ -247,7 +216,7 @@ class Commands(unittest.TestCase):
 
     def test_get_prints_one_value(self):
         self.assertEqual(self.run_tool('get', 'relay_url').stdout, 'https://relay.globex.test\n')
-        self.assertEqual(self.run_tool('get', 'app_json_id', '--variant', 'phone').stdout, 'org.globex.work\n')
+        self.assertEqual(self.run_tool('get', 'phone_id').stdout, 'org.globex.work\n')
         self.assertEqual(self.run_tool('get', 'nothing').returncode, 1)
 
     def test_render_writes_the_file_of_the_company_next_to_the_committed_one(self):
@@ -257,36 +226,6 @@ class Commands(unittest.TestCase):
         self.assertEqual(Path(result.stdout.strip()).resolve(), target.resolve())
         self.assertEqual(tomllib.loads(target.read_text())['name'], 'globex-links')
         self.assertEqual((self.root / 'links/wrangler.toml').read_bytes(), committed)
-        self.assertEqual(self.run_tool('render', 'exact/app.json').returncode, 1)
-
-    def test_exact_runs_a_command_with_the_app_of_the_company_and_puts_the_file_back(self):
-        self.assertEqual(self.seen()[0], 'org.globex.work.exact')
-        self.assertEqual(self.seen(COCONUT_EXACT_VARIANT='phone')[0], 'org.globex.work')
-        self.assertEqual(self.seen(COCONUT_EXACT_BUNDLE_ID='com.example.mine')[0], 'com.example.mine')
-        self.assertEqual(self.seen(COCONUT_EXACT_BUNDLE_ID='not an id')[1].returncode, 1)
-
-    def test_exact_gives_the_app_the_relay_of_the_company_and_puts_the_file_back(self):
-        app = self.root / 'exact/app.ts'
-        before = app.read_bytes()
-        show = f'import re; print(re.findall(r\'^const RELAY\\w* = "(.+)";$\', open({str(app)!r}).read(), re.M))'
-        result = self.run_tool('exact', '--', sys.executable, '-c', show)
-        self.assertEqual(result.stdout.strip(), "['https://relay.globex.test', 'wss://relay.globex.test']")
-        self.assertEqual(app.read_bytes(), before)
-        self.assertIn(b'const RELAY = "https://coconuts-relay.acme.example";', before)
-
-    def test_exact_gives_the_status_of_the_command_and_puts_the_file_back_after_a_failure(self):
-        before = self.app.read_bytes()
-        result = self.run_tool('exact', '--', sys.executable, '-c', 'import sys; sys.exit(7)')
-        self.assertEqual(result.returncode, 7)
-        self.assertEqual(self.app.read_bytes(), before)
-
-    def test_on_github_a_build_never_carries_the_example_company(self):
-        local, result = self.seen(**{company.ENVIRONMENT: ''})
-        self.assertEqual((local, result.returncode), ('com.acme.coconuts.exact', 0))
-        hosted, result = self.seen(**{company.ENVIRONMENT: '', 'GITHUB_ACTIONS': 'true'})
-        self.assertEqual((hosted, result.returncode), ('', 1))
-        self.assertIn('No company is set', result.stderr)
-
 
 class Repository(unittest.TestCase):
     def test_the_real_company_is_not_in_the_repository(self):
@@ -298,13 +237,13 @@ class Repository(unittest.TestCase):
         self.assertEqual(tracked, '')
 
     def test_each_release_workflow_loads_the_company_before_it_builds(self):
-        for name in ('exact-mac.yml', 'mac-release.yml'):
+        for name in ('mac-release.yml',):
             text = (ROOT / '.github/workflows' / name).read_text()
             self.assertIn('uses: ./.github/actions/company', text, name)
             self.assertIn('json: ${{ secrets.COCONUTS_COMPANY_JSON || vars.COCONUTS_COMPANY_JSON }}', text, name)
             self.assertNotIn('json: ${{ vars.COCONUTS_COMPANY_JSON }}', text, name)
             jobs = text[text.index('\njobs:'):]
-            builds = [jobs.index(build) for build in ('exact-own-id.sh', 'company.py exact', 'mac_app.py build') if build in jobs]
+            builds = [jobs.index(build) for build in ('mac_app.py build',) if build in jobs]
             self.assertLess(jobs.index('uses: ./.github/actions/company'), min(builds), name)
 
     def test_each_job_that_reads_a_value_of_the_company_loads_it_first(self):
@@ -313,7 +252,6 @@ class Repository(unittest.TestCase):
             jobs = (ROOT / '.github/workflows' / name).read_text()
             jobs = jobs[jobs.index('\njobs:'):]
             self.assertLess(jobs.index('uses: ./.github/actions/company'), jobs.index(reads), name)
-
 
 
 def run_python(program, cwd, **environment):
@@ -559,23 +497,6 @@ class Rendered(unittest.TestCase):
                                 env={**os.environ, company.ENVIRONMENT: str(company.EXAMPLE)})
         self.assertEqual(result.returncode, 1)
         self.assertIn('example company', result.stderr)
-
-    def test_an_android_build_needs_the_firebase_file_of_its_company(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'company.json'
-            self.assertIsNone(company.firebase_file(company.read(company.EXAMPLE), ['bun', 'exact.mjs', 'android'], path))
-            self.assertIsNone(company.firebase_file(other(), ['bun', 'exact.mjs', 'ios'], path))
-            with self.assertRaisesRegex(company.CompanyError, 'needs the Firebase file of your company'):
-                company.firebase_file(other(), ['bun', 'exact.mjs', 'android'], path)
-            (Path(folder) / 'google-services.json').write_text('{"project_info": {}}')
-            self.assertEqual(company.firebase_file(other(), ['bun', 'exact.mjs', 'android'], path), b'{"project_info": {}}')
-
-    def test_the_firebase_file_of_the_repository_is_the_stand_in_of_the_example(self):
-        stand_in = json.loads((ROOT / company.FIREBASE).read_text())
-        example = company.read(company.EXAMPLE)
-        self.assertEqual(stand_in['client'][0]['client_info']['android_client_info']['package_name'], example['bundle_ids']['exact'])
-        self.assertEqual(stand_in['project_info']['project_id'], 'acme-coconuts-example')
-
 
 
 if __name__ == '__main__':

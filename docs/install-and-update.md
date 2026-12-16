@@ -1,6 +1,6 @@
 # Install Coconuts and update it
 
-The iPhone runs the Exact app (`exact/`). A Mac runs Coconuts and the database.
+The iPhone runs the app of `app/` (`docs/app.md`). A Mac runs Coconuts and the database.
 The app reaches the Mac through Coconuts' relay, end-to-end encrypted. The relay sees route IDs, timing, and sizes, never content. See [the relay transport](relay-transport.md).
 The Mac needs no VPN and no open port: Coconuts listens only on `127.0.0.1`, and a sidecar keeps an outgoing connection to the relay.
 
@@ -316,7 +316,7 @@ An intentionally stopped service remains stopped.
 If startup fails, the updater attempts to restore the previous source files. It never restores an older database automatically.
 An update journal retains the source backup and previous service mode if the update stops midway.
 
-An iPhone interface change ships with the Exact app. Backend changes do not install a new iPhone binary.
+An iPhone interface change ships as an update of the app (`scripts/app.py update`). Backend changes do not install a new iPhone binary.
 
 ## Check remote use
 

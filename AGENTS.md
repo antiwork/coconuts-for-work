@@ -24,18 +24,18 @@ unless the user asks.
 The main check is manual QA: use the change as a person would. A test suite is no substitute for that. The check
 `tests` runs the unit tests of the service and a few end to end tests on each pull request (CONTRIBUTING.md, "Tests"):
 they protect what the owner decided and the core flows, and a failure names the decision or the flow that broke. Two
-checks exist beside it, and steps 3 and 4 below say when you run them: the checks of the Exact app, and the Codex review. Two more run by themselves on each pull request: the check of the direction
+checks exist beside it, and steps 3 and 4 below say when you run them: the checks of the app, and the Codex review. Two more run by themselves on each pull request: the check of the direction
 (`scripts/vision_check.py`) and the check of the before and after pictures (`scripts/evidence_check.py`). A third reads each commit for the model that wrote it (`scripts/provenance_check.py`, below). A fourth keeps the company out (`scripts/generic_check.py`, and CONTRIBUTING.md, "Keep the company out"): nothing specific to Gumroad or Antiwork goes into this repository, so write "the owner", "Acme" and "Juno" in examples and notes. Both also run as the commit hooks of `.githooks`. Add a test only where that part of the code already has tests, and an
 end to end test only for a decision of VISION.md or a core flow.
 
 1. Make the change.
-2. QA it by hand: build and use the change the way a person would, in the Exact app or the running service. Check
+2. QA it by hand: build and use the change the way a person would, in the app (`app/`, its web build is the fastest) or the running service. Check
    the exact thing you changed and the screen or flow around it. When a person can see the change, take a screenshot
    or a video of before and of after, on the phone and the Mac where both show it, in light and in dark. They go into
    the pull request (`CONTRIBUTING.md`, "Show a change that a person can see"): a pull request without them is not
    ready, and the check `evidence` fails it.
 3. Fetch and rebase onto `origin/main`. Read the commits that came to `main` after your work started. When you
-   changed `exact/`, run `bun exact.mjs verify` on top of them: two changes that each pass can fail together.
+   changed `app/`, run `npm run typecheck` and `npm test` in `app/` on top of them: two changes that each pass can fail together.
 4. A change to the service, to the team record or to how data is kept gets a second reader before the push: one Codex
    review (`autoreview`) with the design rules below as its notes. Fix what is true. The author never reviews alone.
 5. If it works, push to `main` at once.
@@ -65,7 +65,7 @@ forward. In your report, say what you checked by hand and what you did not.
 GitHub runs `mac-release.yml` only when the release agent starts it twice a day. Do not start it yourself.
 
 The Swift apps are gone (the owner, 2026-12-04). The app is `app/`, built with Expo (`docs/app.md`): build each
-feature there. `exact/` (`docs/exact.md`) is the app that phones have until then, and gets small fixes only. `mac/` keeps Coconut.app with one window, for the set-up of a Mac (the owner, 2026-12-10): the
+feature there. The app built with Exact is gone from the repository since 2026-12-16. `mac/` keeps Coconut.app with one window, for the set-up of a Mac (the owner, 2026-12-10): the
 login items, the updates, the `coconuts` tool and that window. Add no other window, no menu and no other screen to it.
 
 The service first, then the command, then the app: a capability lands as a function of the service with a route for a
@@ -134,8 +134,8 @@ Read these before you change how data is kept or shared. If a change breaks one,
 - There is one thing in the app: a session with an agent (VISION.md, "What is decided", 3 and 11). A widget and a
   chat are two views of it. There are no pages, no tabs, no list of chats and no "new chat": a question starts a
   session, the app is one bento of widgets, and the same widgets go on the Home Screen. The app is built with Expo.
-  The rules and the words here that speak of pages and tabs describe the app built with Exact and the service of
-  today, which stay as they are until the Expo app replaces them. Start nothing new on pages, tabs or the list of
+  The rules and the words here that speak of pages and tabs describe the service of
+  today, which stays as it is until the bento replaces them. Start nothing new on pages, tabs or the list of
   chats, and add no new concept: build a new view as a session.
 - Coconuts is for any company. A value of one deployment (an id of an app, a host, a key, a name) comes from the
   company file (`scripts/company.py`), never from the code.

@@ -170,7 +170,7 @@ The pairing steps:
 6. Before the sidecar sends the 200 answer, it allows the client token on the relay and records the key in `peers.json`.
 7. The iPhone connects again with `Authorization: Bearer <client token>` and an IK handshake.
 
-A client that cannot set headers on a socket, such as the Exact app (`docs/exact.md`), first sends
+A client that cannot set headers on a socket, such as a browser, first sends
 `POST /v1/tunnels/<route>/client-ticket` with the `Authorization` of step 3 or 7. The relay answers `{"ticket"}`, a
 socket ticket that works once, for 60 seconds, and opens `/v1/tunnels/<route>/client?ticket=<ticket>` without the
 header. The relay checks the authorization again at the socket, so a revoked token or a used pairing ticket fails
@@ -219,7 +219,7 @@ The relay sees only the box ID and the ciphertext, so it cannot read the setup o
 
 ## iPhone
 
-`exact/tunnel.ts` is the iPhone end (`docs/exact.md`).
+`app/lib/tunnel.ts` is the end of the app (`docs/app.md`).
 
 - The app keeps one socket while it is in the foreground. Each request is one stream, with a 1 MB window in each direction. The phone extends the Mac's window after it reads 256 KB.
 - A short foreground read has 6 seconds, including the connection. Writes, long polls (`updates?wait=20`), and full downloads have 45 seconds. A timeout sends CANCEL and keeps the socket.

@@ -2,7 +2,7 @@
 
 Coconuts has three parts:
 
-- The Exact app on the phone (`exact/`, see [Coconuts on Exact](exact.md)).
+- The app on the phone and the web (`app/`, built with Expo, see [the app](app.md)).
 - The one service on the Mac (`backend/coconut/service.py`). `python3 -m coconut` starts it.
 - Coconut.app without a window (`mac/`): the login items, the updates and the `coconut` tool.
 

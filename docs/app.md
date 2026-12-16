@@ -76,4 +76,5 @@ a new `runtimeVersion` in `app.config.ts`.
 ## Not there yet
 
 Notifications, attachments, group chats, the GitHub inbox, Home Screen widgets, and a move to any place of the
-bento. The Exact app in `exact/` stays on phones until the owner says this app replaces it.
+bento. The Exact app that this app replaces is gone from the repository since 2026-12-16; phones that have it keep it
+until they install this one, and pair again.

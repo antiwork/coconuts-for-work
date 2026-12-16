@@ -12,7 +12,8 @@ to full OTA", or "connect phone to Mac directly").
 After the install, pair the phone with the Mac. See [Pair the iPhone](install-and-update.md#pair-the-iphone).
 An app update does not update the backend. `coconuts update` on the Mac updates the backend.
 
-The Exact app of `exact/` that phones have from TestFlight keeps working and gets no new build.
+The app that phones have from TestFlight (built with Exact, gone from this repository) keeps working and gets no new
+build or update. A phone that installs this app pairs again.
 
 ## Notifications
 
