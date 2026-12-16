@@ -33,7 +33,7 @@ class CoconutWidgetsModule : Module() {
         write(File(folder, name), Base64.decode(base64, Base64.DEFAULT))
       }
       write(File(folder, "widgets.json"), json.toByteArray())
-      val named = Shelf.itemsOf(json).flatMap { it.pictures.values }.toSet()
+      val named = Shelf.stockOf(json).items.flatMap { it.pictures.values }.toSet()
       folder.listFiles()?.filter { it.name.endsWith(".png") && it.name !in named }?.forEach { it.delete() }
       CoconutWidgetProvider.drawAll(context)
     }
