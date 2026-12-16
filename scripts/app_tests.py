@@ -30,7 +30,7 @@ TESTS = 'app.test.contract'
 # More failures than this is a broken change, not a test that fails now and then.
 LIMIT = 5
 RESULT = re.compile(r'^test "(.*)": (ok|FAIL)$')
-HEAD = re.compile(r'^test "(.*)"(?: on [a-z]+)?$')
+HEAD = re.compile(r'^test "(.*)"(?: on [a-z]+(?:\s*,\s*[a-z]+)*)?$')
 
 
 def results(lines: list[str]) -> dict[str, bool]:
