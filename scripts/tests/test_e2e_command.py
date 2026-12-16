@@ -133,6 +133,26 @@ class Command(ScratchCase):
         self.assertEqual(self.scratch.tool('chat', 'send', '--to', 'Ann', '--as', 'Ben', '--text', 'As Ben.', check=False).returncode, 64)
         self.assertEqual(self.scratch.tool('chat', check=False).returncode, 64, 'The group chats are gone.')
 
+    def test_the_command_prints_the_words_of_a_chat(self):
+        """Decision 5 through the command: inside a company each chat is open to each member, and `coconuts chat
+        read` prints the words of the direct chat of a member with the agent."""
+        self.ask(self.ann, 'What did we sell today?', 'Twelve copies.')
+        words = self.scratch.tool('chat', 'read', '--of', 'Ann', '--agent', 'Juno').stdout
+        self.assertLess(words.index('Ann:\nWhat did we sell today?'), words.index('Juno:\nTwelve copies.'), words)
+        read = self.scratch.tool_json('chat', 'read', '--of', 'Ann', '--agent', 'Juno', '--limit', '1')
+        self.assertEqual(([message['text'] for message in read['messages']], read['member_name']),
+                         (['Twelve copies.'], 'Ann'))
+        self.assertIsInstance(read['before'], int)
+        self.assertIn('--before', self.scratch.tool('chat', 'read', '--of', 'Ann', '--agent', 'Juno', '--limit', '1').stdout)
+        self.assertIn(('coconuts on the Mac', 'Ann'),
+                      [(view['viewer_name'], view['member_name']) for view in self.scratch.tool_json('member', 'views')['views']])
+        # A wrong form changes nothing and reads nothing.
+        for words in (('chat', 'read'), ('chat', 'read', '--of', 'Ann'), ('chat', 'read', 'Numbers'),
+                      ('chat', 'read', '--of', 'Ann', '--agent', 'Juno', '--text', 'As Ben.'),
+                      ('chat', 'send', '--to', 'Ann', '--agent', 'Juno', '--text', 'Hi.', '--limit', '1')):
+            self.assertEqual(self.scratch.tool(*words, check=False).returncode, 64, words)
+        self.assertNotEqual(self.scratch.tool('chat', 'read', '--of', 'Zed', '--agent', 'Juno', check=False).returncode, 0)
+
     def test_the_operator_reads_what_the_widgets_of_a_member_show(self):
         """The widgets through the command: `coconuts member widgets <member>` prints what the Home Screen widgets of
         that member show, which is what the phone of the member reads. No picture comes from a service that runs

@@ -179,6 +179,10 @@ class Company(ScratchCase):
             self.assertIn(self.ben.status(method, path, {'text': 'In the name of Ann.'}), (404, 405), (method, path))
         self.assertEqual(self.ben.get(there + '/messages')['messages'], read['messages'])
         self.assertEqual(self.ben.get(f'{self.base}/directs/{chats[0]["id"]}/messages')['messages'], [])
+        # The operator and the agent read the same words through the route of `coconuts chat read`.
+        tool = self.scratch.mac('GET', f'{self.base}/reads?member=Ann&agent={self.AGENT}')
+        self.assertEqual(([message['text'] for message in tool['messages']], tool['member_name'], tool['agent']),
+                         ([message['text'] for message in read['messages']], 'Ann', self.AGENT))
         # The same view of the widgets of Ann: her list in the order of her layout.
         look = self.ben.get(f'{self.base}/widgets?member={self.ann.member}')
         self.assertEqual((look['member_name'], look['viewer'], look['layout']['id']), ('Ann', self.ben.member, 'quiet'))

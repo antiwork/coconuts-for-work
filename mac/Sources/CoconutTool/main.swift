@@ -199,6 +199,13 @@ let commands = [
                     member ID (coconuts member), or a name that only one phone member of the company has. --file -
                     reads the message from standard input. The message starts no turn. No form writes a message
                     in the name of a member: the words of a person are only theirs.
+          chat read --of <member> --agent <agent> [--thread <ID>] [--limit <N>] [--before <N>]
+                    [--company <name or ID>] [--json]
+                    Print the words of the direct chat of a phone member with an agent of this Mac, the oldest
+                    first. --thread is the ID of one conversation of that chat, such as a session of a bento.
+                    Inside a company each chat is open to each member, and the log of views (member views)
+                    records the look. --limit is 1 to 100 messages (50 by default); --before takes the number
+                    that the end of the answer gives, for older ones.
         """, example: "coconuts chat send --to Ben --agent Juno --text 'The numbers are ready.'", flags: nil),
     Command(name: "page", text: """
           page save --home <agent folder> --key <key> --title <title> [--format markdown|html] [--summary <text>]

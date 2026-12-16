@@ -9,6 +9,9 @@ Inside a company nothing is closed between its members (the owner, 2026-12-16: "
 meant for collab on work"). Each session and its chat is open to each member of the company: a member reads the
 chats of another member with the agents, and the group chats of that member, with each message. A company that needs
 a closed conversation has it elsewhere. Nobody outside the company reads anything: the company of the phone decides.
+The operator and the agent read the words of a chat too (`coconuts chat read`, team_sends.py). The private folder
+of a member stays closed: it is the working folder of the runs for that member, not a conversation
+(docs/architecture.md, "Chats and sessions").
 
 What a member sees of another member:
 - the layout of the member (its tabs or the one bar) and whether the member chose it, the text size and the pins;
@@ -83,7 +86,7 @@ class ViewAs:
         fields = ('at', 'viewer', 'viewer_name', 'member', 'member_name')
         return [dict(zip(fields, parts)) for line in text.splitlines() if len(parts := line.split('\t')) == len(fields)]
 
-    def _view_start(self, space: str, viewer: str, member: str) -> dict:
+    def _view_start(self, space: str, viewer: str, member: str, viewer_name: str = '') -> dict:
         with self.lock:
             names = dict(self.db.execute('SELECT member, name FROM team_phones WHERE room=?', (space,)).fetchall())
         if not isinstance(member, str) or member not in names:
@@ -96,19 +99,19 @@ class ViewAs:
             if folder.is_symlink() or not folder.is_dir():
                 raise ServiceError(409, 'The folder of the log is a symbolic link or no folder.')
         clean = lambda text: ' '.join(str(text).split())  # noqa: E731
-        line = '\t'.join((now(), viewer, clean(names.get(viewer, '')), member, clean(names[member]))) + '\n'
+        line = '\t'.join((now(), viewer, clean(names.get(viewer, viewer_name)), member, clean(names[member]))) + '\n'
         handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(handle, 'a', encoding='utf-8') as stream:
             stream.write(line)
         self._view_started = {**self._view_started, (space, viewer, member): time.monotonic()}
         return {'room': space, 'member': member, 'name': names[member], 'seconds': START_SECONDS}
 
-    def _view_seen(self, space: str, viewer: str, member: str) -> None:
+    def _view_seen(self, space: str, viewer: str, member: str, viewer_name: str = '') -> None:
         """Write the line of a look at another member of the space, when the last hour has none. It refuses nobody of
         the space: 404 for no member of it."""
         started = self._view_started.get((space, viewer, member))
         if started is None or time.monotonic() - started > START_SECONDS:
-            self._view_start(space, viewer, member)
+            self._view_start(space, viewer, member, viewer_name)
 
     def _view_chat(self, space: str, viewer: str, member: str, kind: str, chat: str, what: str, data: dict) -> dict:
         """A chat of another member of the space, as that member reads it."""
