@@ -117,8 +117,8 @@ After at least five minutes in the background, the app can also apply a pending 
 An open chat, a draft, a send, a menu, a drag or a manual refresh blocks the reload.
 The app skips the reload if you touch the screen, open a widget or tap a notification.
 It also skips the reload if the bento takes two seconds or more to refresh.
-A change of native code needs a new build and
-a new `runtimeVersion` in `app.config.ts`.
+When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
+For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5.
 
 ## Notifications
 
@@ -167,7 +167,7 @@ active session or lets the member pick one. When the last session ends, the widg
 Unpairing clears the saved text and pictures. A thing that leaves the bento leaves its widget with a line that
 says to choose another.
 
-What a build needs: native code, so a new build (`runtimeVersion` 5), not an over-the-air update. A build by cable
+If you change a widget’s native code, rebuild the app for each affected platform. A build by cable
 (`scripts/app.py iphone`, `-allowProvisioningUpdates`) registers the App Group and the App ID `<bundle id>.widgets`
 itself. A release build needs both on developer.apple.com (Identifiers): App Groups with `group.<bundle id>` on the
 app ID, and an app ID for `<bundle id>.widgets` with the same group and a profile.
