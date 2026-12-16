@@ -116,6 +116,11 @@ CREATE INDEX IF NOT EXISTS team_names_member ON team_names (room, member, kind);
 CREATE TABLE IF NOT EXISTS team_reads (room TEXT PRIMARY KEY, first INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS team_triggers (number INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL,
     bot TEXT NOT NULL, entry TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, UNIQUE (room, bot, entry));
+CREATE TABLE IF NOT EXISTS github_reviews (room TEXT NOT NULL, event INTEGER NOT NULL, repository TEXT NOT NULL,
+    bot TEXT NOT NULL, number INTEGER NOT NULL, head TEXT NOT NULL, state TEXT NOT NULL, note TEXT,
+    queued_at REAL NOT NULL, started_at REAL, ended_at REAL, review INTEGER,
+    PRIMARY KEY (room, event));
+CREATE INDEX IF NOT EXISTS github_reviews_recent ON github_reviews(room, queued_at);
 CREATE TABLE IF NOT EXISTS team_agent_mail (number INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL,
     bot TEXT NOT NULL, entry TEXT NOT NULL, UNIQUE (room, bot, entry));
 CREATE TABLE IF NOT EXISTS team_directs (room TEXT NOT NULL, entry TEXT NOT NULL, first INTEGER NOT NULL,
@@ -165,7 +170,7 @@ INSERT OR IGNORE INTO team_names (room, entry, member, kind, name)
 TABLES = ('team_rooms', 'team_entries', 'team_members', 'team_pending', 'team_shares', 'team_page_shares',
           'team_page_entries', 'team_bots', 'team_pages', 'team_messages', 'team_names', 'team_reads', 'team_triggers',
           'team_directs', 'team_direct_threads', 'team_direct_reads', 'team_bot_direct_reads', 'team_direct_waits', 'team_removed',
-          'team_invites', 'team_agent_mail',
+          'team_invites', 'team_agent_mail', 'github_reviews',
           'team_erased', 'team_chats', 'team_chat_reads', 'team_thread_reads', 'team_chat_mutes', 'team_chat_pins',
           'team_direct_pins',
           'team_reactions', 'team_file_pieces', 'team_message_files',

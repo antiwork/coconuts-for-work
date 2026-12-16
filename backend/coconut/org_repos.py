@@ -61,8 +61,13 @@ def _token() -> str | None:
     for name in ('GH_TOKEN', 'GITHUB_TOKEN'):
         if os.environ.get(name):
             return os.environ[name]
+    return gh_token()
+
+
+def gh_token(env: dict | None = None) -> str | None:
     try:
-        done = subprocess.run(['gh', 'auth', 'token'], capture_output=True, text=True, timeout=10,
+        done = subprocess.run(['gh', 'auth', 'token', '--hostname', 'github.com'], env=env,
+                              capture_output=True, text=True, timeout=10,
                               stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
