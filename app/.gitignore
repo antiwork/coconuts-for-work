@@ -42,5 +42,5 @@ yarn-error.*
 
 .company/
 
-# Gradle output of the local modules
-modules/*/android/build/
+# a native build of a local module
+/modules/*/android/build/

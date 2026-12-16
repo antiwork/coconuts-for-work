@@ -50,6 +50,7 @@ const config: ExpoConfig = {
     ['expo-notifications', { mode: pushEnvironment, defaultChannel: 'messages' }],
     './plugins/notification-service.js',
     './plugins/home-screen.js',
+    ...(String(company.relay.url).startsWith('http://') ? ['./plugins/scratch-cleartext.js'] : []),
   ],
   updates: real && updates
     ? { url: `${updates.url}/manifest`, checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0, codeSigningCertificate: certificate, codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' } }

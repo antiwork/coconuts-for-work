@@ -1,7 +1,7 @@
 import Foundation
 
-/// The Coconuts source that this app bundle carries: `Contents/Resources/coconut-source.tar.gz` from scripts/mac_app.py,
-/// its package ID, and the scripts/deploy.py that installs it. scripts/mac_app.py writes all three.
+/// The Coconuts source that this command folder carries: `Contents/Resources/coconut-source.tar.gz` from scripts/mac_command.py,
+/// its package ID, and the scripts/deploy.py that installs it. scripts/mac_command.py writes all three.
 public struct BundledSource: Equatable {
     public let package: URL
     public let deployScript: URL
@@ -32,7 +32,7 @@ extension Install {
     }
 
     /// True for a Git checkout: it has `.git` and no install of deploy.py. Its owner
-    /// updates the source with git pull, so the app does not install its own source over it.
+    /// updates the source with git pull, so the command does not install its own source over it.
     public func isCheckout(fileManager: FileManager = .default) -> Bool {
         fileManager.fileExists(atPath: root.appendingPathComponent(".git").path)
             && !fileManager.fileExists(atPath: root.appendingPathComponent(".coconut-install.json").path)
@@ -61,7 +61,7 @@ extension Launch {
     /// Install or update the bundled source with scripts/deploy.py. The package goes to standard input.
     ///
     /// deploy.py drains the running turns, stops the service, replaces the source, checks health, and restores the
-    /// earlier source when the check fails. With COCONUT_APP_MANAGED, a first install starts the login item instead of a
+    /// earlier source when the check fails. With COCONUT_APP_MANAGED, a first install starts the service LaunchAgent of the command instead of a
     /// LaunchAgent. COCONUT_SIDECAR names the sidecar of this bundle for scripts/tunnel.py, and COCONUT_TEAM_HELPER
     /// names its team helper for scripts/team.py, so neither script compiles.
     public static func update(install: Install, source: BundledSource, directory: String, python: URL, sidecar: URL,
@@ -88,7 +88,7 @@ public struct DeployResult: Equatable {
     public let packageID: String?
 
     /// The line of a failed `coconuts install-source`: the error of deploy.py, else the last line of the tool, for
-    /// example the line of PythonLocator.missingLine. The app keeps it as the last update error.
+    /// example the line of PythonLocator.missingLine. The command keeps it as the last update error.
     public static func failureLine(output: String) -> String {
         DeployResult(output: output)?.error
             ?? output.split(whereSeparator: \.isNewline).last.map(String.init) ?? "The update failed."

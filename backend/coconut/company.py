@@ -6,7 +6,7 @@ ones as scripts/company.py:
 
   1. the file that COCONUTS_COMPANY names
   2. company.json in the folder of the source: the install folder of a Mac (the source package carries the file of
-     its deployment, scripts/mac_app.py), or the root of a checkout
+     its deployment, scripts/mac_command.py), or the root of a checkout
   3. ~/.config/coconuts/company.json
   4. company.example.json, the example company: its hosts end in `.example`, so they reach no service
 

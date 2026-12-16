@@ -148,7 +148,7 @@ public struct StatusReport: Encodable, Equatable {
 }
 
 extension StatusText {
-    public static let missingHelper = "Coconuts cannot join a company: a part of the app is missing. Run coconuts update."
+    public static let missingHelper = "Coconuts cannot join a company: a part of the coconuts command is missing. Run coconuts update."
     public static let noBots = "Agents: none. To add one, run: coconuts agent new <name>"
     public static let noSpaces = "Companies: none. To join one, pipe an invite link to: coconuts company join"
     public static let noAnswer = "Companies: unknown, because the service does not answer."

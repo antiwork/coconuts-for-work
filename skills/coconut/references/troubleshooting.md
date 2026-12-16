@@ -1,6 +1,6 @@
 # Find why Coconuts does not work
 
-Start with `coconuts status`, by the full path of the command (`references/cli.md`). Read the `Service` and `Relay` lines. Then use the section for the first line that is not healthy. Coconut.app has no window, so this command is the only view of the state.
+Start with `coconuts status`, by the full path of the command (`references/cli.md`). Read the `Service` and `Relay` lines. Then use the section for the first line that is not healthy. There is no Mac app, so this command is the only view of the state on the Mac.
 
 ## The service
 
@@ -11,14 +11,14 @@ The `Service` line shows the state and the install folder, for example `Service:
 | `running` | The service answers its health check. | Nothing. |
 | `starting` | The process runs, but the health check does not answer yet. | Wait. A start can take minutes on a large database. Then read `error.log`. |
 | `stopped` | No service process runs. | See "The service is stopped". |
-| `not installed` | The install folder has no Coconuts. | Run the setup: send the install command without a code, or open Coconut.app and choose **Set Up** in its alert. |
+| `not installed` | The install folder has no Coconuts. | Run the setup: send the install command without a code, or run `coconuts install`. |
 
 ### The service is stopped
 
-The service runs as a login item of Coconut.app.
+The service runs as the LaunchAgent `com.acme.coconuts.login.service` of the `coconuts` command.
 
-1. Make sure that Coconut.app runs: `open -g /Applications/Coconut.app`.
-2. If `Last update error:` asks to allow Coconuts in Login Items, or Coconuts is off there, the person must allow Coconuts in **System Settings → General → Login Items**. You cannot do this for the person.
+1. Check that launchd has it: `launchctl print gui/$(id -u)/com.acme.coconuts.login.service | grep -E "state|pid"`.
+2. If launchd does not have it, run `coconuts install`. It loads the LaunchAgents again and changes no data.
 3. Read `error.log` and `service.log`.
 
 ## The relay
@@ -30,7 +30,7 @@ The phone reaches the Mac only through the relay. The relay runs only while the 
 | `connected` | The phone can reach the Mac. |
 | `connecting`, `starting` | The sidecar connects now. Wait a minute. |
 | `offline` | The sidecar cannot reach the relay. Check the internet connection of the Mac. |
-| `stopped` | The sidecar does not run. Make sure that Coconut.app runs and that Coconuts is on in System Settings → General → Login Items. |
+| `stopped` | The sidecar does not run. The service runs it, so see "The service is stopped". |
 | `not installed` | This Mac has no relay route. `coconuts settings phones on` registers one. |
 
 When the phone lost the Mac, find out why the connection ended:

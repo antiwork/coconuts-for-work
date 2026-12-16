@@ -120,7 +120,7 @@ class Command(ScratchCase):
     def test_the_operator_reads_what_the_widgets_of_a_member_show(self):
         """The widgets through the command: `coconuts member widgets <member>` prints what the Home Screen widgets of
         that member show, which is what the phone of the member reads. No picture comes from a service that runs
-        outside Coconut.app, and the command says so."""
+        outside the coconuts command, and the command says so."""
         read = self.scratch.tool_json('member', 'widgets', 'Ann')
         phone = self.ann.get(f'{self.base}/widgets')
         self.assertEqual((read['member_name'], read['sessions'], [display['key'] for display in read['displays']]),
@@ -135,7 +135,7 @@ class Command(ScratchCase):
         refused = self.scratch.tool('member', 'widgets', 'picture', 'Ann', read['displays'][0]['key'], '--out', str(out),
                                     '--size', 'small', '--appearance', 'dark', check=False)
         self.assertNotEqual(refused.returncode, 0)
-        self.assertIn('Coconut.app', refused.stdout + refused.stderr)
+        self.assertIn('coconuts install', refused.stdout + refused.stderr)
         self.assertFalse(out.exists())
         for words in (('member', 'widgets'), ('member', 'widgets', 'Ann', '--size', 'huge'),
                       ('member', 'widgets', 'picture', 'Ann', 'grow')):

@@ -88,7 +88,7 @@ class Harness:
 
     def has_key(self, home: Path | None = None) -> bool | None:
         """Whether the key of the model is there, for the agent folder `home`. None for a harness that takes no key.
-        It reads files only and runs no program, so the setup window can ask every two seconds."""
+        It reads files only and runs no program, so `coconuts setup --json` can ask every two seconds."""
         return None
 
     def signed_in(self, wait: float = 10) -> bool | None:

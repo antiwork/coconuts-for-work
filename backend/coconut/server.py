@@ -25,7 +25,6 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import company
 from .service_base import ServiceError
-from .app_updates import AppUpdates
 from .team_files import FileContent
 
 PEER_KEY = re.compile(r'[0-9a-f]{64}')
@@ -403,9 +402,6 @@ def main(argv=None):
     write_process_record(service, harness)
     service.restart_enabled = os.environ.get("COCONUT_MANAGED_SERVICE") == "1"
     service.start()
-    if service.restart_enabled:
-        # Sparkle runs only inside Coconut.app, so the service opens the app when it misses a build (app_updates.py).
-        AppUpdates(service.root).start()
     if harness:
         runner = agent_runner.RunnerChild(service.root, harness)
         runner.start()

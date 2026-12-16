@@ -23,8 +23,8 @@ shows one of three things that the service already keeps, as the member whose ph
 
 A widget cannot run a web view, so a page of any HTML reaches it as a picture: the service gives the file of the page
 (page_index.py, as the app shows it) to the drawing tool of the Mac, which answers a PNG of the top of the page in the
-size and the appearance that the widget has. The tool is `coconut widget draw` of Coconut.app (WebKit, with no access
-to the network: the page is a closed file). A Mac without the app (a checkout, a test) has no tool, and the route says
+size and the appearance that the widget has. The tool is `coconut widget draw` of the coconuts command (WebKit, with no access
+to the network: the page is a closed file). A service that the command does not run (a checkout, a test) has no tool, and the route says
 so with 503. The service keeps each picture in `<data>/widget-pictures`, by the page, its version, the kit, the size
 and the appearance, PICTURES files at most, so a widget that asks again gets the same bytes with no second drawing.
 
@@ -90,8 +90,8 @@ TILES, BARS, ROWS, TEXT = 12, 30, 4, 80
 PICTURES = 200
 FOLDER = 'widget-pictures'
 DRAW_SECONDS = 20
-NO_DRAWING = ('This Mac cannot draw a page as a picture: the service does not run from Coconut.app. A widget of this '
-              'page shows its title.')
+NO_DRAWING = ('This Mac cannot draw a page as a picture: the service does not run from the coconuts command '
+              '(coconuts install). A widget of this page shows its title.')
 NOT_DRAWN = 'The page could not be drawn as a picture. Try again.'
 NO_PAGE = 'This company shows this member no page with this key.'
 NOT_ONE = '{!r} is not one phone member of this company. Give a member ID of coconuts member.'
@@ -218,7 +218,7 @@ def display_of(content) -> dict | None:
 
 
 def drawing_tool(environment=None) -> Path | None:
-    """The `coconut` tool of the Coconut.app whose login item runs this service, which draws a page, else None."""
+    """The `coconut` tool of the coconuts command whose LaunchAgent runs this service, which draws a page, else None."""
     environment = os.environ if environment is None else environment
     helper = environment.get('COCONUT_TEAM_HELPER') or ''
     tool = Path(helper).parent / 'coconut' if helper else None
@@ -226,7 +226,7 @@ def drawing_tool(environment=None) -> Path | None:
 
 
 def draw_with_tool(html: str, width: int, height: int, scale: int, dark: bool) -> bytes:
-    """The PNG of the top of a page file, drawn by the tool of Coconut.app. No shell reads the arguments."""
+    """The PNG of the top of a page file, drawn by the tool of the coconuts command. No shell reads the arguments."""
     tool = drawing_tool()
     if tool is None:
         raise ServiceError(503, NO_DRAWING)

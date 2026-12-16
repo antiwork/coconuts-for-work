@@ -36,7 +36,7 @@ from push import compile_swift
 
 # The helper compiles the format code of the app, as the tunnel sidecar compiles tunnel/Noise.swift.
 SOURCES = [ROOT / 'scripts/team-helper.swift', ROOT / 'tunnel/TeamLog.swift']
-# Coconut.app carries its own signed helper. Its login item and its update name that binary here.
+# The coconuts command carries its own signed helper. The LaunchAgent of its service names that binary here.
 HELPER_ENVIRONMENT = 'COCONUT_TEAM_HELPER'
 
 
@@ -56,7 +56,7 @@ def app_helper() -> Path | None:
 def build(data_dir: Path) -> Path:
     """Compile the helper into <data>/team when its sources changed. Return the helper that the service uses.
 
-    Under Coconut.app nothing compiles: the service uses the helper of the app.
+    Under the coconuts command nothing compiles: the service uses the helper of the command.
     """
     directory = team_directory(data_dir)
     if app_helper() is not None:

@@ -44,17 +44,17 @@ BUNDLE_ID = re.compile(r'[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+')
 # a whole quoted string of the file.
 FILES = {
     'links/wrangler.toml': ('links_worker', 'cloudflare_account_id', 'links_route', 'links_zone', 'phone_id', 'mac_id',
-                            'apple_team_id', 'relay_worker', 'links_host', 'download_url'),
+                            'apple_team_id', 'relay_worker', 'links_host', 'install_url'),
     'relay/wrangler.toml': ('relay_worker', 'cloudflare_account_id', 'pages_route', 'pages_domain', 'phone_id',
                             'app_ids', 'apple_team_id'),
     'updates/wrangler.toml': ('updates_worker', 'cloudflare_account_id'),
     'site/wrangler.toml': ('site_worker', 'cloudflare_account_id'),
     # The script that the Worker of the updates serves at /install. scripts/mac_feed.py renders it for a release.
     'updates/install.sh': ('updates_url', 'mac_id', 'apple_team_id'),
-    # The host of the web form of an invite link. The source package and Coconut.app carry the rendered file.
+    # The host of the web form of an invite link. The source package and the coconuts command carry the rendered file.
     'tunnel/TeamLog.swift': ('links_host',),
 }
-# The files of FILES that the source package of an install carries with the values of the company (scripts/mac_app.py).
+# The files of FILES that the source package of an install carries with the values of the company (scripts/mac_command.py).
 PACKAGED = ('tunnel/TeamLog.swift',)
 RENDERED_NAME = 'wrangler.company.toml'
 
@@ -144,7 +144,7 @@ def is_example(path: Path) -> bool:
 
 def made_up(company: dict) -> bool:
     """Whether this is the example company, wherever its file is: its relay is a host of `.example`, a name that no
-    real host can have (RFC 2606). The installer, Coconut.app and the service use the same rule, so a build of the
+    real host can have (RFC 2606). The installer, the coconuts command and the service use the same rule, so a build of the
     example company can never be taken for a deployment."""
     return (urlsplit(company['relay']['url']).hostname or '').endswith('.example')
 
@@ -205,12 +205,12 @@ def values(company: dict, variant: str = 'exact') -> dict[str, str]:
         'links_worker': lambda: links['worker'],
         'updates_url': lambda: updates['url'],
         'updates_worker': lambda: updates['worker'],
-        'download_url': lambda: f'{updates["url"]}/mac/download',
-        # Coconut.app: the feed that Sparkle reads, the key of its archives, and the script of the one-line install.
-        'feed_url': lambda: f'{updates["url"]}/mac/appcast.xml',
+        # The `coconuts` command: the feed that `coconuts update` reads, the key of its archives, and the script of the
+        # one-line install.
+        'feed_url': lambda: f'{updates["url"]}/mac/command.xml',
         'install_url': lambda: f'{updates["url"]}/install',
         'sparkle_public_key': lambda: mac['sparkle_public_key'],
-        # The launchd labels of a Mac: the login items of Coconut.app, and the LaunchAgent of an install without it.
+        # The launchd labels of a Mac: the LaunchAgents of the `coconuts` command, and the ones of an install without it.
         'label_prefix': lambda: mac['label_prefix'],
         'service_label': lambda: f'{mac["label_prefix"]}.service',
         'relay_label': lambda: f'{mac["label_prefix"]}.relay',

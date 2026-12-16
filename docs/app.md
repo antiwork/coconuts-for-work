@@ -90,7 +90,25 @@ With no company file the app reaches no Mac. For work on the screens without a r
 
 ```
 python3 scripts/app.py iphone     # a release build onto the iPhone on the cable
+python3 scripts/app.py android    # a release build onto the Android phone on the cable
 python3 scripts/app.py update     # an over-the-air update to each installed app
+```
+
+`android` needs the Android SDK (`ANDROID_HOME`, else `~/Library/Android/sdk`) and Java 17, and a phone with USB
+debugging allowed; `ANDROID_SERIAL` chooses the phone when there are several. It builds the release variant for the ABI
+of that phone, signed with the debug key of the project (a build for Google Play is signed elsewhere), and installs it
+over the build that is there. Play Protect may ask to scan the app first: "Don't send" installs it. A phone that has
+a build of the same package signed with another key refuses it: remove that app first.
+
+To try both on a scratch company, with no data of a real one: start `python3 scripts/app_scratch.py`, write a company
+file whose relay is that relay (`http://127.0.0.1:8797`) and whose `app_updates.url` is another port of this Mac
+(`http://127.0.0.1:8799`), with the certificate of a scratch key, and set `COCONUTS_COMPANY` to that file and `COCONUTS_APP_UPDATES_KEY` to the
+key. `android` then allows http in the build and runs `adb reverse` for both ports, and `update` serves the update with
+`wrangler dev` on its port in place of deploying it. The app takes only a certificate for code signing:
+
+```
+openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 -subj /CN=scratch \
+  -addext keyUsage=critical,digitalSignature -addext extendedKeyUsage=critical,codeSigning
 ```
 
 An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside

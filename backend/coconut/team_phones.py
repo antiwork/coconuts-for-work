@@ -3,7 +3,7 @@
 A member of a space can have no Mac of their own. With the setting `team-phones`, a file in the data folder, the
 service (service.py) pairs a phone of such a member and serves it on the tunnel listener, so the member
 writes to the agents of this Mac in a private chat. Without the setting, nothing of this module runs, and the store has
-none of its tables. `coconuts settings phones on|off` of the Mac app writes and removes the file.
+none of its tables. `coconuts settings phones on|off` of the coconuts command writes and removes the file.
 
 - The operator makes a pairing code for a named member of a space of this Mac (`phone_pairing`, the command
   `--team-only --pair --tunnel --member <name> [--team <team>]`). A new name makes the member: a member ID of 64
@@ -58,7 +58,7 @@ from .team_store import (ACTIVE, DIRECT_FIELDS, MAX_TEXT, OWN_BOT_DIRECT, THREAD
 from .team_turns import ADAPTER_SECONDS, NOT_SAID, SAID, START_SECONDS, TURN_SECONDS, reply_entry
 
 # The setting: the phones of the members are on while this file is in the data folder. server.main reads it, and the
-# Mac app reads it for the relay login item (TeamPhones in mac/Sources/CoconutKit/InstallMode.swift).
+# service starts the relay sidecar while it is there (team_phone_relay.py).
 SETTING = 'team-phones'
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS team_phones (room TEXT NOT NULL, member TEXT NOT NULL, name TEXT NOT NULL,

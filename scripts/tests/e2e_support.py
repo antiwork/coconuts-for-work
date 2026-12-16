@@ -39,7 +39,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / 'backend'
 STAND_IN_HELPER = Path(__file__).with_name('e2e_team_helper.py')
-# The real helper, built by `python3 scripts/team.py build` or by Coconut.app. Without it, the stand-in.
+# The real helper, built by `python3 scripts/team.py build` or by scripts/mac_command.py. Without it, the stand-in.
 HELPER_VARIABLE = 'COCONUT_E2E_TEAM_HELPER'
 # The built `coconuts` command. Without it, mac/.build/debug/CoconutTool when `swift build` made it.
 TOOL_VARIABLE = 'COCONUT_E2E_TOOL'

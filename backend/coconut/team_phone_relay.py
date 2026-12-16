@@ -1,8 +1,8 @@
 """The relay sidecar of this Mac, as a child of its service (team_phones.py).
 
 While the setting `team-phones` is on, the service starts the sidecar (scripts/tunnel-sidecar.swift) with `run`, so
-the phones of the members reach the tunnel listener. It needs no app and no login item: launchd starts the service,
-and the service starts the sidecar. The binary is the one of Coconut.app in COCONUT_SIDECAR (Launch.service), or the
+the phones of the members reach the tunnel listener. It needs no LaunchAgent of its own: launchd starts the service,
+and the service starts the sidecar. The binary is the one of the coconuts command in COCONUT_SIDECAR (Launch.service), or the
 one that scripts/tunnel.py compiled into <data>/tunnel. A sidecar that exits starts again after RESTART_SECONDS.
 
 The service writes the process ID of the sidecar into <data>/tunnel/sidecar.pid. A service that launchd killed
@@ -78,7 +78,7 @@ class RelaySidecar:
         """Start the sidecar and its watch thread. Return why it cannot run, or None."""
         program = binary(self.root)
         if program is None:
-            return 'This Mac has no relay sidecar. Update Coconut.app.'
+            return 'This Mac has no relay sidecar. Run coconuts update.'
         if not (self.root / 'tunnel' / 'route.json').is_file():
             return 'This Mac has no relay route. Run coconuts settings phones on.'
         logs = self.root / 'logs'

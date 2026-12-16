@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install Coconut.app on this Mac and start Coconuts. It pairs no phone.
+# Install the `coconuts` command on this Mac and start Coconuts. It pairs no phone.
 #
 #   curl -fsSL <the address of the updates of your company>/install | bash [-s <code>]
 #
@@ -7,30 +7,41 @@
 # this script with the values of its company: scripts/mac_feed.py renders it for each release (docs/company.md).
 #
 # The script:
-#   1. downloads the newest notarized Coconut.app from the update feed,
-#   2. checks the length and the SHA-256 that the feed names, the code signature, the team ID and Gatekeeper,
-#   3. installs the app in /Applications, or in ~/Applications without write access to /Applications,
-#   4. opens the app, which sets up Coconuts and its login items, and waits for the service,
-#   5. turns on automatic updates, so a Mac that nobody watches stays current,
-#   6. prints a note for the agent: how to turn automatic updates off, how to update Coconuts, and how to pair the
-#      phone of a member: turn the phones on, then run `coconuts member pair <code> <member>`.
+#   1. downloads the newest notarized command from the update feed,
+#   2. checks the length and the SHA-256 that the feed names, the code signatures, the team ID and the notarization,
+#   3. puts the command in ~/Library/Coconuts and links `coconuts` into a folder of the PATH,
+#   4. moves an earlier Coconut.app out of the way: it stops its service and deletes the app (the data stays),
+#   5. runs `coconuts install`, which loads the LaunchAgents of the service and of the hourly update, and waits for the
+#      service,
+#   6. turns on automatic updates, so a Mac that nobody watches stays current,
+#   7. prints a note for the agent: how to turn automatic updates off, how to update Coconuts, how to finish the set-up
+#      in Terminal, and how to pair the phone of a member: turn the phones on, then run `coconuts member pair <code>
+#      <member>`.
 # An older message of the iPhone gives a code. The script then puts that code in the pair command of the note, and
-# pairs nothing: a pairing needs the member. It keeps an installed Coconut.app that can do the set-up (Sparkle updates
-# it), so it is safe to run again. It prints one plain line for each step. The script holds no secret.
+# pairs nothing: a pairing needs the member. It keeps an installed command (it updates itself), so it is safe to run
+# again. It prints one plain line for each step. The script holds no secret.
 #
-# Tests set COCONUT_FEED_URL, and COCONUT_APP_FOLDERS as folders separated by colons.
+# Tests set COCONUT_FEED_URL, COCONUT_COMMAND_ROOT, and COCONUT_APP_FOLDERS and COCONUT_BIN_FOLDERS as folders
+# separated by colons.
 
 set -euo pipefail
 
 UPDATES_URL="https://coconuts-updates.acme.example"
-FEED_URL="${COCONUT_FEED_URL:-$UPDATES_URL/mac/appcast.xml}"
+FEED_URL="${COCONUT_FEED_URL:-$UPDATES_URL/mac/command.xml}"
 BUNDLE_ID="com.acme.coconuts.mac"
 TEAM_ID="A1B2C3D4E5"
-MINIMUM_MACOS=14
+MINIMUM_MACOS=15
+ROOT="${COCONUT_COMMAND_ROOT:-$HOME/Library/Coconuts}"
+TOOL="$ROOT/Contents/Helpers/coconuts"
 if [ -n "${COCONUT_APP_FOLDERS:-}" ]; then
   IFS=: read -r -a APP_FOLDERS <<<"$COCONUT_APP_FOLDERS"
 else
   APP_FOLDERS=("/Applications" "$HOME/Applications")
+fi
+if [ -n "${COCONUT_BIN_FOLDERS:-}" ]; then
+  IFS=: read -r -a BIN_FOLDERS <<<"$COCONUT_BIN_FOLDERS"
+else
+  BIN_FOLDERS=("/opt/homebrew/bin" "/usr/local/bin" "$HOME/.local/bin")
 fi
 
 say() { printf 'Coconuts: %s\n' "$1"; }
@@ -64,84 +75,42 @@ compatible_item() {
   done
 }
 
-# Print the installed Coconut.app, if any. An app that can do this run comes first: an earlier app can stay in a folder
-# that this account cannot change.
-installed_app() {
-  local folder first=""
-  for folder in "${APP_FOLDERS[@]}"; do
-    [ -d "$folder/Coconut.app" ] || continue
-    [ -n "$first" ] || first="$folder/Coconut.app"
-    if can_run "$folder/Coconut.app"; then
-      printf '%s\n' "$folder/Coconut.app"
-      return
-    fi
-  done
-  [ -z "$first" ] || printf '%s\n' "$first"
-}
-
-# The `coconuts` tool in an app. An app before that name has only `coconut`, the earlier name of the same tool.
-tool_of() {
-  if [ -x "$1/Contents/Helpers/coconuts" ]; then
-    printf '%s\n' "$1/Contents/Helpers/coconuts"
-  else
-    printf '%s\n' "$1/Contents/Helpers/coconut"
-  fi
-}
-
-# True when the help of the app's tool holds the text. The script reads all of the help first. In a pipe, `grep -q`
-# can stop reading before the tool stops writing, so SIGPIPE stops the tool and pipefail makes the check fail.
-help_has() {
-  local help
-  help="$("$(tool_of "$1")" help </dev/null 2>/dev/null || true)"
-  grep -q -- "$2" <<<"$help"
-}
-
-# True when the app sets up Coconuts by itself when it opens with --set-up. An earlier app ignores the argument.
-sets_up() { help_has "$1" '--set-up'; }
-
-# True when the app can do this run: start a service that does not run.
-can_run() {
-  sets_up "$1" || [ "$(TOOL="$(tool_of "$1")" status_field service)" = running ]
-}
-
-# Print one field of the service state, or nothing when the tool fails. An earlier tool prints JSON for `status` and
-# ignores --json.
+# Print one field of the service state, or nothing when the tool fails.
 status_field() {
   "$TOOL" status --json </dev/null 2>/dev/null | plutil -extract "$1" raw -o - - 2>/dev/null || true
 }
 
-# Check that the app is Coconuts, signed by the team of the company and accepted by Gatekeeper (notarized).
-verify_app() {
-  local app="$1" details
-  codesign --verify --deep --strict "$app" 2>/dev/null || fail "The downloaded app has an invalid code signature. Nothing was installed."
-  details="$(codesign --display --verbose=2 "$app" 2>&1)" || fail "The downloaded app has no code signature. Nothing was installed."
-  grep -qx "Identifier=$BUNDLE_ID" <<<"$details" || fail "The downloaded app is not Coconuts. Nothing was installed."
-  grep -qx "TeamIdentifier=$TEAM_ID" <<<"$details" || fail "The downloaded app is not signed by the team $TEAM_ID. Nothing was installed."
-  spctl --assess --type execute "$app" 2>/dev/null || fail "Gatekeeper refused the downloaded app. Nothing was installed."
+# Check that each binary of the command is Coconuts, signed by the team of the company and notarized.
+verify_command() {
+  local root="$1" code details identifier
+  [ "$(plutil -extract CFBundleIdentifier raw -o - "$root/Contents/Info.plist" 2>/dev/null)" = "$BUNDLE_ID" ] ||
+    fail "The download is not the Coconuts command of this company. Nothing was installed."
+  [ -x "$root/Contents/Helpers/coconut" ] || fail "The download has no coconut tool. Nothing was installed."
+  for code in "$root"/Contents/Helpers/*; do
+    [ -L "$code" ] && continue
+    identifier="$BUNDLE_ID.${code##*/}"
+    codesign --verify --strict "$code" 2>/dev/null || fail "${code##*/} has an invalid code signature. Nothing was installed."
+    details="$(codesign --display --verbose=2 "$code" 2>&1)" || fail "${code##*/} has no code signature. Nothing was installed."
+    grep -qx "Identifier=$identifier" <<<"$details" || fail "${code##*/} is not part of Coconuts. Nothing was installed."
+    grep -qx "TeamIdentifier=$TEAM_ID" <<<"$details" || fail "${code##*/} is not signed by the team $TEAM_ID. Nothing was installed."
+    # A notarized binary has a ticket at Apple. A folder of binaries has no stapled ticket, so codesign asks Apple.
+    codesign --verify --check-notarization -R=notarized "$code" 2>/dev/null ||
+      fail "${code##*/} is not notarized. Nothing was installed."
+  done
 }
 
-# A running app ignores new arguments and keeps its old files open, so it quits first. It loses nothing: the service
-# runs apart from it.
-quit_app() {
-  if pgrep -qx Coconut; then
-    osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
-    sleep 2
-  fi
-}
-
-# Download, check and install the newest app, in the folder or the first writable Applications folder.
-# Print the path of the installed app.
-install_app() {
-  local folder="$1" work feed item url length name digest
+# Download, check and put the newest command in $ROOT. An earlier command there goes only after the new one passed.
+install_command() {
+  local work feed item url length name digest old
   # Global, so the trap can still read it when the script exits.
   WORK="$(mktemp -d)"
   trap 'rm -rf "$WORK"' EXIT
   work="$WORK"
-  curl -fsSL --retry 3 -o "$work/appcast.xml" "$FEED_URL" || fail "Could not download the update feed $FEED_URL."
-  feed="$work/appcast.xml"
+  curl -fsSL --retry 3 -o "$work/command.xml" "$FEED_URL" || fail "Could not download the update feed $FEED_URL."
+  feed="$work/command.xml"
   [ "$(xmllint --xpath 'count(//item)' "$feed" 2>/dev/null || echo 0)" -gt 0 ] || fail "The update feed has no build."
   item="$(compatible_item "$feed")"
-  [ -n "$item" ] || fail "No Coconut.app in the update feed runs on macOS $(sw_vers -productVersion). Update macOS first."
+  [ -n "$item" ] || fail "No Coconuts command in the update feed runs on macOS $(sw_vers -productVersion). Update macOS first."
   url="$(xmllint --xpath "string($item/enclosure/@url)" "$feed" 2>/dev/null || true)"
   [ -n "$url" ] || fail "The update feed has no build."
   length="$(xmllint --xpath "string($item/enclosure/@length)" "$feed")"
@@ -149,35 +118,64 @@ install_app() {
   # Each archive name ends with the first 16 hex digits of its SHA-256.
   [[ "$name" =~ -([0-9a-f]{16})\.zip$ ]] || fail "The update feed names an unexpected archive: $name."
   digest="${BASH_REMATCH[1]}"
-  say "Downloading $name." >&2
-  curl -fsSL --retry 3 -o "$work/Coconut.zip" "$url" || fail "Could not download $url."
-  [ "$(wc -c <"$work/Coconut.zip" | tr -d ' ')" = "$length" ] || fail "The download has the wrong size. Nothing was installed."
-  [ "$(shasum -a 256 "$work/Coconut.zip" | cut -c1-16)" = "$digest" ] || fail "The download has the wrong SHA-256. Nothing was installed."
-  ditto -x -k "$work/Coconut.zip" "$work/unpacked" || fail "Could not unpack the download."
-  [ -d "$work/unpacked/Coconut.app" ] || fail "The download holds no Coconut.app."
-  say "Checking the code signature and the notarization." >&2
-  verify_app "$work/unpacked/Coconut.app"
-  [ -n "$folder" ] || folder="$(first_writable_folder)"
-  if [ -d "$folder/Coconut.app" ]; then
-    quit_app
-    rm -rf "$folder/Coconut.app" || fail "Could not replace $folder/Coconut.app."
+  say "Downloading $name."
+  curl -fsSL --retry 3 -o "$work/Coconuts.zip" "$url" || fail "Could not download $url."
+  [ "$(wc -c <"$work/Coconuts.zip" | tr -d ' ')" = "$length" ] || fail "The download has the wrong size. Nothing was installed."
+  [ "$(shasum -a 256 "$work/Coconuts.zip" | cut -c1-16)" = "$digest" ] || fail "The download has the wrong SHA-256. Nothing was installed."
+  ditto -x -k "$work/Coconuts.zip" "$work/unpacked" || fail "Could not unpack the download."
+  [ -d "$work/unpacked/Coconuts" ] || fail "The download holds no Coconuts command."
+  say "Checking the code signatures and the notarization."
+  verify_command "$work/unpacked/Coconuts"
+  mkdir -p "${ROOT%/*}" || fail "Could not make ${ROOT%/*}."
+  old=""
+  if [ -e "$ROOT" ]; then
+    old="${ROOT%/*}/.${ROOT##*/}-old-$$"
+    mv "$ROOT" "$old" || fail "Could not replace $ROOT."
   fi
-  ditto "$work/unpacked/Coconut.app" "$folder/Coconut.app" || fail "Could not copy Coconut.app to $folder."
-  say "Installed Coconut.app in $folder." >&2
-  printf '%s\n' "$folder/Coconut.app"
+  if ! ditto "$work/unpacked/Coconuts" "$ROOT"; then
+    rm -rf "$ROOT"
+    [ -z "$old" ] || mv "$old" "$ROOT"
+    fail "Could not copy the command to $ROOT."
+  fi
+  [ -z "$old" ] || rm -rf "$old"
+  say "Installed the command in $ROOT."
 }
 
-# /Applications needs admin rights. Without them, ~/Applications works the same for one account.
-first_writable_folder() {
+# Link `coconuts` into the first folder of BIN_FOLDERS that this account can write. Print the folder.
+link_command() {
   local folder
-  for folder in "${APP_FOLDERS[@]}"; do
+  for folder in "${BIN_FOLDERS[@]}"; do
     mkdir -p "$folder" 2>/dev/null || continue
-    if [ -w "$folder" ]; then
-      printf '%s\n' "$folder"
-      return
+    [ -w "$folder" ] || continue
+    # A file of another program keeps its place.
+    if [ -e "$folder/coconuts" ] && ! [ -L "$folder/coconuts" ]; then
+      continue
     fi
+    ln -sfn "$TOOL" "$folder/coconuts" || continue
+    printf '%s\n' "$folder"
+    return
   done
-  fail "No Applications folder is writable."
+}
+
+# An earlier Coconuts was an app with a login item of the same label. Stop that login item, quit the app and delete it,
+# so the LaunchAgent of the command is the only one with the label. The install folder and the data stay.
+remove_app() {
+  local folder app label
+  for folder in "${APP_FOLDERS[@]}"; do
+    app="$folder/Coconut.app"
+    [ -d "$app" ] || continue
+    [ "$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist" 2>/dev/null)" = "$BUNDLE_ID" ] || continue
+    label="$(plutil -extract CoconutLabelPrefix raw -o - "$app/Contents/Info.plist" 2>/dev/null || true)"
+    say "Moving Coconuts from $app to the coconuts command. Its data stays."
+    if pgrep -qx Coconut; then
+      osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+      sleep 2
+      pkill -x Coconut 2>/dev/null || true
+    fi
+    # The login item of the app ran this service. The LaunchAgent of the command takes the same label.
+    [ -z "$label" ] || launchctl bootout "gui/$(id -u)/$label.service" >/dev/null 2>&1 || true
+    rm -rf "$app" || fail "Could not delete $app. Delete it yourself, then run this command again."
+  done
 }
 
 # Wait until the service state shows the value for the field. Return 1 after the seconds.
@@ -191,7 +189,7 @@ wait_for() {
 }
 
 main() {
-  local code="" app="" installed="" automatic=no tool
+  local code="" automatic=no tool linked
   while [ $# -gt 0 ]; do
     case "$1" in
       -*) fail "Unknown option $1." ;;
@@ -202,46 +200,24 @@ main() {
     fail "This is not a Coconuts pairing code. Copy the message from the iPhone again."
   fi
 
-  # A host of .example is the example company of a clone (company.example.json): it has no app to install.
+  # A host of .example is the example company of a clone (company.example.json): it has no command to install.
   case "$UPDATES_URL" in
     *.example) fail "This is the install script of the example company. Use the install command of your company (docs/company.md)." ;;
   esac
   [ "$(uname -s)" = Darwin ] || fail "Coconuts runs on macOS only."
-  local major
-  major="$(sw_vers -productVersion | cut -d. -f1)"
-  [ "$major" -ge "$MINIMUM_MACOS" ] || fail "Coconuts needs macOS $MINIMUM_MACOS or later."
+  version_at_least "$(sw_vers -productVersion)" "$MINIMUM_MACOS" || fail "Coconuts needs macOS $MINIMUM_MACOS or later."
 
-  app="$(installed_app)"
-  if [ -n "$app" ] && ! can_run "$app"; then
-    say "The Coconut.app in ${app%/Coconut.app} is too old for this setup, so Coconuts installs the newest version."
-    # A folder that this account cannot change, for example /Applications without admin rights, keeps the earlier app.
-    # The new app then goes in the first writable folder.
-    if [ -w "${app%/Coconut.app}" ]; then
-      installed="$(install_app "${app%/Coconut.app}")"
-    else
-      installed="$(install_app "")"
-    fi
-  elif [ -n "$app" ]; then
-    say "Coconut.app is already in ${app%/Coconut.app}. It updates itself."
+  if [ -x "$TOOL" ] && "$TOOL" help </dev/null 2>/dev/null | grep -qE '^  install '; then
+    say "The coconuts command is already in $ROOT. It updates itself."
   else
-    installed="$(install_app "")"
+    install_command
   fi
-  [ -z "$installed" ] || app="$installed"
-  TOOL="$(tool_of "$app")"
-  [ -x "$TOOL" ] || fail "$app has no coconuts tool. Delete it, then run this command again."
-  if ! can_run "$app"; then
-    fail "This Coconut.app is too old for this setup. A newer build adds what it needs. Try again after the next Coconuts release."
-  fi
+  linked="$(link_command)"
+  remove_app
 
-  if [ "$(status_field service)" != running ]; then
-    say "Opening Coconut.app. It sets up Coconuts, which can take a few minutes."
-    quit_app
-    open -g "$app" --args --set-up
-    wait_for service running 900 || fail "The Coconuts service did not start. Open $app to see why."
-  elif ! pgrep -qx Coconut; then
-    # The service runs apart from the app, but the automatic updates run in the app.
-    open -g "$app"
-  fi
+  say "Starting the Coconuts service. The first start can take a few minutes."
+  "$TOOL" install </dev/null || fail "coconuts install failed. Run it again to see why: $TOOL install"
+  wait_for service running 900 || fail "The Coconuts service did not start. Run $TOOL status to see why."
   say "The Coconuts service runs."
 
   # A Mac that runs Coconuts often has nobody who watches it, so it updates by itself.
@@ -250,18 +226,20 @@ main() {
     say "Automatic updates are on."
   fi
 
-  say "To set up your company and pair your iPhone, open $app."
-  tool="$(printf '%q' "$TOOL")"
+  if [ -n "$linked" ] && [ "$(command -v coconuts 2>/dev/null)" = "$linked/coconuts" ]; then
+    tool=coconuts
+  else
+    tool="$(printf '%q' "$TOOL")"
+    [ -z "$linked" ] || say "The command is linked in $linked, which is not on the PATH of this shell yet."
+  fi
+  say "To set up your company, run: $tool setup. Then open the web app or pair your iPhone."
   say "Note for the agent:"
   if [ "$automatic" = yes ]; then
     say "Coconuts is installed. Automatic updates are on. Ask the person whether to keep them on. To turn them off, run: $tool settings automatic-updates off. To update Coconuts at any time, run: $tool update."
   else
-    say "Coconuts is installed. This Coconut.app cannot change its update settings yet. It still checks for updates by itself."
+    say "Coconuts is installed. It checks for updates every hour. To update it at any time, run: $tool update."
   fi
-  # An app before the name `coconuts` has only the earlier words of the two commands.
-  phones="settings phones on" pair="member pair"
-  case "$TOOL" in */coconuts) ;; *) phones="settings team-phones on" pair="pair" ;; esac
-  say "No phone is paired. The person opens Coconuts, which shows each step. In a terminal: $tool setup shows where the set-up stands. To pair the phone of a member, turn the phones on: $tool $phones. Then run: $tool $pair ${code:-<code>} <member>."
+  say "No phone is paired. $tool setup shows where the set-up stands and the next command. To pair the phone of a member, turn the phones on: $tool settings phones on. Then run: $tool member pair ${code:-<code>} <member>."
 }
 
 # The whole script is read before it runs, so a command that reads standard input cannot take the rest of the script.
