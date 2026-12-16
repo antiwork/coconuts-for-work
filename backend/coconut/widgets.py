@@ -53,8 +53,8 @@ the read of the viewer.
 
 Routes of the phone of a member of the company:
 - `GET /v1/team/rooms/<company>/widgets[?member=<member ID>]`: `{"room", "name", "member", "member_name", "as_of",
-  "layout", "widgets", "sessions", "top_priority", "spend", "displays", "sizes"}`, and `viewer` in a look into another
-  member. `tz`, the minutes that the clock of the reader is east of UTC, says where the day of the spend starts
+  "layout", "widgets", "sessions", "top_priority", "spend", "displays", "sizes"}`, and `viewer` and `view_seconds` for another
+  member. The latter gives the seconds left in the recorded view. `tz`, the minutes that the clock of the reader is east of UTC, says where the day of the spend starts
   (without it: the clock of the Mac). `spend` is null with `ai_spend` off, else `{"today": {"cost_usd", "turns",
   "no_price_turns", "change"}, "week": {"cost_usd", "turns", "no_price_turns", "change"}}`.
 - `GET /v1/team/rooms/<company>/widgets/picture?page=<key>&size=<small|medium|large>&appearance=<light|dark>`
@@ -353,8 +353,7 @@ class Widgets:
         """What the widgets of a phone member of the company show now. With `viewer`, another member of the company
         looks in: view_as.py writes the line of the log, and the top priority is the read of the viewer, because the
         Mac read it from GitHub as that person."""
-        if viewer is not None:
-            self._view_seen(space, viewer, member)
+        view = {} if viewer is None else {'viewer': viewer, 'view_seconds': self._view_seen(space, viewer, member)}
         with self.lock:
             row = self.team_store.room(space)
             name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()
@@ -365,7 +364,7 @@ class Widgets:
         spend = self._widget_spend(space, member, offset)
         widgets, layout = self._widget_list(space, member, sessions, top, displays, at, spend)
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,
-                **({'viewer': viewer} if viewer is not None else {}), 'layout': layout, 'widgets': widgets,
+                **view, 'layout': layout, 'widgets': widgets,
                 'sessions': sessions, 'top_priority': top,
                 'spend': spend and {name: spend[name] for name in ('today', 'week')}, 'displays': displays,
                 'sizes': {size: {'width': width, 'height': height} for size, (width, height) in SIZES.items()}}

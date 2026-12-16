@@ -90,6 +90,10 @@ const socketOf = async (route: string, authorization: string): Promise<{ link: L
 export interface Answer<T> { status: number; data: T }
 interface Open { tunnel: Tunnel; close: () => void; alive: () => boolean }
 
+interface Refusal { error?: string; code?: string }
+const refusal = ({ status, data }: Answer<Refusal>) =>
+  Object.assign(new Error(data.error ?? `Your Mac refused (${status}).`), { status, code: data.code });
+
 export class Mac {
   readonly name: string;
   private pairing: Pairing | null;
@@ -170,14 +174,14 @@ export class Mac {
   }
 
   async get<T>(path: string, extra: Record<string, string> = {}, patience?: number): Promise<T> {
-    const answer = await this.ask<T & { error?: string }>('GET', path, undefined, extra, patience);
-    if (answer.status !== 200) throw Object.assign(new Error(answer.data.error ?? `Your Mac refused (${answer.status}).`), { status: answer.status });
+    const answer = await this.ask<T & Refusal>('GET', path, undefined, extra, patience);
+    if (answer.status !== 200) throw refusal(answer);
     return answer.data;
   }
 
   async send<T>(method: string, path: string, body: unknown): Promise<T> {
-    const answer = await this.ask<T & { error?: string }>(method, path, body);
-    if (answer.status < 200 || answer.status > 299) throw Object.assign(new Error(answer.data.error ?? `Your Mac refused (${answer.status}).`), { status: answer.status });
+    const answer = await this.ask<T & Refusal>(method, path, body);
+    if (answer.status < 200 || answer.status > 299) throw refusal(answer);
     return answer.data;
   }
 
