@@ -82,8 +82,9 @@ Before each GitHub write, use gh to read the current login, issue and latest ass
 Stop unless you are {account}, the issue is open and event {event} still assigns it to you.
 Check the local setting with coconuts github reviews status --company {company} --json.
 Stop unless assignments remain enabled for this repository and account. If any check fails, stop.
-For code changes, use a new branch and open a draft pull request. Never push to the default branch or main.
-If the company rules conflict, stop and ask for guidance. Post one comment with the result and PR links. End it with
+For code changes, the Mac operator requests a draft pull request on a new branch.
+Never push to the default branch or main. If company rules prohibit a pull request, describe the proposed fix
+on the issue without changing code. Post one comment with the result and any PR links. End it with
 <!-- coconuts-request:{event} --> so the service can confirm delivery.
 Never close the issue, merge or deploy, and never change settings.'''
 

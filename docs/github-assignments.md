@@ -5,6 +5,10 @@ The agent uses its normal tools. Enable this only if you trust the people who ca
 
 ## Enable issue assignments
 
+When you set `"assignments": true`, you request a draft PR on a new branch for each assignment that requires code changes.
+If company rules prohibit a PR, the agent must describe the proposed fix on the issue and leave the code unchanged.
+Use GitHub branch protection to prevent direct pushes.
+
 1. Run `coconuts github reviews --json` to check the repository and account.
 2. Run `coconuts github reviews status` to find the configuration file.
 3. Stop any other handler for the assignments you want this Mac to handle.
@@ -19,7 +23,6 @@ Remove the file to stop both. Existing open assignments count, including those f
 
 The service checks the latest assignment on each open issue. It skips pull requests, self-assignments and assignments from people without write access.
 Before each write, the agent must check GitHub and the local setting. It reports the result on the issue.
-The instructions require a new branch and a draft PR for code changes. Use GitHub branch protection to enforce this rule.
 If the same issue stays open, it does not start a second session. A new assignment has its own event ID.
 
 ## Check GitHub after a webhook
