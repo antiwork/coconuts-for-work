@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["CoconutWidgetsModule"] },
+  "android": { "modules": ["expo.modules.coconutwidgets.CoconutWidgetsModule"] }
+}
