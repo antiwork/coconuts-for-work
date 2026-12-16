@@ -5,12 +5,28 @@
   android:background="@color/coconut_widget_background"
   android:clipToOutline="true">
 
-  <ImageView
+  <!-- Both pictures are set; the launcher shows the one of its appearance (values-night), so a switch to dark or
+       light needs no new drawing. The whole picture shows, as the widget's cells are rarely the picture's shape. -->
+  <FrameLayout
     android:id="@+id/coconut_widget_picture"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:scaleType="centerCrop"
-    android:visibility="gone" />
+    android:visibility="gone">
+
+    <ImageView
+      android:id="@+id/coconut_widget_picture_light"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:scaleType="fitCenter"
+      android:visibility="@integer/coconut_widget_light_visibility" />
+
+    <ImageView
+      android:id="@+id/coconut_widget_picture_dark"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:scaleType="fitCenter"
+      android:visibility="@integer/coconut_widget_dark_visibility" />
+  </FrameLayout>
 
   <LinearLayout
     android:id="@+id/coconut_widget_words"
@@ -48,6 +64,7 @@
     android:layout_margin="8dp"
     android:paddingStart="6dp"
     android:paddingEnd="6dp"
+    android:background="@color/coconut_widget_chip"
     android:textColor="@color/coconut_widget_soft"
     android:textSize="11sp" />
 </FrameLayout>

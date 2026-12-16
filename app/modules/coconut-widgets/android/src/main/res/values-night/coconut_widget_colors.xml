@@ -2,4 +2,8 @@
   <color name="coconut_widget_background">#1C1C1E</color>
   <color name="coconut_widget_text">#FFFFFF</color>
   <color name="coconut_widget_soft">#98989F</color>
+  <color name="coconut_widget_chip">#D91C1C1E</color>
+  <!-- The index of android:visibility, not View.GONE: 0 is visible, 2 is gone (8 crashes the inflation). -->
+  <integer name="coconut_widget_light_visibility">2</integer>
+  <integer name="coconut_widget_dark_visibility">0</integer>
 </resources>
