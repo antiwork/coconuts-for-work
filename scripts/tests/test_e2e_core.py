@@ -302,7 +302,7 @@ class Company(ScratchCase):
         mine = next(person for person in self.ben.get(f'{self.base}/prefs')['members'] if person['name'] == 'Ann')
         self.assertEqual([(item['id'], item['by']) for item in mine['bento']['added']], [(widget['id'], self.ann.member)])
         self.assertEqual(self.scratch.mac('GET', f'{self.base}/prefs?member=Ann')['members'][0]['bento'], mine['bento'])
-        take = {'take': widget['id'], 'from': self.ann.member}
+        add = {'add': widget['id']}
         self.ben.send('POST', f'{self.base}/view-as', {'member': self.ann.member})
         look = self.asked(self.ben, self.ann.member)[0]
         self.assertEqual((look['id'], look['title'], look['state'], look['page'], look['open'], look['by']['name']),
@@ -314,22 +314,21 @@ class Company(ScratchCase):
         self.assertEqual(self.ben.status('GET', f'{chat}/messages?thread={thread}'), 404,
                          'The chat of the session of Ann is no chat of Ben.')
         self.assertEqual(self.asked(self.ben), [], 'A session on the bento of Ann is not on the bento of Ben.')
-        # Ben takes the session to the own bento: the same session, what it shows and what it cost, and not its chat.
-        self.assertEqual(self.ben.send('POST', f'{self.base}/widgets', take)['taken'], widget['id'])
-        taken = self.asked(self.ben)[0]
-        self.assertEqual((taken['id'], taken['own'], taken['by']['name'], taken['page'], taken['open'], taken['cost']),
-                         (widget['id'], False, 'Ann', turn['key'], {'kind': 'none'}, self.asked(self.ann)[0]['cost']))
-        self.assertNotIn('line', taken)
-        self.assertEqual(self.ben.status('POST', f'{self.base}/widgets', {'take': 'ask:' + '0' * 32,
-                                                                           'from': self.ann.member}), 404)
+        # Ben adds the session to the own bento: the same session, what it shows and what it cost, and not its chat.
+        self.assertEqual(self.ben.send('POST', f'{self.base}/widgets', add)['added'], widget['id'])
+        both = self.asked(self.ben)[0]
+        self.assertEqual((both['id'], both['by']['name'], both['page'], both['open'], both['cost']),
+                         (widget['id'], 'Ann', turn['key'], {'kind': 'none'}, self.asked(self.ann)[0]['cost']))
+        self.assertNotIn('line', both)
+        self.assertEqual(self.ben.status('POST', f'{self.base}/widgets', {'add': 'ask:' + '0' * 32}), 404)
         # A turn that fails says so on the widget, in words for a person.
         failed = self.ann.send('POST', f'{self.base}/widgets', {'text': 'And last week?'})['widget']
         self.harness('', outcome='error')
         reason = wait_for(lambda: [item.get('reason') for item in self.asked(self.ann) if item['id'] == failed['id']
                                    and item['state'] == 'failed'], 'the session of the turn that failed')[0]
         self.assertIn('could not finish', reason)
-        # The bento of a member is their own: Ann moves a session to the front, takes a session of the company off and
-        # takes it back, and removes a session. No member changes the bento of another.
+        # The bento of a member is their own: Ann moves a session to the front, removes a session of the company and
+        # adds it again, and removes a session. No member changes the bento of another.
         self.ann.send('PUT', f'{self.base}/widgets', {'order': [failed['id'], 'top-priority']})
         ids = [item['id'] for item in self.ann.get(f'{self.base}/widgets')['widgets'] if item['layout']]
         self.assertEqual((ids[:2], ids[-1]), ([failed['id'], 'top-priority'], widget['id']))
@@ -337,7 +336,7 @@ class Company(ScratchCase):
         gone = {item['id']: item['layout'] for item in self.ann.get(f'{self.base}/widgets')['widgets']}
         self.assertIs(gone['sessions'], False)
         self.assertEqual(self.ann.get(f'{self.base}/prefs')['members'][0]['bento']['removed'], ['sessions'])
-        self.ann.send('POST', f'{self.base}/widgets', {'take': 'sessions'})
+        self.ann.send('POST', f'{self.base}/widgets', {'add': 'sessions'})
         self.assertIn('sessions', [item['id'] for item in self.ann.get(f'{self.base}/widgets')['widgets'] if item['layout']])
         for method, path, body in (('DELETE', f'/widgets/{failed["id"]}', None), ('PUT', '/widgets', {'order': [], 'member': self.ann.member})):
             self.assertIn(self.ben.status(method, self.base + path, body), (400, 404), path)
@@ -345,18 +344,18 @@ class Company(ScratchCase):
         self.assertEqual([item['id'] for item in self.asked(self.ann)], [widget['id']])
         self.assertTrue(self.ann.get(f'{chat}/messages?thread={failed["open"]["thread"]}')['messages'],
                         'A session that left the bento is still a conversation of the chat.')
-        # Ann takes the first session off too. Ben still has it, and a message of Ann there still changes what it shows.
+        # Ann removes the first session too. Ben still has it, and a message of Ann there still changes what it shows.
         self.ann.send('DELETE', f'{self.base}/widgets/{widget["id"]}')
         self.assertEqual((self.asked(self.ann), [item['id'] for item in self.asked(self.ben)]), ([], [widget['id']]))
         self.ann.send('POST', chat + '/messages', {'text': 'In euros.', 'thread': thread})
         self.assertEqual(self.harness('In euros now.', '€1,060')['key'], turn['key'])
         wait_for(lambda: [item for item in self.asked(self.ben) if (item['display'] or {}).get('tiles')
                           and item['display']['tiles'][0]['value'] == '€1,060'], 'the new display on the bento of Ben')
-        self.ann.send('POST', f'{self.base}/widgets', {'take': widget['id']})
-        self.assertEqual([(item['id'], item['own']) for item in self.asked(self.ann)], [(widget['id'], True)])
-        # The company turns the own bentos off: the starting set for each member, and no ask, take, move or remove.
+        self.ann.send('POST', f'{self.base}/widgets', {'add': widget['id']})
+        self.assertEqual([(item['id'], item['open']['kind']) for item in self.asked(self.ann)], [(widget['id'], 'chat')])
+        # The company turns the own bentos off: the starting set for each member, and no ask, add, move or remove.
         self.scratch.mac('PUT', f'{self.base}/settings', {'features': {'own_bento': False}})
-        for method, path, body in (('POST', '/widgets', {'text': 'One more?'}), ('POST', '/widgets', {'take': 'sessions'}),
+        for method, path, body in (('POST', '/widgets', {'text': 'One more?'}), ('POST', '/widgets', {'add': 'sessions'}),
                                    ('PUT', '/widgets', {'order': []}), ('DELETE', '/widgets/sessions', None)):
             self.assertEqual(self.ann.status(method, self.base + path, body), 403, (method, path))
         self.assertEqual((self.asked(self.ann), self.asked(self.ben)), ([], []))
@@ -365,8 +364,8 @@ class Company(ScratchCase):
         # The operator arranges a bento with the routes of the command, and asks nothing for a member.
         self.assertEqual(self.scratch.mac('DELETE', f'{self.base}/widgets/{widget["id"]}', {'member': 'Ann'})['removed'],
                          widget['id'])
-        self.assertEqual(self.scratch.mac('POST', f'{self.base}/widgets', {'member': 'Ann', 'take': widget['id'],
-                                                                           'from': 'Ben'})['taken'], widget['id'])
+        self.assertEqual(self.scratch.mac('POST', f'{self.base}/widgets', {'member': 'Ann', 'add': widget['id']})['added'],
+                         widget['id'])
         self.assertEqual(self.scratch.mac_status('POST', f'{self.base}/widgets', {'member': 'Ann', 'text': 'As Ann?'}), 400)
         for body in ({}, {'text': ''}, {'text': 'A question', 'member': self.ben.member}):
             self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', body), 400, body)

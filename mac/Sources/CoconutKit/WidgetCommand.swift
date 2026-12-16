@@ -5,7 +5,7 @@ import WebKit
 /// `coconuts member widgets`: what the Home Screen widgets of a phone member show, so that an operator and an agent read what
 /// the member has on the Home Screen without the phone: the sessions of the agents that run now, the top priority,
 /// and the pages of the company as displays. `coconuts member widgets picture` saves a page as the picture that a widget
-/// shows. `coconuts member widgets take`, `order` and `remove` arrange the bento of a member: the sessions on the
+/// shows. `coconuts member widgets add`, `order` and `remove` arrange the bento of a member: the sessions on the
 /// screen of the member (backend/coconut/bento.py). No form asks a question: an ask is a message of the member, and
 /// no command writes a message in the name of a member. The service does the work: `GET /v1/team/rooms/<company>/widgets` and `.../widgets/picture` on the main
 /// listener, with the token of the bridge file (backend/coconut/widgets.py).
@@ -13,11 +13,10 @@ public struct WidgetCommand: Equatable, Sendable {
     public let member: String
     /// The key of the page of `member widgets picture`, and where the picture goes. Nil reads what the widgets show.
     public let page: String?
-    /// A change of the bento of the member: `take`, `order` or `remove`, with the IDs of its sessions, and for a
-    /// take the member whose bento has the session. Nil for the forms that read.
+    /// A change of the bento of the member: `add`, `order` or `remove`, with the IDs of its sessions. Nil for the
+    /// forms that read.
     public var change: String? = nil
     public var sessions: [String] = []
-    public var from: String? = nil
     public let out: String?
     public let size: String
     public let appearance: String
@@ -38,7 +37,7 @@ public struct WidgetCommand: Equatable, Sendable {
             index += 1
             if argument == "--json" && !json {
                 json = true
-            } else if CompanyOption.names.contains(argument) || ["--out", "--size", "--appearance", "--from"].contains(argument) {
+            } else if CompanyOption.names.contains(argument) || ["--out", "--size", "--appearance"].contains(argument) {
                 let name = CompanyOption.names.contains(argument) ? "--company" : argument
                 guard options[name] == nil, index < arguments.count, !arguments[index].isEmpty else { throw usage }
                 options[name] = arguments[index]
@@ -49,15 +48,13 @@ public struct WidgetCommand: Equatable, Sendable {
                 positional.append(argument)
             }
         }
-        if let verb = positional.first, ["take", "order", "remove"].contains(verb) {
-            // `take <member> <session ID> [--from <member>]`, `order <member> <ID>,<ID>...`, `remove <member> <ID>`.
-            let allowed = Set(verb == "take" ? ["--company", "--from"] : ["--company"])
-            guard positional.count == 3, Set(options.keys).isSubset(of: allowed) else { throw usage }
+        if let verb = positional.first, ["add", "order", "remove"].contains(verb) {
+            // `add <member> <session ID>`, `order <member> <ID>,<ID>...`, `remove <member> <ID>`.
+            guard positional.count == 3, Set(options.keys).isSubset(of: ["--company"]) else { throw usage }
             var command = WidgetCommand(member: positional[1], page: nil, out: nil, size: "medium", appearance: "light",
                                         space: options["--company"], json: json)
             command.change = verb
             command.sessions = verb == "order" ? positional[2].split(separator: ",").map(String.init) : [positional[2]]
-            command.from = options["--from"]
             guard !command.sessions.isEmpty else { throw usage }
             return command
         }
@@ -81,17 +78,15 @@ extension TeamTool {
             if let change = command.change, let session = command.sessions.first {
                 let data: Data, line: String
                 switch change {
-                case "take":
-                    var body: [String: Any] = ["member": command.member, "take": session]
-                    if let from = command.from { body["from"] = from }
-                    data = try await call("POST", route, body)
+                case "add":
+                    data = try await call("POST", route, ["member": command.member, "add": session])
                     line = "The session \(session) is on the bento of \(command.member)."
                 case "order":
                     data = try await call("PUT", route, ["member": command.member, "order": command.sessions])
                     line = "The bento of \(command.member) has this order: \(command.sessions.joined(separator: ", "))."
                 default:
                     data = try await call("DELETE", route + "/\(value(session))", ["member": command.member])
-                    line = "Took the session \(session) off the bento of \(command.member). The session stays."
+                    line = "Removed the session \(session) from the bento of \(command.member). The session stays."
                 }
                 return TeamOutput(lines: [command.json ? try AgentTool.text(data) : line])
             }

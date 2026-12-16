@@ -181,7 +181,7 @@ class Command(ScratchCase):
 
     def test_the_operator_reads_and_arranges_the_bento_of_a_member(self):
         """The bento through the command: a member asks on the phone, `coconuts member prefs` and `member widgets`
-        show the session without the question, `member widgets take`, `order` and `remove` arrange a bento, and the
+        show the session without the question, `member widgets add`, `order` and `remove` arrange a bento, and the
         company turns the own bentos off with a switch. No form of the command asks."""
         asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What sold this week?'})['widget']
         self.scratch.answer(self.home, 'It is in the widget.')
@@ -193,14 +193,13 @@ class Command(ScratchCase):
         text = self.scratch.tool('member', 'widgets', 'Ann').stdout
         self.assertIn(f'A question ({asked["id"]}), asked by Ann, ready', text)
         self.assertNotIn('What sold', text + self.scratch.tool('member', 'widgets', 'Ann', '--json').stdout)
-        # The operator gives Ben the session of Ann, moves it to the front, and takes Sessions off the bento of Ben.
-        self.assertIn('is on the bento of Ben', self.scratch.tool('member', 'widgets', 'take', 'Ben', asked['id'],
-                                                                 '--from', 'Ann').stdout)
+        # The operator adds the session of Ann to the bento of Ben, moves it to the front, and removes Sessions there.
+        self.assertIn('is on the bento of Ben', self.scratch.tool('member', 'widgets', 'add', 'Ben', asked['id']).stdout)
         self.scratch.tool('member', 'widgets', 'order', 'Ben', f'{asked["id"]},top-priority')
         self.scratch.tool('member', 'widgets', 'remove', 'Ben', 'sessions')
         on = [item['id'] for item in self.ben.get(f'{self.base}/widgets')['widgets'] if item['layout']]
         self.assertEqual((on[:2], 'sessions' in on), ([asked['id'], 'top-priority'], False))
-        self.assertEqual(self.scratch.tool_json('member', 'widgets', 'take', 'Ben', 'sessions')['taken'], 'sessions')
+        self.assertEqual(self.scratch.tool_json('member', 'widgets', 'add', 'Ben', 'sessions')['added'], 'sessions')
         self.set('feature.own_bento', 'off')
         self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'One more?'}), 403)
         self.assertNotIn('a question started', self.scratch.tool('member', 'widgets', 'Ann').stdout)
@@ -208,7 +207,7 @@ class Command(ScratchCase):
         self.set('feature.own_bento', 'on')
         self.assertEqual(self.scratch.tool('member', 'widgets', 'ask', 'Ann', '--text', 'As Ann?', check=False).returncode, 64)
         for name in ('Ann', 'Ben'):
-            self.assertIn('Took the session', self.scratch.tool('member', 'widgets', 'remove', name, asked['id']).stdout)
+            self.assertIn('Removed the session', self.scratch.tool('member', 'widgets', 'remove', name, asked['id']).stdout)
         self.scratch.tool('member', 'widgets', 'order', 'Ben', 'sessions')
         self.assertEqual(self.scratch.tool_json('member', 'prefs', 'Ann')['members'][0]['bento']['added'], [])
         self.assertNotEqual(self.scratch.tool('member', 'widgets', 'remove', 'Ann', asked['id'], check=False).returncode, 0)

@@ -32,9 +32,9 @@ bento.py), `title`, `size` (the size that fits what it shows: `small`,
 `medium` or `large`), `as_of`, `open` (what a tap opens: `{"kind": "chat", "chat", "page"}`, `{"kind": "issue", "key",
 "url"}`, `{"kind": "page", "page"}`, `{"kind": "chats"}` or `{"kind": "issues"}`), and a display also `page` (its key
 in `displays`) and `picture` (true when it has no tile, so the widget asks for the picture). `layout` is true for a
-session on the bento of the member, and false for a session of the company that the member can take. The bento is the
+session on the bento of the member, and false for a session of the company that the member can add. The bento is the
 starting set of the layout of the member (the company sets the layouts and a member chooses one), as the member
-changed it: asked, took, moved and removed (bento.py). The service keeps both, and `coconuts member prefs` shows them.
+changed it: asked, added, moved and removed (bento.py). The service keeps both, and `coconuts member prefs` shows them.
 
 Each entry is one session with an agent, seen as a widget (VISION.md, "What is decided", 3). Until the harness gives a
 session a display, a page of the agent is what a session shows: a page for the people of the company is a session of
@@ -291,7 +291,7 @@ class Widgets:
                 'as_of': display['updated_at'], 'layout': True, 'page': display['key'], 'picture': not display['tiles'],
                 'open': {'kind': 'chat', 'chat': display['chat'], 'page': display['key']} if display['chat']
                 else {'kind': 'page', 'page': display['key']}})
-        # The member makes the starting set their own: bento.py takes off, adds and orders.
+        # The member makes the starting set their own: bento.py adds, orders and removes.
         listed = self.bento_arrange(space, member, start, others, own)
         return listed, {'id': layout['id'], 'name': layout['name'], 'by': prefs['by']}
 

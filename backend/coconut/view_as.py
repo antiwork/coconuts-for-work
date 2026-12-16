@@ -101,6 +101,12 @@ class ViewAs:
         if started is None or time.monotonic() - started > START_SECONDS:
             raise ServiceError(409, NOT_STARTED)
 
+    def _view_open_members(self, space: str, viewer: str) -> list[str]:
+        """The members whom the viewer looks at now: each with a start in the last hour."""
+        current = time.monotonic()
+        return [member for (place, by, member), started in self._view_started.items()
+                if (place, by) == (space, viewer) and current - started <= START_SECONDS]
+
     def _view(self, space: str, viewer: str, member: str) -> dict:
         self._view_open(space, viewer, member)
         with self.lock:

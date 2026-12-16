@@ -48,7 +48,7 @@ the agent after `@`. A change of `chat` writes the entry again in each space of 
 - `GET /v1/team/rooms/<space>/view-as` for `coconuts member views` (view_as.py).
 - `GET /v1/team/rooms/<space>/widgets` and `.../widgets/picture` for `coconuts member widgets` (widgets.py): what the Home
   Screen widgets of a member show, and a page as a picture. `POST`, `PUT` and `DELETE` there for `coconuts member
-  widgets take|order|remove` (bento.py): the sessions on the bento of a member.
+  widgets add|order|remove` (bento.py): the sessions on the bento of a member.
 - The routes of team.py, `POST /v1/gateway/document` and `DELETE /v1/gateway/document`.
 - `POST /v1/agents/<name or ID>/usage` for `coconuts usage record` (usage.record_outside_run), and
   `GET /v1/agents/usage` for `coconuts spend` (usage.usage_summary), with `GET /v1/agents/spend` for

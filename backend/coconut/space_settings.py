@@ -44,7 +44,7 @@ Two things are settings of a space:
      gates no route for it: the agent reads the switch (`coconuts company settings --json`) and, off, writes the page
      without the log (`skills/coconut/references/product-page.md`).
    - `own_bento`: a member changes the own bento, the sessions on the screen of the member: asks a question that
-     starts a session, takes a session from another member, moves and removes (bento.py). Off, each member has the
+     starts a session, adds a session that another member has, moves and removes (bento.py). Off, each member has the
      sessions of the layout, each of those writes answers a phone 403, and the files of the members stay.
 
 3. Its projects, in the same file: each a part of the space for one business or product of it (the owner,
