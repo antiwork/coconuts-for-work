@@ -18,7 +18,9 @@ of the space (the owner, 2026-12-13: each member can know what the others see):
        "text": {"value": "bigger", "by": "choice"},
        "colors": 2, "pins": ["plan"],
        "notifications": {"paused_until": null, "agents": "all", "by": "default"},
-       "unread": ["tabs"]}
+       "unread": ["tabs"],
+       "bento": {"added": [{"id": "ask:<conversation>", "by": "<member ID>", "asked_at": "..."}],
+                 "order": []}}
 
   `by` says where a value comes from: "choice" (the member's own file has it), "default" (the member chose none, so
   the default of the space or of the app counts) or, for the layout only, "company" (the operator of the Mac placed
@@ -33,7 +35,9 @@ of the space (the owner, 2026-12-13: each member can know what the others see):
   layout afterwards. The answer is that of the GET for that member.
 
 A phone reads only the members of its own space (the route of another space answers it 403), and of each member
-only `member`, `name`, `layout`, `text` and `pins`: what the member sees. A view of the member shows the pins too
+only `member`, `name`, `layout`, `text`, `pins` and `bento`: what the member sees. `bento` is what the member changed
+of the starting set of the layout (bento.py): the sessions that the member added (for a session of a question, `by` is
+the member who asked) and the order of the member. A view of the member shows the pins too
 (view_as.py), so the list hides nothing by leaving them out; for a phone `pins` are the keys that pin a page, as
 the view has them, and for the operator each key of the file. The notifications are the member's own quiet hours and
 decide nothing that another member needs, so only the operator reads them (the owner's call, 2026-12-14); the colors
@@ -51,7 +55,7 @@ from .space_settings import NO_SPACE, member_layout
 OTHER_SPACE = 'This phone is not in this company.'
 
 # What the phone of a member reads of each member of its company.
-PHONE_READS = ('member', 'name', 'layout', 'text', 'pins')
+PHONE_READS = ('member', 'name', 'layout', 'text', 'pins', 'bento')
 
 TEXT = ('smaller', 'normal', 'bigger', 'biggest')
 COLORS = ('yellow', 'green', 'teal', 'blue')
@@ -90,7 +94,10 @@ class MemberPrefs:
         notified = not any(folder.is_symlink() for folder in self._phone_member_folders(path)) \
             and read(path)['arrangement'] is not None
         settings = self._push_settings(member)
-        return prefs_of(self.space_layouts(space), own, {name: settings[name] for name in SETTINGS}, notified)
+        prefs = prefs_of(self.space_layouts(space), own, {name: settings[name] for name in SETTINGS}, notified)
+        # What the member changed of the starting set of the layout (bento.py): IDs of sessions, never a question.
+        return dict(prefs, bento=self.bento_prefs(space, member) if hasattr(self, 'bento_prefs')
+                    else {'added': [], 'order': []})
 
     def member_place(self, space: str, member: str, layout) -> None:
         """Put a member on a layout of the company, or with None back on its default: `layout` of the member's own

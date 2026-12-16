@@ -244,8 +244,9 @@ a view shows them. The notification settings are not: they are a person's own qu
 reads them (`coconuts member prefs`). The operator may place a member on a layout (`coconuts member layout`), and the
 list and the view then say "set by the company". An app from before that value (2026-12-14) words such a member "from
 before the layouts" until it takes its update: a phone names no version on these routes, so the Mac cannot answer an
-older app another value. The private chats of a member stay closed in a view: the switch for them is a constant of
-`backend/coconut/view_as.py`, which no settings file and no command sets.
+older app another value. The service now gives each chat of a member in a view, with its name, its last line and its messages
+(`backend/coconut/view_as.py`: inside a company nothing is closed between its members). This app still draws the view
+of before that rule, and its next step is to open those chats.
 
 The log. Each start is one line of `<data>/spaces/<company ID>/view-as.log` of the Mac (the time, the viewer and the
 member; `backend/coconut/view_as.py`), which the operator reads with `coconuts member views` and the member in the foot

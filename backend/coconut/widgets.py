@@ -6,9 +6,10 @@ A widget is a part of the app shown outside the app (AGENTS.md, the design rules
 shows one of three things that the service already keeps, as the member whose phone it is on has them.
 
 - **Sessions**: the turns of the agents of the company that wait or run now (`team_triggers`, team_turns.py). A chat
-  of the member has its title, and so has a group chat that the member is in. A turn in a chat of another member is
-  one row with `private` true and nothing else of it: no title, no agent and no member, as a view of another member
-  has it (view_as.py). A run that an agent starts by itself has no trigger, so it is no row here.
+  of a member has its title, and so has a group chat: nothing is closed between the members of a company
+  (view_as.py). A turn in a chat of another member names that member (`member`), and the routes of view_as.py read
+  that chat. `private` is false in each row, and stays for an app of before that rule. A run that an agent starts by
+  itself has no trigger, so it is no row here.
 - **The top priority**: the open issue with the label `top priority` that the Mac last read from GitHub as the member
   (team_phone_github.py, `github_top`), with the time of that read.
 - **Displays**: the pages of the company that the member sees. A page that an agent saved from the display of a
@@ -27,17 +28,23 @@ Each answer says how old it is: `as_of` of the whole answer is the time of the s
 of its read, and a display has `updated_at`, the time of the save of its page. A widget shows that time.
 
 One list serves the Home Screen and a grid in the app: `widgets`, the widgets of the member in their order. Each has
-`id`, `kind` (`sessions`, `top_priority` or `display`), `title`, `size` (the size that fits what it shows: `small`,
+`id`, `kind` (`sessions`, `top_priority`, `display`, or `asked` for a session that a member started with a question,
+bento.py), `title`, `size` (the size that fits what it shows: `small`,
 `medium` or `large`), `as_of`, `open` (what a tap opens: `{"kind": "chat", "chat", "page"}`, `{"kind": "issue", "key",
 "url"}`, `{"kind": "page", "page"}`, `{"kind": "chats"}` or `{"kind": "issues"}`), and a display also `page` (its key
-in `displays`), `picture` (true when it has no tile, so the widget asks for the picture) and `layout` (true when the
-layout of the member has the page as a tab). The order is the layout of the member: the company sets the layouts and a
-member chooses one, which the service keeps (`coconuts member prefs`), so nobody keeps a second list of widgets.
+in `displays`) and `picture` (true when it has no tile, so the widget asks for the picture). `pinned` is true for a
+session that the company keeps on the bento: a member moves it and does not remove it. `layout` is true for a
+session on the bento of the member, and false for a session of the company that the member can add. The bento is the
+starting set of the layout of the member (the company sets the layouts and a member chooses one), as the member
+changed it: asked, added, moved and removed (bento.py). The service keeps both, and `coconuts member prefs` shows them.
+
+Each entry is one session with an agent, seen as a widget (VISION.md, "What is decided", 3). Until the harness gives a
+session a display, a page of the agent is what a session shows: a page for the people of the company is a session of
+the company, and its chat is the conversation of the member about that page.
 
 A member looks into the widgets of another member of the company with `?member=<member ID>`. It is a view of that
-member (view_as.py): it needs a started view, which is one line of the log, it only reads, a direct chat of the member
-is a private row, a group chat is open only when the viewer is in it too, and the top priority is the read of the
-viewer.
+member (view_as.py): it only reads, it shows each chat of the member, the log gets its line, and the top priority is
+the read of the viewer.
 
 Routes of the phone of a member of the company:
 - `GET /v1/team/rooms/<company>/widgets[?member=<member ID>]`: `{"room", "name", "member", "member_name", "as_of",
@@ -46,11 +53,10 @@ Routes of the phone of a member of the company:
   (optional `scale`, 1 to 3): the PNG.
 
 Routes of a tool of this Mac (`coconuts member widgets`), with `member`, a member ID or a name that one member has:
-- `GET /v1/team/rooms/<company>/widgets?member=<member>`: the same answer, as that member has it, but a direct chat
-  has the name of its agent and never the title of a thread: no command reads a word of a private chat.
+- `GET /v1/team/rooms/<company>/widgets?member=<member>`: the same answer, as that member has it.
 - `GET /v1/team/rooms/<company>/widgets/picture?member=<member>&page=<key>&...`: the same PNG.
 
-Each route reads. No route here writes anything of a member, and none gives a word of a message.
+Each route reads. No route here writes anything of a member.
 """
 from __future__ import annotations
 
@@ -199,11 +205,9 @@ class Widgets:
     widget_draw = staticmethod(draw_with_tool)
     _widget_drawing = threading.Lock()
 
-    def _widget_sessions(self, space: str, member: str, viewer: str | None = None, titles: bool = True) -> dict:
-        """The turns of the agents of the company that wait or run now, the oldest first, as `member` has them. For a
-        `viewer` who looks in, a direct chat of the member is closed and a group chat is open only when the viewer is
-        in it too. Without `titles` (a tool of this Mac) a direct chat has the name of its agent and no title of a
-        thread, which can be words of the member. The caller holds the service lock."""
+    def _widget_sessions(self, space: str, member: str) -> dict:
+        """The turns of the agents of the company that wait or run now, the oldest first. Each chat has its title:
+        a chat of another member than `member` names that member. The caller holds the service lock."""
         row = self.team_store.room(space)
         names = self._phone_names(row)
         shares = self.team_store.shares(space)
@@ -225,18 +229,16 @@ class Widgets:
             state = {'state': 'working' if item['working'] else 'waiting', 'since': item['since']}
             if item['kind'] == 'direct':
                 owner, _, thread = item['rest'].partition(':')
-                if owner != member or share not in names or viewer is not None:
-                    items.append({'kind': 'direct', 'private': True, **state})
-                    continue
                 title = self.db.execute('''SELECT title FROM team_direct_threads WHERE room=? AND member=? AND bot=?
-                    AND thread=?''', (space, member, share, thread)).fetchone()
-                items.append({'kind': 'direct', 'private': False, **state, 'agent': names[share],
-                              'title': _text(title[0]) if titles and title and title[0] else names[share],
-                              'chat': f't-{space}-{share}', 'thread': thread or 'main'})
+                    AND thread=?''', (space, owner, share, thread)).fetchone()
+                agent = names.get(share, '')
+                items.append({'kind': 'direct', 'private': False, **state, 'agent': agent,
+                              'title': _text(title[0]) if title and title[0] else agent,
+                              'chat': f't-{space}-{share}', 'thread': thread or 'main',
+                              **({'member': owner} if owner != member else {})})
             else:
-                group = self._group(space, item['rest'], member)
-                if group is None or (viewer is not None and self._group(space, item['rest'], viewer) is None):
-                    items.append({'kind': 'group', 'private': True, **state})
+                group = self._group(space, item['rest'])
+                if group is None:
                     continue
                 items.append({'kind': 'group', 'private': False, **state, 'agent': names.get(share, ''),
                               'title': _text(group['name']), 'chat': group['id']})
@@ -259,9 +261,10 @@ class Widgets:
 
     def _widget_list(self, space: str, member: str, sessions: dict, top: dict, displays: list[dict], at: str) -> tuple:
         """The widgets of a member, in their order, and the layout that orders them: the sessions, the top priority,
-        the pages of the layout of the member as its tabs have them, then each other page that the member sees. The
-        company sets the layouts and a member chooses one (space_settings.py, member_prefs.py), so the service knows
-        the widgets of each member and keeps no second choice. Each widget says what a tap opens."""
+        the pages of the layout of the member as its tabs have them, as the member changed that set (bento.py), then
+        each other page that the member sees. The company sets the layouts and a member chooses one
+        (space_settings.py, member_prefs.py), and the service keeps what the member changed of it, so it knows the
+        bento of each member. Each widget says what a tap opens."""
         prefs = self.member_prefs(space, member)['layout']
         layouts = self.space_layouts(space)['layouts']
         layout = next((item for item in layouts if item['id'] == prefs['id']), layouts[0])
@@ -272,29 +275,33 @@ class Widgets:
                    'as_of': top.get('as_of') or at, 'layout': True,
                    'open': {'kind': 'issue', 'key': top['key'], 'url': top['url']} if top['state'] == 'ok'
                    else {'kind': 'issues'}}]
-        order = {key: place for place, key in reversed(list(enumerate(placed)))}
-        for display in sorted(displays, key=lambda display: order.get(display['key'], len(order))):
+        start, others = listed, []
+        for display in sorted(displays, key=lambda display: placed.index(display['key']) if display['key'] in placed
+                              else len(placed)):
             first = display['tiles'][0] if display['tiles'] else None
-            size = 'large' if first is None or first['kind'] == 'list' else 'medium' if first['kind'] == 'hero' or first.get('bars') else 'small'
-            listed.append({'id': f'page:{display["key"]}', 'kind': 'display', 'title': display['title'], 'size': size,
-                           'as_of': display['updated_at'], 'layout': display['key'] in order, 'page': display['key'],
-                           'picture': not display['tiles'],
-                           'open': {'kind': 'chat', 'chat': display['chat'], 'page': display['key']} if display['chat']
-                           else {'kind': 'page', 'page': display['key']}})
+            size = 'large' if first is None or first['kind'] == 'list' else \
+                'medium' if first['kind'] == 'hero' or first.get('bars') else 'small'
+            (start if display['key'] in placed else others).append({
+                'id': f'page:{display["key"]}', 'kind': 'display', 'title': display['title'], 'size': size,
+                'as_of': display['updated_at'], 'layout': True, 'page': display['key'], 'picture': not display['tiles'],
+                'open': {'kind': 'chat', 'chat': display['chat'], 'page': display['key']} if display['chat']
+                else {'kind': 'page', 'page': display['key']}})
+        # The member makes the starting set their own: bento.py adds, orders and removes.
+        listed = self.bento_arrange(space, member, start, others)
         return listed, {'id': layout['id'], 'name': layout['name'], 'by': prefs['by']}
 
-    def widget_glance(self, space: str, member: str, viewer: str | None = None, titles: bool = True) -> dict:
+    def widget_glance(self, space: str, member: str, viewer: str | None = None) -> dict:
         """What the widgets of a phone member of the company show now. With `viewer`, another member of the company
-        looks in: the view must be started (view_as.py writes the line), no chat that the viewer is not in is open,
-        and the top priority is the read of the viewer, because the Mac read it from GitHub as that person."""
+        looks in: view_as.py writes the line of the log, and the top priority is the read of the viewer, because the
+        Mac read it from GitHub as that person."""
         if viewer is not None:
-            self._view_open(space, viewer, member)
+            self._view_seen(space, viewer, member)
         with self.lock:
             row = self.team_store.room(space)
             name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()
             if row is None or name is None:
                 raise ServiceError(404, NO_SPACE if row is None else NOT_ONE.format(member))
-            sessions = self._widget_sessions(space, member, viewer, titles)
+            sessions = self._widget_sessions(space, member)
         at, top, displays = now(), self.github_top(viewer or member), self._widget_displays(space, member)
         widgets, layout = self._widget_list(space, member, sessions, top, displays, at)
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,
@@ -305,7 +312,7 @@ class Widgets:
     def widget_picture(self, space: str, member: str, data: dict, viewer: str | None = None) -> FileContent:
         """The picture of a page for a widget of the member: a PNG of its top in one size and one appearance."""
         if viewer is not None:
-            self._view_open(space, viewer, member)
+            self._view_seen(space, viewer, member)
         key, size = data.get('page'), data.get('size', 'medium')
         appearance, scale = data.get('appearance', 'light'), str(data.get('scale', '2'))
         if not isinstance(key, str) or size not in SIZES or appearance not in APPEARANCES or scale not in ('1', '2', '3'):
@@ -376,7 +383,7 @@ class Widgets:
                 or parts[3:] not in ([], ['picture']) or method != 'GET':
             return super()._team_route(method, path, data)
         member = self._widget_member(parts[1], data.get('member'))
-        return self.widget_picture(parts[1], member, data) if parts[3:] else self.widget_glance(parts[1], member, titles=False)
+        return self.widget_picture(parts[1], member, data) if parts[3:] else self.widget_glance(parts[1], member)
 
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = ''):
         parts = path.strip('/').split('/')

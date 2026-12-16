@@ -47,7 +47,8 @@ the agent after `@`. A change of `chat` writes the entry again in each space of 
 - `GET /v1/team/rooms/<space>/prefs` for `coconuts member prefs` (member_prefs.py).
 - `GET /v1/team/rooms/<space>/view-as` for `coconuts member views` (view_as.py).
 - `GET /v1/team/rooms/<space>/widgets` and `.../widgets/picture` for `coconuts member widgets` (widgets.py): what the Home
-  Screen widgets of a member show, and a page as a picture.
+  Screen widgets of a member show, and a page as a picture. `POST`, `PUT` and `DELETE` there for `coconuts member
+  widgets add|order|remove` (bento.py): the sessions on the bento of a member.
 - The routes of team.py, `POST /v1/gateway/document` and `DELETE /v1/gateway/document`.
 - `POST /v1/agents/<name or ID>/usage` for `coconuts usage record` (usage.record_outside_run), and
   `GET /v1/agents/usage` for `coconuts spend` (usage.usage_summary), with `GET /v1/agents/spend` for
@@ -77,6 +78,7 @@ from .team_store import ACTIVE, BOT_DIRECTS_EVENT, unicode_text
 from .team_groups import TeamGroups
 from .member_prefs import MemberPrefs
 from .view_as import ViewAs
+from .bento import Bento
 from .widgets import Widgets
 from .team_phone_files import TeamPhoneFiles
 from .team_phone_pages import TeamPhonePages
@@ -163,7 +165,7 @@ def code_version(project: Path) -> str | None:
         return None
 
 
-class Service(Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamGroups, LinkPreviews, TeamPhoneGithub, TeamPhonePush, TeamPhoneFiles,
+class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamGroups, LinkPreviews, TeamPhoneGithub, TeamPhonePush, TeamPhoneFiles,
               TeamPhonePages, TeamPhonePeople, TeamPhones, TeamTurns, Documents, Team, Usage, Spend):
     """The one service object. server.Handler serves it with Handler._service_routes."""
 

@@ -106,15 +106,27 @@ let commands = [
                     as member prefs <member>.
           member views [--company <name or ID>] [--json]
                     Print who looked at the app as which member of the company, and when, the newest first. Each
-                    member of a company can see what another member sees, and each start is one line. --json prints
-                    the answer of the service as JSON: room and views.
+                    member of a company can see what another member sees, and the log has one line for each hour
+                    of it. --json prints the answer of the service as JSON: room and views.
           member widgets <member> [--company <name or ID>] [--json]
                     Print what the Home Screen widgets of a phone member show now: the sessions of the agents that
-                    wait or run (a chat of another member is "Private chat" and nothing more), the top priority that
+                    wait or run, each with the title of its chat, the top priority that
                     the Mac last read from GitHub as the member, and each page of the company as a display, with its
                     tiles when it is a board. Each part says how old it is. The order is the layout of the member:
-                    the two of each member, the pages of the layout, then each other page. A private chat has the
-                    name of its agent and no title. --json prints the answer of the service.
+                    the two of each member, the pages of the layout, then each other page. Inside a company
+                    each session and its chat is open to each member. --json prints the answer of the service.
+          member widgets add <member> <session ID> [--company <name or ID>] [--json]
+          member widgets order <member> <session ID>,<session ID>... [--company <name or ID>] [--json]
+          member widgets remove <member> <session ID> [--company <name or ID>] [--json]
+                    Arrange the bento of a member: the sessions on the screen of the member, which start as the
+                    sessions of the layout. add puts a session there: one of the company (page:<key>), or one that
+                    a question started (ask:<ID>) and that the bento of a member has. The session is then on both
+                    bentos: each member of the company reads its chat, and the member who asked writes in it. order moves the named sessions to the
+                    front, in this order. remove is for a session that the member added, and leaves the session as
+                    it is, on each other bento too. The sessions of the layout are pinned: order moves them, and
+                    remove refuses them, for the member and for this command. The company changes them with
+                    company settings. A member starts a session in the app with a question: no command asks,
+                    because the ask is a message of the member.
           member widgets picture <member> <page key> --out <file.png> [--size small|medium|large]
                                  [--appearance light|dark] [--company <name or ID>]
                     Save a page of the company as the picture that a widget of that size shows: the top of the page,

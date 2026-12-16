@@ -211,8 +211,9 @@ PAGE_FIELDS = ('key', 'title', 'format', 'summary', 'size', 'rev', 'expires_at',
 LIBRARY_PAGE = ('room', 'entry', 'bot', 'team', *PAGE_FIELDS)
 # The key of a space page that the Library does not list starts with one of these: an agent's copy of a support
 # conversation or of the customer satisfaction, and of the to-do lists. The screens of the app that read these pages
-# went on 2026-12-04, and the Library still leaves the pages out.
-APP_PAGES = ('support-', 'todos-')
+# went on 2026-12-04, and the Library still leaves the pages out. `widget-` is the page that a session of a question
+# shows on its widget (bento.py).
+APP_PAGES = ('support-', 'todos-', 'widget-')
 LIBRARY_BOT = ('room', 'entry', 'name', 'avatar', 'color', 'team', 'member', 'member_name')
 TEAM_BOT = ('entry', 'member', 'name', 'avatar', 'color', 'open', 'direct')
 # What a direct chat of the phone gets for a message. TeamStore.directs reads these rows. `member` is the other

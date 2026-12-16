@@ -86,6 +86,12 @@ extension TeamTool {
                      + (paused.map { ", paused until \($0)" } ?? "") + ", \(by(notifications))")
         lines.append("  Pins: " + (pins.isEmpty ? "none" : pins.joined(separator: ", ")))
         lines.append("  Chats with a color: \(member["colors"] as? Int ?? 0)")
+        let bento = member["bento"] as? [String: Any] ?? [:]
+        let added = (bento["added"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+        let order = bento["order"] as? [String] ?? []
+        lines.append("  Bento: " + (added.isEmpty && order.isEmpty ? "the sessions of the layout"
+            : "added \(added.isEmpty ? "none" : added.joined(separator: ", ")); "
+              + (order.isEmpty ? "in the order of the layout" : "in an order of the member")))
         if !unread.isEmpty {
             lines.append("  In the file from before the layouts, read by nothing: " + unread.joined(separator: ", "))
         }

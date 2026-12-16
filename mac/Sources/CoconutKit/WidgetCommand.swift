@@ -5,12 +5,18 @@ import WebKit
 /// `coconuts member widgets`: what the Home Screen widgets of a phone member show, so that an operator and an agent read what
 /// the member has on the Home Screen without the phone: the sessions of the agents that run now, the top priority,
 /// and the pages of the company as displays. `coconuts member widgets picture` saves a page as the picture that a widget
-/// shows. The service does the work: `GET /v1/team/rooms/<company>/widgets` and `.../widgets/picture` on the main
-/// listener, with the token of the bridge file (backend/coconut/widgets.py). The tool changes nothing.
+/// shows. `coconuts member widgets add`, `order` and `remove` arrange the bento of a member: the sessions on the
+/// screen of the member (backend/coconut/bento.py). No form asks a question: an ask is a message of the member, and
+/// no command writes a message in the name of a member. The service does the work: `GET /v1/team/rooms/<company>/widgets` and `.../widgets/picture` on the main
+/// listener, with the token of the bridge file (backend/coconut/widgets.py).
 public struct WidgetCommand: Equatable, Sendable {
     public let member: String
     /// The key of the page of `member widgets picture`, and where the picture goes. Nil reads what the widgets show.
     public let page: String?
+    /// A change of the bento of the member: `add`, `order` or `remove`, with the IDs of its sessions. Nil for the
+    /// forms that read.
+    public var change: String? = nil
+    public var sessions: [String] = []
     public let out: String?
     public let size: String
     public let appearance: String
@@ -42,6 +48,16 @@ public struct WidgetCommand: Equatable, Sendable {
                 positional.append(argument)
             }
         }
+        if let verb = positional.first, ["add", "order", "remove"].contains(verb) {
+            // `add <member> <session ID>`, `order <member> <ID>,<ID>...`, `remove <member> <ID>`.
+            guard positional.count == 3, Set(options.keys).isSubset(of: ["--company"]) else { throw usage }
+            var command = WidgetCommand(member: positional[1], page: nil, out: nil, size: "medium", appearance: "light",
+                                        space: options["--company"], json: json)
+            command.change = verb
+            command.sessions = verb == "order" ? positional[2].split(separator: ",").map(String.init) : [positional[2]]
+            guard !command.sessions.isEmpty else { throw usage }
+            return command
+        }
         let picture = positional.first == "picture" && positional.count == 3
         let size = options["--size"] ?? "medium", appearance = options["--appearance"] ?? "light"
         guard picture ? (options["--out"] != nil && !json) : (positional.count == 1 && options.count <= (options["--company"] == nil ? 0 : 1)),
@@ -59,6 +75,21 @@ extension TeamTool {
             allowed.remove(charactersIn: "&=+?#")
             func value(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
             var route = "/v1/team/rooms/\(path(room.room))/widgets"
+            if let change = command.change, let session = command.sessions.first {
+                let data: Data, line: String
+                switch change {
+                case "add":
+                    data = try await call("POST", route, ["member": command.member, "add": session])
+                    line = "The session \(session) is on the bento of \(command.member)."
+                case "order":
+                    data = try await call("PUT", route, ["member": command.member, "order": command.sessions])
+                    line = "The bento of \(command.member) has this order: \(command.sessions.joined(separator: ", "))."
+                default:
+                    data = try await call("DELETE", route + "/\(value(session))", ["member": command.member])
+                    line = "Removed the session \(session) from the bento of \(command.member). The session stays."
+                }
+                return TeamOutput(lines: [command.json ? try AgentTool.text(data) : line])
+            }
             if let page = command.page {
                 route += "/picture?member=\(value(command.member))&page=\(value(page))&size=\(command.size)"
                     + "&appearance=\(command.appearance)"
@@ -98,18 +129,14 @@ extension TeamTool {
                      + "\(answer["as_of"] as? String ?? "?")", ""]
         let layout = answer["layout"] as? [String: Any], listed = answer["widgets"] as? [[String: Any]] ?? []
         lines.insert("Layout: \(layout?["name"] as? String ?? "?") (\(layout?["by"] as? String ?? "?"))", at: 1)
-        lines.insert("In this order: " + listed.map { "\($0["title"] as? String ?? "?") (\($0["size"] as? String ?? "?"))" }
+        lines.insert("In this order: " + listed.filter { $0["layout"] as? Bool ?? true }.map { "\($0["title"] as? String ?? "?") (\($0["size"] as? String ?? "?")\($0["pinned"] as? Bool ?? false ? ", pinned" : ""))" }
             .joined(separator: ", "), at: 2)
         let sessions = answer["sessions"] as? [String: Any], items = sessions?["items"] as? [[String: Any]] ?? []
         lines.append("Sessions: \(sessions?["working"] as? Int ?? 0) working, \(sessions?["waiting"] as? Int ?? 0) waiting")
         for item in items {
             let state = item["state"] as? String ?? "?", since = item["since"] as? String ?? "?"
-            if item["private"] as? Bool ?? true {
-                lines.append("  \(state)  Private chat  since \(since)")
-            } else {
-                let agent = item["agent"] as? String ?? "?", title = item["title"] as? String ?? agent
-                lines.append("  \(state)  \(title == agent ? agent : "\(title) (\(agent))")  since \(since)")
-            }
+            let agent = item["agent"] as? String ?? "?", title = item["title"] as? String ?? agent
+            lines.append("  \(state)  \(title == agent ? agent : "\(title) (\(agent))")  since \(since)")
         }
         let top = answer["top_priority"] as? [String: Any]
         switch top?["state"] as? String {
@@ -123,6 +150,17 @@ extension TeamTool {
             lines += ["", "Top priority: not read yet. The Mac reads GitHub for the phone once a minute."]
         default:
             lines += ["", "Top priority: no phone of this member is signed in to GitHub."]
+        }
+        let asked = listed.filter { $0["kind"] as? String == "asked" }
+        if !asked.isEmpty { lines += ["", "Sessions that a question started:"] }
+        for widget in asked {
+            let cost = widget["cost"] as? [String: Any]
+            let spent = (cost?["cost_known"] as? Bool ?? false)
+                ? String(format: ", $%.2f, turns: %d", cost?["cost_usd"] as? Double ?? 0, cost?["turns"] as? Int ?? 0) : ""
+            let by = (widget["by"] as? [String: Any])?["name"] as? String ?? "?"
+            let project = ((widget["project"] as? [String: Any])?["name"] as? String).map { ", in the project \($0)" } ?? ""
+            lines.append("  \(widget["title"] as? String ?? "?") (\(widget["id"] as? String ?? "?")), asked by \(by)\(project), "
+                         + "\(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
         }
         let displays = answer["displays"] as? [[String: Any]] ?? []
         lines += ["", displays.isEmpty ? "Displays: the company shows this member no page." : "Displays:"]

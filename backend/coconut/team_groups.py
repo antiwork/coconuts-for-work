@@ -65,9 +65,9 @@ PUSH_MARK = 'group:'
 NO_GROUP = 'This chat is not in this company, or you are not a member of it.'
 ONLY_CREATOR = 'Only the member who made this chat changes its name and its members.'
 # The rules of a turn in a group chat (the channel prompt of the harness). `name` wrote the message of the turn.
-RULES_GROUP = ('You are in the group chat {group} of {team}, in Coconuts. Its members are: {members}. Each of '
-               'them reads your reply. Each message starts with the name of the member who wrote it, and {name} wrote '
-               'this one. Do not repeat here what a member wrote to you in a direct chat. Coconuts shows Markdown. When '
+RULES_GROUP = ('You are in the group chat {group} of {team}, in Coconuts. Its members are: {members}. They '
+               'write here, and each member of {team} can read this chat. Each message starts with the name of the '
+               'member who wrote it, and {name} wrote this one. Coconuts shows Markdown. When '
                'a member must choose or give a fact, open a GitHub issue and ask there: a ticked checkbox or a comment '
                'is the answer.')
 # After the rule about the private folder of the writer (team_turns.RULES_MEMBER).

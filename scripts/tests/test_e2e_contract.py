@@ -28,8 +28,9 @@ NO_ROUTE = ('Coconuts on this Mac does not serve this request.', 'This route was
 # the command that reads the result. BY_DECISION below is the whole list: a new entry is a new decision.
 WORDS_OF_A_PERSON = ('The words of a person are only theirs: no command writes a message, or sends a file for one, in '
                      'the name of a member. The agent writes as itself with `chat send`.')
-PRIVATE = ('A chat of a member with the agent is private to that member (VISION.md, "What is decided", 5: a view of '
-           'another member shows no word of it). The operator reads what it cost with `spend --by`.')
+IN_THE_APP = ('The words of a chat of a member with the agent are read in the app, by each member of the company '
+              '(VISION.md, "What is decided", 5), and no command prints them. The operator reads what the chat cost '
+              'with `spend --by`.')
 OWN_PHONE = ('The state of one phone, which nobody sets for a person: {}. The operator reads the result with `{}`.')
 ASKED = ('A question that the app asks the service about the words that a person types. It changes nothing. Its cost '
          'is in `spend --by`.')
@@ -69,9 +70,9 @@ WORDS = {
     'spend': ('GET', '{room}/spend?range=day&tz=0', 'spend --by'),
     'groups': ('GET', '{room}/groups', 'chat create'),
     'files': ('POST', '{room}/files', WORDS_OF_A_PERSON),
-    'directs': ('GET', '{room}/directs/{agent}/messages', PRIVATE),
+    'directs': ('GET', '{room}/directs/{agent}/messages', IN_THE_APP),
     'messages': ('GET', '{room}/directs/{agent}/messages', WORDS_OF_A_PERSON),
-    'threads': ('GET', '{room}/directs/{agent}/threads', PRIVATE),
+    'threads': ('GET', '{room}/directs/{agent}/threads', IN_THE_APP),
     'usage': ('GET', '{room}/directs/{agent}/usage', 'spend --by'),
     'read': ('POST', '{room}/directs/{agent}/read', OWN_PHONE.format(
         'how far this person read a chat', 'chat')),
@@ -96,6 +97,9 @@ CAPABILITIES = (
     ('see who looked at the app as which member', 'member views'),
     ('see what the Home Screen widgets of a member show', 'member widgets <member>'),
     ('save a page as the picture of a widget', 'member widgets picture <member>'),
+    ('add a session to the bento of a member', 'member widgets add <member>'),
+    ('move the sessions of the bento of a member', 'member widgets order <member>'),
+    ('remove a session from the bento of a member', 'member widgets remove <member>'),
     ('pair the phone of a member', 'member invite <name>'),
     ('remove a phone or a member', 'member remove'),
     ('declare an agent and add it to the company', 'agent add <agent>'),

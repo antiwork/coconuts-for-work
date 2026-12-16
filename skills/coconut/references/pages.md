@@ -168,6 +168,18 @@ On a Mac with the setting `pages_in_files`, each page is a folder `pages/<key>/`
 
 When agents make one kind of page often, such as a daily report, write a guide for it in `references/`. A new kind of page is a new guide, never new code. The guide holds what this page does not: the command that gives the data, the layout from top to bottom, the formats of its numbers, what to leave out, the one callout and its order, and one complete example that gets no notes. `references/spend-page.md` is the model. `references/dashboard-page.md` is the guide of a dashboard. A question for the person follows "What an agent does through Coconuts" in `SKILL.md`, and a note from the person follows `references/memory.md`.
 
+## What a session shows on its widget
+
+A session with you shows as a widget on the screen of a member, and its chat is the turns. A member starts one with a question. The rules of each turn of such a conversation say so and give you one key, `widget-<ID>`. Until the harness gives a session a display of its own, the page with that key is what the widget shows:
+
+- Save the answer as that page, with `--audience people` and a short title that names what it shows. The title becomes the title of the widget. A board (`board-page.md`) shows best: a widget draws its first tile, its number, its change and its bars.
+- Save the same key again whenever the answer changes: after a new message of the member in that conversation, and by yourself when the numbers move. The widget shows the last save and its time.
+- Each member of the company can open the widget, add it to their own screen and read the whole conversation: inside a company nothing is closed between its members. Only the member who asked writes in it.
+- Then answer in one or two lines. The widget shows the first line of your last message.
+- A question can name a project of the company. The rules of the turn then name the project and its folder: do the work there.
+
+The Library does not list a page whose key starts with `widget-`. Use such a key only when the rules of the turn give it to you.
+
 ## What the person was looking at
 
 A message can come with a page as quoted context, after the line "The page that <name> asks about." Then "this" and "it" in the message mean that page. If the words do not fit the page, ignore it.
