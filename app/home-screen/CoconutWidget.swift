@@ -99,6 +99,7 @@ struct Provider: AppIntentTimelineProvider {
 
   private func entry(_ configuration: Choose) -> Entry {
     guard let stock = Shelf.stock() else { return Entry(date: .now, item: nil, empty: "Open Coconuts once to fill this widget.") }
+    guard !stock.company.isEmpty else { return Entry(date: .now, item: nil, empty: "Pair Coconuts to see your widgets.") }
     let chosen = configuration.thing.flatMap { thing in stock.items.first { $0.id == thing.id } }
     if configuration.thing != nil && chosen == nil {
       return Entry(date: .now, item: nil, empty: "This is no longer on your bento. Edit the widget to choose another.")
@@ -137,10 +138,8 @@ struct WidgetView: View {
   }
 
   @ViewBuilder private func time(_ item: Item) -> some View {
-    if item.kind == "running" {
-      Text("Now").font(.caption2).foregroundStyle(.secondary)
-    } else if let at = Shelf.date(item.at) {
-      Text(at, style: .relative).font(.caption2).foregroundStyle(.secondary)
+    if let at = Shelf.date(item.at) {
+      Text("Updated \(at, style: .relative) ago").font(.caption2).foregroundStyle(.secondary)
     }
   }
 }

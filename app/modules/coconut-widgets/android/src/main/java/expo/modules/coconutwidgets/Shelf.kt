@@ -20,7 +20,7 @@ object Shelf {
     val file = File(folder(context), "widgets.json")
     if (!file.exists()) return null
     return try {
-      itemsOf(file.readText())
+      itemsOf(file.readText()).takeIf { it.isNotEmpty() }
     } catch (_: Exception) {
       null
     }

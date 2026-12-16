@@ -60,7 +60,9 @@ const hash = (text: string): string => {
 export const pictureName = (s: Session, size: Size, appearance: Appearance): string =>
   `${s.id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40)}-${hash(`${s.id}\n${s.page}\n${s.at}`)}-${size}-${appearance}.png`;
 
-export const itemsOf = (bento: Bento): Item[] => bento.sessions.map((s) => ({
+export const widgetSessions = (bento: Bento): Session[] => bento.idle ? [...bento.sessions, bento.idle] : bento.sessions;
+
+export const itemsOf = (bento: Bento): Item[] => widgetSessions(bento).map((s) => ({
   id: s.id,
   kind: s.kind,
   title: s.kind === 'priority' ? s.body || s.title : s.title,
@@ -76,14 +78,35 @@ const pictureOf = (mac: Mac, bento: Bento, page: string, size: Size, appearance:
 // Gives the native widgets the own bento. Only the own bento: a widget shows what the member chose for themself.
 // A picture that the Mac cannot draw leaves that widget with its line of text. `shelf` is the native side
 // (modules/coconut-widgets), null on the web; `scale` the pixels of a point of the screen (1 to 3).
+// A refresh can finish after the next one, or after an unpair. Only the latest can write.
+let revision = 0;
+let writing = Promise.resolve();
 let lastShown = '';
+
+const write = (shelf: Shelf, json: string, pictures: Record<string, string>): Promise<void> => {
+  const next = writing.then(() => shelf.save(json, pictures));
+  writing = next.catch(() => undefined);
+  return next;
+};
+
+export const clearWidgets = async (shelf: Shelf | null): Promise<void> => {
+  revision++;
+  lastShown = '';
+  // An empty snapshot also removes the old PNGs and redraws every widget.
+  if (shelf) await write(shelf, JSON.stringify({ company: '', as_of: '', items: [] }), {});
+};
 export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale: number): Promise<void> => {
   if (shelf === null || bento.of.id !== bento.me.id || !bento.kept) return;
+  const current = ++revision;
+  await writing; // A pending clear can remove a cached picture.
+  if (current !== revision) return;
   const items = itemsOf(bento);
   const pictures: Record<string, string> = {};
-  for (const [item, s] of items.map((one, i) => [one, bento.sessions[i]] as const)) {
+  for (const [i, s] of bento.sessions.entries()) {
     if (s.page === null) continue;
+    const item = items[i];
     for (const [key, name] of Object.entries(item.pictures)) {
+      if (current !== revision) return;
       if (shelf.has(name)) continue;
       const [size, appearance] = key.split('-') as [Size, Appearance];
       try {
@@ -94,8 +117,10 @@ export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale
     }
   }
   // The app reads the bento on each change; the widgets are drawn again only when what they show changed.
+  if (current !== revision) return;
   const shown = JSON.stringify({ company: bento.company, items });
   if (shown === lastShown && Object.keys(pictures).length === 0) return;
-  await shelf.save(JSON.stringify({ company: bento.company, as_of: new Date().toISOString(), items }), pictures);
-  lastShown = shown;
+  lastShown = '';
+  await write(shelf, JSON.stringify({ company: bento.company, as_of: new Date().toISOString(), items }), pictures);
+  if (current === revision) lastShown = shown;
 };

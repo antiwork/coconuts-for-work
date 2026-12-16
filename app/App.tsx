@@ -9,7 +9,7 @@ import {
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, dollars, loadBento, loadMessages, moved, pictureOf, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, forget, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
-import { idOfLink, publish } from './lib/home-screen';
+import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, sessionOf, unregister } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
@@ -225,7 +225,7 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
       }}
     >
     <Pressable
-      testID={`widget-${session.id}`} onPress={onOpen} onLongPress={() => drag.onLift(session)} onPressOut={() => drag.onLet(session)} disabled={session.kind === 'running'}
+      testID={`widget-${session.id}`} onPress={onOpen} onLongPress={() => drag.onLift(session)} onPressOut={() => drag.onLet(session)}
       style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 10, opacity: pressed && !lifted ? 0.7 : 1 })}
     >
       <Text numberOfLines={answered ? 2 : 5} style={{ color: answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
@@ -288,11 +288,11 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
               <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{menu.title}</Text>
               {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={{ color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
             </View>
-            {menu.choices.map((choice) => (
-              <Pressable key={choice.text} testID={`menu-${choice.text}`} onPress={() => { onClose(); choice.onPress(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+            <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>{menu.choices.map((choice, index) => (
+              <Pressable key={index} testID={`menu-${choice.text}`} onPress={() => { onClose(); choice.onPress(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
                 <Text style={{ color: choice.bad ? t.bad : t.ink, fontSize: 17, fontWeight: '600' }}>{choice.text}</Text>
               </Pressable>
-            ))}
+            ))}</ScrollView>
           </View>
         )}
       </Pressable>
@@ -418,26 +418,60 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const [open, setOpen] = useState<Session | null>(null);
   const [change, setChange] = useState(0);
   const [pulling, setPulling] = useState(false);
-  // The chat of a tapped notification, until the bento that holds its session is read.
-  const [tapped, setTapped] = useState<{ chat: string; before: Bento | null } | null>(null);
-  const latest = useRef<Bento | null>(null);
-  latest.current = bento;
+  const [menu, setMenu] = useState<MenuOf | null>(null);
+  const openSession = useCallback((session: Session) => {
+    const active = session.active;
+    setMenu(null);
+    if (!active) return setOpen(session);
+    if (active.length === 1) return setOpen(active[0]);
+    setOpen(null);
+    setMenu({ title: session.title, note: active.length ? '' : session.body,
+      choices: active.map((item) => ({ text: item.title, onPress: () => setOpen(item) })) });
+  }, []);
+
+  const pending = useRef<((bento: Bento) => Session | undefined) | null>(null);
   const changed = useCallback(() => setChange((n) => n + 1), []);
 
+  const request = useRef(0);
+  const disconnect = useCallback(async () => {
+    if (request.current < 0) return;
+    request.current = -1;
+    // Erase the push key now. Let the remote deletions finish after the pairing screen opens.
+    unregister(mac).catch(() => undefined).finally(() => mac.close());
+    try {
+      await forget();
+    } catch (error) {
+      request.current = 0;
+      setFailure(failureOf(error));
+      return;
+    }
+    onUnpaired();
+  }, [mac, onUnpaired]);
+
   const read = useCallback(async () => {
+    if (request.current < 0) return;
+    const current = ++request.current;
     try {
       const found = await loadBento(mac, member);
+      if (current !== request.current) return;
       setBento(found);
+      if (pending.current && found.of.id === found.me.id) {
+        const target = pending.current(found);
+        pending.current = null;
+        if (target) openSession(target);
+      }
       setFailure('');
       publish(mac, found, homeScreen, Math.min(3, Math.max(1, Math.round(PixelRatio.get())))).catch(() => undefined);
     } catch (error) {
-      if (error instanceof Unpaired) onUnpaired();
+      if (current !== request.current) return;
+      if (error instanceof Unpaired) disconnect();
       else setFailure(failureOf(error));
     }
-  }, [mac, member, onUnpaired]);
+  }, [mac, member, disconnect, openSession]);
 
   useEffect(() => {
     read();
+    return () => { if (request.current >= 0) request.current++; };
   }, [read, change]);
 
   useEffect(() => {
@@ -470,49 +504,28 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   useEffect(() => {
     register(mac).catch(() => undefined);
     const token = onToken(mac);
-    const tap = onTap((chat) => {
+    // Notifications and widgets both open a session on the member's own, refreshed bento.
+    const take = (find: NonNullable<typeof pending.current>) => {
+      pending.current = find;
       setMember(null);
-      setTapped({ chat, before: latest.current });
       changed();
-    });
+    };
+    const tap = onTap((chat) => take(({ sessions, me }) =>
+      sessionOf(sessions.flatMap((s) => s.active ?? s).filter((s) => s.owner === me.id), chat)));
+    const widget = (url: string | null | undefined) => {
+      const id = url && idOfLink(url);
+      if (id) take((found) => widgetSessions(found).find((s) => s.id === id));
+    };
+    Linking.getInitialURL().then(widget).catch(() => undefined);
+    const heard = Linking.addEventListener('url', ({ url }) => widget(url));
     return () => {
+      heard.remove();
       token();
       tap();
     };
   }, [mac, changed]);
 
-  // A tap on a Home Screen widget opens the app with `coconut://widget/<id>` (lib/home-screen.ts).
-  const [widget, setWidget] = useState<string | null>(null);
-  useEffect(() => {
-    const take = (url: string | null | undefined): void => {
-      const id = url ? idOfLink(url) : null;
-      if (id === null) return;
-      setMember(null);
-      setWidget(id);
-    };
-    Linking.getInitialURL().then(take).catch(() => undefined);
-    const heard = Linking.addEventListener('url', ({ url }) => take(url));
-    return () => heard.remove();
-  }, []);
-
-  useEffect(() => {
-    if (widget === null || bento === null || bento.of.id !== bento.me.id) return;
-    const found = bento.sessions.find((s) => s.id === widget);
-    if (found && found.kind !== 'running') setOpen(found);
-    setWidget(null);
-  }, [widget, bento]);
-
-  useEffect(() => {
-    if (tapped === null || bento === null || bento.of.id !== bento.me.id) return;
-    const found = sessionOf(bento.sessions, tapped.chat);
-    // A bento read before the tap may not hold a new session yet: wait for the next read, then give up.
-    if (!found && bento === tapped.before) return;
-    if (found) setOpen(found);
-    setTapped(null);
-  }, [tapped, bento]);
-
-  const [menu, setMenu] = useState<MenuOf | null>(null);
-  const unpair = (): void => setMenu({ title: mac.name, note: build(), choices: [{ text: 'Unpair this phone', bad: true, onPress: () => unregister(mac).finally(() => forget().then(onUnpaired)) }] });
+  const unpair = (): void => setMenu({ title: mac.name, note: build(), choices: [{ text: 'Unpair this phone', bad: true, onPress: disconnect }] });
 
   const mine = bento === null || bento.of.id === bento.me.id;
   const act = (work: Promise<unknown>): void => {
@@ -677,7 +690,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         {bento !== null && bento.sessions.length === 0 && (
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
-        {bento !== null && <View {...pan.panHandlers}><Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={setOpen} drag={drag} /></View>}
+        {bento !== null && <View {...pan.panHandlers}><Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={openSession} drag={drag} /></View>}
       </ScrollView>
       {bento !== null && mine && bento.agent && (
         <Ask
@@ -708,13 +721,17 @@ function Root() {
   useEffect(() => {
     savedMac().then(setMac);
   }, []);
+  // Retry on each unpaired launch if the previous widget write failed.
+  useEffect(() => {
+    if (mac === null) clearWidgets(homeScreen).catch(() => undefined);
+  }, [mac]);
   if (mac === undefined) return <View style={{ flex: 1, backgroundColor: t.ground }} />;
   if (mac === null) {
     return RELAY === ''
       ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>This build has no company, so it reaches no Mac.</Text></View>
       : <Pair onMac={setMac} />;
   }
-  return <Home mac={mac} onUnpaired={() => { mac.close(); setMac(null); }} />;
+  return <Home mac={mac} onUnpaired={() => setMac(null)} />;
 }
 
 export default function App() {

@@ -100,10 +100,9 @@ class CoconutWidgetProvider : AppWidgetProvider() {
     }
 
     private fun timeOf(context: Context, item: Item): String {
-      if (item.kind == "running") return context.getString(R.string.coconut_widget_now)
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return "" // java.time is there from Android 8
       val at = try { Instant.parse(item.at).toEpochMilli() } catch (_: Exception) { return "" }
-      return DateUtils.formatSameDayTime(at, System.currentTimeMillis(), DateFormat.SHORT, DateFormat.SHORT).toString()
+      return context.getString(R.string.coconut_widget_updated, DateUtils.formatSameDayTime(at, System.currentTimeMillis(), DateFormat.SHORT, DateFormat.SHORT))
     }
 
     private fun open(context: Context, widget: Int, url: String): PendingIntent {

@@ -34,8 +34,12 @@ const environment = async (): Promise<PushEnvironment> =>
 
 const getItem = (): string | null => SecureStore.getItem(ITEM, OPTIONS);
 const setItem = (value: string): void => SecureStore.setItem(ITEM, value, OPTIONS);
-const deps = (): RelayDeps => ({
-  relay: RELAY, appId: appId(), attest, resetAttestation, get: getItem, set: setItem, random,
+// A registration can finish after the member unpairs, or after a different member pairs.
+const revoked = new WeakSet<Mac>();
+const writes = new Set<Promise<unknown>>();
+const deps = (mac?: Mac): RelayDeps => ({
+  relay: RELAY, appId: appId(), attest, resetAttestation, get: getItem, random,
+  set: (value) => { if (mac && !revoked.has(mac)) setItem(value); },
   fetch: (url, init) => fetch(url, init),
   keys: async () => {
     const privateKey = random(32);
@@ -86,30 +90,36 @@ if (native) {
 
 // Registers this phone with the relay and the Mac, once at each start of the bento and at each new token. A phone
 // that refuses notifications, or a Mac before `device_id`, gets none, and the app works as before.
-export const register = async (mac: Mac): Promise<string> => {
+export const register = async (mac: Mac, changed?: Notifications.DevicePushToken): Promise<string> => {
   if (!native) return '';
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Messages', importance: Notifications.AndroidImportance.HIGH });
   }
   const permission = await Notifications.requestPermissionsAsync();
   if (!permission.granted) return 'Notifications are off for Coconuts in Settings.';
-  const device = await Notifications.getDevicePushTokenAsync();
+  const device = changed ?? await Notifications.getDevicePushTokenAsync();
+  if (revoked.has(mac)) return '';
   const config = await mac.get<PushConfig & { device_id?: string }>('/v1/push/config');
   if (!config.device_id) return 'Your Mac does not send notifications to this app yet. Update Coconuts on the Mac.';
   const token = String(device.data);
   const env = await environment();
-  const route = await relayOrDirect(deps(), config.device_id, token, env, config, true, Date.now());
+  if (revoked.has(mac)) return '';
+  const route = await relayOrDirect(deps(mac), config.device_id, token, env, config, true, Date.now());
+  if (revoked.has(mac)) return '';
   if (!route) return pushFault() || 'The relay gave no route.';
   const subscription = env === 'fcm' ? { android: { token, appId: appId() } } : { apple: { deviceToken: token, appId: appId() } };
-  await registerPush((method, path, body) => mac.send(method, path, body), subscription, config, env, route);
+  const write = registerPush((method, path, body) => mac.send(method, path, body), subscription, config, env, route);
+  writes.add(write);
+  try { await write; } finally { writes.delete(write); }
   return '';
 };
 
 // New tokens: the phone registers again.
 export const onToken = (mac: Mac): (() => void) => {
   if (!native) return () => undefined;
-  const heard = Notifications.addPushTokenListener(() => {
-    register(mac).catch(() => undefined);
+  // Asking Expo for a token inside this listener triggers the listener again.
+  const heard = Notifications.addPushTokenListener((device) => {
+    register(mac, device).catch(() => undefined);
   });
   return () => heard.remove();
 };
@@ -119,9 +129,12 @@ export const onTap = (open: (chat: string) => void): (() => void) => {
   if (!native) return () => undefined;
   const opened = (response: Notifications.NotificationResponse | null): void => {
     const chat = chatOf(navigateOf(response?.notification.request));
-    if (chat) open(chat);
+    if (chat) {
+      Notifications.clearLastNotificationResponse();
+      open(chat);
+    }
   };
-  Notifications.getLastNotificationResponseAsync().then(opened).catch(() => undefined);
+  opened(Notifications.getLastNotificationResponse());
   const heard = Notifications.addNotificationResponseReceivedListener(opened);
   // Android with the app open: the data message comes here, and is shown the same way.
   const received = Platform.OS === 'android'
@@ -141,8 +154,10 @@ export const onTap = (open: (chat: string) => void): (() => void) => {
 // Unpair: the Mac forgets the token, the relay the route, and the phone its key, so no notification opens any more.
 export const unregister = async (mac: Mac): Promise<void> => {
   if (!native) return;
-  await unregisterPush((method, path, body) => mac.send(method, path, body)).catch(() => undefined);
-  await dropRoute(deps(), () => {
-    SecureStore.deleteItemAsync(ITEM, OPTIONS).catch(() => undefined);
-  });
+  revoked.add(mac);
+  // Clear the local key synchronously. A new pairing must never reuse the route being removed.
+  await Promise.all([
+    dropRoute(deps(), () => setItem('')),
+    Promise.allSettled(writes).then(() => unregisterPush((method, path, body) => mac.send(method, path, body))),
+  ]);
 };

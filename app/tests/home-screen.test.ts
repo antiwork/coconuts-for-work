@@ -10,7 +10,7 @@ const session = (fields: Partial<Session> & Pick<Session, 'id' | 'kind' | 'title
   thread: null, chat: null, owner: null, by: '', url: null, ...fields,
 });
 const me = { id: 'm1', name: 'Juno' };
-const bento = (sessions: Session[], of = me): Bento => ({ room: 'r1', company: 'Acme', agent: null, me, people: [me], of, sessions, repos: [], kept: true });
+const bento = (sessions: Session[], of = me): Bento => ({ room: 'r1', company: 'Acme', agent: null, me, people: [me], of, sessions, kept: true });
 
 test('a link of a widget gives back its id, and other links give none', () => {
   assert.equal(linkOf('ask:t 1/x'), 'coconut://widget/ask%3At%201%2Fx');
