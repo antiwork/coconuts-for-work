@@ -44,7 +44,8 @@ pairing link and `curl '127.0.0.1:8798/code?code=<code>&member=Ann'` answers a c
 ## Tests
 
 `npm run typecheck` and `npm test` in `app/` (the job `expo` of `tests.yml`): the crypto and the pairing against
-vectors that the Exact app gave, a link of the Mac, and what the bento shows of an answer of the service.
+vectors that the Exact app gave, the first message of the handshake, a link of the Mac, what the bento shows of an
+answer of the service, and the ask (a widget, or a message in a new thread when the Mac has no widgets).
 
 ## Run it
 
