@@ -63,6 +63,13 @@ class Display(unittest.TestCase):
             self.assertIsNone(widgets.display_of(content), content)
 
 
+def timeless(answer: dict) -> dict:
+    """An answer without the time of the service, which each read has anew."""
+    at = answer['as_of']
+    return {**answer, 'as_of': '', 'widgets': [{**widget, 'as_of': '' if widget['as_of'] == at else widget['as_of']}
+                                              for widget in answer['widgets']]}
+
+
 class Routes(unittest.TestCase):
     def setUp(self):
         self.root = os.path.realpath(tempfile.mkdtemp())
@@ -97,10 +104,17 @@ class Routes(unittest.TestCase):
         self.assertEqual([(display['key'], display['title'], display['agent'], len(display['tiles']))
                           for display in got['displays']], [('sales', 'Sales', 'Juno', 3)])
         self.assertEqual(got['sizes']['small'], {'width': 170, 'height': 170})
+        # One list, in the order of the layout of the member, each widget with what a tap opens.
+        self.assertEqual([(widget['id'], widget['kind'], widget['size'], widget['open']['kind'])
+                          for widget in got['widgets']],
+                         [('sessions', 'sessions', 'medium', 'chats'), ('top-priority', 'top_priority', 'medium', 'issues'),
+                          ('page:sales', 'display', 'medium', 'chat')])
+        self.assertEqual((got['widgets'][2]['picture'], got['widgets'][2]['open']['chat'], got['layout']['id']),
+                         (False, 'agent', 'default'))
         self.assertTrue(got['as_of'].endswith('Z'))
         for wanted in (ANN, 'Ann', ' Ann '):
             tool = self.service.team_request('GET', BASE + '/widgets', {'member': wanted})
-            self.assertEqual({**tool, 'as_of': ''}, {**got, 'as_of': ''})
+            self.assertEqual(timeless(tool), timeless(got))
         for wanted in (None, 'Nobody', ''):
             with self.assertRaises(ServiceError) as refused:
                 self.service.team_request('GET', BASE + '/widgets', {'member': wanted} if wanted is not None else {})
@@ -114,8 +128,29 @@ class Routes(unittest.TestCase):
         with self.assertRaises(ServiceError) as refused:
             self.phone('GET', f'/v1/team/rooms/{"c" * 64}/widgets')
         self.assertEqual(refused.exception.status, 403)
-        # A phone names no other member: the field does nothing, and the answer is the own one.
-        self.assertEqual(self.phone('GET', BASE + '/widgets', {'member': BEN})['member'], ANN)
+        self.assertEqual(self.phone('GET', BASE + '/widgets', {'member': ANN})['member'], ANN)
+
+    def test_a_look_into_the_widgets_of_another_member_is_a_view_of_that_member(self):
+        """Decision 5: a member looks into what another member has, the look is one line of the log, and it opens no
+        chat that the viewer is not in."""
+        self.show()
+        for path, data in (('/widgets', {'member': BEN}), ('/widgets/picture', {'member': BEN, 'page': 'sales'}),
+                           ('/widgets', {'member': 'f' * 32})):
+            with self.assertRaises(ServiceError) as refused:
+                self.phone('GET', BASE + path, data)
+            self.assertEqual(refused.exception.status, 409, path)
+        self.phone('POST', BASE + '/view-as', {'member': BEN})
+        self.assertEqual([(view['viewer_name'], view['member_name']) for view in self.service._view_lines(ROOM)], [('Ann', 'Ben')])
+        got = self.phone('GET', BASE + '/widgets', {'member': BEN})
+        self.assertEqual((got['member'], got['member_name'], got['viewer']), (BEN, 'Ben', ANN))
+        self.assertEqual([widget['id'] for widget in got['widgets']], ['sessions', 'top-priority', 'page:sales'])
+        self.assertTrue(got['widgets'][2]['picture'])
+        self.service.widget_draw = lambda *asked: PNG
+        self.assertEqual(self.phone('GET', BASE + '/widgets/picture', {'member': BEN, 'page': 'sales'}).content, PNG)
+        # The view of Ben by Ann opens nothing for Ben of Ann.
+        with self.assertRaises(ServiceError) as refused:
+            self.phone('GET', BASE + '/widgets', {'member': ANN}, member=BEN)
+        self.assertEqual(refused.exception.status, 409)
 
     def test_a_page_is_drawn_once_for_each_size_and_appearance_and_kept(self):
         self.show()

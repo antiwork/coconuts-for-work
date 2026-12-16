@@ -95,10 +95,14 @@ class ViewAs:
         self._view_started = {**self._view_started, (space, viewer, member): time.monotonic()}
         return {'room': space, 'member': member, 'name': names[member], 'seconds': START_SECONDS}
 
-    def _view(self, space: str, viewer: str, member: str) -> dict:
+    def _view_open(self, space: str, viewer: str, member: str) -> None:
+        """Refuse a look at another member that has no start, and so no line of the log, in the last hour."""
         started = self._view_started.get((space, viewer, member))
         if started is None or time.monotonic() - started > START_SECONDS:
             raise ServiceError(409, NOT_STARTED)
+
+    def _view(self, space: str, viewer: str, member: str) -> dict:
+        self._view_open(space, viewer, member)
         with self.lock:
             row = self.team_store.room(space)
             name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()

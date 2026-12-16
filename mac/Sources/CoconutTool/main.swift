@@ -112,7 +112,9 @@ let commands = [
                     Print what the Home Screen widgets of a phone member show now: the sessions of the agents that
                     wait or run (a chat of another member is "Private chat" and nothing more), the top priority that
                     the Mac last read from GitHub as the member, and each page of the company as a display, with its
-                    tiles when it is a board. Each part says how old it is. --json prints the answer of the service.
+                    tiles when it is a board. Each part says how old it is. The order is the layout of the member:
+                    the two of each member, the pages of the layout, then each other page. A private chat has the
+                    name of its agent and no title. --json prints the answer of the service.
           member widgets picture <member> <page key> --out <file.png> [--size small|medium|large]
                                  [--appearance light|dark] [--company <name or ID>]
                     Save a page of the company as the picture that a widget of that size shows: the top of the page,
