@@ -44,8 +44,8 @@ python3 scripts/app.py iphone     # a release build onto the iPhone on the cable
 python3 scripts/app.py update     # an over-the-air update to each installed app
 ```
 
-An update is a static folder in the Expo Updates protocol, signed with a key that is outside the repository. The
-company file says where it is served and how it gets there (`app_updates`, docs/company.md). The app takes an update
+An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside
+the repository. The company file names the Worker (`app_updates`, docs/company.md). The app takes an update
 when it opens and while it is open, and starts again with it at once. A change of native code needs a new build and
 a new `runtimeVersion` in `app.config.ts`.
 

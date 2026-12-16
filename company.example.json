@@ -27,8 +27,8 @@
   },
   "app_updates": {
     "url": "https://coconuts-app-updates.acme.example",
-    "certificate": "-----BEGIN CERTIFICATE-----\nAcme\n-----END CERTIFICATE-----\n",
-    "deploy": "npx vercel deploy {dir} --prod --yes"
+    "worker": "acme-coconuts-app-updates",
+    "certificate": "-----BEGIN CERTIFICATE-----\nAcme\n-----END CERTIFICATE-----\n"
   },
   "mac": {
     "label_prefix": "com.acme.coconuts.login",

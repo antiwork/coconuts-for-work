@@ -73,12 +73,12 @@
     "app_updates": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["url", "certificate", "deploy"],
+      "required": ["url", "worker", "certificate"],
       "description": "The over-the-air updates of the Expo app of app/ (scripts/app.py).",
       "properties": {
-        "url": { "type": "string", "pattern": "^https?://[A-Za-z0-9.:-]+$", "description": "Where the static folder of the updates is served. The app asks `<url>/manifest`." },
-        "certificate": { "type": "string", "description": "The PEM certificate of the key that signs each update. An app takes no update that the key did not sign." },
-        "deploy": { "type": "string", "description": "The command that puts the folder online. `{dir}` is the folder. No shell reads it." }
+        "url": { "type": "string", "pattern": "^https?://[A-Za-z0-9.:-]+$", "description": "The address of the Worker of the updates. The app asks `<url>/manifest`." },
+        "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of the Worker of the updates, in the Cloudflare account of the company." },
+        "certificate": { "type": "string", "description": "The PEM certificate of the key that signs each update. An app takes no update that the key did not sign." }
       }
     },
     "mac": {

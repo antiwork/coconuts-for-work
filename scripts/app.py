@@ -5,12 +5,12 @@
     python3 scripts/app.py iphone     Build the app and install it on the iPhone that is connected to this Mac.
     python3 scripts/app.py env        Write app/.env.local from the company file, for `npx expo start`.
 
-An update is a folder of static files in the Expo Updates protocol: the bundles and the assets of `expo export`, one
-manifest for each platform, and `vercel.json`, which answers `/manifest` with the manifest of the platform and the
-runtime version that the app names, and with the signature of that manifest. The key that signs is outside the
-repository (`COCONUTS_APP_UPDATES_KEY`, else ~/.config/coconuts/app-updates/private-key.pem); the app has its
-certificate from the company file (`app_updates.certificate`) and takes no update that the key did not sign. The
-command of `app_updates.deploy` puts the folder online; `{dir}` in it is the folder.
+An update is a Cloudflare Worker with static assets, in the Expo Updates protocol: the bundles and the assets of
+`expo export`, and a script that answers `/manifest` with the manifest of the platform and the runtime version that
+the app names, and with the signature of that manifest. The key that signs is outside the repository
+(`COCONUTS_APP_UPDATES_KEY`, else ~/.config/coconuts/app-updates/private-key.pem); the app has its certificate from
+the company file (`app_updates.certificate`) and takes no update that the key did not sign. `wrangler deploy` puts
+the Worker `app_updates.worker` online in the Cloudflare account of the company.
 
 A change of native code (a new native module, a new Expo SDK) needs a new build and a new `runtimeVersion` in
 app/app.config.ts: an app takes only the updates of its own runtime version.
@@ -20,7 +20,6 @@ import base64
 import hashlib
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -32,8 +31,24 @@ import company as company_file  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'app'
-OUT = APP / 'dist' / 'coconuts-app-updates'
+OUT = APP / 'dist' / 'updates'
 KEY = Path(os.environ.get('COCONUTS_APP_UPDATES_KEY') or Path.home() / '.config/coconuts/app-updates/private-key.pem')
+WORKER = '''import manifests from './manifests.json';
+
+export default {
+  async fetch(request, env) {
+    if (new URL(request.url).pathname !== '/manifest') return env.ASSETS.fetch(request);
+    const found = manifests[`${request.headers.get('expo-platform')}-${request.headers.get('expo-runtime-version')}`];
+    if (!found) return new Response('No update for this app.', { status: 404 });
+    return new Response(found.body, {
+      headers: {
+        'content-type': 'application/json', 'cache-control': 'private, max-age=0', 'expo-protocol-version': '1',
+        'expo-sfv-version': '0', 'expo-signature': `sig="${found.signature}", keyid="main"`,
+      },
+    });
+  },
+};
+'''
 TYPES = {'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'gif': 'image/gif', 'ttf': 'font/ttf',
          'otf': 'font/otf', 'json': 'application/json', 'svg': 'image/svg+xml'}
 
@@ -76,35 +91,32 @@ def update(found: dict) -> None:
         sys.exit(f'The key that signs the updates is not at {KEY}.')
     env(found)
     shutil.rmtree(OUT, ignore_errors=True)
-    run('npx', 'expo', 'export', '--platform', 'ios', '--platform', 'android', '--output-dir', str(OUT))
+    public = OUT / 'public'
+    run('npx', 'expo', 'export', '--platform', 'ios', '--platform', 'android', '--output-dir', str(public))
     config = json.loads(run('npx', 'expo', 'config', '--type', 'public', '--json', capture_output=True, text=True).stdout)
     runtime = config['runtimeVersion']
-    metadata = json.loads((OUT / 'metadata.json').read_text())['fileMetadata']
-    rewrites, headers = [], []
+    metadata = json.loads((public / 'metadata.json').read_text())['fileMetadata']
+    manifests = {}
     for platform, files in metadata.items():
         manifest = {
             'id': str(uuid.uuid4()), 'createdAt': datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z'),
             'runtimeVersion': runtime, 'metadata': {}, 'extra': {},
-            'launchAsset': asset(OUT, files['bundle'], 'application/javascript', None),
-            'assets': [asset(OUT, item['path'], TYPES.get(item['ext'], 'application/octet-stream'), item['ext'])
+            'launchAsset': asset(public, files['bundle'], 'application/javascript', None),
+            'assets': [asset(public, item['path'], TYPES.get(item['ext'], 'application/octet-stream'), item['ext'])
                        for item in files['assets']],
         }
-        body = json.dumps(manifest, separators=(',', ':')).encode()
-        name = f'manifests/{platform}-{runtime}.json'
-        (OUT / name).parent.mkdir(exist_ok=True)
-        (OUT / name).write_bytes(body)
-        signature = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(KEY)], input=body, capture_output=True,
-                                   check=True).stdout
-        has = [{'type': 'header', 'key': 'expo-platform', 'value': platform},
-               {'type': 'header', 'key': 'expo-runtime-version', 'value': runtime}]
-        rewrites.append({'source': '/manifest', 'has': has, 'destination': '/' + name})
-        headers.append({'source': '/manifest', 'has': has, 'headers': [
-            {'key': 'expo-protocol-version', 'value': '1'}, {'key': 'expo-sfv-version', 'value': '0'},
-            {'key': 'cache-control', 'value': 'private, max-age=0'}, {'key': 'content-type', 'value': 'application/json'},
-            {'key': 'expo-signature', 'value': f'sig="{base64.b64encode(signature).decode()}", keyid="main"'}]})
+        body = json.dumps(manifest, separators=(',', ':'))
+        signature = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(KEY)], input=body.encode(),
+                                   capture_output=True, check=True).stdout
+        manifests[f'{platform}-{runtime}'] = {'body': body, 'signature': base64.b64encode(signature).decode()}
         print(f'{platform}: update {manifest["id"]} of runtime version {runtime}')
-    (OUT / 'vercel.json').write_text(json.dumps({'rewrites': rewrites, 'headers': headers}))
-    run(*[part.replace('{dir}', str(OUT)) for part in shlex.split(updates['deploy'])])
+    (OUT / 'manifests.json').write_text(json.dumps(manifests))
+    (OUT / 'worker.js').write_text(WORKER)
+    (OUT / 'wrangler.toml').write_text(
+        f'name = "{updates["worker"]}"\naccount_id = "{found["cloudflare_account_id"]}"\nmain = "worker.js"\n'
+        'compatibility_date = "2026-09-10"\nworkers_dev = true\npreview_urls = false\n\n'
+        '[assets]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n')
+    run('npx', '--yes', 'wrangler@4', 'deploy', cwd=OUT)
 
 
 def iphone(found: dict) -> None:
