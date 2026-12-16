@@ -7,7 +7,9 @@
 
 An update is a Cloudflare Worker with static assets, in the Expo Updates protocol: the bundles and the assets of
 `expo export`, and a script that answers `/manifest` with the manifest of the platform and the runtime version that
-the app names, and with the signature of that manifest. The key that signs is outside the repository
+the app names, and with the signature of that manifest. The same Worker serves the app for a browser at `/`, and
+passes `/relay/...` on to the relay of the company (a service binding to `relay.worker`), which a page of another
+origin cannot call. The key that signs is outside the repository
 (`COCONUTS_APP_UPDATES_KEY`, else ~/.config/coconuts/app-updates/private-key.pem); the app has its certificate from
 the company file (`app_updates.certificate`) and takes no update that the key did not sign. `wrangler deploy` puts
 the Worker `app_updates.worker` online in the Cloudflare account of the company.
@@ -37,7 +39,10 @@ WORKER = '''import manifests from './manifests.json';
 
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== '/manifest') return env.ASSETS.fetch(request);
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/relay/')) return env.RELAY.fetch(new Request(`RELAY_URL${url.pathname.slice(6)}${url.search}`, request));
+    if (url.pathname === '/') return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
+    if (url.pathname !== '/manifest') return env.ASSETS.fetch(request);
     const found = manifests[`${request.headers.get('expo-platform')}-${request.headers.get('expo-runtime-version')}`];
     if (!found) return new Response('No update for this app.', { status: 404 });
     return new Response(found.body, {
@@ -92,12 +97,14 @@ def update(found: dict) -> None:
     env(found)
     shutil.rmtree(OUT, ignore_errors=True)
     public = OUT / 'public'
-    run('npx', 'expo', 'export', '--platform', 'ios', '--platform', 'android', '--output-dir', str(public))
+    run('npx', 'expo', 'export', '--platform', 'ios', '--platform', 'android', '--platform', 'web', '--output-dir', str(public))
     config = json.loads(run('npx', 'expo', 'config', '--type', 'public', '--json', capture_output=True, text=True).stdout)
     runtime = config['runtimeVersion']
     metadata = json.loads((public / 'metadata.json').read_text())['fileMetadata']
     manifests = {}
     for platform, files in metadata.items():
+        if platform == 'web':
+            continue
         manifest = {
             'id': str(uuid.uuid4()), 'createdAt': datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z'),
             'runtimeVersion': runtime, 'metadata': {}, 'extra': {},
@@ -111,11 +118,12 @@ def update(found: dict) -> None:
         manifests[f'{platform}-{runtime}'] = {'body': body, 'signature': base64.b64encode(signature).decode()}
         print(f'{platform}: update {manifest["id"]} of runtime version {runtime}')
     (OUT / 'manifests.json').write_text(json.dumps(manifests))
-    (OUT / 'worker.js').write_text(WORKER)
+    (OUT / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
     (OUT / 'wrangler.toml').write_text(
         f'name = "{updates["worker"]}"\naccount_id = "{found["cloudflare_account_id"]}"\nmain = "worker.js"\n'
         'compatibility_date = "2026-09-10"\nworkers_dev = true\npreview_urls = false\n\n'
-        '[assets]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n')
+        '[assets]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n')
     run('npx', '--yes', 'wrangler@4', 'deploy', cwd=OUT)
 
 

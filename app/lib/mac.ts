@@ -2,9 +2,10 @@ import {
   clientToken, connect, fromBase64Url, newBox, newKeys, openBox, pairingPsk, parseSetup, relayTicket, text, toBase64Url, utf8,
   type Box, type Keys, type Link, type Setup, type Tunnel,
 } from './tunnel';
+import { Platform } from 'react-native';
 import { keep, kept } from './store';
 
-export const RELAY = process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
+export const RELAY = Platform.OS === 'web' && typeof location !== 'undefined' ? `${location.origin}/relay` : process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
 const DIRECT = process.env.EXPO_PUBLIC_COCONUTS_DIRECT ?? '';
 const SAVED = 'coconuts.pairing';
 const LONG = 45000;

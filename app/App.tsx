@@ -10,7 +10,7 @@ import { useTheme, type Theme } from './lib/theme';
 import type { Box, Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
 
-const failureOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const failureOf = (error: unknown): string => (error instanceof TypeError ? 'Your Mac is not reachable.' : (error instanceof Error ? error.message : String(error)));
 
 function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   const t = useTheme();
@@ -344,11 +344,20 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     ]);
   };
   const shown = open === null ? null : bento?.sessions.find((s) => s.id === open.id) ?? open;
+  const top = bento?.sessions.find((s) => s.kind === 'priority') ?? null;
+  const band = failure !== '' ? failure : top?.body ?? '';
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
+      {band !== '' && (
+        <Pressable testID="band" onPress={() => (failure !== '' ? changed() : top && setOpen(top))} style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
+          <Text numberOfLines={1} style={{ color: '#ffffff', fontSize: 15 }}>
+            <Text style={{ fontWeight: '700' }}>{failure !== '' ? 'Not connected' : 'Top priority'}</Text>{`  ${band}`}
+          </Text>
+        </Pressable>
+      )}
       <ScrollView
-        style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: insets.top + 12, gap: 14 }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+        style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14 }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => { setPulling(true); read().finally(() => setPulling(false)); }} />}
       >
         <Pressable onLongPress={unpair} style={{ paddingHorizontal: 6 }}>
@@ -366,12 +375,11 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
             })}
           </ScrollView>
         )}
-        {failure !== '' && <Text style={{ color: t.soft, fontSize: 15, paddingHorizontal: 6 }}>{failure}</Text>}
         {bento === null && failure === '' && <ActivityIndicator style={{ marginTop: 40 }} />}
         {bento !== null && bento.sessions.length === 0 && (
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
-        {bento !== null && <Grid sessions={bento.sessions} onOpen={setOpen} onHold={hold} />}
+        {bento !== null && <Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={setOpen} onHold={hold} />}
       </ScrollView>
       {bento !== null && mine && bento.agent && bento.projects.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingTop: 8 }} keyboardShouldPersistTaps="handled">

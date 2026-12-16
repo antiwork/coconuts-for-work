@@ -23,7 +23,12 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 - The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
   the own bento; on the own bento it moves the session to the top, or removes one that the member added.
 - A Mac of before these routes shows the conversations with the agent, and a question starts one.
+- A red band at the very top says that the Mac is not reachable, else the top priority of the company. A tap tries
+  again, or opens the priority.
 - A long press on the name of the company shows the build and unpairs the phone.
+
+The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
+there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address.
 
 ## Run it
 
