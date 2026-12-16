@@ -129,6 +129,8 @@ def update(found: dict) -> None:
 
 def iphone(found: dict) -> None:
     env(found)
+    # A build by cable has a development profile, so its device token is one of the APNs sandbox (docs/app.md, Notifications).
+    os.environ['COCONUTS_PUSH_ENVIRONMENT'] = 'development'
     run('npx', 'expo', 'prebuild', '--platform', 'ios', '--clean')
     devices = json.loads(run('xcrun', 'devicectl', 'list', 'devices', '--json-output', '/dev/stdout', '--quiet',
                              capture_output=True, text=True).stdout)['result']['devices']

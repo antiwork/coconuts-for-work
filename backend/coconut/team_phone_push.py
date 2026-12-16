@@ -112,7 +112,10 @@ class TeamPhonePush:
 
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = '') -> dict:
         if (method, path) == ('GET', '/v1/push/config'):
-            return {**self._push_relay.configuration(), **self._push_path(place.device), 'fcm': True}
+            # `device_id` is the ID that each sealed payload names (`coconut.device_id`): the Expo app checks it when it
+            # opens a notification, and a phone that paired before it kept the ID learns it here.
+            return {**self._push_relay.configuration(), **self._push_path(place.device), 'fcm': True,
+                    'device_id': place.device}
         if (method, path) == ('PUT', '/v1/device/push'):
             return self._phone_replay(place[1], repeat, method, path, data,
                                       lambda: self._push_register(place.device, data))

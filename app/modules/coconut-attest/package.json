@@ -1,0 +1,7 @@
+{
+  "name": "coconut-attest",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The proof of the build for the relay: App Attest on an iPhone, Play Integrity on Android",
+  "main": "index.ts"
+}

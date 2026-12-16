@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["CoconutAttestModule"] },
+  "android": { "modules": ["expo.modules.coconutattest.CoconutAttestModule"] }
+}
