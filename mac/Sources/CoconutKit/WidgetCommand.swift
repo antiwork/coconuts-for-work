@@ -135,12 +135,8 @@ extension TeamTool {
         lines.append("Sessions: \(sessions?["working"] as? Int ?? 0) working, \(sessions?["waiting"] as? Int ?? 0) waiting")
         for item in items {
             let state = item["state"] as? String ?? "?", since = item["since"] as? String ?? "?"
-            if item["private"] as? Bool ?? true {
-                lines.append("  \(state)  Private chat  since \(since)")
-            } else {
-                let agent = item["agent"] as? String ?? "?", title = item["title"] as? String ?? agent
-                lines.append("  \(state)  \(title == agent ? agent : "\(title) (\(agent))")  since \(since)")
-            }
+            let agent = item["agent"] as? String ?? "?", title = item["title"] as? String ?? agent
+            lines.append("  \(state)  \(title == agent ? agent : "\(title) (\(agent))")  since \(since)")
         }
         let top = answer["top_priority"] as? [String: Any]
         switch top?["state"] as? String {
@@ -162,7 +158,8 @@ extension TeamTool {
             let spent = (cost?["cost_known"] as? Bool ?? false)
                 ? String(format: ", $%.2f, turns: %d", cost?["cost_usd"] as? Double ?? 0, cost?["turns"] as? Int ?? 0) : ""
             let by = (widget["by"] as? [String: Any])?["name"] as? String ?? "?"
-            lines.append("  \(widget["title"] as? String ?? "?") (\(widget["id"] as? String ?? "?")), asked by \(by), "
+            let project = ((widget["project"] as? [String: Any])?["name"] as? String).map { ", in the project \($0)" } ?? ""
+            lines.append("  \(widget["title"] as? String ?? "?") (\(widget["id"] as? String ?? "?")), asked by \(by)\(project), "
                          + "\(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
         }
         let displays = answer["displays"] as? [[String: Any]] ?? []

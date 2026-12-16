@@ -25,11 +25,10 @@ Two things are settings of a space:
    had, and "One bar". A member whose own file has `oneBar` true from before, and no `layout`, is on "One bar" while the
    space has a layout with that ID. The own `tabs` of a member from before are read by nothing and stay in the file.
 
-2. Five switches for the parts of the app that the space uses, for the whole space, in one plain file of the service,
+2. Four switches for the parts of the app that the space uses, for the whole space, in one plain file of the service,
    `<data>/spaces/<space ID>/settings.json`. A space without the file has each on:
 
-       {"features": {"ai_spend": true, "group_chats": true, "chat_costs": true, "release_log": true,
-                     "own_bento": true}}
+       {"features": {"ai_spend": true, "group_chats": true, "chat_costs": true, "release_log": true}}
 
    The service answers a phone of a space with a switch off as a Mac from before that part does, so an app of any age
    shows none of it:
@@ -43,9 +42,6 @@ Two things are settings of a space:
    - `release_log`: the log of releases on the Product page. The agent of the space writes that page, so the service
      gates no route for it: the agent reads the switch (`coconuts company settings --json`) and, off, writes the page
      without the log (`skills/coconut/references/product-page.md`).
-   - `own_bento`: a member changes the own bento, the sessions on the screen of the member: asks a question that
-     starts a session, adds a session that another member has, moves, and removes what the member added (bento.py). Off, each member has the
-     sessions of the layout, each of those writes answers a phone 403, and the files of the members stay.
 
 3. Its projects, in the same file: each a part of the space for one business or product of it (the owner,
    2026-12-11: "There are projects now"), with an ID and a name, in the order that the company gives:
@@ -98,8 +94,7 @@ from .service_base import ServiceError
 
 NAME = 'settings.json'
 LIMIT = 16 * 1024
-DEFAULTS = {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True,
-                         'own_bento': True}, 'projects': []}
+DEFAULTS = {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True}, 'projects': []}
 SPACE_ID = re.compile(r'[a-f0-9]{64}')
 NO_SPACE = 'This Mac is in no company with this ID.'
 SPEND_OFF = 'The AI spend is off in this company.'

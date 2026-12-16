@@ -37,8 +37,7 @@ of the space (the owner, 2026-12-13: each member can know what the others see):
 A phone reads only the members of its own space (the route of another space answers it 403), and of each member
 only `member`, `name`, `layout`, `text`, `pins` and `bento`: what the member sees. `bento` is what the member changed
 of the starting set of the layout (bento.py): the sessions that the member added (for a session of a question, `by` is
-the member who asked) and the order of the member. It has IDs and never a question, which is a word of a private
-chat. A view of the member shows the pins too
+the member who asked) and the order of the member. A view of the member shows the pins too
 (view_as.py), so the list hides nothing by leaving them out; for a phone `pins` are the keys that pin a page, as
 the view has them, and for the operator each key of the file. The notifications are the member's own quiet hours and
 decide nothing that another member needs, so only the operator reads them (the owner's call, 2026-12-14); the colors

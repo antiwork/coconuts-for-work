@@ -19,13 +19,13 @@ BASE = f'/v1/team/rooms/{ROOM}'
 class Resolved(unittest.TestCase):
     def test_no_file_is_the_defaults(self):
         self.assertEqual(resolved(None), DEFAULTS)
-        self.assertEqual(DEFAULTS, {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True, 'own_bento': True},
+        self.assertEqual(DEFAULTS, {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True},
                                     'projects': []})
 
     def test_a_file_changes_only_its_valid_fields(self):
         got = resolved({'features': {'ai_spend': False, 'chat_costs': 'no', 'more': True}, 'theme': 'red',
                         'tabs': [{'id': 'finance', 'shown': False}]})
-        self.assertEqual(got, {'features': {'ai_spend': False, 'group_chats': True, 'chat_costs': True, 'release_log': True, 'own_bento': True},
+        self.assertEqual(got, {'features': {'ai_spend': False, 'group_chats': True, 'chat_costs': True, 'release_log': True},
                                'projects': []})
         self.assertEqual(resolved({'features': []}), DEFAULTS)
 
@@ -155,14 +155,14 @@ class Routes(unittest.TestCase):
 
     def test_a_change_is_in_the_file_and_each_phone_reads_it(self):
         got = self.tool('PUT', {'features': {'chat_costs': False}})
-        self.assertEqual(got['settings']['features'], {'ai_spend': True, 'group_chats': True, 'chat_costs': False, 'release_log': True, 'own_bento': True})
+        self.assertEqual(got['settings']['features'], {'ai_spend': True, 'group_chats': True, 'chat_costs': False, 'release_log': True})
         self.assertEqual(json.loads(self.file.read_text()), {'features': got['settings']['features']})
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.phone('GET', '/settings')['settings'], got['settings'])
         # A second change keeps what it does not name.
         self.tool('PUT', {'features': {'group_chats': False}})
         self.assertEqual(self.tool('GET')['settings']['features'],
-                         {'ai_spend': True, 'group_chats': False, 'chat_costs': False, 'release_log': True, 'own_bento': True})
+                         {'ai_spend': True, 'group_chats': False, 'chat_costs': False, 'release_log': True})
         # A refused change writes nothing.
         before = self.file.read_text()
         with self.assertRaises(ServiceError):

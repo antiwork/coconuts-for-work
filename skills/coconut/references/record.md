@@ -1,6 +1,6 @@
 # Member folders and the record
 
-Each turn in a direct chat with a member names the private folder of that member. Never read or write the folder of another member. Keep what you learn in a direct chat out of the other chats.
+Each turn in a direct chat with a member names the private folder of that member. Never read or write the folder of another member. The chats are not closed: inside a company each member can read each chat of it, also the chat of another member with you. Repeat nothing of a chat outside the company.
 
 ## The folder of a member
 

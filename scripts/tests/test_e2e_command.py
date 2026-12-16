@@ -181,8 +181,7 @@ class Command(ScratchCase):
 
     def test_the_operator_reads_and_arranges_the_bento_of_a_member(self):
         """The bento through the command: a member asks on the phone, `coconuts member prefs` and `member widgets`
-        show the session without the question, `member widgets add`, `order` and `remove` arrange a bento, and the
-        company turns the own bentos off with a switch. No form of the command asks."""
+        show the session, `member widgets add`, `order` and `remove` arrange a bento. No form of the command asks."""
         asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What sold this week?'})['widget']
         self.scratch.answer(self.home, 'It is in the widget.')
         wait_for(lambda: [item for item in self.ann.get(f'{self.base}/widgets')['widgets']
@@ -191,8 +190,7 @@ class Command(ScratchCase):
         self.assertEqual([item['id'] for item in prefs['bento']['added']], [asked['id']])
         self.assertIn(f'Bento: added {asked["id"]}; in the order', self.scratch.tool('member', 'prefs', 'Ann').stdout)
         text = self.scratch.tool('member', 'widgets', 'Ann').stdout
-        self.assertIn(f'A question ({asked["id"]}), asked by Ann, ready', text)
-        self.assertNotIn('What sold', text + self.scratch.tool('member', 'widgets', 'Ann', '--json').stdout)
+        self.assertIn(f'What sold this week? ({asked["id"]}), asked by Ann, ready', text)
         # The operator adds the session of Ann to the bento of Ben and moves it to the front. Sessions is pinned:
         # the command removes it from no bento.
         self.assertIn('is on the bento of Ben', self.scratch.tool('member', 'widgets', 'add', 'Ben', asked['id']).stdout)
@@ -203,11 +201,8 @@ class Command(ScratchCase):
         on = [item['id'] for item in self.ben.get(f'{self.base}/widgets')['widgets'] if item['layout']]
         self.assertEqual((on[:2], 'sessions' in on), ([asked['id'], 'top-priority'], True))
         self.assertIn('Sessions (medium, pinned)', self.scratch.tool('member', 'widgets', 'Ben').stdout)
-        self.set('feature.own_bento', 'off')
-        self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'One more?'}), 403)
-        self.assertNotIn('a question started', self.scratch.tool('member', 'widgets', 'Ann').stdout)
-        self.assertNotEqual(self.scratch.tool('member', 'widgets', 'remove', 'Ann', asked['id'], check=False).returncode, 0)
-        self.set('feature.own_bento', 'on')
+        self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'feature.own_bento', 'off', check=False).returncode,
+                            0, 'The company has no switch for the own bentos.')
         self.assertEqual(self.scratch.tool('member', 'widgets', 'ask', 'Ann', '--text', 'As Ann?', check=False).returncode, 64)
         for name in ('Ann', 'Ben'):
             self.assertIn('Removed the session', self.scratch.tool('member', 'widgets', 'remove', name, asked['id']).stdout)
@@ -218,16 +213,13 @@ class Command(ScratchCase):
     def test_the_operator_reads_who_looked_as_whom(self):
         """Decision 5 through the command: after a member looks at the app as another member, `coconuts member
         views` shows the line."""
-        self.ben.send('POST', f'{self.base}/view-as', {'member': self.ann.member})
         self.assertEqual(self.ben.get(f'{self.base}/view-as/{self.ann.member}')['name'], 'Ann')
         views = self.scratch.tool_json('member', 'views')['views']
         self.assertIn(('Ben', 'Ann'), [(view['viewer_name'], view['member_name']) for view in views])
         self.assertIn('Ben', self.scratch.tool('member', 'views').stdout)
-        # No word of the command opens the private chats of a member in a view: the company has no such switch.
-        for word in ('private_chats', 'include_private_chats'):
-            refused = self.scratch.tool('company', 'settings', 'set', word, 'on', check=False)
-            self.assertNotEqual(refused.returncode, 0, word)
-        self.assertIs(self.ben.get(f'{self.base}/view-as/{self.ann.member}')['private_chats'], False)
+        # Nothing is closed inside a company, so the company has no switch for it.
+        self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'private_chats', 'on', check=False).returncode, 0)
+        self.assertNotIn('private_chats', self.ben.get(f'{self.base}/view-as/{self.ann.member}'))
 
     def test_the_switches_of_the_command_reach_the_phone(self):
         """Core flow, the feature switches through the command: `coconuts company settings set feature.<name> off`

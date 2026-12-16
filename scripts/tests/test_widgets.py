@@ -133,15 +133,13 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.phone('GET', BASE + '/widgets', {'member': ANN})['member'], ANN)
 
     def test_a_look_into_the_widgets_of_another_member_is_a_view_of_that_member(self):
-        """Decision 5: a member looks into what another member has, the look is one line of the log, and it opens no
-        chat that the viewer is not in."""
+        """Decision 5: a member looks into what another member has, with no start, and the look is one line of the
+        log."""
         self.show()
-        for path, data in (('/widgets', {'member': BEN}), ('/widgets/picture', {'member': BEN, 'page': 'sales'}),
-                           ('/widgets', {'member': 'f' * 32})):
-            with self.assertRaises(ServiceError) as refused:
-                self.phone('GET', BASE + path, data)
-            self.assertEqual(refused.exception.status, 409, path)
-        self.phone('POST', BASE + '/view-as', {'member': BEN})
+        with self.assertRaises(ServiceError) as refused:
+            self.phone('GET', BASE + '/widgets', {'member': 'f' * 32})
+        self.assertEqual(refused.exception.status, 404)
+        self.phone('GET', BASE + '/widgets', {'member': BEN})
         self.assertEqual([(view['viewer_name'], view['member_name']) for view in self.service._view_lines(ROOM)], [('Ann', 'Ben')])
         got = self.phone('GET', BASE + '/widgets', {'member': BEN})
         self.assertEqual((got['member'], got['member_name'], got['viewer']), (BEN, 'Ben', ANN))
@@ -149,10 +147,9 @@ class Routes(unittest.TestCase):
         self.assertTrue(got['widgets'][2]['picture'])
         self.service.widget_draw = lambda *asked: PNG
         self.assertEqual(self.phone('GET', BASE + '/widgets/picture', {'member': BEN, 'page': 'sales'}).content, PNG)
-        # The view of Ben by Ann opens nothing for Ben of Ann.
-        with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', BASE + '/widgets', {'member': ANN}, member=BEN)
-        self.assertEqual(refused.exception.status, 409)
+        # Ben looks at Ann too, and the log has both lines.
+        self.assertEqual(self.phone('GET', BASE + '/widgets', {'member': ANN}, member=BEN)['viewer'], BEN)
+        self.assertEqual(len(self.service._view_lines(ROOM)), 2)
 
     def test_a_page_is_drawn_once_for_each_size_and_appearance_and_kept(self):
         self.show()

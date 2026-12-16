@@ -117,17 +117,17 @@ class Member(unittest.TestCase):
             self.refused(400, *call)
         self.refused(403, 'POST', f'/v1/team/rooms/{"c" * 64}/widgets', {'text': 'A question?'})
 
-    def test_a_member_adds_a_session_that_is_on_the_bento_of_a_member_while_looking_at_it(self):
+    def test_a_member_adds_a_session_that_is_on_the_bento_of_another_member(self):
         self.keep(BEN, added=[asked(member=BEN)])
         add = {'add': 'ask:' + ONE}
-        self.refused(409, 'POST', BASE + '/widgets', add)
-        self.phone('POST', BASE + '/view-as', {'member': BEN})
-        self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE)
+        self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'An add needs no look first.')
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'A second add changes nothing.')
         mine = [widget for widget in self.phone('GET', BASE + '/widgets')['widgets'] if widget['kind'] == 'asked']
-        self.assertEqual([(widget['id'], widget['by'], widget['open'], widget['title']) for widget in mine],
-                         [('ask:' + ONE, {'member': BEN, 'name': 'Ben'}, {'kind': 'none'}, 'A question')])
-        self.assertNotIn('line', mine[0])
+        self.assertEqual([(widget['id'], widget['by'], widget['open'], widget['project']) for widget in mine],
+                         [('ask:' + ONE, {'member': BEN, 'name': 'Ben'},
+                           {'kind': 'chat', 'chat': f't-{ROOM}-{AGENT}', 'thread': ONE, 'member': BEN}, None)])
+        self.assertEqual((mine[0]['line'], mine[0]['state']), ('', 'failed'), 'Each reader has the line and the reason.')
+        self.assertEqual(mine[0]['reason'], bento.NO_ANSWER)
         # The company knows both bentos, and who asked.
         prefs = {person['name']: person['bento'] for person in self.phone('GET', BASE + '/prefs')['members']}
         self.assertEqual(prefs['Ann']['added'], prefs['Ben']['added'])
@@ -151,16 +151,13 @@ class Member(unittest.TestCase):
                 tool('POST', BASE + '/widgets', body)
             self.assertEqual(refused.exception.status, 400, body)
 
-    def test_the_company_turns_the_own_bentos_off_and_the_files_stay(self):
-        self.keep(order=['top-priority'], asked=[ONE])
-        self.assertEqual(self.on(), ['top-priority', 'sessions'])
-        self.service.team_request('PUT', BASE + '/settings', {'features': {'own_bento': False}})
-        self.assertEqual(self.on(), ['sessions', 'top-priority'])
-        self.assertEqual(self.service.bento_rules(ROOM, ANN, ONE, 'Ann', '/agents/juno'), '')
-        for call in (('POST', BASE + '/widgets', {'text': 'One more?'}), ('POST', BASE + '/widgets', {'add': 'sessions'}),
-                     ('PUT', BASE + '/widgets', {'order': []}), ('DELETE', BASE + '/widgets/ask:' + ONE)):
-            self.refused(403, *call)
-        self.assertEqual(json.loads(self.file().read_text())['order'], ['top-priority'])
+    def test_the_company_has_no_switch_for_the_own_bentos(self):
+        with self.assertRaises(ServiceError) as refused:
+            self.service.team_request('PUT', BASE + '/settings', {'features': {'own_bento': False}})
+        self.assertEqual(refused.exception.status, 400)
+        self.assertEqual(self.phone('PUT', BASE + '/widgets', {'order': ['top-priority']})['order'], ['top-priority'])
+        # An ask names no agent: a company has one.
+        self.refused(400, 'POST', BASE + '/widgets', {'text': 'A question?', 'agent': 't-x'})
 
     def test_a_link_in_the_folder_of_a_member_reads_as_the_starting_set(self):
         elsewhere = Path(self.root) / 'elsewhere'

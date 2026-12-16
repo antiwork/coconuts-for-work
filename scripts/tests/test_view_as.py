@@ -45,105 +45,52 @@ class ViewAs(unittest.TestCase):
     def phone(self, method, path, data=None, member=ANN, room=ROOM):
         return self.service.phone_request(method, path, data or {}, (room, member))
 
-    def test_a_member_views_another_member_after_a_start_and_each_start_is_a_line(self):
-        with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', f'{BASE}/view-as/{BEN}')
-        self.assertEqual(refused.exception.status, 409)
+    def test_a_member_views_another_member_and_each_hour_of_looking_is_a_line(self):
+        """Inside a company nothing is closed between its members: a view needs no start, it has each chat of the
+        member, and the log records who looked."""
+        got = self.phone('GET', f'{BASE}/view-as/{BEN}')
+        self.assertEqual((got['member'], got['name']), (BEN, 'Ben'))
+        self.assertNotIn('private_chats', got)
+        self.assertEqual(len(self.service._view_lines(ROOM)), 1, 'The look wrote its line.')
         started = self.phone('POST', BASE + '/view-as', {'member': BEN})
         self.assertEqual((started['member'], started['name']), (BEN, 'Ben'))
-        got = self.phone('GET', f'{BASE}/view-as/{BEN}')
-        self.assertEqual((got['member'], got['name'], got['private_chats']), (BEN, 'Ben', False))
         self.assertEqual(got['layout'], {'id': 'plain', 'name': 'No chat', 'by': 'choice', 'oneBar': False,
                                          'tabs': [QUEUE]})
         self.assertEqual(got['text'], {'value': 'bigger', 'by': 'choice'})
         self.assertEqual(got['pages'], [])
-        # The chat that Ann is in has its name. The other chat of Ben is a row with nothing of it.
-        named = [chat for chat in got['chats'] if not chat['private']]
-        closed = [chat for chat in got['chats'] if chat['private']]
-        self.assertEqual([(chat['kind'], chat['id'], chat['name']) for chat in named],
-                         [('group', self.shared['id'], 'Launch')])
-        self.assertEqual([sorted(chat) for chat in closed], [['at', 'kind', 'private']])
-        self.assertNotIn('Secret plan', json.dumps(got))
-        self.assertNotIn('The private words.', json.dumps(got))
+        # Each chat of Ben has its name and its last line, also the one that Ann is not in.
+        self.assertEqual([(chat['kind'], chat['private'], chat['id'], chat['name'], chat['line']) for chat in got['chats']],
+                         [('group', False, self.other['id'], 'Secret plan', 'The private words.'),
+                          ('group', False, self.shared['id'], 'Launch', '')])
+        # Ann reads the messages of that chat as Ben has them, and writes none: she is not in it.
+        read = self.phone('GET', f'{BASE}/view-as/{BEN}/groups/{self.other["id"]}/messages')
+        self.assertEqual(([message['text'] for message in read['messages']], read['member'], read['name']),
+                         (['The private words.'], BEN, 'Ben'))
+        for method, path in (('GET', f'{BASE}/groups/{self.other["id"]}/messages'),
+                             ('POST', f'{BASE}/groups/{self.other["id"]}/messages')):
+            with self.assertRaises(ServiceError) as refused:
+                self.phone(method, path, {'text': 'A word of Ann.'})
+            self.assertEqual(refused.exception.status, 404, 'The own routes of a group chat are for its members.')
+        # A group chat is read through a member who is in it.
+        with self.assertRaises(ServiceError) as refused:
+            self.phone('GET', f'{BASE}/view-as/{CAT}/groups/{self.shared["id"]}/messages')
+        self.assertEqual(refused.exception.status, 404)
         # Ann is no admin of anything: each member views each other member. Ben views Ann too.
-        self.phone('POST', BASE + '/view-as', {'member': ANN}, BEN)
         self.assertEqual(self.phone('GET', f'{BASE}/view-as/{ANN}', member=BEN)['layout']['id'], 'desk')
         # The operator reads each start, and a member reads who looked at the own view.
         views = self.service.team_request('GET', BASE + '/view-as', {})['views']
-        self.assertEqual([(view['viewer_name'], view['member_name']) for view in views], [('Ben', 'Ann'), ('Ann', 'Ben')])
+        self.assertEqual([(view['viewer_name'], view['member_name']) for view in views], [('Ben', 'Ann'), ('Ann', 'Cat'), ('Ann', 'Ben'), ('Ann', 'Ben')])
         mine = self.phone('GET', BASE + '/view-as', member=BEN)['views']
-        self.assertEqual([(view['viewer'], view['viewer_name']) for view in mine], [(ANN, 'Ann')])
-        self.assertEqual(self.phone('GET', BASE + '/view-as', member=CAT)['views'], [])
+        self.assertEqual([(view['viewer'], view['viewer_name']) for view in mine], [(ANN, 'Ann')] * 2)
+        self.assertEqual(self.phone('GET', BASE + '/view-as', member='4' * 64)['views'], [])
         log = Path(self.root) / 'spaces' / ROOM / 'view-as.log'
-        self.assertEqual((len(log.read_text().splitlines()), log.stat().st_mode & 0o777), (2, 0o600))
+        self.assertEqual((len(log.read_text().splitlines()), log.stat().st_mode & 0o777), (4, 0o600))
 
-    def test_the_one_switch_for_private_chats_is_off_and_adds_only_a_name_and_a_line(self):
-        self.assertFalse(view_as.INCLUDE_PRIVATE_CHATS)
-        self.phone('POST', BASE + '/view-as', {'member': BEN})
-        self.addCleanup(setattr, view_as, 'INCLUDE_PRIVATE_CHATS', False)
-        view_as.INCLUDE_PRIVATE_CHATS = True
-        got = self.phone('GET', f'{BASE}/view-as/{BEN}')
-        closed = [chat for chat in got['chats'] if chat['private']]
-        self.assertEqual([(chat['name'], chat['line']) for chat in closed], [('Secret plan', 'The private words.')])
-        self.assertTrue(got['private_chats'])
-
-    def test_no_setting_and_no_variable_turns_the_switch_on(self):
-        """The owner's call of 2026-12-14: a view keeps the private chats of a member closed. The switch is a constant
-        of the code. A settings file, a route, a variable of the environment and a field of a request leave it off,
-        and the service sends no title and no word of a private chat to another member."""
-        import ast
-        import inspect
-        source = inspect.getsource(view_as)
-        writes = [node for node in ast.walk(ast.parse(source))
-                  if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.NamedExpr, ast.Global, ast.Delete))
-                  and 'INCLUDE_PRIVATE_CHATS' in ast.dump(node)]
-        self.assertEqual([ast.unparse(node) for node in writes], ['INCLUDE_PRIVATE_CHATS = False'],
-                         'The switch is written once, as the literal False.')
-        for read in ('os.environ', 'getenv', 'json.load', 'read_bytes'):
-            self.assertNotIn(read, source, 'The module reads no variable and no file that could set the switch.')
-        backend = Path(view_as.__file__).parent
-        named = sorted(path.name for path in backend.rglob('*.py') if 'INCLUDE_PRIVATE_CHATS' in path.read_text())
-        self.assertEqual(named, ['view_as.py'], 'No other part of the service reads or sets the switch.')
-        tool = Path(__file__).resolve().parents[2] / 'mac' / 'Sources'
-        self.assertEqual([str(path) for path in tool.rglob('*.swift')
-                          if 'INCLUDE_PRIVATE' in path.read_text() or 'private_chats' in path.read_text()], [],
-                         'The command has no word for the switch.')
-        # Ben also has a direct chat with the agent, with a title and words of its own.
-        with self.service.lock:
-            direct = self.service._phone_space(self.service.team_store.room(ROOM), BEN).get('bot_directs', [])
-        secrets = ['Secret plan', 'The private words.'] + [chat['bot_name'] for chat in direct]
-
-        def closed():
-            self.phone('POST', BASE + '/view-as', {'member': BEN})
-            got = self.phone('GET', f'{BASE}/view-as/{BEN}', {'private_chats': 'true', 'include_private_chats': '1'})
-            self.assertIs(got['private_chats'], False)
-            rows = [chat for chat in got['chats'] if chat['private']]
-            self.assertGreaterEqual(len(rows), 1)
-            self.assertEqual({tuple(sorted(chat)) for chat in rows}, {('at', 'kind', 'private')})
-            for secret in secrets:
-                self.assertNotIn(secret, json.dumps(got))
-        closed()
-        # A settings file that a person edited by hand, with the switch under each name that it could have.
-        settings = Path(self.root) / 'spaces' / ROOM / 'settings.json'
-        self.service.team_request('PUT', BASE + '/settings', {'features': {'group_chats': True}})
-        self.assertTrue(settings.is_file())
-        kept = json.loads(settings.read_text())
-        on = {'INCLUDE_PRIVATE_CHATS': True, 'include_private_chats': True, 'private_chats': True}
-        settings.write_text(json.dumps({**kept, **on, 'features': {**kept.get('features', {}), **on}}))
-        closed()
-        # The route of the settings (`coconuts company settings set`) refuses a switch that the company does not have.
-        for body in ({'features': {'private_chats': True}}, {'features': {'include_private_chats': True}},
-                     {'private_chats': True}, {'INCLUDE_PRIVATE_CHATS': True}):
-            with self.assertRaises(ServiceError) as refused:
-                self.service.team_request('PUT', BASE + '/settings', body)
-            self.assertEqual(refused.exception.status, 400, body)
-        # A phone cannot ask for it either: the start and the view take no such field.
-        self.phone('POST', BASE + '/view-as', {'member': BEN, 'private_chats': True, 'include_private_chats': True})
-        os.environ['INCLUDE_PRIVATE_CHATS'] = os.environ['COCONUT_INCLUDE_PRIVATE_CHATS'] = '1'
-        self.addCleanup(os.environ.pop, 'INCLUDE_PRIVATE_CHATS', None)
-        self.addCleanup(os.environ.pop, 'COCONUT_INCLUDE_PRIVATE_CHATS', None)
-        closed()
-        self.assertIs(view_as.INCLUDE_PRIVATE_CHATS, False)
+    def test_no_switch_closes_a_chat_inside_a_company(self):
+        self.assertFalse(hasattr(view_as, 'INCLUDE_PRIVATE_CHATS'))
+        with self.assertRaises(ServiceError) as refused:
+            self.service.team_request('PUT', BASE + '/settings', {'features': {'private_chats': True}})
+        self.assertEqual(refused.exception.status, 400)
 
     def test_a_view_only_reads(self):
         self.phone('POST', BASE + '/view-as', {'member': BEN})
@@ -160,10 +107,6 @@ class ViewAs(unittest.TestCase):
         # The routes of the viewer are those of the viewer: a write of the layout changes the file of Ann only.
         self.phone('PUT', '/v1/arrangement', {'arrangement': {'layout': 'plain'}})
         self.assertEqual(own.read_text(), before)
-        # No route reads the messages of the chat that the viewer is not in.
-        with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', f'{BASE}/groups/{self.other["id"]}/messages')
-        self.assertEqual(refused.exception.status, 404)
 
     def test_a_phone_outside_the_space_and_a_member_that_is_none_are_refused(self):
         other, eve = 'c' * 64, '9' * 64
@@ -175,21 +118,23 @@ class ViewAs(unittest.TestCase):
             with self.assertRaises(ServiceError) as refused:
                 self.phone('POST', BASE + '/view-as', {'member': member})
             self.assertEqual(refused.exception.status, status, member)
-        with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', f'{BASE}/view-as/{eve}')
-        self.assertEqual(refused.exception.status, 409)
+        for path in (f'{BASE}/view-as/{eve}', f'{BASE}/view-as/{eve}/directs/t-x/messages'):
+            with self.assertRaises(ServiceError) as refused:
+                self.phone('GET', path)
+            self.assertEqual(refused.exception.status, 404)
         self.assertFalse((Path(self.root) / 'spaces' / ROOM / 'view-as.log').exists())
         with self.assertRaises(ServiceError) as refused:
             self.service.team_request('GET', f'/v1/team/rooms/{other}/view-as', {})
         self.assertEqual(refused.exception.status, 404)
 
-    def test_a_start_ends_after_an_hour(self):
-        self.phone('POST', BASE + '/view-as', {'member': BEN})
+    def test_a_look_after_an_hour_is_a_new_line_and_is_not_refused(self):
+        self.phone('GET', f'{BASE}/view-as/{BEN}')
+        self.phone('GET', f'{BASE}/view-as/{BEN}')
+        self.assertEqual(len(self.service._view_lines(ROOM)), 1)
         key = (ROOM, ANN, BEN)
         self.service._view_started = {key: self.service._view_started[key] - view_as.START_SECONDS - 1}
-        with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', f'{BASE}/view-as/{BEN}')
-        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual(self.phone('GET', f'{BASE}/view-as/{BEN}')['member'], BEN)
+        self.assertEqual(len(self.service._view_lines(ROOM)), 2)
 
 
 if __name__ == '__main__':
