@@ -35,8 +35,6 @@ EVERY, TICK = 300, 15
 BUDGET = 120
 # Check the next batch of ready requests on each pass.
 MAX_REQUESTS = 20
-# The newest item of a list of GitHub is looked for in at most this many pages of 100, from the last page back.
-LAST_PAGES = 5
 # The status lists this many deliveries.
 RECENT = 20
 # A delivery that waits in the queue, or that finished without a review on GitHub, for this long is named in `attention`.
@@ -97,23 +95,20 @@ def _last(url: str, token: str, until: float, match) -> dict | None:
     found = LAST.search(link)
     if 'rel="next"' in link and not found:
         raise ValueError('GitHub did not identify the last page')
-    page = int(found[1]) if found else 1
-    for _ in range(LAST_PAGES):
+    last = int(found[1]) if found else 1
+    for page in range(last, 0, -1):
         if page == 1:
             items = first
         else:
             items, more = github_reviews._page(f'{url}?per_page=100&page={page}', token, until)
-            if page == int(found[1]) and 'rel="next"' in more:
+            if page == last and 'rel="next"' in more:
                 raise ValueError('GitHub added a page during the read')
         if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
             raise ValueError('GitHub returned an incomplete page')
         for item in reversed(items):
             if match(item):
                 return item
-        page -= 1
-        if page < 1:
-            return None
-    raise ValueError('the list has too many pages')
+    return None
 
 
 def asked(api: str, ident: int, number: int, token: str, until: float, trust: dict) -> int | None:
@@ -144,10 +139,10 @@ def asked(api: str, ident: int, number: int, token: str, until: float, trust: di
     return event if trust[requester] else None
 
 
-def confirmed(api, ident, number, token, event, head) -> int | None:
-    """Check once. A later review of the same PR, even by the same account, can belong to another request."""
+def confirmed(api, ident, number, token, event, head, until) -> int | None:
+    """Only the marker for this request proves that the agent posted its review."""
     try:
-        item = _last(f'{api}/pulls/{number}/reviews', token, time.monotonic() + github_reviews.SECONDS,
+        item = _last(f'{api}/pulls/{number}/reviews', token, until,
                      lambda r: _person(r, 'user', ident) and r.get('submitted_at') and r.get('commit_id') == head
                      and str(r.get('body') or '').strip().endswith(f'<!-- coconuts-request:{event} -->'))
         if item and type(item.get('id')) is int and item['id'] > 0:
@@ -331,6 +326,17 @@ class GithubReviewTurns:
                             self._review_set(bound['room'], event, state=WITHDRAWN, note='the request no longer stands',
                                              ended_at=time.time())
                 check['ok_at'] = time.time()
+                # GitHub can show the review later. Retry only the read, within the remaining time for this pass.
+                with self.lock:
+                    recent = self.db.execute(
+                        'SELECT event, number, head FROM github_reviews WHERE room=? AND repository=? AND review IS NULL '
+                        'AND state IN (?, ?, ?) AND ended_at>=? ORDER BY ended_at DESC LIMIT ?',
+                        (bound['room'], bound['repository'], FINISHED, FAILED, INTERRUPTED,
+                         time.time() - STALL_SECONDS, RECENT)).fetchall()
+                for event, number, head in recent:
+                    if self.stopping.is_set() or time.monotonic() >= until or not self._reviews_still(bound):
+                        break
+                    self._review_confirm(bound, read['id'], token, event, number, head, until)
         except Held as held:
             for _, _, _, turn in active.values():
                 self.gateway_bridge.cancel(turn)
@@ -492,10 +498,13 @@ class GithubReviewTurns:
             return end(INTERRUPTED, 'the turn was stopped')
         end(FINISHED if ends[-1] == 'completed' else FAILED)
         if not self.stopping.is_set() and self._reviews_still(bound):
-            proof = confirmed(api, ident, row['number'], token, event, head)
-            if proof is not None:
-                with self.transaction():
-                    self._review_set(space, event, review=proof)
+            self._review_confirm(bound, ident, token, event, row['number'], head, time.monotonic() + github_reviews.SECONDS)
+
+    def _review_confirm(self, bound, ident, token, event, number, head, until):
+        proof = confirmed(_api(bound['repository']), ident, number, token, event, head, until)
+        if proof is not None:
+            with self.transaction():
+                self._review_set(bound['room'], event, review=proof)
 
     # The status
 

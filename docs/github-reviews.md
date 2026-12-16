@@ -39,6 +39,7 @@ The wait starts when Coconuts queues the request. It excludes the time until Coc
 The run starts when Coconuts submits the turn. The cost comes from the session usage. An unknown cost stays unknown.
 
 A finished session does not prove that the agent posted a review.
-Coconuts checks once for a submitted review from the account on the same commit with the matching request marker.
+Coconuts looks for a review from the account on the same commit with the matching request marker.
+For up to 30 minutes, later checks can confirm a result that GitHub did not return at first.
 If confirmation fails, check the PR. After an interruption, inspect the PR before requesting another review.
 Coconuts will not repeat a session that might have posted.
