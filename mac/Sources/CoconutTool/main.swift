@@ -193,13 +193,6 @@ let commands = [
                     On a Mac where a program of your own answers for an agent, use and key change nothing and
                     say so. --take-over hands that agent to the runner of Coconuts: stop your program first.
         """, example: "pbpaste | coconuts agent key --stdin", flags: nil),
-    Command(name: "chat", text: """
-          chat send --to <member> --agent <agent> --text <text> | --file <path or -> [--company <name or ID>] [--json]
-                    Write a message of an agent of this Mac to a phone member, outside a turn. <member> is a
-                    member ID (coconuts member), or a name that only one phone member of the company has. --file -
-                    reads the message from standard input. The message starts no turn. No form writes a message
-                    in the name of a member: the words of a person are only theirs.
-        """, example: "coconuts chat send --to Ben --agent Juno --text 'The numbers are ready.'", flags: nil),
     Command(name: "page", text: """
           page save --home <agent folder> --key <key> --title <title> [--format markdown|html] [--summary <text>]
                     --audience people --file <path or -> [--json]
@@ -1258,20 +1251,6 @@ case "update":
     exit(checkForUpdates(wait: flags.contains("--wait"), json: flags.contains("--json")))
 case "team":
     team(rest)
-case "chat":
-    let command: ChatCommand
-    do {
-        command = try ChatCommand.parse(rest)
-    } catch {
-        fail(ChatCommand.usage.lines.joined(separator: "\n"), code: 64)
-    }
-    guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
-    // The service has the routes of the group chats only with the phones on.
-    guard TeamPhones.isOn(install: install) else {
-        fail("The phones of the members are off on this Mac. Run coconuts settings phones on.")
-    }
-    let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
-    serve { await tool.chat(command) }
 case "widget":
     if rest.first == "draw" {
         // For the service only: draw the file of a page as a picture (WidgetDrawing). WebKit needs the main thread.

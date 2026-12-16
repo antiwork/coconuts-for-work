@@ -117,22 +117,6 @@ class Command(ScratchCase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertEqual(by(), ('desk', 'default'))
 
-    def test_the_command_writes_to_a_member_as_the_agent(self):
-        """Decision 7 through the command: `chat send` writes a message of the agent into its direct chat with a
-        member. No form writes in the name of a member."""
-        self.scratch.tool('chat', 'send', '--to', 'Ben', '--agent', 'Juno', '--text', 'Ben, the numbers are ready.')
-        direct = self.agent_chat(self.ben) + '/messages'
-        found = wait_for(lambda: [message for message in self.ben.get(direct)['messages']
-                                  if message['text'] == 'Ben, the numbers are ready.'], 'the message in the direct chat')
-        self.assertFalse(found[0]['this_mac'], 'The message is of the agent, not of the member.')
-        self.assertNotIn('Ben, the numbers are ready.', json.dumps(self.ann.get(self.agent_chat(self.ann) + '/messages')))
-        # A refusal changes nothing: a member of no such name, an agent of no such name, words in the name of a member.
-        for words in (('chat', 'send', '--to', 'Zed', '--agent', 'Juno', '--text', 'Hello.'),
-                      ('chat', 'send', '--to', 'Ben', '--agent', 'Ben', '--text', 'As Ben.')):
-            self.assertNotEqual(self.scratch.tool(*words, check=False).returncode, 0, words)
-        self.assertEqual(self.scratch.tool('chat', 'send', '--to', 'Ann', '--as', 'Ben', '--text', 'As Ben.', check=False).returncode, 64)
-        self.assertEqual(self.scratch.tool('chat', check=False).returncode, 64, 'The group chats are gone.')
-
     def test_the_operator_reads_what_the_widgets_of_a_member_show(self):
         """The widgets through the command: `coconuts member widgets <member>` prints what the Home Screen widgets of
         that member show, which is what the phone of the member reads. No picture comes from a service that runs
@@ -285,12 +269,12 @@ class Command(ScratchCase):
     def test_a_wrong_word_changes_nothing(self):
         """Core flow, the forms of the command: a word that is no command, an unknown flag and a missing argument
         each print one line and exit with 64, and `coconuts help` lists the nouns that the app shows."""
-        for words in (('compnay',), ('company', '--no-such-flag'), ('chat', 'create'), ('member', 'prefs', 'a', 'b')):
+        for words in (('compnay',), ('company', '--no-such-flag'), ('member', 'prefs', 'a', 'b')):
             result = self.scratch.tool(*words, check=False)
             self.assertEqual(result.returncode, 64, words)
             self.assertEqual(result.stdout, '', words)
         text = self.scratch.tool('help').stdout
-        for noun in ('company', 'member', 'agent', 'chat', 'page', 'spend'):
+        for noun in ('company', 'member', 'agent', 'page', 'spend'):
             self.assertTrue(re.search(rf'(?m)^  {noun}\b', text), f'The help lists {noun}.')
         self.assertFalse(re.search(r'(?m)^  (space|team|phones|pair|pair-link)\b', text),
                          'The help lists no earlier name.')

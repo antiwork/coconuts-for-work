@@ -198,3 +198,13 @@ extension TeamTool {
         }
     }
 }
+
+extension TeamTool {
+    /// An answer of the service that is no object.
+    struct ChatAnswer: Error {}
+
+    static func object(_ data: Data) throws -> [String: Any] {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ChatAnswer() }
+        return object
+    }
+}

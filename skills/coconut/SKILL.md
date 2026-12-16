@@ -65,7 +65,6 @@ Each command is one noun, then a verb: `coconuts company join`. The noun alone l
 | Give a member a link or a QR code that pairs their phone | `coconuts member invite <member>` |
 | Show the companies of this Mac, their members and their agents | `coconuts company` |
 | Show the phone members of the companies, or remove one | `coconuts member`, `coconuts member remove <ID>` |
-| Write to a member as the agent, outside a turn | `coconuts chat send --to <member> --agent <name> --file -`. No form writes in the name of a member. |
 | See the layout of a member, or place the member on a layout of the company | `coconuts member layout <member>`, `coconuts member layout <member> <layout ID>\|default` |
 | Join a company with an invite link | pipe the link to `coconuts company join` |
 | Add an agent to the company, or remove it | `coconuts agent add <agent>`, `coconuts agent remove <agent>` |
