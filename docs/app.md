@@ -14,13 +14,15 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 
 ## What it shows
 
-- The sessions of the member: each conversation with the agent of the company (`GET .../directs/<agent>/threads`),
-  with its last answer, what it cost this month (`.../spend`) and whether the agent works on it.
-- The displays and the top priority that the service gives (`GET .../widgets`). A Mac of before that route shows the
-  conversations alone.
-- The bento of another member (`POST .../view-as`, `GET .../widgets?member=`), from the row of people at the top.
-- The field at the bottom asks the agent. A question starts a session (`thread: "new"`), and its answer stays as a
-  widget. There is no list of chats and no "new chat".
+- The bento of the member, in the order of the service (`GET .../widgets`): each session that a question started,
+  with its answer, who asked, what it cost and whether the agent works on it; the sessions that the company gives,
+  with their tiles; the top priority; and what the agents work on now.
+- The field at the bottom asks the agent (`POST .../widgets`), in a project of the company when one is chosen above
+  it. The answer stays as a widget. There is no list of chats and no "new chat".
+- A tap opens the session as a chat. The member who asked writes in it; each other member reads it.
+- The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
+  the own bento; on the own bento it moves the session to the top, or removes one that the member added.
+- A Mac of before these routes shows the conversations with the agent, and a question starts one.
 - A long press on the name of the company shows the build and unpairs the phone.
 
 ## Run it
@@ -51,6 +53,5 @@ a new `runtimeVersion` in `app.config.ts`.
 
 ## Not there yet
 
-Notifications, attachments, group chats, the GitHub inbox, Home Screen widgets, and moving, removing and taking a
-session from the bento of another member. The service does not keep a bento yet: the order is the one of
-`lib/data.ts`. The Exact app in `exact/` stays on phones until the owner says this app replaces it.
+Notifications, attachments, group chats, the GitHub inbox, Home Screen widgets, and a move to any place of the
+bento. The Exact app in `exact/` stays on phones until the owner says this app replaces it.

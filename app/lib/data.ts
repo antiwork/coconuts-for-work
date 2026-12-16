@@ -8,22 +8,26 @@ export interface Tile {
 
 export interface Session {
   id: string;
-  kind: 'chat' | 'display' | 'priority' | 'private';
+  kind: 'chat' | 'display' | 'priority' | 'running';
   title: string;
   body: string;
   tiles: Tile[];
   working: boolean;
-  unread: number;
+  failed: boolean;
+  pinned: boolean;
   cost: number | null;
   at: string;
   thread: string | null;
+  chat: string | null;
+  owner: string | null;
+  by: string;
   url: string | null;
 }
 
 export interface Person { id: string; name: string }
 
 export interface Bento {
-  room: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[];
+  room: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[]; projects: Person[]; kept: boolean;
 }
 
 export interface Message { id: string; mine: boolean; text: string; at: string; cost: number | null }
@@ -32,39 +36,47 @@ interface Room {
   room: string; name: string; state: string; member: string; member_name: string;
   members: { member: string; name: string; bot_only: boolean }[]; bots: { id: string; name: string; direct: boolean }[];
 }
-interface Thread { id: string; title: string | null; unread: number; typing: number | null; last_message: { this_mac: boolean; text: string; created_at: string } }
+interface Thread { id: string; title: string | null; typing: number | null; last_message: { this_mac: boolean; text: string; created_at: string } }
 interface Widget {
-  id: string; kind: 'sessions' | 'top_priority' | 'display'; title: string; as_of: string; page?: string;
+  id: string; kind: 'sessions' | 'top_priority' | 'display' | 'asked'; title: string; as_of: string; page?: string | null; pinned?: boolean;
+  state?: 'working' | 'ready' | 'failed'; reason?: string; line?: string; display?: { tiles: Tile[] } | null; by?: { member: string; name: string };
+  cost?: { cost_usd: number; turns: number } | null; open?: { chat?: string; thread?: string; member?: string };
 }
 interface Widgets {
   widgets: Widget[];
-  sessions: { items: { title?: string; private?: boolean; state?: string; agent?: string; chat?: string; thread?: string; at?: string }[] };
+  sessions: { items: { title?: string; state?: string }[] };
   top_priority: { state: string; as_of: string | null; title?: string; url?: string };
   displays: { key: string; title: string; updated_at: string; tiles: Tile[] }[];
 }
-interface Spend { chats?: { kind: string; thread?: string; cost_usd: number }[] }
 
 const enc = encodeURIComponent;
 const session = (fields: Partial<Session> & Pick<Session, 'id' | 'kind' | 'title'>): Session =>
-  ({ body: '', tiles: [], working: false, unread: 0, cost: null, at: '', thread: null, url: null, ...fields });
+  ({ body: '', tiles: [], working: false, failed: false, pinned: true, cost: null, at: '', thread: null, chat: null, owner: null, by: '', url: null, ...fields });
 
-const fromWidgets = (found: Widgets, own: boolean): Session[] => {
+const fromWidgets = (found: Widgets, me: Person): Session[] => {
   const out: Session[] = [];
   for (const widget of found.widgets) {
-    if (widget.kind === 'top_priority' && found.top_priority.state === 'ok' && found.top_priority.title) {
+    if (widget.kind === 'asked') {
+      out.push(session({
+        id: widget.id, kind: 'chat', title: widget.title, body: widget.state === 'failed' ? widget.reason ?? '' : widget.line ?? '', tiles: widget.display?.tiles ?? [],
+        working: widget.state === 'working', failed: widget.state === 'failed', pinned: widget.pinned === true, cost: widget.cost && widget.cost.turns > 0 ? widget.cost.cost_usd : null,
+        at: widget.as_of, thread: widget.open?.thread ?? null, chat: widget.open?.chat ?? null, owner: widget.open?.member ?? null, by: widget.by && widget.by.member !== me.id ? widget.by.name : '',
+      }));
+    } else if (widget.kind === 'top_priority' && found.top_priority.state === 'ok' && found.top_priority.title) {
       const top = found.top_priority;
       out.push(session({ id: widget.id, kind: 'priority', title: 'Top priority', body: top.title ?? '', url: top.url ?? null, at: top.as_of ?? '' }));
     } else if (widget.kind === 'display') {
       const display = found.displays.find((d) => d.key === widget.page);
       if (display && display.tiles.length > 0) out.push(session({ id: widget.id, kind: 'display', title: display.title, tiles: display.tiles, at: display.updated_at }));
-    } else if (widget.kind === 'sessions' && !own) {
-      found.sessions.items.forEach((item, i) => out.push(session({
-        id: `session:${i}`, kind: 'private', title: item.private ? 'A private session' : item.title ?? item.agent ?? 'A session', working: item.state !== 'waiting', at: item.at ?? '',
-      })));
+    } else if (widget.kind === 'sessions' && found.sessions.items.length > 0) {
+      const lines = found.sessions.items.map((item) => `${item.title ?? 'A session'}${item.state === 'waiting' ? ' (waits)' : ''}`);
+      out.push(session({ id: widget.id, kind: 'running', title: 'Working now', body: lines.join('\n'), working: true }));
     }
   }
   return out;
 };
+
+const missing = (error: unknown): boolean => [404, 405].includes((error as { status?: number }).status ?? 0);
 
 export const loadBento = async (mac: Mac, member: string | null): Promise<Bento> => {
   const rooms = (await mac.get<{ rooms: Room[] }>('/v1/team/rooms', { 'X-Coconut-Team': 'direct' })).rooms;
@@ -75,50 +87,63 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
   const people = room.members.filter((m) => !m.bot_only).map((m) => ({ id: m.member, name: m.name }));
   const bot = room.bots.find((b) => b.direct) ?? null;
   const agent = bot && { id: bot.id, name: bot.name };
-  const bento = { room: room.room, company: room.name, agent, me, people };
-  const other = member !== null && member !== me.id ? people.find((p) => p.id === member) : undefined;
-  if (other) {
-    await mac.send('POST', `${base}/view-as`, { member: other.id });
-    const found = await mac.get<Widgets>(`${base}/widgets?member=${enc(other.id)}`);
-    return { ...bento, of: other, sessions: fromWidgets(found, false) };
-  }
-  const [threads, widgets, spend] = await Promise.all([
-    agent ? mac.get<{ threads: Thread[] }>(`${base}/directs/${enc(agent.id)}/threads`).then((t) => t.threads) : Promise.resolve([]),
-    mac.get<Widgets>(`${base}/widgets`).catch(() => null),
-    mac.get<Spend>(`${base}/spend?range=month&tz=${-new Date().getTimezoneOffset()}`).catch(() => null),
+  const of = (member !== null && people.find((p) => p.id === member)) || me;
+  const bento = { room: room.room, company: room.name, agent, me, people, of };
+  const [found, settings] = await Promise.all([
+    mac.get<Widgets>(`${base}/widgets${of === me ? '' : `?member=${enc(of.id)}`}`).catch((error) => {
+      if (missing(error)) return null;
+      throw error;
+    }),
+    mac.get<{ settings: { projects?: Person[] } }>(`${base}/settings`).catch(() => null),
   ]);
-  const costs = new Map((spend?.chats ?? []).filter((c) => c.kind === 'direct' && c.thread).map((c) => [c.thread as string, c.cost_usd]));
-  const chats = threads.map((t) => session({
-    id: `chat:${t.id}`, kind: 'chat', thread: t.id, title: t.title ?? (t.id === 'main' ? agent?.name ?? 'Agent' : t.last_message.text),
-    body: t.last_message.this_mac ? '' : t.last_message.text, working: t.typing !== null, unread: t.unread, cost: costs.get(t.id) ?? null, at: t.last_message.created_at,
+  const projects = settings?.settings.projects ?? [];
+  if (found) return { ...bento, sessions: fromWidgets(found, me), projects, kept: true };
+  if (of !== me) throw new Error('Update Coconuts on the Mac to see the bento of another member.');
+  const threads = agent ? (await mac.get<{ threads: Thread[] }>(`${base}/directs/${enc(agent.id)}/threads`)).threads : [];
+  const sessions = threads.map((t) => session({
+    id: `ask:${t.id}`, kind: 'chat', thread: t.id, chat: agent?.id ?? null, owner: me.id, pinned: true, working: t.typing !== null, at: t.last_message.created_at,
+    title: t.title ?? (t.id === 'main' ? agent?.name ?? 'Agent' : t.last_message.text), body: t.last_message.this_mac ? '' : t.last_message.text,
   }));
-  const fixed = widgets ? fromWidgets(widgets, true) : [];
-  const busy = chats.filter((c) => c.working || c.unread > 0);
-  return { ...bento, of: me, sessions: [...busy, ...fixed, ...chats.filter((c) => !busy.includes(c))] };
+  return { ...bento, sessions, projects, kept: false };
 };
 
 interface Sent { id: string; this_mac: boolean; text: string; created_at: string }
 
-export const loadMessages = async (mac: Mac, bento: Bento, thread: string): Promise<{ messages: Message[]; cost: number | null; working: boolean }> => {
-  if (!bento.agent) return { messages: [], cost: null, working: false };
-  const base = `/v1/team/rooms/${enc(bento.room)}/directs/${enc(bento.agent.id)}`;
-  const [page, usage, threads] = await Promise.all([
-    mac.get<{ messages: Sent[] }>(`${base}/messages?limit=60&thread=${enc(thread)}`),
-    mac.get<{ cost_usd: number; cost_known: boolean; turns: { message: string; cost_usd: number | null }[] }>(`${base}/usage?thread=${enc(thread)}`).catch(() => null),
-    mac.get<{ threads: Thread[] }>(`${base}/threads`).catch(() => null),
+export const loadMessages = async (mac: Mac, bento: Bento, s: Session): Promise<Message[]> => {
+  if (s.thread === null || s.chat === null) return [];
+  const own = s.owner === null || s.owner === bento.me.id;
+  const base = `/v1/team/rooms/${enc(bento.room)}/${own ? '' : `view-as/${enc(s.owner as string)}/`}directs/${enc(s.chat)}`;
+  const [page, usage] = await Promise.all([
+    mac.get<{ messages: Sent[] }>(`${base}/messages?limit=60&thread=${enc(s.thread)}`),
+    mac.get<{ turns: { message: string; cost_usd: number | null }[] }>(`${base}/usage?thread=${enc(s.thread)}`).catch(() => null),
   ]);
   const paid = new Map((usage?.turns ?? []).map((t) => [t.message, t.cost_usd]));
-  const messages = page.messages.map((m) => ({ id: m.id, mine: m.this_mac, text: m.text, at: m.created_at, cost: paid.get(m.id) ?? null }))
+  if (own) mac.send('POST', `${base}/read`, { first: Number.MAX_SAFE_INTEGER, thread: s.thread }).catch(() => undefined);
+  return page.messages.map((m) => ({ id: m.id, mine: own ? m.this_mac : false, text: m.text, at: m.created_at, cost: paid.get(m.id) ?? null }))
     .sort((a, b) => a.at.localeCompare(b.at));
-  mac.send('POST', `${base}/read`, { first: Number.MAX_SAFE_INTEGER, thread }).catch(() => undefined);
-  return { messages, cost: usage && usage.turns.length > 0 ? usage.cost_usd : null, working: (threads?.threads.find((t) => t.id === thread)?.typing ?? null) !== null };
 };
 
-export const say = async (mac: Mac, bento: Bento, thread: string | null, words: string): Promise<string> => {
+export const ask = async (mac: Mac, bento: Bento, words: string, project: string | null): Promise<Session> => {
   if (!bento.agent) throw new Error('This company has no agent yet.');
-  const sent = await mac.send<{ thread?: string }>('POST', `/v1/team/rooms/${enc(bento.room)}/directs/${enc(bento.agent.id)}/messages`, { text: words, thread: thread ?? 'new' });
-  return sent.thread ?? thread ?? 'main';
+  const base = `/v1/team/rooms/${enc(bento.room)}`;
+  const fresh = { kind: 'chat' as const, title: words, working: true, pinned: false, at: new Date().toISOString(), chat: bento.agent.id, owner: bento.me.id };
+  try {
+    const made = (await mac.send<{ widget: Widget }>('POST', `${base}/widgets`, { text: words, ...(project ? { project } : {}) })).widget;
+    return session({ ...fresh, id: made.id, thread: made.open?.thread ?? null, chat: made.open?.chat ?? bento.agent.id });
+  } catch (error) {
+    if (!missing(error)) throw error;
+    const sent = await mac.send<{ thread: string }>('POST', `${base}/directs/${enc(bento.agent.id)}/messages`, { text: words, thread: 'new' });
+    return session({ ...fresh, id: `ask:${sent.thread}`, thread: sent.thread });
+  }
 };
+
+export const reply = (mac: Mac, bento: Bento, s: Session, words: string): Promise<unknown> =>
+  mac.send('POST', `/v1/team/rooms/${enc(bento.room)}/directs/${enc(s.chat as string)}/messages`, { text: words, thread: s.thread });
+
+export const add = (mac: Mac, bento: Bento, id: string): Promise<unknown> => mac.send('POST', `/v1/team/rooms/${enc(bento.room)}/widgets`, { add: id });
+export const remove = (mac: Mac, bento: Bento, id: string): Promise<unknown> => mac.send('DELETE', `/v1/team/rooms/${enc(bento.room)}/widgets/${enc(id)}`, {});
+export const toTop = (mac: Mac, bento: Bento, id: string): Promise<unknown> =>
+  mac.send('PUT', `/v1/team/rooms/${enc(bento.room)}/widgets`, { order: [id, ...bento.sessions.map((s) => s.id).filter((other) => other !== id)] });
 
 export const dollars = (cost: number | null): string => (cost === null ? '' : cost < 0.01 ? '<$0.01' : `$${cost.toFixed(2)}`);
 
