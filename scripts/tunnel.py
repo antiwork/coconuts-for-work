@@ -17,8 +17,9 @@ from host import (DEFAULT_DATA, ROOT, TUNNEL_LABEL, TUNNEL_PORT, deployment, pri
 from push import build_encryption, compile_swift
 
 LABEL = TUNNEL_LABEL
-# Coconut.app runs its own signed sidecar with this login item. Its `coconut` tool names that binary in COCONUT_SIDECAR.
-APP_LABEL = deployment()['label_prefix'] + '.relay'
+# The coconuts command carries its own signed sidecar and names it in COCONUT_SIDECAR. Its service runs the sidecar as a
+# child (backend/coconut/team_phone_relay.py), so a restart of the service restarts the sidecar.
+APP_LABEL = deployment()['label_prefix'] + '.service'
 # The relay of the company file. A Mac with a saved route keeps the relay of that route (saved_relay).
 RELAY_URL = deployment()['relay']
 SOURCES = [ROOT / 'scripts/tunnel-sidecar.swift', ROOT / 'tunnel/Noise.swift', ROOT / 'tunnel/TunnelFrames.swift',
@@ -138,14 +139,15 @@ def rebuild(data_dir: Path) -> None:
 
 
 def app_rebuild(data_dir: Path) -> None:
-    """The deploy step under Coconut.app: register a route once, then restart the login item with the app's sidecar.
+    """The deploy step under the coconuts command: register a route once, then restart the service, which starts the
+    sidecar of the command again.
 
-    The app replaces its sidecar with each app update, so nothing compiles here.
+    Each update of the command replaces its sidecar, so nothing compiles here.
     """
     register(data_dir)
     if launchctl('kickstart', '-k', f'gui/{os.getuid()}/{APP_LABEL}').returncode:
-        raise SystemExit(f'launchctl did not restart {APP_LABEL}. Open Coconut.app and turn on Start at Login.')
-    print('Restarted the tunnel sidecar of Coconut.app.')
+        raise SystemExit(f'launchctl did not restart {APP_LABEL}. Run coconuts install.')
+    print('Restarted the service and the tunnel sidecar of the coconuts command.')
 
 
 def register(data_dir: Path, relay: str = RELAY_URL) -> None:

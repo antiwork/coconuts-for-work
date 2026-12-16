@@ -65,8 +65,9 @@ forward. In your report, say what you checked by hand and what you did not.
 GitHub runs `mac-release.yml` only when the release agent starts it twice a day. Do not start it yourself.
 
 The Swift apps are gone (the owner, 2026-12-04). The app is `app/`, built with Expo (`docs/app.md`): build each
-feature there. The app built with Exact is gone from the repository since 2026-12-16. `mac/` keeps Coconut.app with one window, for the set-up of a Mac (the owner, 2026-12-10): the
-login items, the updates, the `coconuts` tool and that window. Add no other window, no menu and no other screen to it.
+feature there. The app built with Exact is gone from the repository since 2026-12-16. `mac/` is the `coconuts` command only, with no app and no
+window (the owner on #800, 2026-12-16: "No need for a Mac app. Just CLI and web app"): its LaunchAgents, its updates and
+its commands. A person on a Mac uses the command and the web app. Add no window, no menu and no app to it.
 
 The service first, then the command, then the app: a capability lands as a function of the service with a route for a
 tool of the Mac, then as a `coconuts` command with the words below, and the phone app is a client that comes after or

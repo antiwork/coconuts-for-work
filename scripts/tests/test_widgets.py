@@ -180,7 +180,7 @@ class Routes(unittest.TestCase):
             with self.assertRaises(ServiceError) as refused:
                 self.phone('GET', BASE + '/widgets/picture', data)
             self.assertEqual(refused.exception.status, status, data)
-        # A service that does not run from Coconut.app has no tool that draws, and says so.
+        # A service that does not run from the coconuts command has no tool that draws, and says so.
         with self.assertRaises(ServiceError) as refused:
             self.phone('GET', BASE + '/widgets/picture', {'page': 'sales'})
         self.assertEqual((refused.exception.status, str(refused.exception)), (503, widgets.NO_DRAWING))

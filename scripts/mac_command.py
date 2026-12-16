@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
-"""Build Coconut.app: the app, the `coconuts` tool, the relay sidecar, the team helper and the two login items.
+"""Build the `coconuts` command of a Mac: the tool, the relay sidecar, the team helper and the source package.
 
-The bundle:
-  Contents/MacOS/Coconut                      the app, without a window (mac/Sources/CoconutApp)
-  Contents/Helpers/coconut                    the tool that the login items run (mac/Sources/CoconutTool)
-  Contents/Helpers/coconuts                   the name of the tool that a person or an agent types: a link to it
-  Contents/Helpers/tunnel-sidecar             the relay sidecar (scripts/tunnel-sidecar.swift)
-  Contents/Helpers/team-helper                the helper of the team log (scripts/team-helper.swift)
-  Contents/Frameworks/Sparkle.framework       the updater, which reads FEED_URL
-  Contents/Library/LaunchAgents/*.plist       the login item of the service (login_item())
-  Contents/Resources/coconut-source.tar.gz    the source package (package()), which `coconuts update` installs
-  Contents/Resources/package.json             its package ID
-  Contents/Resources/deploy.py                the scripts/deploy.py that installs it
-  Contents/Resources/Coconut.icns             the app icon, made from mac/icon.png (scripts/mac-icon.swift)
+The folder, which install.sh puts at ~/Library/Coconuts:
+  Coconuts/Contents/Info.plist                         the version, the company values and the update feed
+  Coconuts/Contents/Helpers/coconut                    the tool that the LaunchAgents run (mac/Sources/CoconutTool)
+  Coconuts/Contents/Helpers/coconuts                   the name of the tool that a person or an agent types: a link to it
+  Coconuts/Contents/Helpers/tunnel-sidecar             the relay sidecar (scripts/tunnel-sidecar.swift)
+  Coconuts/Contents/Helpers/team-helper                the helper of the team log (scripts/team-helper.swift)
+  Coconuts/Contents/Resources/coconut-source.tar.gz    the source package (package()), which `coconuts update` installs
+  Coconuts/Contents/Resources/package.json             its package ID
+  Coconuts/Contents/Resources/deploy.py                the scripts/deploy.py that installs it
 
-Each binary is universal (arm64 and x86_64). Without --identity, the bundle has an ad-hoc signature.
+Each binary is universal (arm64 and x86_64). Without --identity, each binary has an ad-hoc signature.
+`coconuts install` writes the LaunchAgents of the service and of the hourly update (LaunchAgents.swift).
 
-The bundle belongs to one company (docs/company.md): its id, its login item, its update feed and key, its relay, and
-the company file in its source package all come from the company file. A clone without one builds the example
-company, which only runs as a preview (`Coconut.app --preview <folder>`) and takes no signing identity.
+The folder belongs to one company (docs/company.md): its id, its launchd labels, its update feed and key, its relay,
+and the company file in its source package all come from the company file. A clone without one builds the example
+company, which takes no signing identity.
 
-A release signs the bundle with the Developer ID Application certificate, notarizes it with `notarytool` and an App
-Store Connect API key, staples the ticket, and makes the zip archive that Sparkle downloads:
+A release signs each binary with the Developer ID Application certificate and the hardened runtime, notarizes the
+archive with `notarytool` and an App Store Connect API key, and makes the zip archive that `coconuts update` downloads.
+A folder of binaries has no place for a stapled ticket: Gatekeeper reads the ticket from Apple when it asks.
 
-  mac_app.py build --identity <SHA-1 of the Developer ID identity>
-  mac_app.py notarize --key AuthKey.p8 --key-id <id> --issuer <issuer>
-  mac_app.py archive
+  mac_command.py build --identity <SHA-1 of the Developer ID identity>
+  mac_command.py notarize --key AuthKey.p8 --key-id <id> --issuer <issuer>
+  mac_command.py archive
 
 The version is the day of the build in UTC, as 2026.12.9.
 The build number is the commit count of HEAD.
@@ -51,7 +50,7 @@ from tunnel import SOURCES as SIDECAR_SOURCES
 ROOT = Path(__file__).resolve().parents[1]
 MAC = ROOT / 'mac'
 try:
-    # A build of the app needs the keys of a publisher, not only the relay of a server.
+    # A build of the command needs the keys of a publisher, not only the relay of a server.
     COMPANY = companies.load(publisher=True)
 except companies.CompanyError as error:
     raise SystemExit(f'company: {error}') from None
@@ -61,14 +60,12 @@ MINIMUM_SYSTEM = '15.0'
 ARCHITECTURES = ('arm64', 'x86_64')
 # The update feed serves each archive as a Workers Static Asset, and Cloudflare accepts at most 25 MiB per file.
 ARCHIVE_LIMIT = 25 * 1024 * 1024
-# The Sparkle feed: the Worker of the updates (updates/) serves the appcast and the archives next to it.
+# The update feed: the Worker of the updates (updates/) serves it and the archives next to it (scripts/mac_feed.py).
 FEED_URL = VALUES['feed_url']
-# The public half of the EdDSA key in the secret SPARKLE_ED_PRIVATE_KEY. Sparkle installs only archives that it signed.
+# The public half of the EdDSA key in the secret SPARKLE_ED_PRIVATE_KEY. `coconuts update` installs only archives that
+# it signed (CommandUpdate.swift).
 ED_PUBLIC_KEY = VALUES['sparkle_public_key']
-# The source of the app icon. scripts/app-icon.py draws it.
-ICON_SOURCE = MAC / 'icon.png'
-# SwiftPM keeps its build and the downloaded packages here. The release takes sign_update from
-# mac/.build/artifacts/sparkle/Sparkle/bin.
+# SwiftPM keeps its build here.
 SCRATCH = MAC / '.build'
 
 
@@ -77,78 +74,43 @@ def run(arguments: list, **options) -> subprocess.CompletedProcess:
 
 
 def version() -> str:
-    """The day of the build in UTC: year, month and day without leading zeros. Sparkle orders updates by the build
-    number, so two builds of one day share this version and differ in the build."""
+    """The day of the build in UTC: year, month and day without leading zeros. `coconuts update` orders updates by
+    the build number, so two builds of one day share this version and differ in the build."""
     day = time.gmtime()
     return f'{day.tm_year}.{day.tm_mon}.{day.tm_mday}'
 
 
 def build_number() -> str:
-    """The number of commits on HEAD. It grows with each merge to main, as Sparkle needs. CI needs the full history."""
+    """The number of commits on HEAD. It grows with each merge to main, as `coconuts update` needs. CI needs the full history."""
     return run(['git', '-C', ROOT, 'rev-list', '--count', 'HEAD'], capture_output=True, text=True).stdout.strip()
 
 
 def info_plist(version: str, build: str) -> dict:
     return {
         'CFBundleDevelopmentRegion': 'en',
-        'CFBundleDisplayName': 'Coconuts',
-        'CFBundleExecutable': 'Coconut',
-        # Finder, System Settings and the login items list show this icon.
-        'CFBundleIconFile': 'Coconut',
         'CFBundleIdentifier': BUNDLE_ID,
         'CFBundleInfoDictionaryVersion': '6.0',
         'CFBundleName': 'Coconuts',
-        'CFBundlePackageType': 'APPL',
         'CFBundleShortVersionString': version,
         'CFBundleVersion': build,
-        'LSApplicationCategoryType': 'public.app-category.productivity',
         'LSMinimumSystemVersion': MINIMUM_SYSTEM,
-        # The app has no Dock icon and no menu bar. It has one window, for the set-up. The `coconut` tool does the rest.
-        'LSUIElement': True,
-        'NSHighResolutionCapable': True,
-        'SUFeedURL': FEED_URL,
-        'SUPublicEDKey': ED_PUBLIC_KEY,
-        # Check every hour, and install an update without a question. The app updates its source after the relaunch.
-        # One hour is the shortest interval that Sparkle allows. A check reads the appcast, about 3 KB.
-        'SUEnableAutomaticChecks': True,
-        'SUAutomaticallyUpdate': True,
-        # Without this key, Sparkle allows automatic installs only while automatic checks are on. Then `coconuts update`
-        # with automatic updates off made Sparkle ask in a window that nobody saw. See Updater.checkForRequest.
-        'SUAllowsAutomaticUpdates': True,
-        'SUScheduledCheckInterval': 3600,
+        # The feed and the key of `coconuts update` (mac/Sources/CoconutTool/main.swift, swapCommand).
+        'CoconutFeedURL': FEED_URL,
+        'CoconutPublicEDKey': ED_PUBLIC_KEY,
         # The relay that keeps a pairing code until the Mac answers it (PairingCode.swift).
         'CoconutPushRelayURL': VALUES['relay_url'],
-        # The start of the launchd labels of this company (mac/Sources/CoconutKit/Company.swift). The app and its tool
-        # read it here, and the id of the bundle is their preference domain.
+        # The start of the launchd labels of this company (mac/Sources/CoconutKit/Company.swift). The tool reads it
+        # here, and the id is its preference domain.
         'CoconutLabelPrefix': VALUES['label_prefix'],
     }
 
 
-def login_item() -> tuple[str, bytes]:
-    """The launch agent of the service, which the app registers with SMAppService: its file name and its content."""
-    label = VALUES['service_label']
-    return f'{label}.plist', plistlib.dumps({
-        'Label': label,
-        'BundleProgram': 'Contents/Helpers/coconut',
-        'ProgramArguments': ['coconut', 'service'],
-        'AssociatedBundleIdentifiers': [BUNDLE_ID],
-        'RunAtLoad': True,
-        'KeepAlive': True,
-        'ThrottleInterval': 5,
-        'ProcessType': 'Interactive',
-    }, sort_keys=False)
-
-
 def swift_products() -> Path:
-    """Build the app and the `coconut` tool for both architectures. Return the folder of the products.
-
-    The folder also holds Sparkle.framework. sign() signs the finished bundle, so nothing is signed here.
-    """
+    """Build the `coconut` tool for both architectures. Return the folder of the products. sign() signs it."""
     command = ['swift', 'build', '-c', 'release', '--package-path', MAC, '--scratch-path', SCRATCH]
     for architecture in ARCHITECTURES:
         command += ['--arch', architecture]
     run(command + ['--product', 'CoconutTool'])
-    run(command + ['--product', 'CoconutApp'])
     return Path(run(command + ['--show-bin-path'], capture_output=True, text=True).stdout.strip())
 
 
@@ -164,48 +126,26 @@ def compile_helper(sources: list, output: Path, scratch: Path) -> None:
 
 
 def assemble(output: Path, version: str, build: str) -> Path:
-    app = output / 'Coconut.app'
-    if app.exists():
-        shutil.rmtree(app)
-    contents = app / 'Contents'
-    for folder in ('MacOS', 'Helpers', 'Resources', 'Library/LaunchAgents'):
+    root = output / 'Coconuts'
+    if root.exists():
+        shutil.rmtree(root)
+    contents = root / 'Contents'
+    for folder in ('Helpers', 'Resources'):
         (contents / folder).mkdir(parents=True)
     with tempfile.TemporaryDirectory() as temporary:
         scratch = Path(temporary)
         built = swift_products()
-        shutil.copy2(built / 'CoconutApp', contents / 'MacOS/Coconut')
         shutil.copy2(built / 'CoconutTool', contents / 'Helpers/coconut')
-        # The command is `coconuts`. The file keeps the earlier name, which the login items and older guides use, and
+        # The command is `coconuts`. The file keeps the earlier name, which the LaunchAgents and older guides use, and
         # the new name is a link beside it, so one binary answers to both.
         (contents / 'Helpers/coconuts').symlink_to('coconut')
-        add_sparkle(built / 'Sparkle.framework', contents / 'Frameworks/Sparkle.framework')
         compile_helper(SIDECAR_SOURCES, contents / 'Helpers/tunnel-sidecar', scratch)
         # The service of a Mac without the Command Line Tools uses this helper (backend/coconut/team_helper.py).
         compile_helper(companies.sources(TEAM_HELPER_SOURCES, scratch, COMPANY), contents / 'Helpers/team-helper', scratch)
-        make_icon(contents / 'Resources/Coconut.icns', scratch)
-    name, agent = login_item()
-    (contents / 'Library/LaunchAgents' / name).write_bytes(agent)
     bundle_source(contents / 'Resources')
     with (contents / 'Info.plist').open('wb') as handle:
         plistlib.dump(info_plist(version, build), handle)
-    (contents / 'PkgInfo').write_text('APPL????')
-    return app
-
-
-def make_icon(output: Path, scratch: Path) -> None:
-    iconset = scratch / 'Coconut.iconset'
-    run(['xcrun', 'swift', ROOT / 'scripts/mac-icon.swift', ICON_SOURCE, iconset])
-    run(['iconutil', '-c', 'icns', iconset, '-o', output])
-
-
-def add_sparkle(framework: Path, destination: Path) -> None:
-    """Copy Sparkle.framework with its symbolic links, without the XPC services.
-
-    Only a sandboxed app needs the XPC services of Sparkle. Coconut.app is not sandboxed.
-    """
-    shutil.copytree(framework, destination, symlinks=True)
-    shutil.rmtree(destination / 'Versions/B/XPCServices', ignore_errors=True)
-    (destination / 'XPCServices').unlink(missing_ok=True)
+    return root
 
 
 def source_files() -> dict[str, bytes]:
@@ -241,7 +181,7 @@ def source_files() -> dict[str, bytes]:
             raise SystemExit('A required source file is missing.')
         files[relative.as_posix()] = path.read_bytes()
     # The company of this build: the service and the scripts of the install read it (backend/coconut/company.py), and
-    # scripts/deploy.py refuses a package of the example company outside of a preview.
+    # scripts/deploy.py refuses a package of the example company.
     files['company.json'] = (json.dumps(COMPANY, indent=2) + '\n').encode()
     for name in files:
         # A guide names the hosts and the ids of the example company. The install gets the ones of its own.
@@ -278,73 +218,62 @@ def bundle_source(resources: Path) -> str:
     return metadata['package_id']
 
 
-def sign(app: Path, identity: str) -> None:
-    """Sign the inner code first, then the app, with the hardened runtime that notarization requires.
-
-    An ad-hoc signature has no Team ID. The library validation of the hardened runtime then refuses to load
-    Sparkle.framework, so an ad-hoc build for tests has no hardened runtime.
-    """
+def sign(root: Path, identity: str) -> None:
+    """Sign each binary with the hardened runtime that notarization requires. Its identifier is the id of the company
+    and its name. An ad-hoc signature (`-`) has no timestamp."""
     if identity == '-':
-        options = ['--force', '--sign', identity, '--timestamp=none']
+        options = ['--force', '--options', 'runtime', '--sign', identity, '--timestamp=none']
     else:
         options = ['--force', '--options', 'runtime', '--sign', identity, '--timestamp']
-    sparkle = app / 'Contents/Frameworks/Sparkle.framework'
-    for code in [sparkle / 'Versions/B/Autoupdate', sparkle / 'Versions/B/Updater.app', sparkle,
-                 *sorted(code for code in (app / 'Contents/Helpers').iterdir() if not code.is_symlink())]:
-        run(['codesign', *options, code])
-    run(['codesign', *options, app])
-    run(['codesign', '--verify', '--deep', '--strict', app])
+    for code in sorted(code for code in (root / 'Contents/Helpers').iterdir() if not code.is_symlink()):
+        run(['codesign', *options, '--identifier', f'{BUNDLE_ID}.{code.name}', code])
+        run(['codesign', '--verify', '--strict', code])
 
 
-def archive(app: Path, destination: Path, limit: int | None = None) -> Path:
-    """Zip the app with ditto, which keeps the signature, the stapled ticket and the symbolic links.
+def archive(root: Path, destination: Path, limit: int | None = None) -> Path:
+    """Zip the folder with ditto, which keeps the signatures and the symbolic link.
 
     With a limit, a larger archive stops the release.
     """
     destination.unlink(missing_ok=True)
-    run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, destination])
+    run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', root, destination])
     if limit is not None and (size := destination.stat().st_size) > limit:
         raise SystemExit(f'{destination.name} has {size / 1048576:.1f} MiB. The update feed accepts at most '
                          f'{limit / 1048576:.0f} MiB for each file.')
     return destination
 
 
-def archive_name(app: Path) -> str:
-    """Coconut-<version>-<build>.zip."""
-    with (app / 'Contents/Info.plist').open('rb') as handle:
+def archive_name(root: Path) -> str:
+    """Coconuts-<version>-<build>.zip."""
+    with (root / 'Contents/Info.plist').open('rb') as handle:
         info = plistlib.load(handle)
-    return f"Coconut-{info['CFBundleShortVersionString']}-{info['CFBundleVersion']}.zip"
+    return f"Coconuts-{info['CFBundleShortVersionString']}-{info['CFBundleVersion']}.zip"
 
 
-def notarize(app: Path, key: Path, key_id: str, issuer: str) -> None:
-    """Send the app to the notary service, wait for the result, and staple the ticket to the app.
-
-    The notary service needs an archive. This one is temporary: the stapled app gets a new archive afterwards.
-    """
+def notarize(root: Path, key: Path, key_id: str, issuer: str) -> None:
+    """Send the binaries to the notary service in an archive and wait for the result. Nothing is stapled: a folder of
+    binaries has no place for a ticket, and Gatekeeper asks Apple for it."""
     with tempfile.TemporaryDirectory() as temporary:
-        upload = archive(app, Path(temporary) / 'Coconut.zip')
+        upload = archive(root, Path(temporary) / 'Coconuts.zip')
         credentials = ['--key', key, '--key-id', key_id, '--issuer', issuer]
         result = subprocess.run(['xcrun', 'notarytool', 'submit', str(upload), *map(str, credentials), '--wait',
                                  '--timeout', '30m', '--output-format', 'json'], capture_output=True, text=True)
         try:
             submission = json.loads(result.stdout)
         except ValueError:
-            raise SystemExit('notarytool did not submit Coconut.app: ' + (result.stderr or result.stdout).strip()) from None
+            raise SystemExit('notarytool did not submit the command: ' + (result.stderr or result.stdout).strip()) from None
         if submission.get('status') != 'Accepted':
             # The log names each file that the notary service refused, and why.
             log = subprocess.run(['xcrun', 'notarytool', 'log', submission.get('id', ''), *map(str, credentials)],
                                  capture_output=True, text=True)
-            raise SystemExit(f"The notary service did not accept Coconut.app: {submission.get('status')} "
+            raise SystemExit(f"The notary service did not accept the command: {submission.get('status')} "
                              f"{submission.get('message', '')}\n{log.stdout}{log.stderr}")
-    run(['xcrun', 'stapler', 'staple', app])
-    run(['xcrun', 'stapler', 'validate', app])
-    run(['spctl', '--assess', '--type', 'execute', '--verbose=2', app])
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('command', choices=['build', 'notarize', 'archive'])
-    parser.add_argument('--output', type=Path, default=ROOT / 'build/mac', help='The folder of Coconut.app.')
+    parser.add_argument('--output', type=Path, default=ROOT / 'build/mac', help='The folder that gets Coconuts/.')
     parser.add_argument('--version', help='build: CFBundleShortVersionString. Defaults to the day of the build in UTC, as 2026.12.9.')
     parser.add_argument('--build', help='build: CFBundleVersion. Defaults to the commit count of HEAD.')
     parser.add_argument('--identity', default='-', help='build: a codesign identity. Defaults to an ad-hoc signature.')
@@ -357,20 +286,20 @@ def main() -> None:
     if args.command == 'build':
         if args.identity != '-':
             try:
-                companies.refuse_example(COMPANY, 'A signed Coconut.app')
+                companies.refuse_example(COMPANY, 'A signed coconuts command')
             except companies.CompanyError as error:
                 raise SystemExit(str(error)) from None
-        app = assemble(output, args.version or version(), args.build or build_number())
-        sign(app, args.identity)
-        print(app)
+        root = assemble(output, args.version or version(), args.build or build_number())
+        sign(root, args.identity)
+        print(root)
     elif args.command == 'notarize':
         if not (args.key and args.key_id and args.issuer):
             parser.error('notarize needs --key, --key-id and --issuer.')
-        notarize(output / 'Coconut.app', args.key, args.key_id, args.issuer)
-        print('Notarized and stapled ' + str(output / 'Coconut.app'))
+        notarize(output / 'Coconuts', args.key, args.key_id, args.issuer)
+        print('Notarized ' + str(output / 'Coconuts'))
     else:
-        app = output / 'Coconut.app'
-        print(archive(app, output / archive_name(app), ARCHIVE_LIMIT))
+        root = output / 'Coconuts'
+        print(archive(root, output / archive_name(root), ARCHIVE_LIMIT))
 
 
 if __name__ == '__main__':

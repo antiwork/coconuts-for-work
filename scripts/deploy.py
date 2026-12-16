@@ -33,17 +33,15 @@ MAX_FILE_BYTES = 4 * 1024 * 1024
 MAX_FILES = 4096
 REQUIRED_FILES = {'backend/coconut/__init__.py', 'backend/coconut/__main__.py', 'scripts/host.py'}
 MARKER_PATH = Path('.coconut-install.json')
-# "app": the login item of Coconut.app runs the service (host.inspect_for_update).
+# "app": the service LaunchAgent of the `coconuts` command runs the service (host.inspect_for_update). The name is
+# older than the command: installs keep it in their marker.
 SERVICE_MODES = ('managed', 'manual', 'stopped', 'app')
-# Coconut.app sets this variable when it runs the update. A first install then starts the app's login item and writes no
-# LaunchAgent.
+# The `coconuts` command sets this variable when it runs the update. A first install then starts the service LaunchAgent
+# of the command and writes no LaunchAgent of host.py.
 APP_MANAGED = 'COCONUT_APP_MANAGED'
 # The company file of the deployment that built the package (docs/company.md). The service and the scripts of the
 # install read it there.
 COMPANY_PATH = 'company.json'
-# A preview of Coconut.app (`Coconut.app --preview <folder>`) sets this variable. The install then starts and stops no
-# service and touches no login item: the preview runs the service as its own child. It installs only into a new folder.
-PREVIEW = 'COCONUT_PREVIEW'
 # The service answers its health check after startup finishes.
 HEALTH_WAIT_SECONDS = 300
 # A probe whose failure is expected, such as the check for an already restored service, waits only this long.
@@ -205,27 +203,26 @@ def package_company(root):
     except OSError:
         company = None
     if company is None:
-        raise DeployError('The installed source has no company file, so its login item has no name.')
+        raise DeployError('The installed source has no company file, so its LaunchAgent has no name.')
     return company
 
 
-def check_company(package, root, preview):
+def check_company(package, root):
     """Refuse a package that must not become the Coconuts of this Mac: one of the example company, which a clone
-    without a company file builds, and one of another company than the one of the install (other login items). A preview takes the
-    example company: it installs only into a new folder and starts no login item."""
+    without a company file builds, and one of another company than the one of the install (other launchd labels)."""
     company = company_of(package.files.get(COMPANY_PATH, b''))
     if company is None:
-        raise DeployError('This package has no company file. Build it with scripts/mac_app.py (docs/company.md).')
-    if company['example'] and not preview:
-        raise DeployError('This is a build of the example company of company.example.json. It installs only as a '
-                          'preview: build with the company file of your deployment (docs/company.md).')
+        raise DeployError('This package has no company file. Build it with scripts/mac_command.py (docs/company.md).')
+    if company['example']:
+        raise DeployError('This is a build of the example company of company.example.json. It does not install: build '
+                          'with the company file of your deployment (docs/company.md).')
     try:
         installed = company_of((root / COMPANY_PATH).read_bytes())
     except OSError:
         return
-    # The labels of the login items say whose install it is. The relay of a company may move with an update.
+    # The launchd labels say whose install it is. The relay of a company may move with an update.
     if installed is not None and not installed['example'] and installed['label_prefix'] != company['label_prefix']:
-        raise DeployError('This folder holds the Coconuts of another company (its login items have other names). '
+        raise DeployError('This folder holds the Coconuts of another company (its LaunchAgents have other names). '
                           'Nothing was changed.')
 
 
@@ -331,16 +328,10 @@ def destination(directory, home):
 
 
 def is_new(root):
-    """True for a destination with nothing in it. In a preview, the mark that Coconut.app wrote does not count."""
+    """True for a destination with nothing in it."""
     if not root.exists():
         return True
-    names = [item.name for item in root.iterdir()]
-    if os.environ.get(PREVIEW) == '1' and names == ['.runtime']:
-        runtime = root / '.runtime'
-        mark = runtime / 'preview'
-        return (runtime.is_dir() and not runtime.is_symlink() and [item.name for item in runtime.iterdir()] == ['preview']
-                and mark.is_file() and not mark.is_symlink())
-    return not names
+    return not any(root.iterdir())
 
 
 def read_marker(root):
@@ -535,18 +526,16 @@ print('COCONUT_HOST_STATE='+json.dumps(result))
                              'Notification encryption build')
             except DeployError:
                 log('Notification encryption build: failed; the phones of the members get no notifications.')
-        # The helper of the team log (docs/team-log.md). Under Coconut.app nothing compiles: the app carries it.
+        # The helper of the team log (docs/team-log.md). Under the `coconuts` command nothing compiles: the command carries it.
         self.command([sys.executable, str(root / 'scripts/team.py'), 'build'], root, 'Team helper build')
 
     def install(self, root):
         """Start the service of a first install. Return its mode."""
-        if os.environ.get(PREVIEW) == '1':
-            return 'stopped'
         if os.environ.get(APP_MANAGED) == '1':
-            # The app registered its login item before the install. Its tool waits for the source, so start it again now.
+            # The command wrote its service LaunchAgent before the install. Its tool waits for the source, so start it again now.
             label = package_company(root)['label_prefix'] + '.service'
             self.command(['/bin/launchctl', 'kickstart', '-k', f'gui/{os.getuid()}/{label}'], root,
-                         'Login item start', timeout=30)
+                         'LaunchAgent start', timeout=30)
             return 'app'
         plist = Path.home() / 'Library/LaunchAgents/local.coconut.agent.plist'
         if plist.exists() or plist.is_symlink():
@@ -793,15 +782,14 @@ def receive(directory, stream, *, home=None, operations=None, wait=LOCK_WAIT_SEC
     """Install or update the package.
 
     A deployment that finds another one running waits for it, for up to `wait` seconds, then installs. When the other
-    one installed this package, it changes nothing. Sparkle relaunches the app while the install of the earlier app
-    still lets running turns finish, and the install of the new app failed at once and ran again only at the next
-    launch of the app, so a Mac kept an old service for a day.
+    one installed this package, it changes nothing. An update of the command can start while the install of the earlier
+    one still lets running turns finish: a deployment that failed at once there left a Mac with an old service for a day.
     """
     os.umask(0o077)
     home = Path(home or Path.home()).resolve()
     root = destination(directory, home)
     package = validate_package(stream)
-    check_company(package, root, os.environ.get(PREVIEW) == '1')
+    check_company(package, root)
     deadline = time.monotonic() + wait
     while True:
         if wait_for_deployment(root, deadline):
@@ -858,9 +846,6 @@ def install_package(root, package, *, operations=None):
     marker = read_marker(root)
     runtime_receipt, runtime_present = check_runtime_receipt(root, marker)
     operations = operations or Operations()
-    if os.environ.get(PREVIEW) == '1' and marker is not None:
-        # An update stops and starts the service with launchd, which a preview must never touch.
-        raise DeployError('A preview folder is installed once. Use a new folder for a new source.')
     operations.preflight(root, package)
     if marker is None and not is_new(root):
         raise DeployError('This destination is no longer empty.')

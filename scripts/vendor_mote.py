@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'vendor' / 'mote'
 SOURCE = 'https://github.com/slavingia/mote.git'
-# The files of the package that the copy keeps. scripts/mac_app.py and scripts/deploy.py ship the same kinds.
+# The files of the package that the copy keeps. scripts/mac_command.py and scripts/deploy.py ship the same kinds.
 KINDS = ('.py', '.md')
 
 

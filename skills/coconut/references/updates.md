@@ -2,10 +2,10 @@
 
 ## How Coconuts updates
 
-Coconut.app updates itself with Sparkle from the Coconuts update feed. The app carries the Coconuts source. An update has two parts:
+The `coconuts` command updates itself from the Coconuts update feed. There is no Mac app. The command is the folder `~/Library/Coconuts`, and it carries the Coconuts source. An update has two parts:
 
-1. Sparkle replaces Coconut.app and opens the new app. The service keeps running during this part.
-2. The new app installs its source in the install folder (default `~/Coconut`) with `coconuts install-source --if-needed`. If another install still runs, for example the install of the earlier app, it waits for it, for up to 30 minutes. When that install put in the same source, it changes nothing.
+1. The command downloads the newer build, checks its signature, and puts the new folder in the place of `~/Library/Coconuts`. The service keeps running during this part.
+2. The new command installs its source in the install folder (default `~/Coconut`) with `coconuts update --source`. If another install still runs, it waits for it, for up to 30 minutes. When that install put in the same source, it changes nothing.
 
 The second part is safe for running work:
 
@@ -16,14 +16,14 @@ The second part is safe for running work:
 
 To find why an update failed, read `.runtime/host/logs/install-source.log` in the install folder. It has the output of each step and the traceback of the failure.
 
-Sparkle runs only inside the app. While the app does not run, for example after the person quit it, the service reads the update feed every 30 minutes. When a newer build is out, it opens the app in the background, once for each build and only while automatic updates are on, and the app updates at once.
+The LaunchAgent `com.acme.coconuts.login.update` runs `coconuts update --automatic` at login and then every hour. It writes to `update.log` of the data folder.
 
 ## Update Coconuts now
 
-Run `coconuts update` in a shell. The command asks the app to check the update feed. It returns when the install starts, and prints one of these results:
+Run `coconuts update` in a shell. The command checks the update feed. It returns when the new command is in place, and prints one of these results:
 
-- `Coconut.app <version> is up to date.`
-- `Installing Coconuts <version> now. ...` The service updates after its running agent work finishes, also the turn that ran the command.
+- `Coconuts <version> is up to date.`
+- `Coconuts <version> is in place. The service updates after its running agent work finishes. ...` The update LaunchAgent installs the source after the running agent work, also the turn that ran the command.
 - `The update check failed: <reason>`
 
 Later, run `coconuts status`. The update is complete when `Last update result` says `installed`.
@@ -32,7 +32,7 @@ Do not add `--wait` inside an agent turn or your own turn. The service update wa
 
 ## Automatic updates
 
-When automatic updates are on, Coconut.app checks every hour and installs a new version without a question.
+When automatic updates are on, the `coconuts` command checks every hour and installs a new version without a question.
 
 - To turn them off: `coconuts settings automatic-updates off`.
 - To turn them on: `coconuts settings automatic-updates on`.
@@ -40,7 +40,7 @@ When automatic updates are on, Coconut.app checks every hour and installs a new 
 
 Ask the person before you change this setting.
 
-Every Mac gets the same builds. Coconut.app has no update channel.
+Every Mac gets the same builds. The feed has no update channel.
 
 ## Read the update state
 
@@ -48,9 +48,9 @@ Every Mac gets the same builds. Coconut.app has no update channel.
 
 | Line | Meaning |
 |---|---|
-| `Coconut.app` | The version and the build of the app. |
+| `Coconuts` | The version and the build of the command. |
 | `Automatic updates` | `on` or `off`. |
 | `Last update check` | The time of the last check, or `never`. |
 | `Last update result` | `up to date`, `installing <version>`, `installed <version>`, or `failed`, with a time. |
-| `Pending install` | Shows only while the app waits for the service update. The service updates after its running agent work. |
+| `Pending install` | Shows only while the command waits for the service update. The service updates after its running agent work. |
 | `Last update error` | The error of a failed update, or `none`. |

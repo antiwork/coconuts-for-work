@@ -2,42 +2,24 @@ import Foundation
 import SQLite3
 
 /// The environment of the service that an older backend needs for one release. Before 2026-12-07 the backend started
-/// the full service without `COCONUT_MODE=team` (server.py). A new app runs the old backend until its install of the
+/// the full service without `COCONUT_MODE=team` (server.py). A new command runs the old backend until its install of the
 /// new source ends, and after a failed update. The backend of today ignores the variable. Remove it one release later.
 public enum OlderBackend {
     public static let environment = ["COCONUT_MODE": "team"]
 }
 
-/// `Coconut.app --set-up`: register the login items and install the source that the app carries. An older install
-/// script also gives `--team-only`, which changes nothing now.
-public enum SetUpRequest {
-    public static let argument = "--set-up"
-
-    public static func asked(arguments: [String]) -> Bool { arguments.contains(argument) }
-
-    /// The arguments of `coconuts install-source` that the app runs.
-    public static func installSourceArguments(ifNeeded: Bool) -> [String] {
-        ifNeeded ? ["install-source", "--if-needed"] : ["install-source"]
-    }
-}
-
-/// `Coconut.app --remove`: the app removes its login items (no approval needed), runs the uninstaller of its own install
-/// folder, moves that folder to the Trash, removes its preferences, and quits. The app reads the argument only when it
-/// starts.
-public enum RemoveRequest {
-    public static let argument = "--remove"
-
-    public static func asked(arguments: [String]) -> Bool { arguments.contains(argument) }
-
-    /// How long a removal waits until launchd unloaded the service job after the unregister, and how long a read of
+/// `coconuts uninstall`: the command removes its LaunchAgents, runs the uninstaller of its install folder, moves that
+/// folder to the Trash, and removes its preferences. The command folder itself stays: install.sh says how to delete it.
+public enum UninstallRequest {
+    /// How long a removal waits until launchd unloaded the service job after its LaunchAgent went, and how long a read of
     /// the store waits while another process holds it.
     public static let unloadSeconds: TimeInterval = 30
     public static let busyMilliseconds: Int32 = 5000
-    /// The end of the line of a removal that stopped after the login items went: they come back, and the service runs.
-    public static let restored = " Coconuts added its login items again, so the service runs as before."
+    /// The end of the line of a removal that stopped after the LaunchAgents went: they come back, and the service runs.
+    public static let restored = " Coconuts loaded its LaunchAgents again, so the service runs as before."
 
     /// The line of a removal on the data folder of an old full install, which the previous app refused too.
-    public static let fullInstall = "This data folder belongs to an old full Coconuts install, so Coconut.app --remove "
+    public static let fullInstall = "This data folder belongs to an old full Coconuts install, so coconuts uninstall "
         + "removed nothing. To remove this install, open Uninstall Coconut.command."
 
     /// The line that stops a removal before it changes anything, or nil.
@@ -95,12 +77,12 @@ public enum RemoveRequest {
 
     /// A removal in an order in which a refusal changes nothing that stays changed:
     /// 1. The question of the store (`refusal`): nothing changed yet.
-    /// 2. The login items go (`unregister`).
+    /// 2. The LaunchAgents go (`unregister`).
     /// 3. A wait, at most `unloadSeconds`, until launchd unloaded the service job (`unloaded`): the uninstaller
     ///    refuses while it still runs.
     /// 4. The uninstaller removes the data and the folder (`uninstall`).
     /// When step 2 or 3 fails, or the uninstaller fails while the store is still there (it refused, so it removed
-    /// nothing), the login items come back (`register`), and the line says so. Each closure returns the line of a
+    /// nothing), the LaunchAgents come back (`register`), and the line says so. Each closure returns the line of a
     /// failure, or nil.
     public static func run(install: Install, question: (Install) -> String? = refusal,
                            unregister: () -> String?, unloaded: () -> Bool,
@@ -145,8 +127,8 @@ public enum RemoveRequest {
     }
 
     /// The preferences that Coconuts writes for an install, which a removal deletes, so a later set-up starts clean:
-    /// Start at Login, the update state of `coconuts status` and `coconuts update`, the automatic update setting of
-    /// `coconuts settings`, and `InstallMode`, which an older app wrote. `InstallDirectory` stays: it names a checkout.
+    /// the update state of `coconuts status` and `coconuts update`, the automatic update setting of `coconuts settings`,
+    /// and `startAtLogin` and `InstallMode`, which an older app wrote. `InstallDirectory` stays: it names a checkout.
     public static let preferenceKeys = [
         "InstallMode", "startAtLogin", UpdatePreferences.resultKey, UpdatePreferences.pendingInstallKey,
         UpdatePreferences.requestKey, UpdatePreferences.automaticChecksKey, UpdatePreferences.automaticInstallKey,

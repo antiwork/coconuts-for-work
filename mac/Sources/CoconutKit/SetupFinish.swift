@@ -3,7 +3,7 @@ import Foundation
 
 /// The end of the set-up of a Mac, after the space and the iPhone: the skills in the agent folder, the key of the
 /// model, and GitHub. The guide `skills/coconut/references/set-up-a-mac.md` runs these commands from its first step to
-/// its last, and the setup window starts Claude Code with that guide (SetupGuide).
+/// its last (SetupGuide).
 
 // The skills
 
@@ -158,7 +158,7 @@ public enum Skills {
 
 extension Launch {
     /// `python -m coconut.runner <words> --data-dir <data>`: the commands of the runner (backend/coconut/runner),
-    /// which knows each harness. The tool and the window know none.
+    /// which knows each harness. The tool knows none.
     public static func runner(install: Install, python: URL, environment: [String: String], arguments: [String]) -> Launch {
         var environment = environment
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -190,8 +190,8 @@ extension Launch {
     }
 }
 
-/// The chosen harness of this Mac, as the runner says it (`python -m coconut.runner status --brief`). The window asks
-/// every two seconds: the runner reads files, and asks a harness that signs in by itself at most once a minute. `key`
+/// The chosen harness of this Mac, as the runner says it (`python -m coconut.runner status --brief`). The runner
+/// reads files, and asks a harness that signs in by itself at most once a minute. `key`
 /// is true or false, never the key.
 public struct RunnerFacts: Equatable, Sendable, Decodable {
     /// Nil when the runner is off.
@@ -238,17 +238,17 @@ public struct RunnerFacts: Equatable, Sendable, Decodable {
         return try? JSONDecoder().decode(RunnerFacts.self, from: Data(answer.text.utf8))
     }
 
-    /// After `use <harness>`: the service reads the setting when it starts. When the login item runs the service of
-    /// this install, wait for the running turns, start it again, and wait until it says the harness. A service of a
-    /// preview, or of another install, is never started again from here. Return false when a restart failed.
-    public static func restart(install: Install, harness: String?, control: ServiceControl = .loginItem,
+    /// After `use <harness>`: the service reads the setting when it starts. When the LaunchAgent runs the service of
+    /// this install, wait for the running turns, start it again, and wait until it says the harness. A service of another
+    /// install is never started again from here. Return false when a restart failed.
+    public static func restart(install: Install, harness: String?, control: ServiceControl = .launchAgent,
                                say: (String) -> Void) -> Bool {
         let record = install.data.appendingPathComponent("process.json")
         func serves() -> Bool { ProcessFiles.jsonObject(at: record)?["harness"] as? String == harness }
         let running = ProcessFiles.pid(in: record).flatMap { ProcessFiles.alive($0) ? $0 : nil }
-        guard !PreviewRequest.isMarked(install), let job = control.job(), job == running else {
+        guard let job = control.job(), job == running else {
             say(running == nil ? "The service does not run now. It reads the setting when it starts."
-                : "The login item of Coconuts does not run this service. Start the service again yourself: it reads the "
+                : "The LaunchAgent of Coconuts does not run this service. Start the service again yourself: it reads the "
                     + "setting when it starts.")
             return true
         }
@@ -444,98 +444,10 @@ public enum AgentFolder {
 
 // The guide
 
-/// The guide that finishes the set-up, and the start of Claude Code with it in Terminal. Coconuts opens a `.command`
-/// file, as a person does with a double click: that needs no permission of macOS, and a script that drives Terminal
-/// (`osascript`) needs the permission to control another app.
+/// The guide that finishes the set-up: `coconuts setup` names it, and a person or an agent runs its commands.
 public enum SetupGuide {
-    /// Where a person gets Claude Code.
-    public static let installPage = URL(string: "https://code.claude.com/docs/en/setup")!
-
     public static func file(install: Install) -> URL {
         install.root.appendingPathComponent("skills/coconut/references/set-up-a-mac.md")
-    }
-
-    /// The folder where Claude Code starts: only Coconuts writes there, and only this account reads it. It is not the
-    /// folder of the agent, whose files the agent writes: Claude Code reads the rules and the settings of the folder
-    /// where it starts.
-    public static func folder(_ install: Install) -> URL { install.data.appendingPathComponent("setup-guide", isDirectory: true) }
-    static func processFile(_ install: Install) -> URL { folder(install).appendingPathComponent("pid") }
-
-    /// The one message that Claude Code starts with.
-    public static func prompt(install: Install, tool: URL) -> String {
-        "Read the guide \(file(install: install).path) and do it on this Mac, from its first step to its last. "
-            + "The command of Coconuts is \(tool.path). Ask me only what the guide tells you to ask."
-    }
-
-    /// The commands of the `coconut` tool that the guide runs, each as it is written there. Claude Code asks the
-    /// person before each other command, also before another command of the tool. `--take-over` is in none, and
-    /// `setup company` is alone (and `setup space`, its earlier name): with a name or a folder of the person's choice, Claude Code asks.
-    public static let commands = [
-        "setup --json", "setup --json --github", "setup company", "setup space", "skills install", "skills list", "skills list --json", "agent folder", "agent status",
-        "agent status --json", "agent key --stdin", "agent use claude-code", "github status", "github status --json",
-        "github use *",
-    ]
-
-    /// The rules of `--allowedTools`, in the form of the permission rules of Claude Code: a command as written, with
-    /// ` *` at the end for the words after it, and `//` before an absolute path of a file to read.
-    /// The tool has two names in its folder, `coconuts` and the earlier `coconut`, and the guide can use either.
-    public static func allowed(install: Install, tool: URL) -> [String] {
-        let folder = tool.deletingLastPathComponent()
-        let names = ["coconut", "coconuts"].contains(tool.lastPathComponent) ? ["coconut", "coconuts"] : [tool.lastPathComponent]
-        return names.flatMap { name in commands.map { "Bash(\(folder.appendingPathComponent(name).path) \($0))" } }
-            + ["Read(/\(Skills.shippedFolder(install).path)/**)"]
-    }
-
-    /// The script of the `.command` file. Claude Code starts in `folder(install)`, reads only the settings of the
-    /// person (`--setting-sources user`), and gets no folder to write in: each change is a command of the tool.
-    /// A folder that is not the standard one (a preview) goes to the tool in COCONUT_INSTALL_DIR.
-    public static func script(claude: URL, install: Install, tool: URL, standard: Bool) -> String {
-        let word = { (text: String) in "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-        return ([
-            "#!/bin/sh",
-            "# Coconuts wrote this file. It starts Claude Code with the guide that finishes the set-up of this Mac.",
-            // The process ID and its start: an ID alone can name another program later. `ps` writes the start in
-            // the language of its environment, so both reads of it are in the C locale (runs).
-            "printf '%s\\t%s\\n' \"$$\" \"$(LC_ALL=C /bin/ps -o lstart= -p $$)\" > \(word(processFile(install).path))",
-        ] + (standard ? [] : ["export COCONUT_INSTALL_DIR=\(word(install.root.path))"]) + [
-            "cd \(word(folder(install).path)) || exit 1",
-            "exec \(word(claude.path)) \(word(prompt(install: install, tool: tool))) --setting-sources user "
-                + "--allowedTools \(allowed(install: install, tool: tool).map(word).joined(separator: " "))",
-            "",
-        ]).joined(separator: "\n")
-    }
-
-    /// Write the `.command` file and return it. A failure is a TeamFailure.
-    public static func write(claude: URL, install: Install, tool: URL, standard: Bool,
-                             fileManager: FileManager = .default) throws -> URL {
-        guard fileManager.isReadableFile(atPath: file(install: install).path) else {
-            throw TeamFailure("This Coconuts has no guide for the set-up yet. Update Coconuts, then try again.")
-        }
-        let file = self.folder(install).appendingPathComponent("Finish the set-up of Coconut.command")
-        do {
-            try fileManager.createDirectory(at: self.folder(install), withIntermediateDirectories: true,
-                                            attributes: [.posixPermissions: 0o700])
-            try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.folder(install).path)
-            try? fileManager.removeItem(at: processFile(install))
-            try Data(script(claude: claude, install: install, tool: tool, standard: standard).utf8)
-                .write(to: file, options: .atomic)
-            try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
-        } catch {
-            throw TeamFailure("Coconuts could not write \(file.path): \(error.localizedDescription)")
-        }
-        return file
-    }
-
-    /// True while the Claude Code that the last `.command` file started still runs: the process of the file is
-    /// alive and started when the file says.
-    public static func runs(install: Install) -> Bool {
-        guard let text = try? String(contentsOf: processFile(install), encoding: .utf8) else { return false }
-        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\t", maxSplits: 1).map(String.init)
-        guard parts.count == 2, let pid = Int32(parts[0]), ProcessFiles.alive(pid) else { return false }
-        let launch = Launch(executable: URL(fileURLWithPath: "/bin/ps"), arguments: ["ps", "-o", "lstart=", "-p", "\(pid)"],
-                            environment: ["LC_ALL": "C"], directory: URL(fileURLWithPath: "/"))
-        guard let answer = launch.output(seconds: 3), answer.status == 0 else { return false }
-        return answer.text.trimmingCharacters(in: .whitespacesAndNewlines) == parts[1].trimmingCharacters(in: .whitespaces)
     }
 }
 

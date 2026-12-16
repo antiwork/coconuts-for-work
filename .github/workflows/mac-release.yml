@@ -1,14 +1,15 @@
 name: Mac release
 
-# Builds Coconut.app, signs it with the Developer ID Application certificate, notarizes it, staples the ticket, and
-# publishes it in the Sparkle feed of the Worker coconut-updates (updates/). Pushes coalesce into at most one update
-# per hour. The hourly run picks up changes that arrived during the cooldown. An explicit urgent manual run skips it.
-# The version is the day of the build in UTC (scripts/mac_app.py). The build number is the commit count of main.
+# Builds the coconuts command (scripts/mac_command.py), signs each helper with the Developer ID Application
+# certificate, notarizes it, and publishes it in the feed mac/command.xml of the Worker coconut-updates (updates/).
+# A ticket is not stapled: a command line tool cannot carry one, and Gatekeeper checks it online. Pushes coalesce into
+# at most one update per hour. The hourly run picks up changes that arrived during the cooldown. An explicit urgent manual run skips it.
+# The version is the day of the build in UTC (scripts/mac_command.py). The build number is the commit count of main.
 #
 # The environment `mac-release` accepts only the main branch. It holds these secrets:
 #   MAC_DEVELOPER_ID_P12, MAC_DEVELOPER_ID_P12_PASSWORD   the Developer ID Application identity, base64 .p12
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8                  an App Store Connect API key for notarytool
-#   SPARKLE_ED_PRIVATE_KEY                                 the EdDSA key that signs each archive for Sparkle
+#   SPARKLE_ED_PRIVATE_KEY                                 the EdDSA key that signs each archive (Sparkle's format)
 #   CLOUDFLARE_API_TOKEN                                   deploys the Worker coconut-updates
 # A missing secret stops the job: an archive that is not notarized and signed must never reach a Mac.
 # The release agent of Coconuts starts this workflow twice a day. It does not run on push or on a schedule.
@@ -97,7 +98,7 @@ jobs:
       - uses: ./.github/actions/company
         with:
           json: ${{ secrets.COCONUTS_COMPANY_JSON || vars.COCONUTS_COMPANY_JSON }}
-      - name: Check that the Sparkle key belongs to the app
+      - name: Check that the Sparkle key belongs to the command
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
@@ -139,9 +140,9 @@ jobs:
             exit 1
           fi
           echo "SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
-      - name: Build and sign Coconut.app
-        run: python scripts/mac_app.py build --output "$RUNNER_TEMP/mac" --build "$BUILD" --identity "$SIGNING_IDENTITY"
-      - name: Notarize and staple
+      - name: Build and sign the coconuts command
+        run: python scripts/mac_command.py build --output "$RUNNER_TEMP/mac" --build "$BUILD" --identity "$SIGNING_IDENTITY"
+      - name: Notarize
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -154,18 +155,15 @@ jobs:
           fi
           key="$RUNNER_TEMP/AuthKey.p8"
           (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$key")
-          python scripts/mac_app.py notarize --output "$RUNNER_TEMP/mac" --key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID"
+          python scripts/mac_command.py notarize --output "$RUNNER_TEMP/mac" --key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID"
           rm -f "$key"
       - name: Make and sign the archive
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          archive="$(python scripts/mac_app.py archive --output "$RUNNER_TEMP/mac")"
-          # The Swift build of scripts/mac_app.py put the tools of the pinned Sparkle version here.
-          sign_update=mac/.build/artifacts/sparkle/Sparkle/bin/sign_update
-          signature="$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - -p "$archive")"
-          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - --verify "$archive" "$signature"
+          archive="$(python scripts/mac_command.py archive --output "$RUNNER_TEMP/mac")"
+          signature="$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | python scripts/mac_feed.py sign --archive "$archive")"
           { echo "ARCHIVE=$archive"; echo "SIGNATURE=$signature"; } >> "$GITHUB_ENV"
       - name: Build the feed
         run: python scripts/mac_feed.py publish --archive "$ARCHIVE" --signature "$SIGNATURE" --output updates/public
@@ -193,7 +191,7 @@ jobs:
       - name: Check the live feed
         run: |
           set -euo pipefail
-          # The appcast has a cache time of five minutes.
+          # The feed has a cache time of five minutes.
           for _ in $(seq 1 42); do
             live="$(python scripts/mac_feed.py latest-build)"
             if [ "$live" -ge "$BUILD" ]; then
@@ -206,7 +204,7 @@ jobs:
           exit 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Coconut.app
+          name: Coconuts
           path: ${{ env.ARCHIVE }}
           if-no-files-found: error
           retention-days: 30

@@ -25,7 +25,7 @@
       "properties": {
         "phone": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The iPhone app of the App Store and TestFlight." },
         "exact": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The id in exact/app.json: the Exact Mac app, a cable build and the Android app." },
-        "mac": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "Coconut.app of mac/." }
+        "mac": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The coconuts command of mac/: the CFBundleIdentifier of its Info.plist, and the start of the signing identifier of each helper." }
       }
     },
     "cloudflare_account_id": {
@@ -58,7 +58,7 @@
       "additionalProperties": false,
       "required": ["url", "worker"],
       "properties": {
-        "url": { "type": "string", "pattern": "^https://[a-z0-9.-]+$", "description": "The address of the update feed of Coconut.app (updates/), without a slash at the end." },
+        "url": { "type": "string", "pattern": "^https://[a-z0-9.-]+$", "description": "The address of the update feed of the coconuts command (updates/), without a slash at the end." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of its Worker." }
       }
     },
@@ -85,10 +85,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["label_prefix", "sparkle_public_key"],
-      "description": "Coconut.app of mac/ and its login items.",
+      "description": "The coconuts command of mac/ and its LaunchAgents.",
       "properties": {
-        "label_prefix": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The start of each launchd label of a Mac: <prefix>.service is the login item of the service, <prefix>.relay the one of the sidecar, <prefix>.tunnel the LaunchAgent of an install without the app. A change leaves the login item of each installed Mac behind." },
-        "sparkle_public_key": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "The public half of the EdDSA key that signs each archive of the update feed (SUPublicEDKey of Coconut.app). An installed app takes only an update that this key signed." }
+        "label_prefix": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The start of each launchd label of a Mac: <prefix>.service is the LaunchAgent of the service, <prefix>.update the one of the hourly update check, <prefix>.tunnel the LaunchAgent of an install without the command. A change leaves the LaunchAgents of each installed Mac behind." },
+        "sparkle_public_key": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "The public half of the EdDSA key that signs each archive of the update feed (CoconutPublicEDKey of the coconuts command). An installed command takes only an update that this key signed." }
       }
     },
     "app_store": {

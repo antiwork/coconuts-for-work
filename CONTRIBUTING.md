@@ -76,7 +76,7 @@ The check `provenance` (`scripts/provenance_check.py`) fails a pull request, or 
 
 Each pull request that changes what a person sees has a screenshot or a video of **before** and of **after**. This is a requirement, and a pull request without them is not ready for review.
 
-- What a person sees: a screen, a tab, a page of the fixture, a text, a color or a motion of the app (`app/`), the window of the Mac app (`mac/`), the site (`site/`), a page of the relay or the links.
+- What a person sees: a screen, a tab, a page of the fixture, a text, a color or a motion of the app (`app/`), the site (`site/`), a page of the relay or the links.
 - Show the phone and the Mac where both show the change, in light and in dark. For a flow or a motion, a video is better than stills.
 - Take them from the change as it runs: `npx expo export --platform web` in `app/` builds the app for a browser, and `scripts/app_scratch.py` gives it a scratch Mac (`docs/app.md`). For "before", use a second worktree at `origin/main`.
 - Put them in the description, under "Before / After", in a table. Attach the files with `gh pr create --attach ./before.png --attach ./after.png` or `gh pr edit --attach`, or drop them into the description. Never commit them to the repository.
@@ -89,7 +89,7 @@ The check `evidence` (`scripts/evidence_check.py`) fails a pull request that cha
 - The backend uses the Python standard library only. Do not add a dependency without a strong reason.
 - Keep modules small and single-purpose. Do not grow `backend/coconut/service.py`.
 - Do not hold the service lock during subprocess calls, network calls, or full table reads.
-- The app is in `app/`, built with Expo (`docs/app.md`). `mac/` holds Coconut.app without a window and the `coconuts` tool, built with SwiftPM (`mac/README.md`).
+- The app is in `app/`, built with Expo (`docs/app.md`). `mac/` holds the `coconuts` command, built with SwiftPM (`mac/README.md`).
 - The relay is a Cloudflare Worker in plain JavaScript with exact dependency pins.
 
 ## Tests

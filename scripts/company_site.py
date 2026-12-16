@@ -6,7 +6,7 @@ privacy page, where /iphone goes, and the account and the name of the Worker. Th
 with the values of the company (docs/company.md) and adds two things that only a deployment has:
 
   /install       a redirect to the install script of its updates, so `curl -fsSL <site>/install | bash` is its one-line
-                 install of Coconut.app
+                 install of the coconuts command
   /server.json   the values of a server (`relay.url`, `relay.public_pages_domain`, `links.host`): what the company
                  file of a company holds that runs its own Macs with the apps of this publisher
 

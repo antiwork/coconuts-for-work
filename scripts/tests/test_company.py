@@ -117,7 +117,7 @@ class Render(unittest.TestCase):
         self.assertEqual(links['routes'], [{'pattern': 'https://join.globex.test/*', 'zone_name': 'globex.test'}])
         self.assertEqual(links['vars'], {
             'APP_BUNDLE_ID': 'org.globex.work', 'MAC_BUNDLE_ID': 'org.globex.work.mac', 'APPLE_TEAM_ID': 'Z9Y8X7W6V5',
-            'LINKS_HOST': 'join.globex.test', 'DOWNLOAD_URL': 'https://updates.globex.test/mac/download'})
+            'LINKS_HOST': 'join.globex.test', 'INSTALL_URL': 'https://updates.globex.test/install'})
         self.assertEqual(links['services'], [{'binding': 'RELAY', 'service': 'globex-relay'}])
         relay = tomllib.loads(company.render_file('relay/wrangler.toml', other()))
         self.assertEqual((relay['name'], relay['account_id']), ('globex-relay', '1234567890abcdef1234567890abcdef'))
@@ -243,7 +243,7 @@ class Repository(unittest.TestCase):
             self.assertIn('json: ${{ secrets.COCONUTS_COMPANY_JSON || vars.COCONUTS_COMPANY_JSON }}', text, name)
             self.assertNotIn('json: ${{ vars.COCONUTS_COMPANY_JSON }}', text, name)
             jobs = text[text.index('\njobs:'):]
-            builds = [jobs.index(build) for build in ('mac_app.py build',) if build in jobs]
+            builds = [jobs.index(build) for build in ('mac_command.py build',) if build in jobs]
             self.assertLess(jobs.index('uses: ./.github/actions/company'), min(builds), name)
 
     def test_each_job_that_reads_a_value_of_the_company_loads_it_first(self):
@@ -399,33 +399,32 @@ class Install(unittest.TestCase):
         files = {} if value is None else {'company.json': json.dumps(value).encode()}
         return self.deploy.Package(files=files, hashes={}, package_id='0' * 64)
 
-    def test_a_package_of_the_example_company_installs_only_as_a_preview(self):
+    def test_a_package_of_the_example_company_never_installs(self):
         example = company.read(company.EXAMPLE)
         with self.assertRaisesRegex(self.deploy.DeployError, 'example company'):
-            self.deploy.check_company(self.package(example), self.root, False)
-        self.deploy.check_company(self.package(example), self.root, True)
+            self.deploy.check_company(self.package(example), self.root)
 
     def test_a_package_without_a_company_file_is_refused(self):
         with self.assertRaisesRegex(self.deploy.DeployError, 'no company file'):
-            self.deploy.check_company(self.package(None), self.root, False)
+            self.deploy.check_company(self.package(None), self.root)
 
     def test_a_package_of_a_company_installs_and_updates_its_own_install(self):
-        self.deploy.check_company(self.package(other()), self.root, False)
+        self.deploy.check_company(self.package(other()), self.root)
         (self.root / 'company.json').write_text(json.dumps(other()))
-        self.deploy.check_company(self.package(other()), self.root, False)
+        self.deploy.check_company(self.package(other()), self.root)
 
     def test_a_package_of_another_company_never_replaces_an_install(self):
         (self.root / 'company.json').write_text(json.dumps(other()))
         third = copy.deepcopy(other())
         third['mac']['label_prefix'] = 'com.initech.work'
         with self.assertRaisesRegex(self.deploy.DeployError, 'another company'):
-            self.deploy.check_company(self.package(third), self.root, False)
+            self.deploy.check_company(self.package(third), self.root)
 
     def test_a_company_may_move_its_relay_with_an_update(self):
         (self.root / 'company.json').write_text(json.dumps(other()))
         moved = copy.deepcopy(other())
         moved['relay']['url'] = 'https://relay2.globex.test'
-        self.deploy.check_company(self.package(moved), self.root, False)
+        self.deploy.check_company(self.package(moved), self.root)
 
     def test_the_company_file_is_a_path_of_the_package(self):
         for name in ('company.json', 'company.example.json', 'company.schema.json'):

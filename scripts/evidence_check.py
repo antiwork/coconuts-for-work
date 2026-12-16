@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 # A change under one of these is a change that a person can see.
-SEEN = ('app/', 'site/', 'mac/Sources/CoconutApp/', 'links/src/', 'relay/src/review.js', 'relay/src/published.js')
+SEEN = ('app/', 'site/', 'links/src/', 'relay/src/review.js', 'relay/src/published.js')
 # Under them, these are not: tests, tools and notes.
 NOT_SEEN = ('.test.ts', '.md', 'app/lib/', 'app/package.json', 'app/package-lock.json', 'app/tsconfig.json', 'app/app.config.ts',
             'wrangler.toml', '_redirects')

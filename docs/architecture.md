@@ -4,7 +4,7 @@ Coconuts has three parts:
 
 - The app on the phone and the web (`app/`, built with Expo, see [the app](app.md)).
 - The one service on the Mac (`backend/coconut/service.py`). `python3 -m coconut` starts it.
-- Coconut.app without a window (`mac/`): the login items, the updates and the `coconut` tool.
+- The `coconuts` command (`mac/`): its LaunchAgents, its updates and its commands. No Mac app.
 
 The service runs no agent itself. The harness of each agent runs its turns. An adapter of that harness takes each
 turn from the service over the `/v1/gateway/*` routes (`backend/coconut/gateway_bridge.py`). The runner of Coconuts

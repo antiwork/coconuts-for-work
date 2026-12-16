@@ -18,9 +18,9 @@ zone_name = "acme.example"
 APP_BUNDLE_ID = "com.acme.coconuts"
 MAC_BUNDLE_ID = "com.acme.coconuts.mac"
 APPLE_TEAM_ID = "A1B2C3D4E5"
-# The host that a page names for an invite link, and where a page sends a person for Coconuts for Mac.
+# The host that a page names for an invite link, and the install script of Coconuts for Mac that a page names.
 LINKS_HOST = "coconuts.acme.example"
-DOWNLOAD_URL = "https://coconuts-updates.acme.example/mac/download"
+INSTALL_URL = "https://coconuts-updates.acme.example/install"
 
 # The page /review asks the review desk of the relay for a pairing link of the review Mac (docs/review-instance.md).
 # A service binding calls the relay Worker directly, so the desk sees the address of the person.

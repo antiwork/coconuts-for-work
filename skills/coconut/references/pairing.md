@@ -7,7 +7,7 @@ The phone and the Mac pair once. After that, the phone reaches the Mac through t
 The phones of this Mac must be on: `coconuts settings phones on`. Before a pairing, Coconuts on the phone shows a one-time code. The person sends it to you. On this Mac, run:
 
 ```
-/Applications/Coconut.app/Contents/Helpers/coconuts member pair <code> <member> [<company>]
+~/Library/Coconuts/Contents/Helpers/coconuts member pair <code> <member> [<company>]
 ```
 
 `<member>` is the member of the company who owns the phone. A new name makes a new member. A message can hold only `pair <code>`. Then the member is the sender of the message: use the name of the sender as `<member>`. The phone then pairs by itself.
@@ -21,7 +21,7 @@ The person may send you the whole sentence that the phone copies instead of a ba
 When the person cannot bring you a code, make the link on this Mac instead:
 
 ```
-/Applications/Coconut.app/Contents/Helpers/coconuts member invite <member> [<company>] [--of <member ID>] [--json]
+~/Library/Coconuts/Contents/Helpers/coconuts member invite <member> [<company>] [--of <member ID>] [--json]
 ```
 
 It prints a one-time link (`coconut://pair/…`), the link as a QR code in the terminal, and the path of a PNG of the code, then waits for the phone. Show the PNG in the chat (`MEDIA:` its path) or the link as text: the person pastes it into "Or paste a link from your Mac" on the pairing screen, taps **Scan a code** there and points the camera at the QR code, or points the iOS camera at the code, which opens Coconuts with the link. `--json` prints the link, the PNG path and the expiry without waiting, for a chat or a page. The link works once, for ten minutes, and it needs the phones on, with the same refusal as `coconuts member pair`. Send it only to that member: it is the whole setup of the pairing.

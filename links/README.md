@@ -50,8 +50,8 @@ npm test     # the tests of the page
 
 ## The associated domain file
 
-`/.well-known/apple-app-site-association` names the apps that Apple sends a link to: the iPhone app and the Mac app,
-with the team ID and the bundle IDs of `wrangler.toml`. Apple reads it over HTTPS, without a redirect, from the exact
+`/.well-known/apple-app-site-association` names the apps that Apple sends a link to: the iPhone app, and the
+`mac` id, which no app uses since #800 (no Mac app ships), with the team ID and the bundle IDs of `wrangler.toml`. Apple reads it over HTTPS, without a redirect, from the exact
 path, so the route of the Worker covers it.
 
 The phone app declares the same domain in its entitlements:

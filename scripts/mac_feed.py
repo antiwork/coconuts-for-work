@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Make the Sparkle feed of Coconut.app: the assets that the Worker coconut-updates (updates/) serves.
+"""Make the update feed of the `coconuts` command: the assets that the Worker coconut-updates (updates/) serves.
 
 The Worker keeps no files between deployments, so each release builds the complete assets folder:
 
-  mac/appcast.xml                     the feed, with the newest KEEP items
-  mac/Coconut-<version>-<build>-<digest>.zip
+  mac/command.xml                     the feed, with the newest KEEP items
+  mac/Coconuts-<version>-<build>-<digest>.zip
                                       the archives of those items: the new one, and the others from the live feed.
                                       <digest> is the start of the SHA-256 of the file, so each file has its own URL.
   _headers                            the content types and cache times (updates/_headers)
   _redirects                          /mac/download to the newest archive
-  install                             the install script that the iPhone's message for the harness runs (updates/install.sh)
+  install                             the install script of the one-line install (updates/install.sh)
 
   mac_feed.py latest-build
   printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | mac_feed.py check-key
-  mac_feed.py publish --archive Coconut-2026.12.9-512.zip --signature <EdDSA> --output updates/public
+  printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | mac_feed.py sign --archive Coconuts-2026.12.9-512.zip
+  mac_feed.py publish --archive Coconuts-2026.12.9-512.zip --signature <EdDSA> --output updates/public
 
-The feed has one channel: every Mac gets every build. An item has no <sparkle:channel>, and Sparkle shows an item without
-a channel to every app.
+The feed has the format of a Sparkle appcast, and `coconuts update` reads it (CommandUpdate.swift). It has one channel:
+every Mac gets every build.
 """
 from __future__ import annotations
 
@@ -37,11 +38,11 @@ import xml.etree.ElementTree as ElementTree
 import zipfile
 
 import company as companies
-from mac_app import COMPANY, ED_PUBLIC_KEY, FEED_URL, MINIMUM_SYSTEM, ROOT
+from mac_command import COMPANY, ED_PUBLIC_KEY, FEED_URL, MINIMUM_SYSTEM, ROOT
 
 SPARKLE = 'http://www.andymatuschak.org/xml-namespaces/sparkle'
 ElementTree.register_namespace('sparkle', SPARKLE)
-# The feed keeps this many items. An app that is older than all of them still updates to the newest one.
+# The feed keeps this many items. A command that is older than all of them still updates to the newest one.
 KEEP = 5
 BASE_URL = FEED_URL.rsplit('/', 1)[0]
 # The hex digits of the SHA-256 that end each published archive name.
@@ -114,7 +115,7 @@ def render(items: list[Item]) -> bytes:
     channel = ElementTree.SubElement(feed, 'channel')
     ElementTree.SubElement(channel, 'title').text = 'Coconuts for Work'
     ElementTree.SubElement(channel, 'link').text = FEED_URL
-    ElementTree.SubElement(channel, 'description').text = 'Updates of Coconut.app'
+    ElementTree.SubElement(channel, 'description').text = 'Updates of the coconuts command'
     channel.extend(item.element() for item in items)
     ElementTree.indent(feed)
     return b'<?xml version="1.0" encoding="utf-8"?>\n' + ElementTree.tostring(feed, encoding='utf-8') + b'\n'
@@ -133,10 +134,10 @@ def fetch(url: str) -> bytes | None:
         raise
 
 
-def app_info(archive: Path) -> dict:
-    """The Info.plist of the app in an archive."""
+def command_info(archive: Path) -> dict:
+    """The Info.plist of the command in an archive."""
     with zipfile.ZipFile(archive) as bundle:
-        return plistlib.loads(bundle.read('Coconut.app/Contents/Info.plist'))
+        return plistlib.loads(bundle.read('Coconuts/Contents/Info.plist'))
 
 
 def published_name(archive: Path) -> str:
@@ -153,7 +154,7 @@ def matches_name(name: str, data: bytes) -> bool:
 
 
 def new_item(archive: Path, signature: str, now: datetime | None = None) -> Item:
-    info = app_info(archive)
+    info = command_info(archive)
     return Item(version=info['CFBundleShortVersionString'], build=int(info['CFBundleVersion']),
                 file=published_name(archive), length=archive.stat().st_size, signature=signature,
                 published=format_datetime(now or datetime.now(timezone.utc)),
@@ -163,7 +164,7 @@ def new_item(archive: Path, signature: str, now: datetime | None = None) -> Item
 def publish(archive: Path, signature: str, output: Path, *, feed: bytes | None = None, download=fetch) -> list[Item]:
     """Write the complete assets folder for a release. Return the items of the new feed."""
     if not signature:
-        raise SystemExit('The archive needs its EdDSA signature from sign_update.')
+        raise SystemExit('The archive needs its EdDSA signature from mac_feed.py sign.')
     new = new_item(archive, signature)
     previous = parse(feed or b'')
     items = merge(previous, new)
@@ -175,8 +176,8 @@ def publish(archive: Path, signature: str, output: Path, *, feed: bytes | None =
     # The script with the feed, the bundle id and the team of this company (updates/install.sh holds the example's).
     (output / 'install').write_text(companies.render_file('updates/install.sh', COMPANY), encoding='utf-8')
     (output / '_redirects').write_text(redirects(items))
-    # Clients can keep the earlier appcast for its cache time. The archives that it names stay until the next release,
-    # also the ones that the new appcast drops.
+    # Clients can keep the earlier feed for its cache time. The archives that it names stay until the next release,
+    # also the ones that the new feed drops.
     files = {item.file: item for item in [*items, *previous]}
     for item in files.values():
         target = folder / Path(item.file).name
@@ -188,34 +189,44 @@ def publish(archive: Path, signature: str, output: Path, *, feed: bytes | None =
         if data is None or len(data) != item.length or not matches_name(item.file, data):
             raise SystemExit(f'The live feed has no complete {item.file}. Coconuts did not publish a feed that names it.')
         target.write_bytes(data)
-    (folder / 'appcast.xml').write_bytes(render(items))
+    (folder / 'command.xml').write_bytes(render(items))
     return items
 
 
 def redirects(items: list[Item]) -> str:
-    """Point /mac/download at the newest archive. A person who downloads the app by hand uses this link. The redirect
+    """Point /mac/download at the newest archive. A person who downloads the command by hand uses this link. The redirect
     is temporary: it changes with each release."""
     newest = max(items, key=lambda item: item.build, default=None)
     return f'/mac/download /mac/{newest.file} 302\n' if newest else ''
 
 
-def public_key(private_key: str) -> str:
-    """The public key of a private key that Sparkle's generate_keys exported, in base64.
-
-    The export holds the 32-byte seed, or the seed and the public key (64 bytes) in the format of earlier versions.
-    This needs the package `cryptography`, which the release job installs.
-    """
+def private(private_key: str):
+    """The Ed25519 key of an export of Sparkle's generate_keys: the 32-byte seed, or the seed and the public key (64
+    bytes) in the format of earlier versions. This needs the package `cryptography`, which the release job installs."""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
     data = base64.b64decode(private_key.strip(), validate=True)
     if len(data) not in (32, 64):
         raise SystemExit('The Sparkle private key must hold 32 or 64 bytes.')
-    key = Ed25519PrivateKey.from_private_bytes(data[:32]).public_key()
+    return Ed25519PrivateKey.from_private_bytes(data[:32])
+
+
+def sign(archive: Path, private_key: str) -> str:
+    """The EdDSA signature of the archive, in base64: what `coconuts update` checks with CoconutPublicEDKey."""
+    return base64.b64encode(private(private_key).sign(archive.read_bytes())).decode()
+
+
+def public_key(private_key: str) -> str:
+    """The public key of a private key that Sparkle's generate_keys exported, in base64.
+
+    """
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    key = private(private_key).public_key()
     return base64.b64encode(key.public_bytes(Encoding.Raw, PublicFormat.Raw)).decode()
 
 
 def check_key(private_key: str) -> None:
-    """Stop a release whose signing key does not match SUPublicEDKey. Sparkle would refuse each of its updates."""
+    """Stop a release whose signing key does not match CoconutPublicEDKey. `coconuts update` would refuse each of its
+    updates."""
     if public_key(private_key) != ED_PUBLIC_KEY:
         raise SystemExit('SPARKLE_ED_PRIVATE_KEY does not belong to mac.sparkle_public_key of the company file.')
 
@@ -226,9 +237,9 @@ def latest_build(feed: bytes | None) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('command', choices=['latest-build', 'publish', 'check-key'])
-    parser.add_argument('--archive', type=Path, help='publish: the new archive.')
-    parser.add_argument('--signature', help='publish: the EdDSA signature of the archive (sign_update -p).')
+    parser.add_argument('command', choices=['latest-build', 'publish', 'check-key', 'sign'])
+    parser.add_argument('--archive', type=Path, help='publish, sign: the new archive.')
+    parser.add_argument('--signature', help='publish: the EdDSA signature of the archive (mac_feed.py sign).')
     parser.add_argument('--output', type=Path, default=ROOT / 'updates/public', help='publish: the assets folder.')
     args = parser.parse_args()
     try:
@@ -238,7 +249,12 @@ def main() -> None:
         raise SystemExit(str(error)) from None
     if args.command == 'check-key':
         check_key(sys.stdin.read())
-        print('The Sparkle key matches SUPublicEDKey.')
+        print('The Sparkle key matches CoconutPublicEDKey.')
+        return
+    if args.command == 'sign':
+        if args.archive is None:
+            parser.error('sign needs --archive.')
+        print(sign(args.archive, sys.stdin.read()))
         return
     feed = fetch(FEED_URL)
     if args.command == 'latest-build':

@@ -1,4 +1,4 @@
-# The update feed of Coconut.app. Only static assets: no script, no index page and no folder listing. Any other path
+# The update feed of the coconuts command. Only static assets: no script, no index page and no folder listing. Any other path
 # answers 404. The Mac release workflow writes public/ (scripts/mac_feed.py) and deploys this Worker. It never deploys
 # the relay.
 #
