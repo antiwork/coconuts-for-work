@@ -765,8 +765,8 @@ is signed in as `fixture` with four items and one top priority; its acts, its si
 
 ## The alert at the top
 
-Each tab screen (a page tab, Chat) and Home of the one bar has one place for an alert: a red band at the very top of
-the screen, over the bar of the screen and everything else, as the band of a phone that has no network (`TopAlert` in
+Each tab screen (a page tab, Chat) and Home of the one bar has one place for an alert: a red band at the top of the
+screen, on Android and the web over the bar of the screen and everything else, as the band of a phone that has no network (`TopAlert` in
 `parts.contract`; the owner, 2026-12-16: "should be like red status bar and 100% with and bg at very top of app"). It
 shows one thing at most, the first of these that holds:
 
@@ -786,18 +786,23 @@ The band is as wide as the screen, with no margin and no round corner, and both 
 Contrast. The words are one line, cut with an ellipsis; VoiceOver reads the band as one button, with all its words and
 then what a tap does. The words stop growing at 20 points, so the band is 32 to 40 points high under the status bar.
 
-On a phone the red also fills the place of the status bar, and the words stand under the icons of the phone, which
-the band asks to be light (`status-bar-style="light-content"`). The band is the first child of its route. It pulls
-itself up by the safe area of the route and pads that much (`--exact-safe-area-inset-top`), so no gap of the ground
-shows over it. A route whose first child is a `header` gives that header to the system as its bar, and a system bar
-stands at the top of the window, where nothing of the screen can be over it. So while the band shows, the `header`
-of a tab is the second child: it is no bar of the system then, and the app draws it in the screen, under the band, with
-the same buttons and title. Without the band it is the bar of the system again. On the web and on a Mac the band is
-the first row of the screen, as wide as the window.
+On Android and on the web (`alertOverBar`) the band is the first child of its route, over the bar of the screen. On
+an Android phone its red also fills the place of the status bar, and the words stand under the icons of the phone,
+which the band asks to be light (`status-bar-style="light-content"`): it pulls itself up by the safe area of the route
+and pads that much (`--exact-safe-area-inset-top`), so no gap of the ground shows over it. A route whose first child is
+a `header` gives that header to the system as its bar, and a system bar stands at the top of the window, where nothing
+of the screen can be over it. So while the band shows, the `header` of a tab is the second child: it is no bar of the
+system then, and the app draws it in the screen, under the band, with the same buttons and title. Without the band it
+is the bar of the system again. On the web the band is the first row of the screen, as wide as the window.
+
+On an iPhone and a Mac the bar of the system stays, and the band is the first row under it, as wide as the screen and
+in the same red; it does not reach under the status bar. The band over the bar was seen on an Android phone of the
+emulator and on the web only. No iPhone and no Mac has shown how a `header` that the app draws looks there, so they
+keep their bar until one has; then `alertOverBar` is the one line to change.
 
 With neither alert the band is not there, and the screen is as before, with no gap. The band is in the flow of the
 screen: it takes its own height and covers nothing, so the tab bar, the field of Ask and the one bar stay where they
-are. On Home the two glass buttons start under the band (`homeTop`). A search of the bar covers the screen, so it hides
+are. On Home the two glass buttons start under the band where it is over them (`homeTop`). A search of the bar covers the screen, so it hides
 the band. On a short Android screen on its side (`alertInBar`) the alert stays one text button in the bar of the tab,
 as before: a band and that bar together leave no row of the list there.
 

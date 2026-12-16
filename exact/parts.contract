@@ -1095,10 +1095,11 @@ component IssueLine
         text `${item.review ? "Review requested · " : item.pullRequest ? "Pull request · " : ""}${item.repo}#${item.number}${item.tasks.length > 0 ? ` · ${item.done} of ${item.tasks.length}` : ""}` font="-exact-footnote" font-size="min(-exact-footnote, 20px)" line-height=(16 / 13) font-variant-numeric="tabular-nums" color=hueInk("orange") line-clamp=1 testId=`${test}-meta`
 
 // The alert at the top of a tab screen (docs/exact.md, "The alert at the top"): one red band at the very top of the
-// screen, over the bar of the screen, as the band of a phone that has no network. It is the first child of its route
-// and as wide as the screen, with no margin and no round corner. Its red also fills the place of the status bar: the
-// band pulls itself up by the safe area of the route and pads that much, so its words stand under the icons of the
-// phone, which it asks to be light (`status-bar-style`). The words are one line in white: the eyebrow in bold
+// screen, over the bar of the screen, as the band of a phone that has no network. It is as wide as the screen, with no
+// margin and no round corner. On Android and the web it is the first child of its route (`over`), and its red also
+// fills the place of the status bar: the band pulls itself up by the safe area of the route and pads that much, so its
+// words stand under the icons of the phone, which it asks to be light (`status-bar-style`). On an iPhone and a Mac it
+// is the first row under the bar of the system, which stays (docs/exact.md, "The alert at the top"). The words are one line in white: the eyebrow in bold
 // ("Top priority"), then the title, then why, cut with an ellipsis. The whole band is the control. The words stop
 // growing at 20 points, so the row of the words is `alertTall` high, which Home of the one bar reads to set its two
 // buttons under the band.
@@ -1106,6 +1107,8 @@ fn alertFill(): string = "#d70015"
 fn alertTall(): string = "clamp(32px, 1.9rem, 40px)"
 component TopAlert
   props
+    // Whether the band is at the very top of the screen, over the bar: it then also fills the place of the status bar.
+    over: bool
     warning: bool
     eyebrow: string
     title: string
@@ -1115,7 +1118,7 @@ component TopAlert
     act: action
     test: string
   view
-    button press=act appearance="none" display="block" width="100%" margin-top="calc(0px - var(--exact-safe-area-inset-top))" padding="var(--exact-safe-area-inset-top) 0px 0px" box-sizing="border-box" border-radius=0 flex-shrink=0 background-color=alertFill() color="#ffffff" status-bar-style="light-content" text-align="start" aria-label=`${eyebrow != "" ? `${eyebrow}: ` : ""}${title}${detail != "" ? `. ${detail}` : ""}. ${hint}` testId=test
+    button press=act appearance="none" display="block" width="100%" margin-top=(over ? "calc(0px - var(--exact-safe-area-inset-top))" : "0px") padding=(over ? "var(--exact-safe-area-inset-top) 0px 0px" : "0px") box-sizing="border-box" border-radius=0 flex-shrink=0 background-color=alertFill() color="#ffffff" status-bar-style=(over ? "light-content" : "") text-align="start" aria-label=`${eyebrow != "" ? `${eyebrow}: ` : ""}${title}${detail != "" ? `. ${detail}` : ""}. ${hint}` testId=test
       row align-items="center" justify-content="center" gap=6 height=alertTall() padding="0px 16px" box-sizing="border-box"
         if warning
           image "symbol:alert-fill" font="-exact-footnote" font-size="min(-exact-footnote, 20px)" color="#ffffff" flex-shrink=0 aria-hidden=true

@@ -970,8 +970,11 @@ component Coconut
   derive alertInBar = android and not searching and viewport.width > viewport.height + viewport.keyboardHeight and viewport.height < 500
   // Finance can already have a second text button for the total and range.
   derive alertBesideSpend = tabKey == "grow" and not spaceOff.includes("ai_spend") and spend.state != "off"
+  // The band of the alert is over the bar of the screen on Android and on the web, which are seen so (docs/exact.md,
+  // "The alert at the top"). On an iPhone and a Mac the bar is the system's, and the band is the first row under it.
+  derive alertOverBar = android or page.platform == "web"
   // Home of the one bar has two glass buttons at its top. The band of the alert is over them, so they start under it.
-  derive homeTop = not searching and (lostShown or topShown) ? `calc(var(--exact-safe-area-inset-top) + ${alertTall()} + 6px)` : "var(--exact-safe-area-inset-top)"
+  derive homeTop = alertOverBar and not searching and (lostShown or topShown) ? `calc(var(--exact-safe-area-inset-top) + ${alertTall()} + 6px)` : "var(--exact-safe-area-inset-top)"
   derive lostDetail = not page.onLine ? "Coconuts connects again when you are back online" : home.banner != "" and not home.banner.startsWith("Connecting to ") ? connectionNotice : "Trying again…"
   task losing when lost and page.visibilityState == "visible" and not lostLong
     every(250, lostTick)
@@ -2622,13 +2625,14 @@ component Coconut
               // Home draws only with the one bar: with the tab bar its tab never shows, and Chat has the inbox.
               if e.name == "home" and oneBar
                 column navigationKey=`${e.id}` navigationScroll=(searching ? "found-scroll" : "home-scroll") position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="home-screen"
-                  // The alert at the top: no connection to the Mac, else the top priority. It is the first child of the route, over the
-                  // bar: a header that is not first is no bar of the system, so it stays in the screen, under the band. A search covers the screen, so it hides the band.
-                  if not searching and lostShown
-                    TopAlert(warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test="home-top-connection")
-                  else if not searching and topShown
+                  // The alert at the top: no connection to the Mac, else the top priority. On Android and the web (`alertOverBar`) it is
+                  // the first child of the route, over the bar: a header that is not first is no bar of the system, so it stays in the
+                  // screen, under the band. A search covers the screen, so it hides the band.
+                  if alertOverBar and not searching and lostShown
+                    TopAlert(over=true, warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test="home-top-connection")
+                  else if alertOverBar and not searching and topShown
                     for it in issues.top.slice(0, 1) key=it.id
-                      TopAlert(warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test="home-top-priority")
+                      TopAlert(over=true, warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test="home-top-priority")
                   if home.banner != "" and not lostShown
                     text connectionNotice font="-exact-footnote" color="-exact-secondary-label" text-align="center" padding=(android and not searching ? "54px 24px 6px" : "0px 24px 6px") testId="inbox-banner"
                   // Home, as Health's Summary: the large title of the bar, which goes into the bar on a scroll,
@@ -2653,6 +2657,12 @@ component Coconut
                       // On Android a connection notice already leaves this space for the floating controls.
                       if mode != "pair" and (not android or home.banner == "")
                         view height=54 aria-hidden=true
+                      // On an iPhone and a Mac the bar of the system stays, and the alert is the first row under it.
+                      if not alertOverBar and not searching and lostShown
+                        TopAlert(over=false, warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test="home-top-connection")
+                      else if not alertOverBar and not searching and topShown
+                        for it in issues.top.slice(0, 1) key=it.id
+                          TopAlert(over=false, warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test="home-top-priority")
                       // The inbox of the person (docs/issues.md), as the Chat tab shows it, then the work in progress: the
                       // row that offers the sign-in to GitHub, or why the last read failed over the last list.
                       column padding="8px 0px 0px" position="relative"
@@ -3550,13 +3560,14 @@ component Coconut
               // search, whose results start under it.
               if e.name.startsWith("slot")
                 column navigationKey=`${e.id}` position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId=e.name
-                  // The alert at the top: no connection to the Mac, else the top priority. It is the first child of the route, over the
-                  // bar: a header that is not first is no bar of the system, so it stays in the screen, under the band. A search covers the screen, so it hides the band.
-                  if not searching and not alertInBar and lostShown
-                    TopAlert(warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test=`${e.name}-top-connection`)
-                  else if not searching and not alertInBar and topShown
+                  // The alert at the top: no connection to the Mac, else the top priority. On Android and the web (`alertOverBar`) it is
+                  // the first child of the route, over the bar: a header that is not first is no bar of the system, so it stays in the
+                  // screen, under the band. A search covers the screen, so it hides the band.
+                  if alertOverBar and not searching and not alertInBar and lostShown
+                    TopAlert(over=true, warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test=`${e.name}-top-connection`)
+                  else if alertOverBar and not searching and not alertInBar and topShown
                     for it in issues.top.slice(0, 1) key=it.id
-                      TopAlert(warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test=`${e.name}-top-priority`)
+                      TopAlert(over=true, warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test=`${e.name}-top-priority`)
                   header display=(writingOnShortPage ? "none" : "flex") align-items="center" gap=8 padding="8px 16px" position="relative" z-index=3 background-color=ground()
                     // A layout with no Chat tab has no tab for the count of the unread chats, so the button of the
                     // person carries it here, on each tab: its face is the count on the ink, the one-part badge of a
@@ -3588,6 +3599,12 @@ component Coconut
                           text (alertBesideSpend ? "Priority" : `Top priority · ${it.title}`)
                   if home.banner != "" and not lostShown
                     text connectionNotice font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId=`${e.name}-banner`
+                  // On an iPhone and a Mac the bar of the system stays, and the alert is the first row under it.
+                  if not alertOverBar and not searching and not alertInBar and lostShown
+                    TopAlert(over=false, warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test=`${e.name}-top-connection`)
+                  else if not alertOverBar and not searching and not alertInBar and topShown
+                    for it in issues.top.slice(0, 1) key=it.id
+                      TopAlert(over=false, warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test=`${e.name}-top-priority`)
                   // AI spend, near the top of Finance (the owner, 2026-12-12): what the agents of the space cost today,
                   // against yesterday at this time, with the hours of today as bars, the choice of Day, Week and Month,
                   // and two or three lines on what drives it. A tap opens the detail. It is native, not a part of the
@@ -3663,13 +3680,14 @@ component Coconut
               // Chat: one list of the inbox and the chats (see below), as the rows of Recent.
               if e.name == "chats"
                 column navigationKey=`${e.id}` navigationScroll=(searching ? "found-scroll" : "chats-scroll") position="absolute" inset=0 display="flex" flex-direction="column" background-color=ground() color=primary() testId="chats"
-                  // The alert at the top: no connection to the Mac, else the top priority. It is the first child of the route, over the
-                  // bar: a header that is not first is no bar of the system, so it stays in the screen, under the band. A search covers the screen, so it hides the band.
-                  if not searching and not alertInBar and lostShown
-                    TopAlert(warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test="chats-top-connection")
-                  else if not searching and not alertInBar and topShown
+                  // The alert at the top: no connection to the Mac, else the top priority. On Android and the web (`alertOverBar`) it is
+                  // the first child of the route, over the bar: a header that is not first is no bar of the system, so it stays in the
+                  // screen, under the band. A search covers the screen, so it hides the band.
+                  if alertOverBar and not searching and not alertInBar and lostShown
+                    TopAlert(over=true, warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test="chats-top-connection")
+                  else if alertOverBar and not searching and not alertInBar and topShown
                     for it in issues.top.slice(0, 1) key=it.id
-                      TopAlert(warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test="chats-top-priority")
+                      TopAlert(over=true, warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test="chats-top-priority")
                   // One row of chrome, as the bar of a page tab: Settings at the left, the title "Chat" in the middle, and
                   // New chat at the right as a round button with the compose symbol, as Settings. The title also gives the
                   // bar its blurred band, so the rows blur under it (a bar with no title draws none).
@@ -3697,6 +3715,12 @@ component Coconut
                           image "symbol:compose"
                   if home.banner != "" and not lostShown
                     text connectionNotice font="-exact-footnote" color="-exact-secondary-label" padding="0px 24px 6px" testId="chats-banner"
+                  // On an iPhone and a Mac the bar of the system stays, and the alert is the first row under it.
+                  if not alertOverBar and not searching and not alertInBar and lostShown
+                    TopAlert(over=false, warning=true, eyebrow="", title=(page.onLine ? "Not connected to your Mac" : "No internet connection"), detail=lostDetail, hint="Tap to try again now", act=retryConnection, test="chats-top-connection")
+                  else if not alertOverBar and not searching and not alertInBar and topShown
+                    for it in issues.top.slice(0, 1) key=it.id
+                      TopAlert(over=false, warning=false, eyebrow="Top priority", title=it.title, detail="", hint="Opens the issue", act=openIssue(it.key), test="chats-top-priority")
                   scroll id="chats-scroll" aria-hidden=searching opacity=(searching ? 0 : 1) flex=1 min-height=0 testId="chats-scroll"
                     // One list (the owner, 2026-12-10): what waits on the person first, in orange (the issues and pull
                     // requests that GitHub has assigned to them, docs/issues.md), then the chats at work, in purple,
