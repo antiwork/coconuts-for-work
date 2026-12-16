@@ -3,11 +3,11 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
-  useWindowDimensions, type HostInstance, type ScrollViewInstance,
+  ActivityIndicator, Animated, AppState, Image, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  useColorScheme, useWindowDimensions, type HostInstance, type ScrollViewInstance,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, ago, ask, dollars, loadBento, loadMessages, moved, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
+import { add, ago, ask, dollars, loadBento, loadMessages, moved, pictureOf, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, forget, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { onTap, onToken, register, sessionOf, unregister } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
@@ -182,11 +182,35 @@ interface Drag {
   place: (id: string, view: HostInstance | null) => void; onLift: (session: Session) => void; onLet: (session: Session) => void;
 }
 
+const Shown = React.createContext<{ mac: Mac; bento: Bento } | null>(null);
+
+function Picture({ session, large }: { session: Session; large: boolean }) {
+  const t = useTheme();
+  const dark = useColorScheme() === 'dark';
+  const shown = React.useContext(Shown);
+  const [uri, setUri] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const page = session.page;
+  useEffect(() => {
+    if (shown === null || page === null) return;
+    let going = true;
+    setFailed(false);
+    pictureOf(shown.mac, shown.bento, page, large ? 'large' : 'medium', dark).then((found) => { if (going) setUri(found); }).catch(() => { if (going) setFailed(true); });
+    return () => { going = false; };
+  }, [shown, page, large, session.at, dark]);
+  if (failed && uri === null) return session.body === '' ? null : <Text numberOfLines={8} style={{ color: t.ink, fontSize: 16, lineHeight: 22 }}>{session.body}</Text>;
+  return (
+    <View testID={`picture-${session.id}`} style={{ aspectRatio: large ? 364 / 382 : 364 / 170, borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
+      {uri !== null && <Image source={{ uri }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />}
+    </View>
+  );
+}
+
 function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => void; drag: Drag }) {
   const t = useTheme();
   const lifted = drag.lifted === session.id;
   const target = drag.target === session.id && !lifted;
-  const answered = session.body !== '' || session.tiles.length > 0;
+  const answered = session.body !== '' || session.tiles.length > 0 || session.page !== null;
   const strong = session.kind === 'priority';
   const foot = [session.working && session.kind === 'chat' ? 'Working…' : '', session.by, dollars(session.cost), ago(session.at)].filter((part) => part !== '').join(' · ');
   return (
@@ -204,7 +228,8 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
     >
       <Text numberOfLines={answered ? 2 : 5} style={{ color: answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
       {session.tiles.length > 0 && <Tiles tiles={session.tiles} whole={false} />}
-      {session.body !== '' && session.tiles.length === 0 && (
+      {session.tiles.length === 0 && session.page !== null && <Picture session={session} large={false} />}
+      {session.body !== '' && session.tiles.length === 0 && session.page === null && (
         <Text numberOfLines={8} style={{ color: session.failed ? t.bad : t.ink, fontSize: strong ? 20 : 16, fontWeight: strong ? '700' : '400', lineHeight: strong ? 25 : 22 }}>{session.body}</Text>
       )}
       {foot !== '' && <Text style={{ color: t.soft, fontSize: 12 }}>{foot}</Text>}
@@ -218,7 +243,7 @@ const weight = (session: Session): number => 3 + Math.min(7, Math.ceil(session.b
 function Grid({ sessions, onOpen, drag }: { sessions: Session[]; onOpen: (session: Session) => void; drag: Drag }) {
   const blocks: (Session | [Session[], Session[]])[] = [];
   for (const session of sessions) {
-    if (session.tiles.length > 0 || session.kind !== 'chat') {
+    if (session.tiles.length > 0 || session.page !== null || session.kind !== 'chat') {
       blocks.push(session);
       continue;
     }
@@ -347,6 +372,7 @@ function Chat({ mac, bento, session, change, onChange, onClose }: { mac: Mac; be
       </View>
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 8 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })} keyboardDismissMode="interactive">
         {session.tiles.length > 0 && <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 18 }}><Tiles tiles={session.tiles} whole /></View>}
+        {session.tiles.length === 0 && session.page !== null && <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 12 }}><Picture session={session} large /></View>}
         {session.kind === 'priority' && <Text style={{ color: t.ink, fontSize: 22, fontWeight: '700', padding: 6 }}>{session.body}</Text>}
         {session.kind === 'priority' && session.url !== null && (
           <Pressable onPress={() => Linking.openURL(session.url as string)}><Text style={{ color: t.soft, fontSize: 15, padding: 6 }}>Open on GitHub ↗</Text></Pressable>
@@ -585,7 +611,9 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const top = bento?.sessions.find((s) => s.kind === 'priority') ?? null;
   const band = failure !== '' ? failure : top?.body ?? '';
 
+  const shownValue = useMemo(() => (bento === null ? null : { mac, bento }), [mac, bento]);
   return (
+    <Shown.Provider value={shownValue}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
       {band !== '' && (
         <Pressable testID="band" onPress={() => (failure !== '' ? changed() : top && setOpen(top))} style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
@@ -654,6 +682,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         )}
       </Modal>
     </KeyboardAvoidingView>
+    </Shown.Provider>
   );
 }
 

@@ -1,6 +1,7 @@
 import {
   clientToken, connect, fromBase64Url, newBox, newKeys, openBox, pairingPsk, parseSetup, relayTicket, text, toBase64Url, utf8,
   type Box, type Keys, type Link, type Setup, type Tunnel,
+  toBase64,
 } from './tunnel';
 import { Platform } from 'react-native';
 import { keep, kept } from './store';
@@ -150,6 +151,22 @@ export class Mac {
         if (error instanceof Unpaired || attempt > 0 || method !== 'GET') throw error;
       }
     }
+  }
+
+  async picture(path: string): Promise<string> {
+    let bytes: Uint8Array;
+    if (DIRECT !== '') {
+      const [url, peer, token] = DIRECT.split('|');
+      const reply = await fetch(url + path, { headers: { 'X-Coconut-Peer': peer, Authorization: `Bearer ${token}` } });
+      if (reply.status !== 200) throw new Error(`Your Mac refused (${reply.status}).`);
+      bytes = new Uint8Array(await reply.arrayBuffer());
+    } else {
+      const { tunnel } = await (this.tunnel ?? this.open());
+      const reply = await tunnel.request('GET', path, { Accept: 'image/png', Authorization: `Bearer ${(this.pairing as Pairing).token}` }, undefined);
+      if (reply.status !== 200) throw new Error(`Your Mac refused (${reply.status}).`);
+      bytes = reply.body;
+    }
+    return `data:image/png;base64,${toBase64(bytes)}`;
   }
 
   async get<T>(path: string, extra: Record<string, string> = {}, patience?: number): Promise<T> {

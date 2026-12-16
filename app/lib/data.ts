@@ -12,6 +12,7 @@ export interface Session {
   title: string;
   body: string;
   tiles: Tile[];
+  page: string | null;
   working: boolean;
   failed: boolean;
   pinned: boolean;
@@ -38,7 +39,7 @@ interface Room {
 }
 interface Thread { id: string; title: string | null; typing: number | null; last_message: { this_mac: boolean; text: string; created_at: string } }
 interface Widget {
-  id: string; kind: 'sessions' | 'top_priority' | 'spend' | 'display' | 'asked'; title: string; as_of: string; page?: string | null; pinned?: boolean;
+  id: string; kind: 'sessions' | 'top_priority' | 'spend' | 'display' | 'asked'; title: string; as_of: string; page?: string | null; picture?: boolean; pinned?: boolean;
   state?: 'working' | 'ready' | 'failed'; reason?: string; line?: string; display?: { tiles: Tile[] } | null; by?: { member: string; name: string };
   cost?: { cost_usd: number; turns: number } | null; open?: { chat?: string; thread?: string; member?: string };
 }
@@ -51,14 +52,14 @@ export interface Widgets {
 
 const enc = encodeURIComponent;
 const session = (fields: Partial<Session> & Pick<Session, 'id' | 'kind' | 'title'>): Session =>
-  ({ body: '', tiles: [], working: false, failed: false, pinned: true, cost: null, at: '', thread: null, chat: null, owner: null, by: '', url: null, ...fields });
+  ({ body: '', tiles: [], page: null, working: false, failed: false, pinned: true, cost: null, at: '', thread: null, chat: null, owner: null, by: '', url: null, ...fields });
 
 export const fromWidgets = (found: Widgets, me: Person): Session[] => {
   const out: Session[] = [];
   for (const widget of found.widgets) {
     if (widget.kind === 'asked') {
       out.push(session({
-        id: widget.id, kind: 'chat', title: widget.title, body: widget.state === 'failed' ? widget.reason ?? '' : widget.line ?? '', tiles: widget.display?.tiles ?? [],
+        id: widget.id, kind: 'chat', title: widget.title, body: widget.state === 'failed' ? widget.reason ?? '' : widget.line ?? '', tiles: widget.display?.tiles ?? [], page: widget.picture === true && widget.page ? widget.page : null,
         working: widget.state === 'working', failed: widget.state === 'failed', pinned: widget.pinned === true, cost: widget.cost && widget.cost.turns > 0 ? widget.cost.cost_usd : null,
         at: widget.as_of, thread: widget.open?.thread ?? null, chat: widget.open?.chat ?? null, owner: widget.open?.member ?? null, by: widget.by && widget.by.member !== me.id ? widget.by.name : '',
       }));
@@ -71,6 +72,7 @@ export const fromWidgets = (found: Widgets, me: Person): Session[] => {
     } else if (widget.kind === 'display') {
       const display = found.displays.find((d) => d.key === widget.page);
       if (display && display.tiles.length > 0) out.push(session({ id: widget.id, kind: 'display', title: display.title, tiles: display.tiles, at: display.updated_at }));
+      else if (widget.picture === true && widget.page) out.push(session({ id: widget.id, kind: 'display', title: display?.title ?? widget.title, page: widget.page, at: display?.updated_at ?? widget.as_of }));
     } else if (widget.kind === 'sessions' && found.sessions.items.length > 0) {
       const lines = found.sessions.items.map((item) => `${item.title ?? 'A session'}${item.state === 'waiting' ? ' (waits)' : ''}`);
       out.push(session({ id: widget.id, kind: 'running', title: 'Working now', body: lines.join('\n'), working: true }));
@@ -172,3 +174,6 @@ export const ago = (at: string): string => {
   if (minutes < 1440) return `${Math.round(minutes / 60)}h`;
   return `${Math.round(minutes / 1440)}d`;
 };
+
+export const pictureOf = (mac: Mac, bento: Bento, page: string, size: 'medium' | 'large', dark: boolean): Promise<string> =>
+  mac.picture(`/v1/team/rooms/${enc(bento.room)}/widgets/picture?${bento.of.id === bento.me.id ? '' : `member=${enc(bento.of.id)}&`}page=${enc(page)}&size=${size}&appearance=${dark ? 'dark' : 'light'}&scale=2`);

@@ -49,6 +49,12 @@ export const fromBase32 = (input: string): Uint8Array | null => {
   return Uint8Array.from(out);
 };
 
+export const toBase64 = (bytes: Uint8Array): string => {
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+};
+
 export const toBase64Url = (bytes: Uint8Array): string => {
   let binary = '';
   for (const b of bytes) binary += String.fromCharCode(b);

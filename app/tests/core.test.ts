@@ -63,6 +63,20 @@ test('the bento shows what the service gives, in its order', () => {
   assert.deepEqual([failed.body, failed.failed, failed.by, failed.cost], ['No access.', true, '', null]);
 });
 
+test('a page with no tile shows as a picture, on the bento and as the answer of a session', () => {
+  const sessions = fromWidgets({
+    widgets: [
+      { id: 'page:growth', kind: 'display', title: 'Growth', as_of: 'g', page: 'growth', picture: true },
+      { id: 'page:gone', kind: 'display', title: 'Gone', as_of: '', page: 'gone', picture: false },
+      { id: 'ask:1', kind: 'asked', title: 'Growth?', as_of: 'a', state: 'ready', line: 'Up 4%.', page: 'ask-1', picture: true, by: { member: 'ann', name: 'Ann' }, cost: { cost_usd: 0, turns: 0 }, open: { chat: 'c', thread: '1', member: 'ann' } },
+    ],
+    sessions: { items: [] },
+    top_priority: { state: 'none', as_of: null },
+    displays: [{ key: 'growth', title: 'Growth report', updated_at: 'd', tiles: [] }],
+  } as never, { id: 'ann', name: 'Ann' });
+  assert.deepEqual(sessions.map((s) => [s.id, s.kind, s.title, s.page]), [['page:growth', 'display', 'Growth report', 'growth'], ['ask:1', 'chat', 'Growth?', 'ask-1']]);
+});
+
 test('a session dragged onto another takes its place', () => {
   const order = ['a', 'b', 'c', 'd'];
   assert.deepEqual(moved(order, 'a', 'c'), ['b', 'c', 'a', 'd']);
