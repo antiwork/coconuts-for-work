@@ -37,6 +37,7 @@ The file describes two things, and a company fills in one or both.
 | `mac.sparkle_public_key` | The public half of the key that signs each archive of the update feed of Coconut.app. |
 | `updates.url`, `updates.worker` | The update feed of Coconut.app (`updates/`), which also serves the install script at `/install`. |
 | `exact_updates.public_key` | The public half of the key that signs the over-the-air updates of the Exact app. |
+| `app_updates.url`, `app_updates.certificate`, `app_updates.deploy` | The over-the-air updates of the Expo app (`scripts/app.py`): where the static folder is served, the certificate of the key that signs each update, and the command that puts the folder online. Optional: without it the app takes no updates. |
 | `app_store.app_id`, `app_store.public_testflight_group` | The iPhone app in App Store Connect, and its public TestFlight group. |
 | `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |

@@ -1,0 +1,232 @@
+import {
+  clientToken, connect, fromBase64Url, newBox, newKeys, openBox, pairingPsk, parseSetup, relayTicket, text, toBase64Url, utf8,
+  type Box, type Keys, type Link, type Setup, type Tunnel,
+} from './tunnel';
+import { keep, kept } from './store';
+
+export const RELAY = process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
+const DIRECT = process.env.EXPO_PUBLIC_COCONUTS_DIRECT ?? '';
+const SAVED = 'coconuts.pairing';
+const LONG = 45000;
+
+export interface Pairing {
+  route: string; macKey: string; macName: string; token: string; client: string; privateKey: string; publicKey: string;
+}
+
+export class Unpaired extends Error {}
+
+const socketOf = async (route: string, authorization: string): Promise<{ link: Link; close: () => void }> => {
+  const minted = await fetch(`${RELAY}/v1/tunnels/${route}/client-ticket`, { method: 'POST', headers: { Authorization: authorization } });
+  if (minted.status === 401 || minted.status === 404) throw new Unpaired('This phone is no longer paired with your Mac.');
+  if (!minted.ok) throw new Error(`Coconuts could not connect (error ${minted.status}).`);
+  const { ticket } = (await minted.json()) as { ticket: string };
+  const ws = new WebSocket(`${RELAY.replace(/^http/, 'ws')}/v1/tunnels/${route}/client?ticket=${ticket}`);
+  ws.binaryType = 'arraybuffer';
+  const queue: Uint8Array[] = [];
+  const waiters: { resolve: (bytes: Uint8Array) => void; reject: (error: Error) => void }[] = [];
+  let ended = '';
+  const end = (why: string): void => {
+    if (ended !== '') return;
+    ended = why;
+    for (const w of waiters.splice(0)) w.reject(new Error(why));
+  };
+  await new Promise<void>((resolve, reject) => {
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error('Your Mac is not reachable. Check that Coconuts runs on it.'));
+    ws.onclose = () => reject(new Error('Your Mac is not reachable. Check that Coconuts runs on it.'));
+  });
+  ws.onmessage = (event) => {
+    if (typeof event.data === 'string') {
+      try {
+        if ((JSON.parse(event.data) as { type?: string }).type === 'error') end('The connection to your Mac ended.');
+      } catch {
+        return;
+      }
+      return;
+    }
+    const bytes = new Uint8Array(event.data as ArrayBuffer);
+    const waiter = waiters.shift();
+    if (waiter) waiter.resolve(bytes);
+    else queue.push(bytes);
+  };
+  ws.onclose = () => end('The connection to your Mac ended.');
+  ws.onerror = () => end('The connection to your Mac ended.');
+  const link: Link = {
+    send: (bytes) => ws.send(bytes),
+    next: (patience) => {
+      const queued = queue.shift();
+      if (queued) return Promise.resolve(queued);
+      if (ended !== '') return Promise.reject(new Error(ended));
+      return new Promise<Uint8Array>((resolve, reject) => {
+        const waiter = {
+          resolve: (bytes: Uint8Array) => {
+            clearTimeout(timer);
+            resolve(bytes);
+          },
+          reject: (error: Error) => {
+            clearTimeout(timer);
+            reject(error);
+          },
+        };
+        const timer = setTimeout(() => {
+          const at = waiters.indexOf(waiter);
+          if (at >= 0) waiters.splice(at, 1);
+          reject(new Error('Your Mac did not answer in time.'));
+        }, patience);
+        waiters.push(waiter);
+      });
+    },
+    unread: (bytes) => queue.unshift(bytes),
+    open: () => ended === '',
+    pause: () => Promise.resolve(),
+  };
+  return { link, close: () => ws.close() };
+};
+
+export interface Answer<T> { status: number; data: T }
+interface Open { tunnel: Tunnel; close: () => void; alive: () => boolean }
+
+export class Mac {
+  readonly name: string;
+  private pairing: Pairing | null;
+  private tunnel: Promise<Open> | null = null;
+
+  constructor(pairing: Pairing | null) {
+    this.pairing = pairing;
+    this.name = pairing?.macName ?? 'This Mac';
+  }
+
+  private open(): Promise<Open> {
+    const p = this.pairing as Pairing;
+    const keys: Keys = { privateKey: fromBase64Url(p.privateKey) as Uint8Array, publicKey: fromBase64Url(p.publicKey) as Uint8Array };
+    const made = socketOf(p.route, `Bearer ${p.client}`).then(async ({ link, close }) => ({
+      tunnel: await connect(link, keys, fromBase64Url(p.macKey) as Uint8Array, null), close, alive: link.open,
+    }));
+    this.tunnel = made;
+    made.catch(() => {
+      if (this.tunnel === made) this.tunnel = null;
+    });
+    return made;
+  }
+
+  close(): void {
+    this.tunnel?.then((t) => t.close()).catch(() => undefined);
+    this.tunnel = null;
+  }
+
+  async ask<T>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, patience?: number): Promise<Answer<T>> {
+    const headers: Record<string, string> = { Accept: 'application/json', ...extra };
+    if (method !== 'GET') {
+      headers['Content-Type'] = 'application/json';
+      headers['Idempotency-Key'] = crypto.randomUUID();
+    }
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    if (DIRECT !== '') {
+      const [url, peer, token] = DIRECT.split('|');
+      const reply = await fetch(url + path, { method, headers: { ...headers, 'X-Coconut-Peer': peer, Authorization: `Bearer ${token}` }, body: payload });
+      return { status: reply.status, data: (await reply.json().catch(() => ({}))) as T };
+    }
+    headers.Authorization = `Bearer ${(this.pairing as Pairing).token}`;
+    const live = this.tunnel ? await this.tunnel.catch(() => null) : null;
+    if (this.tunnel && (!live || !live.alive() || live.tunnel.session.broken)) this.close();
+    for (let attempt = 0; ; attempt++) {
+      const current = this.tunnel ?? this.open();
+      try {
+        const { tunnel } = await current;
+        const reply = await tunnel.request(method, path, headers, payload === undefined ? undefined : utf8(payload), patience);
+        if (reply.status === 401) throw new Unpaired('This phone is no longer paired with your Mac.');
+        let data = {} as T;
+        try {
+          data = JSON.parse(text(reply.body)) as T;
+        } catch {
+          data = {} as T;
+        }
+        return { status: reply.status, data };
+      } catch (error) {
+        if (this.tunnel === current) this.close();
+        if (error instanceof Unpaired || attempt > 0 || method !== 'GET') throw error;
+      }
+    }
+  }
+
+  async get<T>(path: string, extra: Record<string, string> = {}, patience?: number): Promise<T> {
+    const answer = await this.ask<T & { error?: string }>('GET', path, undefined, extra, patience);
+    if (answer.status !== 200) throw Object.assign(new Error(answer.data.error ?? `Your Mac refused (${answer.status}).`), { status: answer.status });
+    return answer.data;
+  }
+
+  async send<T>(method: string, path: string, body: unknown): Promise<T> {
+    const answer = await this.ask<T & { error?: string }>(method, path, body);
+    if (answer.status < 200 || answer.status > 299) throw Object.assign(new Error(answer.data.error ?? `Your Mac refused (${answer.status}).`), { status: answer.status });
+    return answer.data;
+  }
+
+  async changes(after: number): Promise<number> {
+    const page = await this.get<{ cursor: number }>(`/v1/updates?after=${after}&wait=20`, { 'X-Coconut-Updates': '4' }, LONG);
+    return page.cursor;
+  }
+}
+
+export const direct = DIRECT !== '';
+
+export const savedMac = async (): Promise<Mac | null> => {
+  if (direct) return new Mac(null);
+  const saved = await kept(SAVED);
+  if (!saved) return null;
+  try {
+    return new Mac(JSON.parse(saved) as Pairing);
+  } catch {
+    return null;
+  }
+};
+
+export const forget = (): Promise<void> => keep(SAVED, null);
+
+const boxRequest = (box: Box, method: string, query = ''): Promise<Response> =>
+  fetch(`${RELAY}/v1/rendezvous/${box.id}${query}`, { method, headers: { Authorization: `Bearer ${box.token}` } });
+
+export const pairingCode = async (): Promise<Box> => {
+  const box = newBox();
+  const made = await boxRequest(box, 'PUT');
+  if (made.status !== 200 && made.status !== 201) throw new Error(made.status === 429 ? 'Coconuts is busy. Wait one minute.' : `Coconuts could not make a code (error ${made.status}).`);
+  return box;
+};
+
+export const setupOfBox = async (box: Box, going: () => boolean): Promise<Setup | null> => {
+  while (going()) {
+    const got = await boxRequest(box, 'GET', '?wait=25').catch(() => null);
+    if (!got || got.status === 204) continue;
+    if (got.status === 404) return null;
+    if (got.status !== 200) throw new Error(`Coconuts could not check the code (error ${got.status}).`);
+    const opened = await openBox(box, new Uint8Array(await got.arrayBuffer()));
+    await boxRequest(box, 'DELETE').catch(() => undefined);
+    if (!opened) throw new Error('The answer from your Mac did not open. Make a new code.');
+    return opened;
+  }
+  return null;
+};
+
+export const setupOfLink = (link: string): Setup | null => parseSetup(link);
+
+export const pair = async (setup: Setup, device: string): Promise<Mac> => {
+  if (setup.relay !== RELAY) throw new Error('This Mac uses another Coconuts server, which this app cannot reach.');
+  const keys = await newKeys();
+  const { link, close } = await socketOf(setup.route, `Ticket ${relayTicket(setup.secret)}`).catch((error) => {
+    throw error instanceof Unpaired ? new Error('This code no longer works.') : error;
+  });
+  try {
+    const tunnel = await connect(link, keys, setup.macKey, pairingPsk(setup.secret));
+    const reply = await tunnel.request('POST', '/v1/pair', { Accept: 'application/json', 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      utf8(JSON.stringify({ code: setup.code, device_name: device })));
+    if (reply.status !== 200) throw new Error(reply.status === 401 ? 'This code no longer works.' : `Your Mac refused the pairing (${reply.status}).`);
+    const made = JSON.parse(text(reply.body)) as { token: string };
+    const pairing: Pairing = {
+      route: setup.route, macKey: toBase64Url(setup.macKey), macName: setup.name, token: made.token, client: clientToken(tunnel.session.handshakeHash),
+      privateKey: toBase64Url(keys.privateKey), publicKey: toBase64Url(keys.publicKey),
+    };
+    await keep(SAVED, JSON.stringify(pairing));
+    return new Mac(pairing);
+  } finally {
+    close();
+  }
+};
