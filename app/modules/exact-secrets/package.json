@@ -1,0 +1,8 @@
+{
+  "name": "exact-secrets",
+  "version": "1.0.0",
+  "description": "Reads once what the Exact app of the same id kept, so the Expo app keeps its pairing",
+  "main": "index.ts",
+  "license": "MIT",
+  "private": true
+}

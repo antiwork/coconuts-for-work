@@ -73,6 +73,16 @@ the repository. The company file names the Worker (`app_updates`, docs/company.m
 when it opens and while it is open, and starts again with it at once. A change of native code needs a new build and
 a new `runtimeVersion` in `app.config.ts`.
 
+## A phone that had the Exact app
+
+The build has the same bundle and package ids as the Exact app, so it installs as an update of it, and the phone stays
+paired. At the first start with nothing paired, `lib/carry.ts` reads the pairing that the Exact app kept
+(`coconut-pairing`) through the native module `modules/exact-secrets`, keeps it as this app's pairing, and removes the
+old one. On iPhone the Exact app kept it in the Keychain under the bundle id; on Android in
+`files/data/exact/<app id>/secrets-encrypted/`, sealed with an Android Keystore key of the app, which the module opens
+as the Exact host does. The module also reads the App Attest key ids of the Exact app (`attestationKeys`), for when
+notifications come to this app. The pairings on the Mac do not change.
+
 ## Not there yet
 
 Notifications, attachments, group chats, the GitHub inbox, Home Screen widgets, and a move to any place of the

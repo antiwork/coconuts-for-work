@@ -3,6 +3,7 @@ import {
   type Box, type Keys, type Link, type Setup, type Tunnel,
 } from './tunnel';
 import { Platform } from 'react-native';
+import { carryExactPairing } from './carry';
 import { keep, kept } from './store';
 
 const GIVEN = process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
@@ -173,7 +174,7 @@ export const direct = DIRECT !== '';
 
 export const savedMac = async (): Promise<Mac | null> => {
   if (direct) return new Mac(null);
-  const saved = await kept(SAVED);
+  const saved = (await kept(SAVED)) ?? (await carryExactPairing(SAVED).catch(() => null));
   if (!saved) return null;
   try {
     return new Mac(JSON.parse(saved) as Pairing);
