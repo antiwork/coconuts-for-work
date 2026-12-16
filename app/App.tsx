@@ -744,9 +744,10 @@ function Root() {
   useEffect(() => {
     savedMac().then(setMac);
   }, []);
+  const scheduling = useRef(Promise.resolve());
   useEffect(() => {
     if (mac === undefined) return;
-    scheduleWidgets(mac !== null).catch(() => undefined);
+    scheduling.current = scheduling.current.then(() => scheduleWidgets(mac !== null)).catch(() => undefined);
     // Retry on each unpaired launch if the previous widget write failed.
     if (mac === null) clearWidgets(homeScreen).catch(() => undefined);
   }, [mac]);
