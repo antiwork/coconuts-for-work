@@ -504,9 +504,12 @@ class Money(ScratchCase):
                          'Finance shows the spend by the hour.')
         self.assertEqual(self.ann.get(f'{self.base}/spend?range=week&tz=0')['bucket'], 'day',
                          'Finance shows the spend by the day.')
-        # The way down to the single turn: the own chat by its name, and the chat of the other member as a private row.
-        kinds = sorted(row['kind'] for row in spend['chats'])
-        self.assertEqual(kinds, ['direct', 'private'], 'A member sees the own chat, and the others as one private row.')
+        # The way down to the single turn: the own chat, and the chat of the other member with whose it is.
+        rows = sorted((row['kind'], row.get('member_name') or '') for row in spend['chats'])
+        self.assertEqual([kind for kind, _ in rows], ['direct', 'direct'],
+                         'A member sees the own chat and the chat of the other member, each as a row.')
+        self.assertEqual(rows[0][1], '', 'The row of the own chat names no member.')
+        self.assertTrue(rows[1][1], 'The row of the chat of the other member says whose it is.')
         self.assertEqual([turn['cost_usd'] for turn in spend['turns'] if turn['cost_usd']], [0.0123],
                          'Finance lists the single turns.')
         self.assertNotIn('Try the new model.', json.dumps(spend))
