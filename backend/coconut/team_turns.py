@@ -23,8 +23,6 @@ a named chat starts a turn, and no agent writes there.
   question of an agent for a person is a GitHub issue (docs/issues.md), not a card of the app.
 - The entry ID of a reply comes from the space, the trigger, the agent and the number of the part, so a write that runs
   again adds no message. A message in a direct chat has no `reply_to`.
-- While a turn runs in the gateway, the person sees the agent as typing: BotTyping (team_typing.py) writes the typing
-  sign for the person on its own thread, and `on` false at each end of the turn.
 
 No log line of this module has the text of a message or a name.
 """
@@ -42,7 +40,6 @@ from .gateway_bridge import UNSURE, GatewayBusy, GatewayInterrupted, GatewayStop
 from .team_directs import member_id
 from .team_store import ACTIVE, MAX_TEXT, TRIGGER_SECONDS, shown_text
 from .team_sync import ROOM_ERRORS
-from .team_typing import BotTyping
 
 log = logging.getLogger(__name__)
 
@@ -208,8 +205,6 @@ class TeamTurns:
         self._turns_gate = threading.Lock()
         # True while an update asks this service to drain (see _team_poll_drain).
         self._draining = False
-        # The typing writer of the turn of each (space, agent, chat) whose thread still ran at the last turn start.
-        self._turns_typing: dict[tuple[str, str, str], BotTyping] = {}
         # The reply of each running turn by the ID of its gateway turn: for a file of the turn (gateway_file), a tool
         # call of it (gateway_tool), and the stop of a turn whose request is gone (_turns_check).
         self._turns_replies: dict[str, Reply] = {}
@@ -226,11 +221,6 @@ class TeamTurns:
         for thread in threads:
             if thread is not None:
                 thread.join(timeout=20)
-        with self._turns_lock:
-            writers = list(self._turns_typing.values())
-        for typing in writers:
-            typing.stop()
-            typing.thread.join(timeout=5)
 
     def _team_turns_due(self) -> None:
         self._turns_wake.set()
@@ -490,17 +480,10 @@ class TeamTurns:
                             chat_name=turn['chat_name'], team=team, deadline=time.monotonic() + TURN_SECONDS)
                         reply.gateway_turn = turn_id
                         self._turns_replies[turn_id] = reply
-                typing = BotTyping(self, space, agent, lambda: self._team_turn_shown(turn_id), turn['direct']).start()
-                with self._turns_lock:
-                    # Only a writer whose thread still runs needs the wait of _close_team_turns.
-                    self._turns_typing = {key: kept for key, kept in self._turns_typing.items()
-                                          if kept.thread.is_alive()}
-                    self._turns_typing[turn['run']] = typing
                 try:
                     self.gateway_bridge.follow(turn_id, reply.emit)
                 finally:
-                    # Each end of the turn: an answer, a notice, a stop or a fault. The thread writes `on` false.
-                    typing.stop()
+                    # Each end of the turn: an answer, a notice, a stop or a fault.
                     self._team_draft(turn, '')
                     with reply.lock:
                         # A tool call of this attempt that still runs writes nothing after this (Reply.current).

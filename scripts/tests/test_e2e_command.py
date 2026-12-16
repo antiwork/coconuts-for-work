@@ -117,44 +117,21 @@ class Command(ScratchCase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertEqual(by(), ('desk', 'default'))
 
-    def test_the_command_changes_who_is_in_a_group_chat_and_writes_as_the_agent(self):
-        """Decision 7 through the command: `coconuts chat add` and `chat remove` change the members of a group chat,
-        and `chat send` writes a message of the agent into it or into the direct chat with a member. No form writes
-        in the name of a member."""
-        cat = self.scratch.pair('Cat')
-        made = self.scratch.tool_json('chat', 'create', 'Plan', '--creator', 'Ann', '--with', 'Ben', '--agent', 'Juno')['group']
-        route = f'{self.base}/groups/{made["id"]}'
-        self.ann.send('POST', route + '/messages', {'text': 'Who takes the launch?'})
-        self.scratch.answer(self.home, 'I can draft the plan.')
-        wait_for(lambda: len(self.ben.get(route + '/messages')['messages']) == 2, 'the reply of the agent in the chat')
-        added = self.scratch.tool_json('chat', 'add', 'Plan', 'Cat')
-        self.assertEqual(([member['name'] for member in added['group']['members']], added['added']),
-                         (['Ann', 'Ben', 'Cat'], [cat.member]))
-        self.assertEqual(len(cat.get(route + '/messages')['messages']), 2, 'A new member sees the older messages.')
-        # The agent writes outside a turn, from standard input, and each member reads it under the name of the agent.
-        self.scratch.tool('chat', 'send', 'Plan', '--agent', 'Juno', '--file', '-', stdin='The plan is on the page Launch.\n')
-        newest = cat.get(route + '/messages')['messages'][0]
-        self.assertEqual((newest['text'].strip(), newest['writer'], newest['writer_name']),
-                         ('The plan is on the page Launch.', None, 'Juno'))
-        # And to one member, in the direct chat of that member with the agent.
+    def test_the_command_writes_to_a_member_as_the_agent(self):
+        """Decision 7 through the command: `chat send` writes a message of the agent into its direct chat with a
+        member. No form writes in the name of a member."""
         self.scratch.tool('chat', 'send', '--to', 'Ben', '--agent', 'Juno', '--text', 'Ben, the numbers are ready.')
         direct = self.agent_chat(self.ben) + '/messages'
         found = wait_for(lambda: [message for message in self.ben.get(direct)['messages']
                                   if message['text'] == 'Ben, the numbers are ready.'], 'the message in the direct chat')
         self.assertFalse(found[0]['this_mac'], 'The message is of the agent, not of the member.')
         self.assertNotIn('Ben, the numbers are ready.', json.dumps(self.ann.get(self.agent_chat(self.ann) + '/messages')))
-        # The member who made the chat goes. The others keep it, and the one who is in it the longest has that place.
-        left = self.scratch.tool_json('chat', 'remove', made['id'], 'Ann')
-        self.assertEqual(([member['name'] for member in left['group']['members']], left['removed']),
-                         (['Ben', 'Cat'], [self.ann.member]))
-        self.assertEqual(self.ann.status('GET', route + '/messages'), 404)
-        self.assertTrue([group for group in self.ben.get(f'{self.base}/groups')['groups'] if group['mine']])
-        # A refusal changes nothing: the last members, a member of no such name, and words in the name of a member.
-        for words in (('chat', 'remove', 'Plan', 'Ben,Cat'), ('chat', 'add', 'Plan', 'Zed'),
-                      ('chat', 'send', 'Plan', '--agent', 'Ben', '--text', 'As Ben.')):
+        # A refusal changes nothing: a member of no such name, an agent of no such name, words in the name of a member.
+        for words in (('chat', 'send', '--to', 'Zed', '--agent', 'Juno', '--text', 'Hello.'),
+                      ('chat', 'send', '--to', 'Ben', '--agent', 'Ben', '--text', 'As Ben.')):
             self.assertNotEqual(self.scratch.tool(*words, check=False).returncode, 0, words)
-        self.assertEqual(self.scratch.tool('chat', 'send', 'Plan', '--as', 'Ben', '--text', 'As Ben.', check=False).returncode, 64)
-        self.assertEqual(len(self.ben.get(route + '/messages')['messages']), 3)
+        self.assertEqual(self.scratch.tool('chat', 'send', '--to', 'Ann', '--as', 'Ben', '--text', 'As Ben.', check=False).returncode, 64)
+        self.assertEqual(self.scratch.tool('chat', check=False).returncode, 64, 'The group chats are gone.')
 
     def test_the_operator_reads_what_the_widgets_of_a_member_show(self):
         """The widgets through the command: `coconuts member widgets <member>` prints what the Home Screen widgets of
@@ -228,12 +205,9 @@ class Command(ScratchCase):
         self.set('feature.ai_spend', 'off', 'feature.group_chats', 'off', 'feature.chat_costs', 'off')
         self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=week&tz=0'), 404)
         self.assertEqual(self.ann.status('GET', chat + '/usage'), 404)
-        self.assertEqual(self.ann.status('POST', f'{self.base}/groups', {'name': 'Plan', 'members': [self.ben.member]}), 409)
-        self.assertNotIn('groups', self.space(self.ann))
         self.set('feature.ai_spend', 'on', 'feature.group_chats', 'on', 'feature.chat_costs', 'on')
         self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=week&tz=0'), 200)
         self.assertEqual(self.ann.status('GET', chat + '/usage'), 200)
-        self.assertIn('groups', self.space(self.ann))
 
     def test_a_session_asked_in_a_repository_of_the_company_names_it(self):
         """A company has no projects (the owner, 2026-12-16): `coconuts company settings set project.<ID>` fails, and a
@@ -246,17 +220,6 @@ class Command(ScratchCase):
         self.assertEqual(asked['repo'], 'acme/shop')
         self.assertIn('in the GitHub repository acme/shop', self.scratch.answer(self.home, 'Two issues.')['team']['rules'])
         self.ann.send('DELETE', f'{self.base}/widgets/{asked["id"]}')
-
-    def test_the_command_makes_a_group_chat(self):
-        """Core flow through the command: `coconuts chat create` makes a group chat for phone members by their
-        names, a message reaches the other member, and `coconuts chat` lists it."""
-        made = self.scratch.tool_json('chat', 'create', 'Launch', '--creator', 'Ann', '--with', 'Ben')['group']
-        route = f'{self.base}/groups/{made["id"]}'
-        self.ann.send('POST', route + '/messages', {'text': 'The launch is on Friday.'})
-        self.assertEqual([message['text'] for message in self.ben.get(route + '/messages')['messages']],
-                         ['The launch is on Friday.'])
-        self.assertIn('Launch', [group['name'] for group in self.scratch.tool_json('chat')['groups']])
-        self.assertIn('Launch', self.scratch.tool('chat').stdout)
 
     def test_the_agent_saves_a_page_with_the_command(self):
         """Core flow, pages through the command: an agent saves a page with `coconuts page save`, the phone of a
@@ -297,10 +260,8 @@ class Command(ScratchCase):
         self.assertEqual(self.scratch.tool_json('company', 'settings', '--space', self.room), settings)
         self.assertEqual(self.scratch.tool_json('member', 'prefs', '--space', 'Acme'),
                          self.scratch.tool_json('member', 'prefs', '--company', 'Acme'))
-        self.assertEqual(self.scratch.tool_json('chat', '--space', 'Acme'), self.scratch.tool_json('chat', '--company', 'Acme'))
         # `--team`, the earliest name, in each command that takes `--company`.
-        for words in (('company', 'settings'), ('member', 'prefs'), ('member', 'views'), ('member', 'layout', 'Ann'),
-                      ('chat',)):
+        for words in (('company', 'settings'), ('member', 'prefs'), ('member', 'views'), ('member', 'layout', 'Ann')):
             self.assertEqual(self.scratch.tool_json(*words, '--team', 'Acme'),
                              self.scratch.tool_json(*words, '--company', self.room), words)
         # `team add-agent` is `agent add`: a second add changes nothing, under each name.

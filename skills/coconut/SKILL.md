@@ -53,7 +53,7 @@ The command of the app is `Coconut.app/Contents/Helpers/coconuts`. Always run it
 
 If the app is in `~/Applications`, use `~/Applications/Coconut.app/Contents/Helpers/coconuts`. Below, `coconuts` means this full path.
 
-Each command is one noun, then a verb: `coconuts company join`. The noun alone lists: `coconuts company`, `coconuts member`, `coconuts chat`. The nouns are the words of the app: company, member, agent, chat, page, spend.
+Each command is one noun, then a verb: `coconuts company join`. The noun alone lists: `coconuts company`, `coconuts member`. The nouns are the words of the app: company, member, agent, chat, page, spend.
 
 | Task | Command |
 |---|---|
@@ -65,9 +65,7 @@ Each command is one noun, then a verb: `coconuts company join`. The noun alone l
 | Give a member a link or a QR code that pairs their phone | `coconuts member invite <member>` |
 | Show the companies of this Mac, their members and their agents | `coconuts company` |
 | Show the phone members of the companies, or remove one | `coconuts member`, `coconuts member remove <ID>` |
-| Show the group chats of a company, or make one for its phone members | `coconuts chat`, `coconuts chat create <name> --creator <member> --with <member>,<member> [--agent <name>]` |
-| Add members to a group chat, or remove them | `coconuts chat add <chat> <member>,<member>`, `coconuts chat remove <chat> <member>` |
-| Write in a chat as the agent, outside a turn | `coconuts chat send <chat> --agent <name> --file -`, or `--to <member>` for the direct chat. Never in the name of a member |
+| Write to a member as the agent, outside a turn | `coconuts chat send --to <member> --agent <name> --file -`. No form writes in the name of a member. |
 | See the layout of a member, or place the member on a layout of the company | `coconuts member layout <member>`, `coconuts member layout <member> <layout ID>\|default` |
 | Join a company with an invite link | pipe the link to `coconuts company join` |
 | Add an agent to the company, or remove it | `coconuts agent add <agent>`, `coconuts agent remove <agent>` |

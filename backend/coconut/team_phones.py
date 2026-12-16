@@ -26,9 +26,7 @@ session `...:direct:<member>:<thread>`. An app without conversations sends and r
 message of the chat in one list. The first message of a new conversation may name a GitHub repository of the space (`repo`,
 org_repos.py): the conversation is in it from then on, and `GET .../threads` names it.
 
-While a turn of an agent for the member waits or runs, the chat has `typing` (_phone_typing). The member reacts on a
-message of its chat (_phone_react). Photos and files are in team_phone_files.py, notifications in team_phone_push.py.
-The group chats of phone members, with or without an agent, are in team_groups.py.
+While a turn of an agent for the member waits or runs, the chat has `typing` (_phone_typing). Photos and files are in team_phone_files.py, notifications in team_phone_push.py.
 """
 from __future__ import annotations
 
@@ -55,7 +53,7 @@ from .team_phone_admin import relay_full
 from .team_messages import GONE_MESSAGE, MAX_PAGE, PAGE, PREVIEW, message_text, query_number
 from .team_pages import team_id, team_ids
 from .team_relay import MAX_NUMBER, number
-from .team_store import (ACTIVE, DIRECT_FIELDS, MAX_TEXT, OWN_BOT_DIRECT, REACTIONS, THREAD_OF, THREAD_READ,
+from .team_store import (ACTIVE, DIRECT_FIELDS, MAX_TEXT, OWN_BOT_DIRECT, THREAD_OF, THREAD_READ,
                          TeamStore, entry_id, same_name)
 from .team_turns import ADAPTER_SECONDS, NOT_SAID, SAID, START_SECONDS, TURN_SECONDS, reply_entry
 
@@ -77,8 +75,6 @@ IN_THREAD = f"AND COALESCE({THREAD_OF}, '')=?"
 USAGE_REPLIES = 2000
 # A long poll waits at most this long. The socket of a request closes after 35 seconds (server.py).
 WAIT_SECONDS = 25
-# The calls of /v1/decide that one member can make in a minute: each call costs the Mac owner a model call.
-DECIDE_PER_MINUTE = 30
 MEMBER_ID = re.compile('[0-9a-f]{64}')
 
 
@@ -227,7 +223,6 @@ class TeamPhones:
         # The text so far of the message that an agent writes now, by the run of its turn (_team_draft). Only memory
         # has it, under `_phones_changes`.
         self._phones_drafts: dict[tuple, dict] = {}
-        self._phones_decides: dict[str, list[float]] = {}
         # One title call at a time for the service (_phone_model_title). A busy call keeps the first-line title.
         self._phones_titling = threading.Lock()
 
@@ -348,20 +343,6 @@ class TeamPhones:
                     'space_name': row['name'] if row and row['state'] == ACTIVE else ''}
         if (method, path) == ('GET', '/v1/updates'):
             return self._phone_updates(space, member, data)
-        if (method, path) == ('POST', '/v1/decide'):
-            # The context comes from the phone, so the call reads nothing of another member (decide.py). The Mac pays
-            # for the call only while the space is active, as for a send.
-            from .decide import decide
-            stamp = time.monotonic()
-            with self.lock:
-                calls = [at for at in self._phones_decides.get(member, ()) if stamp - at < 60]
-                if len(calls) >= DECIDE_PER_MINUTE:
-                    raise ServiceError(429, 'Too many requests. Wait one minute.')
-                self._phones_decides[member] = calls + [stamp]
-                row = self.team_store.room(space)
-            if row is None or row['state'] != ACTIVE:
-                raise ServiceError(409, NOT_ACTIVE)
-            return decide(self, data, member)
         if (method, path) == ('GET', '/v1/team/rooms'):
             with self.lock:
                 row = self.team_store.room(space)
@@ -390,9 +371,6 @@ class TeamPhones:
             return self._phone_usage(space, member, share, data)
         if method == 'PUT' and len(rest) == 2 and rest[0] == 'threads':
             return self._phone_archive(space, member, share, rest[1], data, repeat)
-        if method == 'PUT' and len(rest) == 3 and rest[0] == 'messages' and rest[2] == 'reaction':
-            return self._phone_replay(member, repeat, method, path, data,
-                                      lambda: self._phone_react(space, member, share, rest[1], data))
         raise ServiceError(404, NO_ROUTE)
 
     # Steps
@@ -678,7 +656,7 @@ class TeamPhones:
         the title of the page (_phone_about). The original conversation has none. With
         `?archived=include` (`archived_too`), the conversations that the member deleted come too, each with
         `archived: true`, for the Deleted chats of Settings. `changed` differs whenever a message of the conversation
-        differs (a new row of any kind, an edit, a removal, a move to another conversation) or a reaction on one does, so
+        differs (a new row of any kind, an edit, a removal, a move to another conversation), so
         the app reads the messages of only the conversations that changed (_phone_changed). A conversation in a GitHub
         repository has `repo`, its `owner/name`."""
         items = []
@@ -707,19 +685,13 @@ class TeamPhones:
 
     def _phone_changed(self, space: str, member: str, share: str) -> dict[str, str]:
         """The `changed` value of each conversation of the chat, by its thread ('' for the original one): a short hash
-        of the count, the newest `first` and the newest `updated_at` of its rows, and of each reaction row on them (a
-        reaction of a phone changes its row in place, and its removal keeps the row with an empty emoji). One query
-        reads the rows of all conversations and one their reactions. The caller holds the service lock."""
+        of the count, the newest `first` and the newest `updated_at` of its rows. One query reads the rows of all
+        conversations. The caller holds the service lock."""
         parts: dict[str, list[str]] = {}
         for thread, count, first, updated in self.db.execute(f'''SELECT COALESCE({THREAD_OF}, ''), COUNT(*),
                 MAX(d.first), MAX(d.updated_at) FROM team_directs d WHERE d.room=? AND d.member=? AND d.bot=?
                 GROUP BY 1''', (space, member, share)):
             parts.setdefault(thread, []).append(f'{count}:{first}:{updated}')
-        for thread, entry, emoji, seq in self.db.execute(f'''SELECT COALESCE({THREAD_OF}, ''), r.entry, r.emoji,
-                r.seq FROM team_reactions r JOIN team_directs d ON d.room=r.room AND d.entry=r.message
-                WHERE r.room=? AND r.peer IS ? AND r.bot IS ? AND d.member=? AND d.bot=? ORDER BY r.entry''',
-                                                       (space, member, share, member, share)):
-            parts.setdefault(thread, []).append(f'{entry}:{emoji}:{seq}')
         return {thread: digest('|'.join(values))[:16] for thread, values in parts.items()}
 
     def _phone_archive(self, space: str, member: str, share: str, thread: str, data: dict, repeat: str = '') -> dict:
@@ -776,33 +748,6 @@ class TeamPhones:
                                             'stored': True}
                 self._team_prune_replies()
         return answer
-
-    def _phone_react(self, space: str, member: str, share: str, entry: str, data: dict) -> dict:
-        """PUT .../messages/<entry>/reaction with `{emoji}`: the one reaction of the member on a message of its chat, or
-        an empty emoji to take it back (docs/team-log.md, "Reactions"). The row is in `team_reactions` of this Mac, with
-        `peer` the member and `bot` the agent, as the views read it (TeamDirects._team_direct_views). No entry of the log
-        has it, so no other Mac sees it, and its ID starts with `phone-`, which no entry ID has (entry_id), so no write of
-        the log replaces or deletes it (TeamStore._show_reaction). The same emoji again writes nothing. A reaction starts
-        no turn and notifies nothing."""
-        emoji = data.get('emoji')
-        if emoji != '' and emoji not in REACTIONS:
-            raise ServiceError(400, 'Choose one of these reactions: ' + ' '.join(REACTIONS) + '.')
-        with self.transaction():
-            row = self.team_store.room(space)
-            if row is None or row['state'] != ACTIVE:
-                raise ServiceError(409, NOT_ACTIVE)
-            rows = self._phone_rows(space, member, share, 'AND d.entry=?', (entry,)) if entry_id(entry) else []
-            if not rows:
-                raise ServiceError(404, GONE_MESSAGE)
-            if self.team_store.own_reaction(space, entry, member, member, share) != emoji:
-                self.db.execute('''INSERT INTO team_reactions (room, entry, message, member, emoji, seq, peer, bot)
-                    VALUES (?, ?, ?, ?, ?, 0, ?, ?) ON CONFLICT (room, entry) DO UPDATE SET emoji=excluded.emoji''',
-                                (space, 'phone-' + digest(f'{space}:phone-reaction:{member}:{entry}')[:32], entry,
-                                 member, emoji,
-                                 member, share))
-                self._phones_tell(member)
-            message = self._phone_view(space, member, share, rows)[0]
-        return {'room': space, 'bot': team_id(space, share), 'message': message}
 
     def _phone_write(self, room: str, entry: str, writer: str, member: str, share: str, text: str,
                      reply_to: str | None = None, thread: str | None = None, page: str | None = None) -> None:

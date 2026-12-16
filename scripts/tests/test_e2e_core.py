@@ -389,42 +389,16 @@ class Company(ScratchCase):
         none of it. The operator still reads the spend."""
         chat = self.agent_chat(self.ann)
         self.assertEqual(self.ann.status('GET', chat + '/usage'), 200)
-        self.assertIn('groups', self.space(self.ann))
         off = {'ai_spend': False, 'group_chats': False, 'chat_costs': False}
         self.scratch.mac('PUT', f'{self.base}/settings', {'features': off})
         features = self.ann.get(f'{self.base}/settings')['settings']['features']
         self.assertEqual({name: features[name] for name in off}, off)
         self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=day&tz=0'), 404)
         self.assertEqual(self.ann.status('GET', chat + '/usage'), 404)
-        self.assertEqual(self.ann.status('POST', f'{self.base}/groups', {'name': 'Launch', 'members': [self.ben.member]}), 409)
-        space = self.space(self.ann)
-        self.assertNotIn('groups', space)
-        self.assertNotIn('group_people', space)
         self.assertEqual(self.scratch.mac_status('GET', '/v1/agents/spend?range=day&tz=0'), 200)
         # On again, each part is back.
         self.reset_settings()
         self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=day&tz=0'), 200)
-        self.assertIn('groups', self.space(self.ann))
-
-    def test_a_group_chat_reaches_its_members_only(self):
-        """Core flow: a group chat is made by the operator (the route of `coconuts chat create`) and by a member on
-        the phone, a message reaches the other member, and a person who is not in the chat cannot read it."""
-        cat = self.scratch.pair('Cat')
-        made = self.scratch.mac('POST', f'{self.base}/groups', {'name': 'Launch', 'creator': self.ann.member,
-                                                                 'members': [self.ben.member]})['group']
-        own = self.ben.send('POST', f'{self.base}/groups', {'name': 'Lunch', 'members': [self.ann.member]})['group']
-        for group in (made, own):
-            route = f'{self.base}/groups/{group["id"]}'
-            self.ann.send('POST', route + '/messages', {'text': f'Hello {group["name"]}.'})
-            got = self.ben.get(route + '/messages')['messages']
-            self.assertEqual([message['text'] for message in got], [f'Hello {group["name"]}.'])
-            self.assertIn(group['id'], [chat['id'] for chat in self.space(self.ben)['groups']])
-            self.assertEqual(cat.status('GET', route + '/messages'), 404, 'A person outside the chat reads nothing.')
-            self.assertEqual(cat.status('POST', route + '/messages', {'text': 'Let me in.'}), 404)
-            self.assertNotIn(group['id'], [chat['id'] for chat in self.space(cat)['groups']])
-        # The operator lists both chats (the route of `coconuts chat`).
-        listed = self.scratch.mac('GET', f'{self.base}/groups')['groups']
-        self.assertEqual(sorted(group['name'] for group in listed), ['Launch', 'Lunch'])
 
     def test_a_company_starts_with_finance_product_support_and_marketing(self):
         """Decision 8, and the owner on 2026-12-14 (Marketing): a company starts with the pages Finance, Product,

@@ -185,30 +185,12 @@ let commands = [
                     say so. --take-over hands that agent to the runner of Coconuts: stop your program first.
         """, example: "pbpaste | coconuts agent key --stdin", flags: nil),
     Command(name: "chat", text: """
-          chat [--company <name or ID>] [--json]
-                    With the phones on: print each group chat of the company, with its ID, its members and its agent.
-                    --company is necessary when this Mac is in more than one company. --json prints the answer of
-                    the service as JSON: the chats in groups, and each phone member in people.
-          chat create <name> --creator <member> --with <member>[,<member>]... [--agent <name>]
-                    [--company <name or ID>] [--json]
-                    Make a group chat of phone members, as the member after --creator would on the phone. --with
-                    names the other members, with a comma between them. A member is a member ID (coconuts member),
-                    or a name that only one phone member of the company has. --agent puts an agent of the company
-                    in the chat, by its name. Without it, the chat has no agent.
-          chat add <chat> <member>[,<member>]... [--company <name or ID>] [--json]
-                    Add phone members of the company to a group chat. <chat> is the ID of the chat, or a name that
-                    only one chat has. A new member sees the older messages too.
-          chat remove <chat> <member>[,<member>]... [--company <name or ID>] [--json]
-                    Remove members from a group chat. They no longer see it. When the member who made the chat
-                    goes, the member who is in it the longest takes that place. The last member is never removed:
-                    that member leaves the chat on the phone, and the chat goes with its messages.
-          chat send <chat> --agent <agent> --text <text> | --file <path or -> [--company <name or ID>] [--json]
           chat send --to <member> --agent <agent> --text <text> | --file <path or -> [--company <name or ID>] [--json]
-                    Write a message of an agent of this Mac, outside a turn: into a group chat of that agent, or
-                    with --to into its direct chat with a phone member. --file - reads the message from standard
-                    input. The message starts no turn. No form writes a message in the name of a member: the
-                    words of a person are only theirs.
-        """, example: "coconuts chat create Launch --creator Ada --with Ben,Cleo --agent Juno", flags: nil),
+                    Write a message of an agent of this Mac to a phone member, outside a turn. <member> is a
+                    member ID (coconuts member), or a name that only one phone member of the company has. --file -
+                    reads the message from standard input. The message starts no turn. No form writes a message
+                    in the name of a member: the words of a person are only theirs.
+        """, example: "coconuts chat send --to Ben --agent Juno --text 'The numbers are ready.'", flags: nil),
     Command(name: "page", text: """
           page save --home <agent folder> --key <key> --title <title> [--format markdown|html] [--summary <text>]
                     --audience people --file <path or -> [--json]

@@ -18,7 +18,7 @@ import json
 from . import team_keys
 from .team_messages import PREVIEW
 from .team_relay import HEX64
-from .team_store import preview_view, reaction_views
+from .team_store import preview_view
 
 # The answers when an agent cannot get a direct message now (docs/team-log.md, "Who can write to an agent"), and when
 # `about_document_id` does not name a page of the agent of the chat.
@@ -77,13 +77,12 @@ class TeamDirects:
                            threads: bool = False) -> list[dict]:
         """The messages of a direct chat as the app gets them. `reply` quotes the message of the same chat that
         `reply_to` names, or is null when the chat does not show it. One query reads the answered messages of the
-        page, and one query its reactions. A message of a chat with an agent also has `page`: null, the ID and the title of
+        page. A message of a chat with an agent also has `page`: null, the ID and the title of
         a page that the Library shows now, or `{"id": null, "title": null}` for a page that no longer shows. The caller
         holds the service lock."""
         from .team_pages import team_id
         answered = self.team_store.directs_of(space['room'], member,
                                               [row['reply_to'] for row in rows if row['reply_to']], agent)
-        reactions = self.team_store.reactions_of(space['room'], [row['entry'] for row in rows], member, agent)
 
         def quote(entry):
             row = answered.get(entry)
@@ -96,7 +95,6 @@ class TeamDirects:
             return {'id': team_id(space['room'], entry), 'title': page['title']} if page else {'id': None, 'title': None}
         views = [{'id': row['entry'], 'first': row['first'], 'this_mac': row['writer'] == space['member'],
                   'text': row['text'], 'reply_to': row['reply_to'], 'reply': quote(row['reply_to']),
-                  'reactions': reaction_views(reactions.get(row['entry'], []), space['member']),
                   'preview': preview_view(row['preview']),
                   'created_at': row['created_at'], 'edited_at': row['updated_at'] if row['edited'] else None}
                  for row in rows]

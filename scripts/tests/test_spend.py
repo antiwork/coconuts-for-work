@@ -170,6 +170,9 @@ class MemberView(unittest.TestCase):
                        (ROOM, ANN, SHARE, self.thread, 'Refund policy'))
             db.execute('''INSERT INTO team_direct_threads (room, member, bot, thread, title) VALUES (?, ?, ?, ?, ?)''',
                        (ROOM, BEN, SHARE, 'f' * 31 + '0', 'A secret of Ben'))
+            # A Mac from before 2026-12-16 still has the group chats and their turns.
+            db.execute('CREATE TABLE team_groups (room TEXT, id TEXT, name TEXT, creator TEXT, bot TEXT, created_at TEXT)')
+            db.execute('CREATE TABLE team_group_members (room TEXT, grp TEXT, member TEXT)')
             for group, name, members in ((self.group, 'Launch', (ANN, BEN)), (self.hidden, 'Only Ben', (BEN,))):
                 db.execute("INSERT INTO team_groups (room, id, name, creator, bot, created_at) VALUES (?, ?, ?, ?, ?, '')",
                            (ROOM, group, name, BEN, SHARE))
