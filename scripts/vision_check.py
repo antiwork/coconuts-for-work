@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 # The sha256 of VISION.md as the owner set it: one page since 2026-12-16.
-VISION_SHA256 = '4b0db25dba241a110efa6e51f8a0ae6f4c68165b6959913196e1ddea061ca2d6'
+VISION_SHA256 = 'ce1ba2a7c5445e0e6f67ddd2b5ee3201c9b962e50521105dc531c727b280ee72'
 SENTENCE = ('Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a '
             'GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.')
 REMINDERS = ('VISION.md', 'README.md', 'AGENTS.md', 'CONTRIBUTING.md', '.github/pull_request_template.md',

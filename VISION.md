@@ -14,7 +14,7 @@ The name is Coconuts, with an s. As a title it is Coconuts for Work.
 2. **The company gives the bentos, and each member makes one their own.** A bento is a set of sessions.
 3. **There is one thing: a session with an agent.** A widget and a chat are two views of it. The app is one bento: an offset grid of widgets. A tap on a widget opens its chat. A question starts a session. No pages, no tabs, no list of chats, no "new chat". The same widgets go on the Home Screen.
 4. **What each person chose is known and kept.** The service saves each bento.
-5. **Anyone can see what anyone else sees.** A member switches to the bento of any other member, and takes a session from it.
+5. **Anyone can see what anyone else sees.** A member switches to the bento of any other member, and adds a session from it to their own.
 6. **Money is in view.** Each session shows what it cost in dollars, and one session shows what the agents spend.
 7. **The service first, then the command, then the app.** No feature is in the app alone.
 8. **A company starts with Finance, Product and Support.** Three sessions on the first bento.
