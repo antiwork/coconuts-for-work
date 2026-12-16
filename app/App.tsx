@@ -259,7 +259,7 @@ function Ask({ placeholder, onSend, bottom }: { placeholder: string; onSend: (wo
     }
   };
   return (
-    <View style={{ paddingBottom: bottom + 8, backgroundColor: t.ground }}>
+    <View style={{ paddingBottom: bottom + 8, backgroundColor: t.ground, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       {failure !== '' && <Text testID="ask-failure" style={{ color: t.bad, fontSize: 13, paddingHorizontal: 22, paddingTop: 8 }}>{failure}</Text>}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 }}>
         <TextInput
@@ -428,7 +428,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         </Pressable>
       )}
       <ScrollView
-        style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14 }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+        style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => { setPulling(true); read().finally(() => setPulling(false)); }} />}
       >
         <Pressable onLongPress={unpair} style={{ paddingHorizontal: 6 }}>

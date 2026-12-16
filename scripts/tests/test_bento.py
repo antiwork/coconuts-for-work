@@ -133,7 +133,7 @@ class Member(unittest.TestCase):
         self.assertEqual(prefs['Ann']['added'], prefs['Ben']['added'])
         self.assertEqual(prefs['Ann']['added'][0]['by'], BEN)
         # Ben removes it: Ann still has it. A session that no bento has is added by nobody.
-        self.phone('DELETE', BASE + '/widgets/ask:' + ONE, member=BEN)
+        self.phone('DELETE', BASE + '/widgets/ask%3A' + ONE, member=BEN)
         self.assertEqual((self.on(BEN), self.on()[-1]), (['sessions', 'top-priority'], 'ask:' + ONE))
         self.phone('DELETE', BASE + '/widgets/ask:' + ONE)
         self.refused(404, 'POST', BASE + '/widgets', add)
