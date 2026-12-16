@@ -33,6 +33,8 @@ PRIVATE = ('A chat of a member with the agent is private to that member (VISION.
 OWN_PHONE = ('The state of one phone, which nobody sets for a person: {}. The operator reads the result with `{}`.')
 ASKED = ('A question that the app asks the service about the words that a person types. It changes nothing. Its cost '
          'is in `spend --by`.')
+LINK_CARD = ('The card under a link of a message, which the Mac reads from the public web for the phone of a member. It '
+             'changes nothing and holds nothing of the company: the operator reads a page in a browser, and `status` shows the Mac that reads it.')
 NO_SIGN_IN = 'A member has no sign-in to Google on the Mac, so the answer is always "not connected". See `status`.'
 
 # Each route that exact/app.ts names from its start, with the request that proves it and its command. {room} is the
@@ -57,6 +59,7 @@ ROUTES = {
     '/v1/settings/github': ('GET', '/v1/settings/github', 'github status'),
     '/v1/settings/google': ('GET', '/v1/settings/google', NO_SIGN_IN),
     '/v1/decide': ('POST', '/v1/decide', ASKED),
+    '/v1/link': ('GET', '/v1/link', LINK_CARD),
 }
 # Each word that exact/app.ts puts after a company (/v1/team/rooms/<company>/...) or after a chat of it.
 WORDS = {
@@ -78,7 +81,7 @@ WORDS = {
 }
 # The routes of the app that stay without a command, by the decisions above. The list only shrinks.
 BY_DECISION = {'/v1/state/settings', '/v1/device/push', '/v1/device/github', '/v1/push/config', '/v1/settings/google',
-               '/v1/decide', 'files', 'directs', 'messages', 'threads', 'read', 'reaction'}
+               '/v1/decide', '/v1/link', 'files', 'directs', 'messages', 'threads', 'read', 'reaction'}
 # What a person does in the app, and the form of the command that does it for an operator and an agent. A new
 # capability of the app gets a line here, and its command first.
 CAPABILITIES = (

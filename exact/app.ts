@@ -108,6 +108,7 @@ type Agent = Home['agents'][number];
 type Row = Home['chats'][number];
 type Message = Chat['messages'][number];
 type Photo = Message['photos'][number];
+type Embed = Message['embeds'][number];
 type Turn = Chat['turn'];
 type Live = Result<'sync'>;
 type Sock = Result<'socket'>;
@@ -330,6 +331,99 @@ const photoOf = (p: PhotoRef): Photo => {
   return { key: p.key, src: have?.tile ?? '', full: have?.full ?? '', caption: p.caption, state, width: p.width, height: p.height };
 };
 
+// MARK: Links of a chat
+
+// The links of a message as cards under its bubbles (LinkCard, docs/exact.md "Links in a chat"): each distinct web
+// address of its words, in their order, at most MAX_EMBEDS. A GitHub issue or pull request the phone reads itself, as
+// the person, with its sign-in to GitHub (`githubCall`), so a private repository shows only to a member who may read
+// it; without a sign-in its card says so. Gmail no read opens, so its card only names it. Every other address the Mac
+// reads once from the public web (`GET /v1/link`, backend/coconut/link_previews.py). What a read found stays for the
+// launch (`linkSeen`); a read that failed leaves the card with the site and the address alone, and is not tried again.
+const MAX_EMBEDS = 3;
+const LINK_IN = /```[\s\S]*?(?:```|$)|`[^`\n]*`|\]\((https?:\/\/[^\s()<>]+)\)|(https?:\/\/[^\s<>()*`]+)/g;
+const GITHUB_ITEM = /^https:\/\/(?:www\.)?github\.com\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})\/(issues|pull)\/(\d{1,9})(?:[/?#]|$)/i;
+const MAIL_HOSTS = new Set(['mail.google.com']);
+const X_HOSTS = new Set(['x.com', 'twitter.com', 'mobile.twitter.com', 'mobile.x.com']);
+interface LinkSeen { kind: string; site: string; title: string; text: string; state: string; image: string; locked: boolean }
+const linkSeen = new Map<string, LinkSeen>();
+// The addresses that a read of this launch took up, also the ones that still wait for their answer.
+const linkLooked = new Set<string>();
+let linkCount = 0;
+const linksIn = (body: string): string[] => {
+  const found: string[] = [];
+  for (const m of body.matchAll(LINK_IN)) {
+    const raw = m[1] ?? m[2];
+    if (!raw) continue;
+    const url = raw.replace(/[.,;:!?'"\]]+$/, '');
+    if (url.length > 2048 || found.includes(url)) continue;
+    found.push(url);
+    if (found.length === MAX_EMBEDS) break;
+  }
+  return found;
+};
+const linkHost = (url: string): string => (/^https?:\/\/([^/?#:@\s]+)/i.exec(url)?.[1] ?? '').toLowerCase().replace(/^www\./, '');
+const linkKind = (url: string): string => {
+  const host = linkHost(url);
+  if (MAIL_HOSTS.has(host)) return 'mail';
+  if (X_HOSTS.has(host) && /\/status\/\d/.test(url)) return 'tweet';
+  if (host === 'github.com') return 'github';
+  return 'link';
+};
+const linkSite = (url: string): string => {
+  const host = linkHost(url);
+  return MAIL_HOSTS.has(host) ? 'Gmail' : X_HOSTS.has(host) ? 'X' : host === 'github.com' ? 'GitHub' : host;
+};
+// The card of a link that needs no read: Gmail, which the app never reads.
+const mailSeen = (): LinkSeen => ({ kind: 'mail', site: 'Gmail', title: 'Gmail', text: 'Open the thread in Gmail', state: '', image: '', locked: false });
+// The fixture's links, so a test and a picture show each kind without a network.
+const fixtureLinks: Record<string, LinkSeen> = {
+  'https://x.com/acme/status/1867000000000000001': { kind: 'tweet', site: 'X', title: 'Acme @acme', text: 'Thursday at nine: the new plans are live, with a free trial on each of them.', state: '', image: '', locked: false },
+  'https://pages.example/launch': { kind: 'link', site: 'pages.example', title: 'Acme: the launch', text: 'Three plans, one price page, and a free trial on each of them.', state: '', image: '', locked: false },
+  'https://github.com/acme/site/pull/42': { kind: 'github', site: 'GitHub', title: 'Check the pricing table against the plans', text: 'acme/site #42 · maya · 3 comments', state: 'open', image: '', locked: false },
+};
+const embedOf = (id: string, url: string, i: number): Embed => {
+  const item = GITHUB_ITEM.exec(url);
+  const route = item ? issueKey(`${item[1]}/${item[2]}#${item[4]}`) : '';
+  const seen = linkKind(url) === 'mail' ? mailSeen() : !useLive ? fixtureLinks[url] : linkSeen.get(url);
+  if (!seen) return { key: `${id}-${i}`, url, route, kind: linkKind(url), site: linkSite(url), title: '', text: '', state: '', image: '', loading: useLive, locked: false };
+  return { key: `${id}-${i}`, url, route, ...seen, loading: false };
+};
+// One GitHub issue or pull request as the person reads it; null when the phone is not signed in.
+const githubSeen = async (store: Store, url: string, item: RegExpExecArray): Promise<LinkSeen | null> => {
+  if (!githubKept(store)) return null;
+  const [, owner, name, , number] = item;
+  const where = `${owner}/${name} #${number}`;
+  try {
+    const { data } = await githubCall(store, 'GET', `/repos/${owner}/${name}/issues/${number}`);
+    const d = (data ?? {}) as { title?: unknown; state?: unknown; draft?: unknown; comments?: unknown; user?: { login?: unknown }; pull_request?: { merged_at?: unknown } };
+    const merged = !!d.pull_request && typeof d.pull_request.merged_at === 'string';
+    const state = merged ? 'merged' : d.state === 'open' && d.draft === true ? 'draft' : d.state === 'open' ? 'open' : d.state === 'closed' ? 'closed' : '';
+    const comments = typeof d.comments === 'number' ? d.comments : 0;
+    const login = typeof d.user?.login === 'string' ? d.user.login : '';
+    const text = [where, login, comments === 0 ? '' : `${comments} ${comments === 1 ? 'comment' : 'comments'}`].filter((x) => x !== '').join(' · ');
+    return { kind: 'github', site: 'GitHub', title: typeof d.title === 'string' ? d.title.slice(0, 300) : '', text, state, image: '', locked: false };
+  } catch (error) {
+    // Not found, or no access: the card names the item and nothing more. A sign-out on the way locks it.
+    return { kind: 'github', site: 'GitHub', title: '', text: where, state: '', image: '', locked: (error as GithubError).status === 401 };
+  }
+};
+// One address that the Mac reads from the public web.
+const macSeen = async (url: string): Promise<LinkSeen> => {
+  const plain: LinkSeen = { kind: linkKind(url), site: linkSite(url), title: '', text: '', state: '', image: '', locked: false };
+  try {
+    const reply = await (tunnel as Tunnel).request('GET', `/v1/link?url=${encodeURIComponent(url)}`, headers('GET'));
+    if (reply.status !== 200) return plain;
+    const d = (await jsonOf(reply)) as Partial<Record<'title' | 'text' | 'image', unknown>>;
+    const text = (v: unknown, n: number): string => (typeof v === 'string' ? v.slice(0, n) : '');
+    const image = text(d.image, 2048);
+    return { ...plain, title: text(d.title, 300), text: text(d.text, 400), image: image.startsWith('https://') ? image : '' };
+  } catch {
+    return plain;
+  }
+};
+const linksOf = (chat: ChatState): string[] => [...new Set(chat.messages.filter((m) => m.kind === 'text' && !m.streaming).flatMap((m) => linksIn(m.body)))];
+const linksMissing = (chat: ChatState): number => linksOf(chat).filter((u) => linkKind(u) !== 'mail' && !linkSeen.has(u)).length;
+
 // MARK: Messages
 
 // TranscriptPresentation.visibleMessages: what a chat leaves out. A reply still streaming without words,
@@ -486,9 +580,9 @@ const build = (): State => {
     group: { id: 'launch', mine: true, agent: FIXTURE_SPACE_AGENT.slice(3), createdAt: '', members: [{ member: 'you', name: fixtureSpace.me, you: true }, ...fixtureSpace.people.map((name) => ({ member: name.toLowerCase(), name }))] },
     groupAgent: 'Juno',
     messages: [
-      message(`${FIXTURE_GROUP}-1`, 'text', true, -50 * MINUTE, 'Are we ready for the launch on Thursday?', { reads: true }),
-      message(`${FIXTURE_GROUP}-2`, 'text', false, -48 * MINUTE, 'The page is ready. The pricing table still needs a check.', { author: 'Maya' }),
-      message(`${FIXTURE_GROUP}-3`, 'text', false, -47 * MINUTE, 'I checked the pricing table against the plans: all three prices match.', { author: 'Juno' }),
+      message(`${FIXTURE_GROUP}-1`, 'text', true, -50 * MINUTE, 'Are we ready for the launch on Thursday? The post is set: https://x.com/acme/status/1867000000000000001', { reads: true }),
+      message(`${FIXTURE_GROUP}-2`, 'text', false, -48 * MINUTE, 'The page is ready: https://pages.example/launch. The pricing table still needs a check in https://github.com/acme/site/pull/42', { author: 'Maya' }),
+      message(`${FIXTURE_GROUP}-3`, 'text', false, -47 * MINUTE, 'I checked the pricing table against the plans: all three prices match. The reseller agreed too: https://mail.google.com/mail/u/0/#inbox/FMfcgzQXJWDsKmxZ', { author: 'Juno' }),
       message(`${FIXTURE_GROUP}-4`, 'text', false, -20 * MINUTE, 'Then I send the email on Thursday at nine.', { author: 'Leo' }),
     ],
   });
@@ -2320,7 +2414,7 @@ const status = (key = ''): Live => ({ version, pairs, error: lastError, quick: k
 const none: Agent = { id: '', name: '' };
 const idle: Turn = { running: false, startedAt: 0, stepAt: 0, phase: '', writing: false, detail: '', model: '' };
 const emptyChat: Chat = {
-  id: '', kind: 'agent', title: '', agent: '', messages: [], turn: idle, toolbar: false, live: false, missing: 0, muted: false, canDelete: false, canRename: false,
+  id: '', kind: 'agent', title: '', agent: '', messages: [], turn: idle, toolbar: false, live: false, missing: 0, linksMissing: 0, muted: false, canDelete: false, canRename: false,
   group: false, canManage: false, members: [], membersLine: '', namedByPeople: false,
   heard: '', heardAt: 0, readTo: 0, files: 0, cost: '', costLine: '', costEstimated: false, costs: [],
 };
@@ -2592,7 +2686,7 @@ const fixtureUsageOf = (chat: string): LvUsage | undefined =>
 const rowDefaults: Message = {
   id: '', kind: 'text', mine: false, author: '', at: 0, title: '', body: '', detail: '', failed: false, startsDay: false, stamped: false, follows: false, tail: true, newLine: false, sender: '',
   quote: '', quoteAuthor: '', photos: [], receipt: '', held: false, reactions: [], chosen: [], react: false, paras: [], bubbles: [],
-  quoteRow: '', quotePhotos: [], aboutKey: '', streaming: false, quotable: false, cost: '',
+  quoteRow: '', quotePhotos: [], aboutKey: '', streaming: false, quotable: false, cost: '', embeds: [],
 };
 
 // MARK: Markdown in a bubble
@@ -4695,7 +4789,7 @@ const sources: Sources = {
     return done;
   },
 
-  loadChat: ([zero, id, live, _version, offset, opened, _media, drafts, _drawn]): Chat => {
+  loadChat: ([zero, id, live, _version, offset, opened, _media, drafts, _drawn, _links]): Chat => {
     useLive = live;
     launchAt = zero;
     const s = ensure();
@@ -4753,6 +4847,8 @@ const sources: Sources = {
           react: m.kind === 'text' && !m.failed && !m.streaming && !m.fixed && !m.id.startsWith('out-') && (agent ? !editable.has(m.id) : !useLive || !!m.entry),
           paras: m.kind === 'text' ? parasOf(m.body) : [],
           bubbles: m.kind !== 'text' ? [] : m.mine ? [{ key: '0', paras: parasOf(m.body) }] : bubblesOf(parasOf(m.body)),
+          // A message still written has no cards yet: its links may still change.
+          embeds: m.kind === 'text' && !m.streaming ? linksIn(m.body).map((url, i) => embedOf(m.id, url, i)) : [],
           cost: '',
         });
         entries.push(m.entry ?? m.id);
@@ -4805,7 +4901,7 @@ const sources: Sources = {
       : idle;
     return {
       id: chat.id, kind: chat.kind, title: chat.label, agent: chat.agentName,
-      messages: lines, turn, toolbar: agent, live, missing, muted: chat.muted === true,
+      messages: lines, turn, toolbar: agent, live, missing, linksMissing: useLive ? linksMissing(chat) : 0, muted: chat.muted === true,
       canDelete: chat.kind === 'agent' && chat.id === chat.agentId && !chat.coconut,
       canRename: chat.kind === 'agent' && chat.renamable === true,
       // A group chat: who is in it, and whether the person made it and so changes its name and its members.
@@ -4831,6 +4927,23 @@ const sources: Sources = {
   // the chat opens at its newest row. A copy that the phone kept on an earlier launch counts without a download. A file
   // that is no image the phone can read, or that the Mac does not send, shows that it did not load. The view asks again
   // while photos are missing and the Mac is connected.
+  // The cards of the links of the open chat (embedOf): up to four reads in each answer, the newest messages first. The
+  // view asks again while a card waits for its read and the Mac is connected.
+  loadLinks: async ([id, live], store) => {
+    useLive = live;
+    const chat = ensure().chats.get(id);
+    if (!chat || !useLive || !connected()) return { n: linkCount, missing: 0 };
+    const wanted = linksOf(chat).reverse().filter((u) => linkKind(u) !== 'mail' && !linkLooked.has(u)).slice(0, 4);
+    await Promise.all(wanted.map(async (url) => {
+      linkLooked.add(url);
+      const item = GITHUB_ITEM.exec(url);
+      const seen = item ? await githubSeen(store, url, item) ?? { kind: 'github', site: 'GitHub', title: '', text: `${item[1]}/${item[2]} #${item[4]}`, state: '', image: '', locked: true } : await macSeen(url);
+      linkSeen.set(url, seen);
+    }));
+    linkCount += 1;
+    return { n: linkCount, missing: linksMissing(chat) };
+  },
+
   loadMedia: async ([id, live], _store, storage) => {
     useLive = live;
     const chat = ensure().chats.get(id);

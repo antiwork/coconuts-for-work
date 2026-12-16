@@ -669,6 +669,32 @@ Mac whose room view has `groups`.
   the Mac differs (`chatBase`), so a send, a read mark and a reaction take the same path.
 - The fixture has one group chat, Launch week, with Maya, Leo and Juno.
 
+## Links in a chat
+
+A message with a web address shows a card of it under its bubbles (the owner: "Add GitHub and Gmail and Twitter and
+other embeds in group chat"), in every chat, as the preview of a link in Messages: the site with the symbol of its
+kind, the title, a line under it and a small picture (parts.contract, `LinkCard`). A message shows at most 3 cards; an
+address inside a code block or inline code gets none. A tap opens the address, or the app's own page of a GitHub issue
+or pull request.
+
+- A GitHub issue or pull request is read by the phone itself, as the person, with its own sign-in to GitHub (app.ts,
+  `githubSeen`): the title, the state as a word (Open, Closed, Merged, Draft) and "owner/repo #n · author · N comments".
+  So a private repository shows only to a member who may read it, and the Mac reads nothing of it. A phone that is not
+  signed in to GitHub shows "Sign in to GitHub to see this" with the repository and the number.
+- Gmail is never read: no public read opens a mail, and Coconuts has no sign-in to Google. The card names Gmail and
+  opens the thread there. A subject line on the card needs a Google sign-in, which is not built.
+- A post of X and every other address is read by the Mac (backend/coconut/link_previews.py, `GET /v1/link?url=`): the
+  public oEmbed of X for a post, else the Open Graph tags or the title of the page. The Mac sends no cookie and no
+  sign-in, reads only a public address on port 80 or 443 (also after a redirect), keeps each answer an hour, and
+  answers each member at most 60 new reads a minute. A page that does not answer shows its address alone.
+  So the site of a link sees the Mac once an hour, never the phone of each reader, as the previews of the old phone
+  app promised (docs/team-log.md, "Link previews"). The `preview` field that a message may carry from that app is not
+  read here: the card comes from the address in the words.
+- The app reads the cards of the open chat a few at a time (`loadLinks`, the task `fetchingLinks`): a card shows the
+  site and the address in quiet ink until its read comes back, then its title. A card is a view of the chat, so it
+  has no command of its own in `coconuts`.
+- The fixture's Launch week has a post of X, a page, a pull request of GitHub and a Gmail thread.
+
 ## Inbox
 
 The inbox of a person is the GitHub issues and pull requests that are assigned to them, and the pull requests that

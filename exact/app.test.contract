@@ -805,6 +805,33 @@ test "Chat lists a group chat, and a message of another member names its writer"
   expect text "author-dm-g-acme-launch-4" == "Leo"
   expect tree missing "author-dm-g-acme-launch-1"
 
+// The owner: "Add GitHub and Gmail and Twitter and other embeds in group chat". A link in a message shows a card under
+// its bubbles: a post of X with its author and words, a page with its title, a GitHub pull request with its state as a
+// word, and Gmail by name only (docs/exact.md, "Links in a chat").
+test "a link in a chat shows its card, and a GitHub card opens the issue page of the app"
+  stored fixture true
+  clock data
+  clock settle
+  tap "tab-chats"
+  clock settle
+  tap "chat-dm-g-acme-launch"
+  clock settle
+  clock data
+  clock settle
+  expect text "embed-site-dm-g-acme-launch-1-0" == "X"
+  expect text "embed-title-dm-g-acme-launch-1-0" == "Acme @acme"
+  expect text "embed-site-dm-g-acme-launch-2-0" == "pages.example"
+  expect text "embed-title-dm-g-acme-launch-2-0" == "Acme: the launch"
+  expect text "embed-site-dm-g-acme-launch-2-1" == "GitHub"
+  expect text "embed-state-dm-g-acme-launch-2-1" == "Open"
+  expect text "embed-text-dm-g-acme-launch-2-1" == "acme/site #42 · maya · 3 comments"
+  expect text "embed-title-dm-g-acme-launch-3-0" == "Gmail"
+  expect tree missing "embed-state-dm-g-acme-launch-3-0"
+  expect tree missing "embed-dm-g-acme-launch-4-0"
+  tap "embed-dm-g-acme-launch-2-1"
+  clock settle
+  expect tree has "issue-screen"
+
 test "New group chat makes a chat with the chosen members and no agent, and its maker changes the members"
   stored fixture true
   clock data
