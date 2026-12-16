@@ -78,7 +78,10 @@ def company() -> dict:
 
 def env(found: dict) -> None:
     direct = os.environ.get('COCONUTS_APP_DIRECT')
+    path = os.environ[company_file.ENVIRONMENT].replace('$', r'\$')
+    quote = next((mark for mark in ("'", '"', '`') if mark not in path), '')
     (APP / '.env.local').write_text(f'EXPO_PUBLIC_COCONUTS_RELAY={found["relay"]["url"]}\n'
+                                    f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'
                                     + (f'EXPO_PUBLIC_COCONUTS_DIRECT={direct}\n' if direct else ''))
 
 
