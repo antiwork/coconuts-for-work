@@ -7,8 +7,7 @@ It starts, in one temporary folder and on this machine only:
   agent Juno and its starter pages;
 - the real relay Worker of `relay/`, with `wrangler dev`, on 127.0.0.1;
 - the real tunnel sidecar of the Mac (scripts/tunnel-sidecar.swift), registered with that relay;
-- a small control server, which gives a pairing link of a member and answers a pairing code of the phone, and
-  stands in for GitHub with three repositories of acme, the owner of the repository of the company.
+- a small control server, which gives a pairing link of a member and answers a pairing code of the phone.
 
 So the app pairs through the same relay code, the same Noise handshake and the same service as a person's phone
 does. Nothing here reads or writes outside the temporary folder, and nothing reaches a relay of a deployment.
@@ -48,10 +47,6 @@ SIDECAR_SOURCES = [ROOT / 'scripts/tunnel-sidecar.swift', ROOT / 'tunnel/Noise.s
                    ROOT / 'tunnel/TunnelFrames.swift', ROOT / 'scripts/tunnel-events.swift']
 MAC_NAME = 'Mac of Acme'
 COMPANY, AGENT = 'Acme', 'Juno'
-# The repositories of the owner of the company on GitHub, as GitHub answers them, the most recently pushed first.
-REPOS = [{'full_name': 'acme/shop', 'private': True, 'archived': False, 'pushed_at': '2026-12-15T10:00:00Z'},
-         {'full_name': 'acme/site', 'private': False, 'archived': False, 'pushed_at': '2026-12-14T10:00:00Z'},
-         {'full_name': 'acme/books', 'private': True, 'archived': False, 'pushed_at': '2026-12-01T10:00:00Z'}]
 
 
 def sidecar_binary() -> Path:
@@ -107,10 +102,6 @@ class Stack:
         agent = scratch.mac('POST', '/v1/team/bots', {'name': AGENT, 'home': home})['bot']['id']
         scratch.mac('POST', f'/v1/team/rooms/{self.room}/bots', {'bot_id': agent})
         scratch.mac('PATCH', f'/v1/team/bots/{agent}', {'chat': True})
-        # The company works in acme/site (`coconuts github use`), so a new chat may start in a repository of acme,
-        # which the control server lists as GitHub would (REPOS).
-        Path(home).mkdir(parents=True, exist_ok=True)
-        (Path(home) / 'github.json').write_text(json.dumps({'repository': REPOS[1]['full_name']}))
 
     def spawn(self, command: list[str], cwd: Path, log: str, env: dict) -> None:
         output = open(self.scratch.base / log, 'wb')
@@ -177,9 +168,6 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                 elif parts.path == '/code':
                     stack.answer_code(query['code'], member)
                     body = 'sent\n'
-                elif parts.path.startswith('/github/orgs/acme/repos'):
-                    # GitHub for the service (COCONUT_GITHUB_API): the repositories of the owner of the company.
-                    body = json.dumps(REPOS)
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms
                     body = json.dumps(stack.scratch.mac('GET', query['path'])) + '\n'
@@ -208,8 +196,6 @@ def main() -> None:
     args = parser.parse_args()
     if shutil.which('swiftc') is None or shutil.which('npx') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
-    # Set before the service starts, so that it asks the control server, never GitHub, for the repositories.
-    os.environ['COCONUT_GITHUB_API'] = f'http://127.0.0.1:{args.control_port}/github'
     stack = Stack(args.relay_port)
     server = serve(stack, args.control_port)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))

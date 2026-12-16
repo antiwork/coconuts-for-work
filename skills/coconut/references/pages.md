@@ -176,7 +176,6 @@ A session with you shows as a widget on the screen of a member, and its chat is 
 - Save the same key again whenever the answer changes: after a new message of the member in that conversation, and by yourself when the numbers move. The widget shows the last save and its time.
 - Each member of the company can open the widget, add it to their own screen and read the whole conversation: inside a company nothing is closed between its members. Only the member who asked writes in it.
 - Then answer in one or two lines. The widget shows the first line of your last message.
-- A question can name a GitHub repository of the company. The rules of the turn then name the repository and its folder, a checkout of it: do the work there.
 
 The Library does not list a page whose key starts with `widget-`. Use such a key only when the rules of the turn give it to you.
 

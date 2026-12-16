@@ -1,84 +1,117 @@
-"""Read direct review requests for the GitHub account of this Mac.
-
-The operator calls GET /v1/team/rooms/<space>/github/reviews. Read each page of open PRs in the configured
-repository. Match by account ID, so a request for a team never counts. Keep no copy of the results.
-"""
+"""Read GitHub as the Mac operator. Use the repository set by coconuts github use."""
 from __future__ import annotations
 
+import json
 import os
 import re
+import subprocess
 import time
 from http.client import HTTPException
+from itertools import count
 from urllib.error import HTTPError
-from urllib.parse import quote
+from urllib.request import Request, urlopen
 
-from . import org_repos
+from .profiles import ProfileError, read_regular
 from .service_base import ServiceError
 
-PAGES = 30
-SECONDS = 45
-# A login of GitHub, also of a managed user (`ada_acme`) and of an app (`juno[bot]`).
+API = os.environ.get('COCONUT_GITHUB_API') or 'https://api.github.com'
+REPO = re.compile(r'[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}')
 LOGIN = re.compile(r'[A-Za-z0-9_-]{1,100}(?:\[bot\])?')
-NO_REPOSITORY = 'Choose a repository first. Run coconuts github use <owner>/<name>.'
-NO_TOKEN = 'The service needs a GitHub account. Sign in with gh or set GH_TOKEN for the service.'
+READ_ERRORS = (OSError, HTTPException, ValueError)
+SECONDS = 45
 
 
-def _page(url: str, token: str, until: float) -> tuple:
-    left = until - time.monotonic()
-    if left <= 0:
-        raise ValueError(f'the read took more than {SECONDS} seconds')
-    return org_repos._fetch(url, token, timeout=min(org_repos.TIMEOUT, left))
-
-
-def _read(repo: str, token: str) -> dict:
-    base, until = os.environ.get('COCONUT_GITHUB_API') or org_repos.API, time.monotonic() + SECONDS
-    user = _page(f'{base}/user', token, until)[0]
-    login, ident = (user.get('login'), user.get('id')) if isinstance(user, dict) else (None, None)
-    if not isinstance(login, str) or not LOGIN.fullmatch(login) or type(ident) is not int or ident <= 0:
-        raise ValueError('GitHub did not identify the account')
-    owner, name = repo.split('/')
-    pulls = f'{base}/repos/{quote(owner)}/{quote(name)}/pulls?state=open&sort=created&direction=asc'
-    found, previous = {}, None
-    for page in range(1, PAGES + 1):
-        items, link = _page(f'{pulls}&per_page=100&page={page}', token, until)
-        if not isinstance(items, list):
-            raise ValueError('GitHub returned no list')
-        # A PR that closed on an earlier page can move the next PR onto that page. Recheck the last
-        # position of the previous page after reading this one. Only fetch the one PR at that position.
-        if previous is not None:
-            boundary, _ = _page(f'{pulls}&per_page=1&page={(page - 1) * 100}', token, until)
-            if (not isinstance(boundary, list) or len(boundary) != 1 or not isinstance(boundary[0], dict)
-                    or boundary[0].get('number') != previous):
-                raise ValueError('the list of open pull requests changed during the read')
-        for item in items:
-            number = item.get('number') if isinstance(item, dict) else None
-            asked = item.get('requested_reviewers') if isinstance(item, dict) else None
-            if (type(number) is not int or number < 1 or item.get('state') != 'open'
-                    or type(item.get('draft')) is not bool or not isinstance(asked, list)
-                    or any(not isinstance(person, dict) or type(person.get('id')) is not int for person in asked)):
-                raise ValueError('GitHub returned an incomplete pull request')
-            if any(person['id'] == ident for person in asked):
-                found[number] = {'number': number, 'url': f'https://github.com/{repo}/pull/{number}',
-                                 'draft': item['draft']}
-        if 'rel="next"' not in link:
-            return {'repository': repo, 'account': login, 'requests': [found[number] for number in sorted(found)]}
-        if len(items) != 100:
-            raise ValueError('GitHub returned a short page before the last page')
-        previous = items[-1]['number']
-    raise ValueError(f'GitHub returned more than {PAGES} pages')
-
-
-def requested(repo: str | None) -> dict:
-    if not repo:
-        raise ServiceError(409, NO_REPOSITORY)
-    token = org_repos._token()
-    if not token:
-        raise ServiceError(409, NO_TOKEN)
+def repository(folder):
     try:
-        return _read(repo, token)
-    except HTTPError as failure:
-        why = {401: 'Check the GitHub credentials of the service.',
-               404: 'Check the repository and access for the GitHub account.'}.get(failure.code, 'Try again later.')
-        raise ServiceError(502, f'Cannot read reviews for {repo}. GitHub returned {failure.code}. {why}') from None
-    except (OSError, HTTPException, ValueError) as failure:
-        raise ServiceError(502, f'Cannot read all reviews for {repo} ({failure}). Try again later.') from None
+        value = json.loads(read_regular(folder / 'github.json', 'github.json', 4096)) if folder else None
+    except (OSError, ValueError, ProfileError):
+        return None
+    repo = value.get('repository') if isinstance(value, dict) else None
+    return repo if isinstance(repo, str) and REPO.fullmatch(repo) else None
+
+
+def gh_token(env=None):
+    try:
+        return subprocess.check_output(['gh', 'auth', 'token', '--hostname', 'github.com'], env=env,
+                                       stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, text=True).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+class GitHub:
+    def __init__(self, repo, token):
+        self.repo = repo
+        self.url = f'{API}/repos/{repo}'
+        self.headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json',
+                        'X-GitHub-Api-Version': '2022-11-28'}
+        self.until = time.monotonic() + SECONDS
+        user = self.get('/user')
+        self.login, self.ident = user.get('login'), user.get('id')
+        if (not isinstance(self.login, str) or not LOGIN.fullmatch(self.login)
+                or type(self.ident) is not int or self.ident <= 0):
+            raise ValueError('GitHub did not identify the account')
+
+    def page(self, path):
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise ValueError('GitHub took too long to answer')
+        url = API + path if path == '/user' else self.url + path
+        with urlopen(Request(url, headers=self.headers), timeout=min(15, left)) as reply:
+            return json.load(reply), reply.headers.get('Link', '')
+
+    def get(self, path):
+        item, _ = self.page(path)
+        if not isinstance(item, dict):
+            raise ValueError('GitHub returned an incomplete record')
+        return item
+
+    def items(self, path):
+        previous = None
+        for page in count(1):
+            rows, link = self.page(f'{path}&per_page=100&page={page}')
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise ValueError('GitHub returned an incomplete list')
+            if previous is not None:
+                # Closing an earlier item can shift the next item onto a page we already read.
+                edge, _ = self.page(f'{path}&per_page=1&page={(page - 1) * 100}')
+                if (not isinstance(edge, list) or len(edge) != 1 or not isinstance(edge[0], dict)
+                        or edge[0].get('number') != previous):
+                    raise ValueError('the list changed during the read')
+            yield from rows
+            if 'rel="next"' not in link:
+                return
+            if len(rows) != 100:
+                raise ValueError('GitHub returned a short page before the last page')
+            previous = rows[-1]['number']
+
+    def names_me(self, item, field):
+        people = item.get(field)
+        if (type(item.get('number')) is not int or item['number'] <= 0 or not isinstance(people, list)
+                or any(not isinstance(p, dict) or type(p.get('id')) is not int for p in people)):
+            raise ValueError('GitHub returned an incomplete request')
+        return any(p['id'] == self.ident for p in people)
+
+    def pulls(self):
+        for pull in self.items('/pulls?state=open&sort=created&direction=asc'):
+            if pull.get('state') != 'open' or type(pull.get('draft')) is not bool:
+                raise ValueError('GitHub returned an incomplete pull request')
+            if self.names_me(pull, 'requested_reviewers'):
+                yield pull
+
+
+def requested(room, folder):
+    repo = repository(folder)
+    if not repo:
+        raise ServiceError(409, 'Run coconuts github use <owner>/<name> to set the repository.')
+    token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN') or gh_token()
+    if not token:
+        raise ServiceError(409, 'Sign in with gh or set GH_TOKEN for the service.')
+    try:
+        gh = GitHub(repo, token)
+        requests = [{'number': p['number'], 'url': f'https://github.com/{repo}/pull/{p["number"]}', 'draft': p['draft']}
+                    for p in gh.pulls()]
+        return {'room': room, 'repository': repo, 'account': gh.login, 'requests': sorted(requests, key=lambda p: p['number'])}
+    except HTTPError as error:
+        raise ServiceError(502, f'GitHub returned {error.code}. Check the account and repository access.') from None
+    except READ_ERRORS as error:
+        raise ServiceError(502, f'Cannot read all reviews for {repo} ({type(error).__name__}). Try again later.') from None
