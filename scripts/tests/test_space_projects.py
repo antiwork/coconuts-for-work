@@ -59,6 +59,14 @@ class SpaceProjects(unittest.TestCase):
         folder = self.home / 'projects' / 'store'
         self.assertIn(f'This chat is in the project Store of the company. Its folder is {folder}', rules)
         self.assertTrue(folder.is_dir())
+        self.assertNotIn('GitHub repository', rules)
+        # A project that names its GitHub repository: the phone reads it, and the turn names it.
+        self.service.team_request('PUT', f'{ROOMS}/settings', {'projects': [dict(STORE, repo='acme/shop'), APP]})
+        self.assertEqual(self.threads()[thread]['project'], dict(STORE, repo='acme/shop'))
+        self.assertEqual(self.service.phone_request('GET', f'{ROOMS}/settings', {}, (ROOM, ANN))['settings']['projects'][0]['repo'],
+                         'acme/shop')
+        self.send({'text': 'And the price?', 'thread': thread})
+        self.assertIn('The work of the project is in the GitHub repository acme/shop: its issues', self.rules(thread))
 
     def test_a_new_chat_in_no_project_has_none(self):
         thread = self.send({'text': 'Hello.', 'thread': 'new'})['thread']

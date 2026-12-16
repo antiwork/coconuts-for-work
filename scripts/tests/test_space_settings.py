@@ -43,6 +43,15 @@ class Resolved(unittest.TestCase):
             self.assertEqual(refused.exception.status, 400)
         self.assertEqual(checked_projects([]), [])
 
+    def test_a_project_names_one_github_repository_as_owner_and_name(self):
+        shop = {'id': 'shop', 'name': 'Shop', 'repo': 'acme/shop'}
+        self.assertEqual(checked_projects([shop, {'id': 'site', 'name': 'Site', 'repo': None}]),
+                         [shop, {'id': 'site', 'name': 'Site'}])
+        for bad in ('shop', 'acme/', '/shop', 'acme/shop/more', 'https://github.com/acme/shop', 'acme/..', 'a b/shop', 7):
+            with self.assertRaises(ServiceError, msg=bad):
+                checked_projects([dict(shop, repo=bad)])
+            self.assertEqual(resolved({'projects': [dict(shop, repo=bad)]})['projects'], [])
+
 
 
 FINANCE = {'kind': 'page', 'name': 'Finance', 'symbol': 'chart.xyaxis.line', 'key': 'grow'}

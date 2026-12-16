@@ -235,6 +235,22 @@ class Command(ScratchCase):
         self.assertEqual(self.ann.status('GET', chat + '/usage'), 200)
         self.assertIn('groups', self.space(self.ann))
 
+    def test_the_command_names_the_github_repository_of_a_project(self):
+        """`coconuts company settings set project.<ID>.repo <owner/name>`: the phone reads the repository with the
+        projects, a session asked in the project has it, and its turn names it. `remove` clears it."""
+        got = self.set('project.shop', 'Shop', 'project.shop.repo', 'acme/shop', 'project.site', 'Site')
+        self.assertEqual(got['settings']['projects'], [{'id': 'shop', 'name': 'Shop', 'repo': 'acme/shop'},
+                                                       {'id': 'site', 'name': 'Site'}])
+        self.assertIn('Project shop: Shop, the GitHub repository acme/shop', self.scratch.tool('company', 'settings').stdout)
+        self.assertEqual(self.ann.get(f'{self.base}/settings')['settings']['projects'], got['settings']['projects'])
+        asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What is open?', 'project': 'shop'})['widget']
+        self.assertEqual(asked['project'], {'id': 'shop', 'name': 'Shop', 'repo': 'acme/shop'})
+        self.assertIn('in the GitHub repository acme/shop', self.scratch.answer(self.home, 'Two issues.')['team']['rules'])
+        for words in (('project.shop.repo', 'no'), ('project.none.repo', 'acme/shop')):
+            self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', *words, check=False).returncode, 0, words)
+        self.assertEqual(self.set('project.shop.repo', 'remove')['settings']['projects'][0], {'id': 'shop', 'name': 'Shop'})
+        self.ann.send('DELETE', f'{self.base}/widgets/{asked["id"]}')
+
     def test_the_command_makes_a_group_chat(self):
         """Core flow through the command: `coconuts chat create` makes a group chat for phone members by their
         names, a message reaches the other member, and `coconuts chat` lists it."""
