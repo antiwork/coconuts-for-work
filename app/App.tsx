@@ -298,23 +298,34 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
   );
 }
 
-function Ask({ placeholder, onSend, bottom }: { placeholder: string; onSend: (words: string) => Promise<void>; bottom: number }) {
+// Drafts belong to this pairing and disappear when the member unpairs.
+type Draft = { words: string; busy: boolean; failure: string };
+const emptyDraft: Draft = { words: '', busy: false, failure: '' };
+const useDrafts = () => useState<Record<string, Draft>>({});
+const Drafts = React.createContext<ReturnType<typeof useDrafts> | null>(null);
+
+function DraftProvider({ children }: { children: React.ReactNode }) {
+  return <Drafts.Provider value={useDrafts()}>{children}</Drafts.Provider>;
+}
+
+function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number }) {
   const t = useTheme();
-  const [words, setWords] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
+  const [drafts, setDrafts] = React.useContext(Drafts)!;
+  const { words, busy, failure } = drafts[draft] ?? emptyDraft;
+  const update = (change: Partial<Draft>) => setDrafts((all) => ({
+    ...all, [draft]: { ...(all[draft] ?? emptyDraft), ...change },
+  }));
   const send = async (): Promise<void> => {
     const said = words.trim();
     if (said === '' || busy) return;
-    setBusy(true);
-    setFailure('');
+    update({ busy: true, failure: '' });
     try {
       await onSend(said);
-      setWords('');
+      setDrafts((all) => ({
+        ...all, [draft]: all[draft].words === words ? emptyDraft : { ...all[draft], busy: false },
+      }));
     } catch (error) {
-      setFailure(`Not sent. ${failureOf(error)}`);
-    } finally {
-      setBusy(false);
+      update({ busy: false, failure: `Not sent. ${failureOf(error)}` });
     }
   };
   return (
@@ -322,7 +333,7 @@ function Ask({ placeholder, onSend, bottom }: { placeholder: string; onSend: (wo
       {failure !== '' && <Text testID="ask-failure" style={{ color: t.bad, fontSize: 13, paddingHorizontal: 22, paddingTop: 8 }}>{failure}</Text>}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 }}>
         <TextInput
-          testID="ask" value={words} onChangeText={setWords} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+          testID="ask" value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
           style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
         />
         <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
@@ -339,6 +350,7 @@ function Chat({ mac, bento, session, change, onChange, onClose }: { mac: Mac; be
   const [messages, setMessages] = useState<Message[] | null>(session.thread === null ? [] : null);
   const [failure, setFailure] = useState('');
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const follow = useRef(true);
   const mine = session.owner === bento.me.id;
 
   useEffect(() => {
@@ -370,7 +382,13 @@ function Chat({ mac, bento, session, change, onChange, onClose }: { mac: Mac; be
           <Text style={{ color: t.soft, fontSize: 16, fontWeight: '700' }}>✕</Text>
         </Pressable>
       </View>
-      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 8 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })} keyboardDismissMode="interactive">
+      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 8 }}
+        keyboardDismissMode="interactive" scrollEventThrottle={16}
+        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+          follow.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 40;
+        }}
+        onContentSizeChange={() => { if (follow.current) scroll.current?.scrollToEnd({ animated: false }); }}
+      >
         {session.tiles.length > 0 && <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 18 }}><Tiles tiles={session.tiles} whole /></View>}
         {session.tiles.length === 0 && session.page !== null && <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 12 }}><Picture session={session} large /></View>}
         {session.kind === 'priority' && <Text style={{ color: t.ink, fontSize: 22, fontWeight: '700', padding: 6 }}>{session.body}</Text>}
@@ -395,9 +413,10 @@ function Chat({ mac, bento, session, change, onChange, onClose }: { mac: Mac; be
       )}
       {session.kind === 'chat' && mine && session.thread !== null && (
         <Ask
-          placeholder="Reply" bottom={insets.bottom}
+          draft={session.id} placeholder="Reply" bottom={insets.bottom}
           onSend={async (words) => {
             await reply(mac, bento, session, words);
+            follow.current = true;
             setMessages((old) => [...(old ?? []), { id: `sent-${Date.now()}`, mine: true, text: words, at: new Date().toISOString(), cost: null }]);
             onChange();
           }}
@@ -612,6 +631,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
 
   const shownValue = useMemo(() => (bento === null ? null : { mac, bento }), [mac, bento]);
   return (
+    <DraftProvider>
     <Shown.Provider value={shownValue}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
       {band !== '' && (
@@ -656,7 +676,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       </ScrollView>
       {bento !== null && mine && bento.agent && (
         <Ask
-          placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
+          draft="ask" placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
           onSend={async (words) => {
             setOpen(await ask(mac, bento, words));
             changed();
@@ -667,12 +687,13 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       <Modal visible={shown !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(null)}>
         {shown !== null && bento !== null && (
           <SafeAreaProvider>
-            <Chat mac={mac} bento={bento} session={shown} change={change} onChange={changed} onClose={() => { setOpen(null); changed(); }} />
+            <Chat key={shown.id} mac={mac} bento={bento} session={shown} change={change} onChange={changed} onClose={() => { setOpen(null); changed(); }} />
           </SafeAreaProvider>
         )}
       </Modal>
     </KeyboardAvoidingView>
     </Shown.Provider>
+    </DraftProvider>
   );
 }
 

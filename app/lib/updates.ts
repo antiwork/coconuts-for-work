@@ -3,14 +3,17 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
 let checking = false;
+let downloaded: string | undefined;
 
 const take = async (): Promise<void> => {
   if (!Updates.isEnabled || checking) return;
   checking = true;
   try {
-    if ((await Updates.checkForUpdateAsync()).isAvailable) {
-      await Updates.fetchUpdateAsync();
-      await Updates.reloadAsync();
+    const update = await Updates.checkForUpdateAsync();
+    if (update.isAvailable && update.manifest.id !== downloaded) {
+      // Expo applies the download on the next launch.
+      const result = await Updates.fetchUpdateAsync();
+      if (result.isNew) downloaded = result.manifest.id;
     }
   } catch {
     return;
