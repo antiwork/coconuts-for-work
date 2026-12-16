@@ -158,20 +158,6 @@ test('pair by a link, see the bento, ask, open the session and go back', { timeo
   await useBento(page, 'How many sales came in today?');
 }));
 
-test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => journey('repo', async (page) => {
-  await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Ann'));
-  await page.getByTestId('ask').waitFor({ timeout: 60_000 });
-  // The select lists the repositories of acme, the owner of the repository of the company, the newest push first.
-  const chips = page.locator('[data-testid^="repo-"]');
-  await chips.first().waitFor({ timeout: 30_000 });
-  assert.deepEqual(await chips.evaluateAll((items) => items.map((item) => item.getAttribute('data-testid'))),
-    ['repo-acme/shop', 'repo-acme/site', 'repo-acme/books']);
-  await page.getByTestId('repo-acme/shop').click();
-  mkdirSync(OUT, { recursive: true });
-  await page.screenshot({ path: join(OUT, 'repos.png') });
-  await useBento(page, 'Which issues are open in the shop?');
-}));
-
 test('pair by the code of the phone, see the bento, ask, open the session and go back', { timeout: 180_000 }, () => journey('code', async (page) => {
   const command = (await page.getByTestId('pair-code').textContent({ timeout: 30_000 })) ?? '';
   const code = /coconuts member pair (\S+) /.exec(command)?.[1];

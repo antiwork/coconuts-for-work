@@ -278,7 +278,7 @@ let commands = [
           github reviews status [--company <name or ID>] [--json]
                     Show the last check, recent requests, queue times, run times and costs.
                     Automatic reviews start only after you enable them. See docs/github-reviews.md.
-                    The same list has the issue assignments of docs/github-assignments.md.
+                    The same list has the issue assignments of docs/github-reviews.md.
           github wake [--company <name or ID>] [--json]
                     Tell the service to check GitHub soon. A webhook receiver runs it after it verified the
                     signature of GitHub. It takes no payload and changes nothing while automatic requests are off.
@@ -1361,14 +1361,8 @@ case "github":
         }
         guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
         let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
-        let company = words.options.values.first, json = words.flags.contains("--json")
-        if wake {
-            serve { await tool.githubWake(company: company, json: json) }
-        }
-        if words.positional == ["status"] {
-            serve { await tool.githubReviewStatus(company: company, json: json) }
-        }
-        serve { await tool.githubReviews(company: company, json: json) }
+        let action: TeamTool.GitHubCommand = wake ? .wake : (words.positional.isEmpty ? .reviews : .status)
+        serve { await tool.github(action, company: words.options.values.first, json: words.flags.contains("--json")) }
     }
     let words = finishWords(command, rest, options: ["--folder"], flags: ["--json"])
     switch (words.positional.first, words.positional.count) {

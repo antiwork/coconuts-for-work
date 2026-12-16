@@ -43,23 +43,16 @@ Two things are settings of a space:
      gates no route for it: the agent reads the switch (`coconuts company settings --json`) and, off, writes the page
      without the log (`skills/coconut/references/product-page.md`).
 
-3. No projects (the owner, 2026-12-16: "maybe we just remove projects entirely", "select
-   project just lists repos in org"). A new chat of a phone may start in one GitHub repository of the company, or in
-   none (`repo` of its first message, team_phones.py): the select lists the repositories of the owner of the
-   repository of the company (org_repos.py, `GET /v1/team/rooms/<space>/repos`). The chat works in the folder of that
-   repository, `repos/<owner>/<name>` in the folder of the space (the folder of its starter agent, as for the
-   layouts), a checkout that the service clones and keeps fresh (repo_checkouts.py). The `projects` of a file of
-   before 2026-12-16 do nothing; their folders and their chats stay, the chats in no repository.
+3. No projects and no repository select (the owner, 2026-12-16: "maybe we just remove projects entirely", then "with a
+   grid of widgets not sure it's needed"). A new chat starts in no repository: the agent works in any repository of the
+   company's GitHub owner as the question needs. The `projects` of a file of before 2026-12-16, and the `repos` folder
+   of the space, do nothing; their folders and their chats stay.
 
 No name of a company is here.
 
 Routes:
 - `GET /v1/team/rooms/<space>/settings` for a tool of this Mac (`coconuts company settings`, the token of the bridge file)
   and for the phone of a member of the space: `{"room", "settings": {"layouts", "default", "features"}, "defaults"}`.
-- `GET /v1/team/rooms/<space>/repos` for a tool of this Mac and for the phone of a member of the space: `{"room",
-  "owner", "repos", "error"}`, the repositories for the select of a new chat, each `{"repo", "private"}` (org_repos.py).
-- `GET /v1/team/rooms/<space>/github/reviews` for a tool of this Mac only: the open review requests of the GitHub
-  account of this Mac in the repository of the space (github_reviews.py). A phone has no such route.
 - `PUT /v1/team/rooms/<space>/settings` for a tool of this Mac only, with one or more of `layouts` (the whole list, in
   its order: a layout that the list lacks goes), `default` (the ID of a layout), `features` (a switch that the body
   does not name stays). A value that is not valid answers 400 and changes nothing.
@@ -89,7 +82,7 @@ import threading
 from pathlib import Path
 from secrets import token_hex
 
-from . import github_reviews, org_repos
+from . import github_reviews
 from .service_base import ServiceError
 
 NAME = 'settings.json'
@@ -105,8 +98,6 @@ _LOCK = threading.Lock()
 
 
 MAX_LAYOUTS = 12
-# The folder of the checkouts of the repositories of a space, in the folder of the space (org_repos.py).
-REPOS = 'repos'
 # A tab is a route of the app, and the app has this many (exact/app.contract, `routes nav`).
 MAX_TABS = 12
 MAX_NAME = 40
@@ -363,47 +354,6 @@ class SpaceSettings:
         except ServiceError:
             return True
 
-    def space_owner(self, space: str) -> str | None:
-        """The GitHub owner of the space: the owner of the repository of its work, in the folder of the space."""
-        with self.lock:
-            row = self.team_store.room(space)
-            found = self._space_layout_folder(space, row) if row else None
-        return org_repos.owner_of(found[1]) if found else None
-
-    def space_reviews(self, space: str) -> dict:
-        """The open review requests of the GitHub account of this Mac in the repository of the space
-        (github_reviews.py). The read of GitHub runs outside the lock of the service."""
-        with self.lock:
-            row = self.team_store.room(space)
-            found = self._space_layout_folder(space, row) if row else None
-        return {'room': space, **github_reviews.requested(org_repos.repository_of(found[1]) if found else None)}
-
-    def space_repos(self, space: str) -> dict:
-        """The repositories of the space for the select of a new chat (org_repos.listed)."""
-        return {'room': space, **org_repos.listed(self.space_owner(space))}
-
-    def space_repo_folder(self, space: str, repo: str) -> Path | None:
-        """The folder of a chat in the repository `repo` of the space, `repos/<owner>/<name>` in the folder of the
-        space, in lower case, made (0700) when it is not there. None for a repository of another owner, a space with no
-        folder of its own, or a folder that is a link or no folder."""
-        if not org_repos.of_owner(repo, self.space_owner(space)):
-            return None
-        with self.lock:
-            row = self.team_store.room(space)
-            found = self._space_layout_folder(space, row) if row else None
-        if found is None:
-            return None
-        owner, name = repo.lower().split('/')
-        parts = [found[1] / REPOS, found[1] / REPOS / owner, found[1] / REPOS / owner / name]
-        try:
-            for part in parts:
-                part.mkdir(mode=0o700, exist_ok=True)
-                if part.is_symlink() or not part.is_dir():
-                    return None
-        except OSError:
-            return None
-        return parts[-1]
-
     def _space_settings_write(self, space: str, settings: dict | None) -> None:
         """Write the file whole (0600) in its folders (0700), or remove it for None."""
         path = self._space_settings_path(space)
@@ -424,18 +374,25 @@ class SpaceSettings:
             part.unlink(missing_ok=True)
             raise
 
+    def _github_agent(self, space, row):
+        # Use the company's own agent, but read github.json from its home, as github use does.
+        owner = self._space_layout_folder(space, row)
+        return (self._team_agent(owner[0]) or {}) if owner else {}
+
     def _team_route(self, method: str, path: str, data: dict) -> dict:
         parts = path.strip('/').split('/')[2:]
-        if len(parts) == 3 and parts[0] == 'rooms' and parts[2] == 'repos' and method == 'GET':
+        if len(parts) >= 4 and parts[0] == 'rooms' and parts[2] == 'github':
             with self.lock:
-                if self.team_store.room(parts[1]) is None:
+                row = self.team_store.room(parts[1])
+                if row is None:
                     raise ServiceError(404, NO_SPACE)
-            return self.space_repos(parts[1])
-        if len(parts) == 4 and parts[0] == 'rooms' and parts[2:] == ['github', 'reviews'] and method == 'GET':
-            with self.lock:
-                if self.team_store.room(parts[1]) is None:
-                    raise ServiceError(404, NO_SPACE)
-            return self.space_reviews(parts[1])
+                agent = self._github_agent(parts[1], row)
+            if method == 'GET' and parts[3:] == ['reviews']:
+                return github_reviews.requested(parts[1], agent.get('home'))
+            if method == 'GET' and parts[3:] == ['reviews', 'status']:
+                return self.github_review_status(parts[1])
+            if method == 'POST' and parts[3:] == ['wake']:
+                return self.github_wake(parts[1])
         if len(parts) != 3 or parts[0] != 'rooms' or parts[2] != 'settings' or method not in ('GET', 'PUT', 'DELETE'):
             return super()._team_route(method, path, data)
         space = parts[1]
@@ -505,8 +462,6 @@ class SpaceSettings:
         if len(parts) >= 5 and parts[:3] == ['v1', 'team', 'rooms'] and parts[3] == space:
             if parts[4:] == ['settings'] and method == 'GET':
                 return self.space_settings(space)
-            if parts[4:] == ['repos'] and method == 'GET':
-                return self.space_repos(space)
             if parts[4:] == ['spend'] and method == 'GET' and not self.space_feature(space, 'ai_spend'):
                 raise ServiceError(404, SPEND_OFF)
             if parts[4:] == ['groups'] and method == 'POST' and not self.space_feature(space, 'group_chats'):
