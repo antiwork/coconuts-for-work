@@ -113,9 +113,7 @@ class ViewAs:
     def _view_chat(self, space: str, viewer: str, member: str, kind: str, chat: str, what: str, data: dict) -> dict:
         """A chat of another member of the space, as that member reads it."""
         self._view_seen(space, viewer, member)
-        if kind == 'groups' and what == 'messages' and self.team_phones:
-            answer = self._group_messages(space, member, chat, data)
-        elif kind == 'directs' and what in ('messages', 'threads', 'usage'):
+        if kind == 'directs' and what in ('messages', 'threads', 'usage'):
             share = self._phone_share(space, chat)
             answer = (self._phone_threads(space, member, share) if what == 'threads'
                       else getattr(self, '_phone_' + what)(space, member, share, data))
@@ -134,7 +132,7 @@ class ViewAs:
             if row is None or name is None:
                 raise ServiceError(404, NO_MEMBER)
             directs = self._phone_space(row, member).get('bot_directs', [])
-            groups = self._group_views(space, member) if self.team_phones else []
+            groups = []
         chats = []
         for chat in directs:
             last = chat['last_message']

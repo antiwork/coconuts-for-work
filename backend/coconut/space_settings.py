@@ -36,8 +36,8 @@ Two things are settings of a space:
      `coconuts spend` still answers.
    - `group_chats`: the group chats of the phone members. Off, the room view of a phone has no `groups` and no
      `group_people`, so the app lists no group chat and offers no new one, and the service refuses a new one from a
-     phone. The group chats that exist stay on the Mac and show again when the switch is on. `coconuts chat` still
-     lists them, and `coconuts chat create` still makes one.
+     phone. The group chats that exist stay on the Mac and show again when the switch is on. Since 2026-12-16 Coconuts has no group
+     chat, so the switch does nothing.
    - `chat_costs`: the app shows what a reply and a chat cost. Off, the usage route of a chat answers a phone 404.
    - `release_log`: the log of releases on the Product page. The agent of the space writes that page, so the service
      gates no route for it: the agent reads the switch (`coconuts company settings --json`) and, off, writes the page

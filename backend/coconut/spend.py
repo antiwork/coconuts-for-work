@@ -308,7 +308,7 @@ class Spend:
             titles = {(who, share, thread): title for who, share, thread, title in self.db.execute(
                 'SELECT member, bot, thread, title FROM team_direct_threads WHERE room=?', (space,))}
             groups = dict(self.db.execute('SELECT id, name FROM team_groups WHERE room=?', (space,)).fetchall()) \
-                if getattr(self.team_store, 'groups', False) else {}
+                if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='team_groups'").fetchone() else {}
 
         def place(run):
             bot, parts = run['bot_id'], _chat_parts(run)

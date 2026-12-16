@@ -37,10 +37,6 @@ class ViewAs(unittest.TestCase):
                                     (ROOM, 'agent1', 'e' * 64))
         self.service.team_request('PUT', BASE + '/settings', {'layouts': [DESK, PLAIN]})
         self.phone('PUT', '/v1/arrangement', {'arrangement': {'layout': 'plain', 'text': 'bigger'}}, BEN)
-        # Ben has a group chat with Ann, and one with Cat that Ann is not in.
-        self.shared = self.phone('POST', BASE + '/groups', {'name': 'Launch', 'members': [ANN]}, BEN)['group']
-        self.other = self.phone('POST', BASE + '/groups', {'name': 'Secret plan', 'members': [CAT]}, BEN)['group']
-        self.phone('POST', f'{BASE}/groups/{self.other["id"]}/messages', {'text': 'The private words.'}, BEN)
 
     def phone(self, method, path, data=None, member=ANN, room=ROOM):
         return self.service.phone_request(method, path, data or {}, (room, member))
@@ -58,33 +54,16 @@ class ViewAs(unittest.TestCase):
                                          'tabs': [QUEUE]})
         self.assertEqual(got['text'], {'value': 'bigger', 'by': 'choice'})
         self.assertEqual(got['pages'], [])
-        # Each chat of Ben has its name and its last line, also the one that Ann is not in.
-        self.assertEqual([(chat['kind'], chat['private'], chat['id'], chat['name'], chat['line']) for chat in got['chats']],
-                         [('group', False, self.other['id'], 'Secret plan', 'The private words.'),
-                          ('group', False, self.shared['id'], 'Launch', '')])
-        # Ann reads the messages of that chat as Ben has them, and writes none: she is not in it.
-        read = self.phone('GET', f'{BASE}/view-as/{BEN}/groups/{self.other["id"]}/messages')
-        self.assertEqual(([message['text'] for message in read['messages']], read['member'], read['name']),
-                         (['The private words.'], BEN, 'Ben'))
-        for method, path in (('GET', f'{BASE}/groups/{self.other["id"]}/messages'),
-                             ('POST', f'{BASE}/groups/{self.other["id"]}/messages')):
-            with self.assertRaises(ServiceError) as refused:
-                self.phone(method, path, {'text': 'A word of Ann.'})
-            self.assertEqual(refused.exception.status, 404, 'The own routes of a group chat are for its members.')
-        # A group chat is read through a member who is in it.
-        with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', f'{BASE}/view-as/{CAT}/groups/{self.shared["id"]}/messages')
-        self.assertEqual(refused.exception.status, 404)
         # Ann is no admin of anything: each member views each other member. Ben views Ann too.
         self.assertEqual(self.phone('GET', f'{BASE}/view-as/{ANN}', member=BEN)['layout']['id'], 'desk')
         # The operator reads each start, and a member reads who looked at the own view.
         views = self.service.team_request('GET', BASE + '/view-as', {})['views']
-        self.assertEqual([(view['viewer_name'], view['member_name']) for view in views], [('Ben', 'Ann'), ('Ann', 'Cat'), ('Ann', 'Ben'), ('Ann', 'Ben')])
+        self.assertEqual([(view['viewer_name'], view['member_name']) for view in views], [('Ben', 'Ann'), ('Ann', 'Ben'), ('Ann', 'Ben')])
         mine = self.phone('GET', BASE + '/view-as', member=BEN)['views']
         self.assertEqual([(view['viewer'], view['viewer_name']) for view in mine], [(ANN, 'Ann')] * 2)
         self.assertEqual(self.phone('GET', BASE + '/view-as', member='4' * 64)['views'], [])
         log = Path(self.root) / 'spaces' / ROOM / 'view-as.log'
-        self.assertEqual((len(log.read_text().splitlines()), log.stat().st_mode & 0o777), (4, 0o600))
+        self.assertEqual((len(log.read_text().splitlines()), log.stat().st_mode & 0o777), (3, 0o600))
 
     def test_no_switch_closes_a_chat_inside_a_company(self):
         self.assertFalse(hasattr(view_as, 'INCLUDE_PRIVATE_CHATS'))

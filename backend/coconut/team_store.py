@@ -1004,9 +1004,10 @@ class TeamStore:
                 self.db.execute(f'DELETE FROM {table} WHERE member IN (SELECT member FROM team_phones WHERE room=?)',
                                 (room,))
             self.db.execute('DELETE FROM team_phones WHERE room=?', (room,))
-            # Their group chats too (team_groups.py).
-            from .team_groups import remove_room
-            remove_room(self.db, room)
+            # The group chats of before 2026-12-16, when this Mac still has their tables.
+            for table in ('team_groups', 'team_group_members', 'team_group_messages'):
+                if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
         for table in TABLES:
             self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
 

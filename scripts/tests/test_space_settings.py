@@ -351,46 +351,18 @@ class Routes(unittest.TestCase):
         # The tool of the Mac still reads the spend.
         self.assertIn('total', self.service.spend_report())
 
-    def test_group_chats_off_shows_a_phone_none_and_refuses_a_new_one_and_keeps_the_others(self):
-        made = self.phone('POST', '/groups', {'name': 'Launch', 'members': [BEN]})['group']
-
-        def view():
-            return self.service.phone_request('GET', '/v1/team/rooms', {}, (ROOM, ANN))['rooms'][0]
-        self.assertEqual([group['id'] for group in view()['groups']], [made['id']])
-        self.assertIn('group_people', view())
-        self.tool('PUT', {'features': {'group_chats': False}})
-        # The room view of a phone is that of a Mac from before the group chats: the app lists none and offers none.
-        self.assertNotIn('groups', view())
-        self.assertNotIn('group_people', view())
-        with self.assertRaises(ServiceError) as refused:
-            self.phone('POST', '/groups', {'name': 'Second', 'members': [BEN]})
-        self.assertEqual(refused.exception.status, 409)
-        # The operator of the Mac still lists them and makes one, and the chat is back when the switch is on.
-        tool = self.service.team_request('GET', BASE + '/groups', {})
-        self.assertEqual([group['id'] for group in tool['groups']], [made['id']])
-        self.service.team_request('POST', BASE + '/groups', {'name': 'Ops', 'creator': 'Ann', 'members': ['Ben']})
-        self.tool('PUT', {'features': {'group_chats': True}})
-        self.assertIn(made['id'], [group['id'] for group in view()['groups']])
-        self.phone('POST', f'/groups/{made["id"]}/messages', {'text': 'Still here.'})
-
     def test_chat_costs_off_answers_a_phone_as_a_mac_without_the_usage_route(self):
-        made = self.phone('POST', '/groups', {'name': 'Launch', 'members': [BEN]})['group']
-        self.assertIn('turns', self.phone('GET', f'/groups/{made["id"]}/usage'))
         self.tool('PUT', {'features': {'chat_costs': False}})
-        for path in (f'/groups/{made["id"]}/usage', f'/directs/{"d" * 64}/usage'):
+        for path in (f'/directs/{"d" * 64}/usage',):
             with self.assertRaises(ServiceError) as refused:
                 self.phone('GET', path)
             self.assertEqual((refused.exception.status, str(refused.exception)), (404, COSTS_OFF), path)
-        # The other routes of the chat answer as before.
-        self.phone('GET', f'/groups/{made["id"]}/messages')
 
     def test_release_log_is_a_switch_that_only_the_agent_reads(self):
         self.assertTrue(self.tool('GET')['settings']['features']['release_log'])
         got = self.tool('PUT', {'features': {'release_log': False}})
         self.assertFalse(got['settings']['features']['release_log'])
         self.assertFalse(self.phone('GET', '/settings')['settings']['features']['release_log'])
-        # The routes of a phone answer as before: the agent leaves the log off the Product page.
-        self.assertIn('turns', self.phone('GET', f'/groups/{self.phone("POST", "/groups", {"name": "Log", "members": [BEN]})["group"]["id"]}/usage'))
 
     def test_a_change_tells_the_phones_of_the_space(self):
         with self.service._phones_changes:
