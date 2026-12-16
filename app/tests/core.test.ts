@@ -45,6 +45,7 @@ test('the bento shows what the service gives, in its order', () => {
     widgets: [
       { id: 'sessions', kind: 'sessions', title: 'Sessions', as_of: '', pinned: true },
       { id: 'top-priority', kind: 'top_priority', title: 'Top priority', as_of: '', pinned: true },
+      { id: 'spend', kind: 'spend', title: 'AI spend', as_of: 's', pinned: true, display: { tiles: [{ id: 'today', kind: 'hero', label: 'AI spend today', value: '$4.20', bars: [1, 4.2] }] } },
       { id: 'page:grow', kind: 'display', title: 'Finance', as_of: '', page: 'grow', pinned: true },
       { id: 'page:empty', kind: 'display', title: 'Empty', as_of: '', page: 'empty', pinned: true },
       { id: 'ask:1', kind: 'asked', title: 'Cash?', as_of: 'a', state: 'ready', line: 'Plenty.', by: { member: 'ben', name: 'Ben' }, cost: { cost_usd: 0.08, turns: 1 }, open: { chat: 'c', thread: '1', member: 'ben' } },
@@ -54,8 +55,9 @@ test('the bento shows what the service gives, in its order', () => {
     top_priority: { state: 'ok', as_of: 'p', title: 'Ship the app', url: 'https://github.com/acme/shop/issues/1' },
     displays: [{ key: 'grow', title: 'Finance', updated_at: 'd', tiles: [{ id: '1', kind: 'stat', label: 'Revenue' }] }, { key: 'empty', title: 'Empty', updated_at: 'd', tiles: [] }],
   }, me);
-  assert.deepEqual(sessions.map((s) => [s.id, s.kind]), [['top-priority', 'priority'], ['page:grow', 'display'], ['ask:1', 'chat'], ['ask:2', 'chat']]);
-  const [priority, , asked, failed] = sessions;
+  assert.deepEqual(sessions.map((s) => [s.id, s.kind]), [['top-priority', 'priority'], ['spend', 'display'], ['page:grow', 'display'], ['ask:1', 'chat'], ['ask:2', 'chat']]);
+  const [priority, spend, , asked, failed] = sessions;
+  assert.deepEqual([spend.title, spend.tiles[0].value, spend.pinned, spend.thread], ['AI spend', '$4.20', true, null]);
   assert.equal(priority.body, 'Ship the app');
   assert.deepEqual([asked.body, asked.by, asked.cost, asked.owner, asked.pinned], ['Plenty.', 'Ben', 0.08, 'ben', false]);
   assert.deepEqual([failed.body, failed.failed, failed.by, failed.cost], ['No access.', true, '', null]);

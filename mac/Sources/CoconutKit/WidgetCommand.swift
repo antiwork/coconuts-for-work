@@ -151,6 +151,16 @@ extension TeamTool {
         default:
             lines += ["", "Top priority: no phone of this member is signed in to GitHub."]
         }
+        // What the agents spend, as the tiles of its widget say it.
+        let spend = listed.first { $0["kind"] as? String == "spend" }
+        if let tiles = (spend?["display"] as? [String: Any])?["tiles"] as? [[String: Any]] {
+            lines += ["", "AI spend:"]
+            for tile in tiles {
+                guard let value = tile["value"] as? String else { continue }
+                let note = (tile["note"] as? String).map { " (\($0))" } ?? ""
+                lines.append("  \(tile["label"] as? String ?? "?"): \(value)\(note)")
+            }
+        }
         let asked = listed.filter { $0["kind"] as? String == "asked" }
         if !asked.isEmpty { lines += ["", "Sessions that a question started:"] }
         for widget in asked {

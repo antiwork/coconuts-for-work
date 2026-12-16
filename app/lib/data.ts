@@ -38,7 +38,7 @@ interface Room {
 }
 interface Thread { id: string; title: string | null; typing: number | null; last_message: { this_mac: boolean; text: string; created_at: string } }
 interface Widget {
-  id: string; kind: 'sessions' | 'top_priority' | 'display' | 'asked'; title: string; as_of: string; page?: string | null; pinned?: boolean;
+  id: string; kind: 'sessions' | 'top_priority' | 'spend' | 'display' | 'asked'; title: string; as_of: string; page?: string | null; pinned?: boolean;
   state?: 'working' | 'ready' | 'failed'; reason?: string; line?: string; display?: { tiles: Tile[] } | null; by?: { member: string; name: string };
   cost?: { cost_usd: number; turns: number } | null; open?: { chat?: string; thread?: string; member?: string };
 }
@@ -65,6 +65,9 @@ export const fromWidgets = (found: Widgets, me: Person): Session[] => {
     } else if (widget.kind === 'top_priority' && found.top_priority.state === 'ok' && found.top_priority.title) {
       const top = found.top_priority;
       out.push(session({ id: widget.id, kind: 'priority', title: 'Top priority', body: top.title ?? '', url: top.url ?? null, at: top.as_of ?? '' }));
+    } else if (widget.kind === 'spend' && (widget.display?.tiles ?? []).length > 0) {
+      // What the agents spend: the service gives it as tiles, as a display has them.
+      out.push(session({ id: widget.id, kind: 'display', title: widget.title, tiles: widget.display?.tiles ?? [], at: widget.as_of }));
     } else if (widget.kind === 'display') {
       const display = found.displays.find((d) => d.key === widget.page);
       if (display && display.tiles.length > 0) out.push(session({ id: widget.id, kind: 'display', title: display.title, tiles: display.tiles, at: display.updated_at }));

@@ -12,6 +12,10 @@ shows one of three things that the service already keeps, as the member whose ph
   itself has no trigger, so it is no row here.
 - **The top priority**: the open issue with the label `top priority` that the Mac last read from GitHub as the member
   (team_phone_github.py, `github_top`), with the time of that read.
+- **The AI spend**: what the agents of the company spent today and in the last 7 days, from the same sums as
+  `GET .../spend` (spend.py), because money is in view (VISION.md, 6). It comes as tiles, as a display does: today
+  with the change against yesterday up to the same hour and a bar for each of the 7 days, the 7 days, and the dearest
+  sessions of the 7 days. A company with `ai_spend` off (space_settings.py) has no such widget.
 - **Displays**: the pages of the company that the member sees. A page that an agent saved from the display of a
   session (a board or a dashboard, skills/coconut/references/board-page.md) holds its data as the script
   `display-state`, and the widget gets its tiles from there, cut to what a widget can show (TILES tiles, BARS bars,
@@ -28,10 +32,11 @@ Each answer says how old it is: `as_of` of the whole answer is the time of the s
 of its read, and a display has `updated_at`, the time of the save of its page. A widget shows that time.
 
 One list serves the Home Screen and a grid in the app: `widgets`, the widgets of the member in their order. Each has
-`id`, `kind` (`sessions`, `top_priority`, `display`, or `asked` for a session that a member started with a question,
-bento.py), `title`, `size` (the size that fits what it shows: `small`,
+`id`, `kind` (`sessions`, `top_priority`, `spend`, `display`, or `asked` for a session that a member started with a
+question, bento.py), `title`, `size` (the size that fits what it shows: `small`,
 `medium` or `large`), `as_of`, `open` (what a tap opens: `{"kind": "chat", "chat", "page"}`, `{"kind": "issue", "key",
-"url"}`, `{"kind": "page", "page"}`, `{"kind": "chats"}` or `{"kind": "issues"}`), and a display also `page` (its key
+"url"}`, `{"kind": "page", "page"}`, `{"kind": "chats"}`, `{"kind": "issues"}` or `{"kind": "spend"}`), the spend
+also `display` (`{"tiles"}`), and a display also `page` (its key
 in `displays`) and `picture` (true when it has no tile, so the widget asks for the picture). `pinned` is true for a
 session that the company keeps on the bento: a member moves it and does not remove it. `layout` is true for a
 session on the bento of the member, and false for a session of the company that the member can add. The bento is the
@@ -48,7 +53,10 @@ the read of the viewer.
 
 Routes of the phone of a member of the company:
 - `GET /v1/team/rooms/<company>/widgets[?member=<member ID>]`: `{"room", "name", "member", "member_name", "as_of",
-  "layout", "widgets", "sessions", "top_priority", "displays", "sizes"}`, and `viewer` in a look into another member.
+  "layout", "widgets", "sessions", "top_priority", "spend", "displays", "sizes"}`, and `viewer` in a look into another
+  member. `tz`, the minutes that the clock of the reader is east of UTC, says where the day of the spend starts
+  (without it: the clock of the Mac). `spend` is null with `ai_spend` off, else `{"today": {"cost_usd", "turns",
+  "no_price_turns", "change"}, "week": {"cost_usd", "turns", "no_price_turns", "change"}}`.
 - `GET /v1/team/rooms/<company>/widgets/picture?page=<key>&size=<small|medium|large>&appearance=<light|dark>`
   (optional `scale`, 1 to 3): the PNG.
 
@@ -95,6 +103,43 @@ def _text(value, most: int = TEXT) -> str:
     """A text of a tile as a widget shows it: one line, cut with an ellipsis."""
     text = ' '.join(str(value).split()) if isinstance(value, (str, int, float)) and not isinstance(value, bool) else ''
     return text if len(text) <= most else text[:most - 1].rstrip() + '…'
+
+
+def money(cost: float) -> str:
+    """An amount of dollars as a tile shows it."""
+    return '$0' if cost <= 0 else '<$0.01' if cost < 0.005 else f'${cost:,.2f}' if cost < 1000 else f'${int(cost + 0.5):,}'
+
+
+def spend_tiles(day: dict, week: dict) -> list[dict]:
+    """The tiles of the AI spend from the answers of spend.py for today and for the last 7 days."""
+    def turns(total):
+        free = total['no_price_turns']
+        return f'{total["turns"]} turn{"" if total["turns"] == 1 else "s"}' + (f', {free} with no price' if free else '')
+
+    def change(total, label):
+        # More spend is not good, and the arrow points where the spend went.
+        percent = total['change']
+        return None if percent is None or percent == 0 else {'text': f'{min(abs(percent), 999)}%', 'up': percent < 0,
+                                                             'rise': percent > 0, 'label': label}
+
+    def name(chat):
+        if chat['kind'] == 'work':
+            return f'{chat["agent"]}: work outside a session'
+        if chat['kind'] == 'coconuts':
+            return 'Coconuts: titles and suggestions'
+        return chat.get('title') or (chat.get('member_name') and f'{chat["agent"]} with {chat["member_name"]}') or chat['agent']
+    today, seven = day['total'], week['total']
+    tiles = [{'kind': 'hero', 'label': 'AI spend today', 'value': money(today['cost_usd']), 'note': turns(today),
+              'delta': change(today, 'vs yesterday at this hour'),
+              'bars': [{'v': bucket['cost_usd']} for bucket in week['buckets']]},
+             {'kind': 'stat', 'label': 'Last 7 days', 'value': money(seven['cost_usd']), 'note': turns(seven),
+              'delta': change(seven, 'vs the 7 days before')},
+             {'kind': 'list', 'label': 'Where it went, 7 days', 'empty': {'title': 'No turn yet'},
+              # A session whose turns have no price says so: it is never $0 (spend.py).
+              'rows': [{'title': name(chat), 'detail': ('no price' if chat['no_price_turns'] >= chat['turns']
+                                                        else money(chat['cost_usd'])) + ' · ' + turns(chat).split(',')[0]}
+                       for chat in week['chats'] if chat['turns']]}]
+    return [_tile(ident, tile) for ident, tile in zip(('today', 'week', 'chats'), tiles)]
 
 
 def _patched(tile, edit):
@@ -259,7 +304,18 @@ class Widgets:
                              'tiles': display['tiles'] if display else []})
         return displays
 
-    def _widget_list(self, space: str, member: str, sessions: dict, top: dict, displays: list[dict], at: str) -> tuple:
+    def _widget_spend(self, space: str, member: str, offset=None) -> dict | None:
+        """The AI spend of the company for a widget: the sums of today and of the last 7 days, and their tiles. None
+        while the company has `ai_spend` off. Each member of a company sees each sum (spend.py)."""
+        if not self.space_feature(space, 'ai_spend'):
+            return None
+        day, week = (self._phone_spend(space, member, {'range': name, 'tz': offset}) for name in ('day', 'week'))
+        fields = ('cost_usd', 'turns', 'no_price_turns', 'change')
+        return {'today': {name: day['total'][name] for name in fields},
+                'week': {name: week['total'][name] for name in fields}, 'tiles': spend_tiles(day, week)}
+
+    def _widget_list(self, space: str, member: str, sessions: dict, top: dict, displays: list[dict], at: str,
+                     spend: dict | None = None) -> tuple:
         """The widgets of a member, in their order, and the layout that orders them: the sessions, the top priority,
         the pages of the layout of the member as its tabs have them, as the member changed that set (bento.py), then
         each other page that the member sees. The company sets the layouts and a member chooses one
@@ -275,6 +331,9 @@ class Widgets:
                    'as_of': top.get('as_of') or at, 'layout': True,
                    'open': {'kind': 'issue', 'key': top['key'], 'url': top['url']} if top['state'] == 'ok'
                    else {'kind': 'issues'}}]
+        if spend is not None:
+            listed.append({'id': 'spend', 'kind': 'spend', 'title': 'AI spend', 'size': 'medium', 'as_of': at,
+                           'layout': True, 'display': {'tiles': spend['tiles']}, 'open': {'kind': 'spend'}})
         start, others = listed, []
         for display in sorted(displays, key=lambda display: placed.index(display['key']) if display['key'] in placed
                               else len(placed)):
@@ -290,7 +349,7 @@ class Widgets:
         listed = self.bento_arrange(space, member, start, others)
         return listed, {'id': layout['id'], 'name': layout['name'], 'by': prefs['by']}
 
-    def widget_glance(self, space: str, member: str, viewer: str | None = None) -> dict:
+    def widget_glance(self, space: str, member: str, viewer: str | None = None, offset=None) -> dict:
         """What the widgets of a phone member of the company show now. With `viewer`, another member of the company
         looks in: view_as.py writes the line of the log, and the top priority is the read of the viewer, because the
         Mac read it from GitHub as that person."""
@@ -303,10 +362,12 @@ class Widgets:
                 raise ServiceError(404, NO_SPACE if row is None else NOT_ONE.format(member))
             sessions = self._widget_sessions(space, member)
         at, top, displays = now(), self.github_top(viewer or member), self._widget_displays(space, member)
-        widgets, layout = self._widget_list(space, member, sessions, top, displays, at)
+        spend = self._widget_spend(space, member, offset)
+        widgets, layout = self._widget_list(space, member, sessions, top, displays, at, spend)
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,
                 **({'viewer': viewer} if viewer is not None else {}), 'layout': layout, 'widgets': widgets,
-                'sessions': sessions, 'top_priority': top, 'displays': displays,
+                'sessions': sessions, 'top_priority': top,
+                'spend': spend and {name: spend[name] for name in ('today', 'week')}, 'displays': displays,
                 'sizes': {size: {'width': width, 'height': height} for size, (width, height) in SIZES.items()}}
 
     def widget_picture(self, space: str, member: str, data: dict, viewer: str | None = None) -> FileContent:
@@ -383,7 +444,8 @@ class Widgets:
                 or parts[3:] not in ([], ['picture']) or method != 'GET':
             return super()._team_route(method, path, data)
         member = self._widget_member(parts[1], data.get('member'))
-        return self.widget_picture(parts[1], member, data) if parts[3:] else self.widget_glance(parts[1], member)
+        return self.widget_picture(parts[1], member, data) if parts[3:] \
+            else self.widget_glance(parts[1], member, offset=data.get('tz'))
 
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = ''):
         parts = path.strip('/').split('/')
@@ -402,4 +464,4 @@ class Widgets:
             raise ServiceError(404, NOT_ONE.format(member))
         if parts[5:]:
             return self.widget_picture(place[0], member, data, viewer)
-        return self.widget_glance(place[0], member, viewer)
+        return self.widget_glance(place[0], member, viewer, data.get('tz') if isinstance(data, dict) else None)

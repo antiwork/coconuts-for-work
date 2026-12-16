@@ -95,6 +95,64 @@ class Routes(unittest.TestCase):
         self.service._phone_find = lambda space, member, value: (view, content) if value in ('sales', view['id']) else None
         self.service._phone_library = lambda space, member: {'documents': [view], 'team_bots': [{'id': 'agent', 'name': 'Juno'}]}
 
+    def test_the_spend_of_the_agents_is_a_widget_of_each_member(self):
+        """Money is in view (VISION.md, 6): what the agents spent today and in the last 7 days, as tiles."""
+        import time
+        from coconut.team_turns import chat_id
+        thread = 'f' * 32
+        with self.service.transaction():
+            db = self.service.db
+            db.execute('INSERT INTO bots (id, data) VALUES (?, ?)',
+                       ('agent1', json.dumps({'id': 'agent1', 'name': 'Juno', 'chat': True, 'home': self.root + '/home'})))
+            db.execute('INSERT INTO team_shares (room, bot, entry) VALUES (?, ?, ?)', (ROOM, 'agent1', 'c' * 64))
+            db.execute("INSERT INTO team_names (room, entry, member, kind, name) VALUES (?, ?, ?, 'bot', 'Juno')",
+                       (ROOM, 'c' * 64, MAC))
+            db.execute('INSERT INTO team_direct_threads (room, member, bot, thread, title) VALUES (?, ?, ?, ?, ?)',
+                       (ROOM, BEN, 'c' * 64, thread, 'Refunds of the week'))
+            at = time.time() - 2 * 86400
+            for turn, chat, cost in (('one', chat_id(ROOM, 'agent1', BEN, thread), 1234.5), ('two', chat_id(ROOM, 'agent1', ANN), 0.004),
+                                     ('three', 'agent1:work:helper-1', None)):
+                db.execute('INSERT INTO turn_usage (turn_id, bot_id, chat_id, harness, model, provider, input_tokens, '
+                           'output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, started_at, '
+                           "ended_at, starter) VALUES (?, ?, ?, 'mote', 'none', '', 10, 5, 0, 0, 0, ?, ?, ?, ?)",
+                           (turn, 'agent1', chat, cost, at, at + 9, ANN))
+        self.show()
+        got = self.phone('GET', BASE + '/widgets', {'tz': '0'})
+        widget = next(widget for widget in got['widgets'] if widget['id'] == 'spend')
+        self.assertEqual((widget['kind'], widget['title'], widget['pinned'], widget['layout'], widget['open']),
+                         ('spend', 'AI spend', True, True, {'kind': 'spend'}))
+        self.assertEqual(got['spend']['week'], {'cost_usd': 1234.504, 'turns': 3, 'no_price_turns': 1, 'change': None})
+        self.assertEqual(got['spend']['today'], {'cost_usd': 0.0, 'turns': 0, 'no_price_turns': 0, 'change': None})
+        today, week, chats = widget['display']['tiles']
+        self.assertEqual((today['kind'], today['label'], today['value'], today['note'], len(today['bars']), max(today['bars'])),
+                         ('hero', 'AI spend today', '$0', '0 turns', 7, 1234.504))
+        self.assertNotIn('delta', today)
+        self.assertEqual((week['label'], week['value'], week['note']), ('Last 7 days', '$1,235', '3 turns, 1 with no price'))
+        # Nothing is private inside a company: the session of Ben has its title on the widget of Ann.
+        self.assertEqual([(row['title'], row['detail']) for row in chats['rows']],
+                         [('Refunds of the week', '$1,235 · 1 turn'), ('Juno', '<$0.01 · 1 turn'),
+                          ('Juno: work outside a session', 'no price · 1 turn')])
+        # Each member has the same sums, the operator reads them for a member, and a company can turn the spend off.
+        self.assertEqual(self.phone('GET', BASE + '/widgets', {'tz': '0'}, BEN)['spend'], got['spend'])
+        self.assertEqual(self.service.team_request('GET', BASE + '/widgets', {'member': 'Ann', 'tz': '0'})['spend'], got['spend'])
+        with self.assertRaises(ServiceError) as refused:
+            self.phone('GET', BASE + '/widgets', {'tz': 'no'})
+        self.assertEqual(refused.exception.status, 400)
+        self.service.team_request('PUT', BASE + '/settings', {'features': {'ai_spend': False}})
+        off = self.phone('GET', BASE + '/widgets')
+        self.assertEqual((off['spend'], [widget['id'] for widget in off['widgets']]), (None, ['sessions', 'top-priority', 'page:sales']))
+
+    def test_the_tiles_of_the_spend_say_the_change_and_which_way_is_good(self):
+        total = {'cost_usd': 12.0, 'turns': 1, 'no_price_turns': 0, 'change': 50}
+        less = dict(total, change=-20)
+        tiles = widgets.spend_tiles({'total': total}, {'total': less, 'buckets': [{'cost_usd': 1.0}, {'cost_usd': 12.0}], 'chats': []})
+        self.assertEqual(tiles[0]['delta'], {'text': '50%', 'up': False, 'rise': True, 'label': 'vs yesterday at this hour'})
+        self.assertEqual(tiles[1]['delta'], {'text': '20%', 'up': True, 'rise': False, 'label': 'vs the 7 days before'})
+        self.assertEqual((tiles[0]['note'], tiles[0]['bars'], tiles[2]['count'], tiles[2]['empty']), ('1 turn', [1.0, 12.0], 0, 'No turn yet'))
+        self.assertEqual([widgets.money(cost) for cost in (0, 0.004, 0.005, 9.5, 999.99, 1000, 12345.6)],
+                         ['$0', '<$0.01', '$0.01', '$9.50', '$999.99', '$1,000', '$12,346'])
+        self.assertEqual(widgets.money(1234.5), '$1,235')
+
     def test_a_member_reads_what_the_own_widgets_show_and_a_tool_reads_it_for_a_member(self):
         self.show(page(BOARD))
         got = self.phone('GET', BASE + '/widgets')
@@ -108,8 +166,8 @@ class Routes(unittest.TestCase):
         self.assertEqual([(widget['id'], widget['kind'], widget['size'], widget['open']['kind'])
                           for widget in got['widgets']],
                          [('sessions', 'sessions', 'medium', 'chats'), ('top-priority', 'top_priority', 'medium', 'issues'),
-                          ('page:sales', 'display', 'medium', 'chat')])
-        self.assertEqual((got['widgets'][2]['picture'], got['widgets'][2]['open']['chat'], got['layout']['id']),
+                          ('spend', 'spend', 'medium', 'spend'), ('page:sales', 'display', 'medium', 'chat')])
+        self.assertEqual((got['widgets'][3]['picture'], got['widgets'][3]['open']['chat'], got['layout']['id']),
                          (False, 'agent', 'default'))
         self.assertTrue(got['as_of'].endswith('Z'))
         for wanted in (ANN, 'Ann', ' Ann '):
@@ -143,8 +201,8 @@ class Routes(unittest.TestCase):
         self.assertEqual([(view['viewer_name'], view['member_name']) for view in self.service._view_lines(ROOM)], [('Ann', 'Ben')])
         got = self.phone('GET', BASE + '/widgets', {'member': BEN})
         self.assertEqual((got['member'], got['member_name'], got['viewer']), (BEN, 'Ben', ANN))
-        self.assertEqual([widget['id'] for widget in got['widgets']], ['sessions', 'top-priority', 'page:sales'])
-        self.assertTrue(got['widgets'][2]['picture'])
+        self.assertEqual([widget['id'] for widget in got['widgets']], ['sessions', 'top-priority', 'spend', 'page:sales'])
+        self.assertTrue(got['widgets'][3]['picture'])
         self.service.widget_draw = lambda *asked: PNG
         self.assertEqual(self.phone('GET', BASE + '/widgets/picture', {'member': BEN, 'page': 'sales'}).content, PNG)
         # Ben looks at Ann too, and the log has both lines.

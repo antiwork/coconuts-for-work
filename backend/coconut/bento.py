@@ -115,7 +115,7 @@ MOST = 20
 ORDER = 60
 ASKED = 100
 LINE = 200
-FIXED = ('sessions', 'top-priority')
+FIXED = ('sessions', 'top-priority', 'spend')
 FULL = f'This bento has {MOST} sessions that the member added. Remove one first.'
 NO_SESSION = 'This bento has no such session.'
 PINNED = 'The company keeps this one on every bento. You can move it.'
@@ -138,7 +138,7 @@ def session_key(thread: str) -> str:
 
 
 def _ident(value) -> bool:
-    """True for the ID of a session: `sessions`, `top-priority`, `page:<key>` or `ask:<conversation>`."""
+    """True for the ID of a session: `sessions`, `top-priority`, `spend`, `page:<key>` or `ask:<conversation>`."""
     if not isinstance(value, str):
         return False
     kind, _, rest = value.partition(':')
