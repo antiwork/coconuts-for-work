@@ -273,6 +273,11 @@ class _Turn:
         # Whether a bundled poll took the turn. Its stop goes to a poll of the same kind.
         self.bundled = False
 
+    def can_reoffer(self):
+        # A system turn can already have posted on GitHub when its acknowledgement goes missing.
+        # Let the normal silence timeout interrupt it. Only a known failure to start can retry.
+        return self.state == 'active' and not self.shown and self.request.get('starter') != 'system'
+
 
 class GatewayBridge:
     def __init__(self, root):
@@ -439,7 +444,7 @@ class GatewayBridge:
                 for turn in mine:
                     if turn.id in active:
                         turn.seen, turn.shown = current, True
-                    elif (turn.state == 'active' and not turn.shown and turn.bundled == bundled
+                    elif (turn.can_reoffer() and turn.bundled == bundled
                           and turn.taken + HANDOFF_SECONDS < started):
                         # The adapter that got this turn did not show it, and an adapter of the home polls without
                         # it: nothing of the turn ran, so this poll takes it again.
@@ -547,7 +552,7 @@ class GatewayBridge:
                             raise GatewayUnavailable('No agent runner took this turn.')
                         if turn.state == 'active' and current - turn.seen > SILENT_SECONDS:
                             raise GatewayStopped('The agent runner stopped answering during this turn.')
-                        if turn.state == 'active' and not turn.shown and current - turn.taken > TAKE_SECONDS:
+                        if turn.can_reoffer() and current - turn.taken > TAKE_SECONDS:
                             # A living adapter shows a turn at once. One that never does dropped it, so nothing ran.
                             raise GatewayUnavailable('No agent runner kept this turn.')
                         self.lock.wait(1)
