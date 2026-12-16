@@ -144,7 +144,7 @@ class AgentGitHub(GitHub):
         self.trust = {}
 
     def newest(self, path):
-        # GitHub orders events and comments oldest first. Walk back from the last page.
+        # GitHub orders events oldest first. Walk back from the last page.
         first, link = self.page(path + '?per_page=100&page=1')
         last = re.search(r'[?&]page=(\d+)[^>]*>; rel="last"', link)
         if 'rel="next"' in link and not last:
@@ -185,23 +185,14 @@ class AgentGitHub(GitHub):
             if item.get('event') not in (made, removed) or not isinstance(who, dict) or who.get('id') != self.ident:
                 continue
             if item['event'] == removed:
-                return None
+                break
             by = item.get(author) or item.get('actor')
             if not isinstance(by, dict) or type(item.get('id')) is not int or item['id'] <= 0:
                 raise ValueError('GitHub returned an incomplete event')
-            return item['id'] if self.can_write(by) else None
-        return None
-
-    def result(self, event, number, head, kind):
-        path = f'/pulls/{number}/reviews'
-        for row in self.newest(path):
-            if (not row.get('submitted_at') or row.get('commit_id') != head):
-                continue
-            user = row.get('user')
-            if (isinstance(user, dict) and user.get('id') == self.ident and type(row.get('id')) is int and row['id'] > 0
-                    and str(row.get('body') or '').strip().endswith(f'<!-- coconuts-request:{event} -->')):
-                return row['id']
-        return None
+            if self.can_write(by):
+                return item['id'], by['login']
+            break
+        return None, None
 
     def head(self, pull):
         head = pull.get('head')

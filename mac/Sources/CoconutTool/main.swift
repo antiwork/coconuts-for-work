@@ -277,7 +277,7 @@ let commands = [
                     --json prints the company ID, repository, account and requests.
           github reviews status [--company <name or ID>] [--json]
                     Show the last check, recent requests, queue times, run times and costs.
-                    Automatic reviews start only after you enable them. See docs/github-reviews.md.
+                    Review requests start sessions only if enabled. See docs/github-reviews.md.
         """, example: "coconuts github use ada/engine", flags: nil),
     Command(name: "confine", text: """
           confine [--member <member ID>] [--store <folder>]... [--own <path>]... [--read-only <path>]...

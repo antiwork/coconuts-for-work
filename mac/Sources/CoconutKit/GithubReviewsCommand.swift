@@ -43,7 +43,7 @@ private struct GitHubStatus: Decodable {
         let event, waitSeconds: Int
         let url, state: String
         let note: String?
-        let published, costEstimated: Bool
+        let costEstimated: Bool
         let runSeconds: Int?
         let costUsd: Double?
     }
@@ -63,7 +63,7 @@ private struct GitHubStatus: Decodable {
         case "off": result = ["Automatic GitHub requests off. Configuration: \(file)"]
         case "held": result = ["Automatic GitHub requests paused."]
         default:
-            let names = kinds.map { $0 == "review" ? "reviews" : "issue assignments" }
+            let names = kinds.map { $0 == "review" ? "review requests" : "issue assignments" }
             let last = check.okAt.map { time(max(0, Int(Date().timeIntervalSince1970 - $0))) + " ago" } ?? "none"
             result = ["Automatic \(names.joined(separator: " and ")) on. Repository: \(repository ?? "?"). GitHub account: \(account ?? "?").",
                       "Last successful check: \(last). Interval: \(time(every))."]
@@ -72,9 +72,8 @@ private struct GitHubStatus: Decodable {
         if deliveries.isEmpty && state != "off" { result.append("The service has not queued any GitHub requests.") }
         for item in deliveries {
             let price = item.costUsd.map { String(format: "%@$%.4f", item.costEstimated ? "about " : "", $0) } ?? "unknown"
-            let proof = item.published ? ", result on GitHub" : ""
             let note = item.note.map { " (\($0))" } ?? ""
-            result.append("\(item.url)  event \(item.event)  \(item.state)\(proof)\(note)  wait \(time(item.waitSeconds))  "
+            result.append("\(item.url)  event \(item.event)  \(item.state)\(note)  wait \(time(item.waitSeconds))  "
                           + "run \(item.runSeconds.map(time) ?? "-")  cost \(price)")
         }
         return result

@@ -1,11 +1,12 @@
-# GitHub reviews
+# GitHub requests
 
-Automatic reviews start off. The agent uses its normal tools and can spend money.
-Enable reviews only for a private repository whose contributors you trust.
+Coconuts can start a session for a GitHub request. Your company instructions tell the agent what to do, if anything.
+The request grants no new permissions. The agent can use its normal tools and spend money.
+Coconuts leaves this feature off by default. Enable it only for a private repository whose contributors you trust.
 
 1. Sign in to `gh` on the Mac with the agent account. The runner must use that account.
 2. Run `coconuts github reviews --json`. If necessary, add `--company <name>`. Check the account, repository and company.
-3. Stop any other handler for those requests. Two handlers can post twice.
+3. Stop any other handler for those requests. They could start the same work twice.
 4. Run `coconuts github reviews status` to find `github-reviews.json` in the service data folder.
 5. Create that file. Use `room` for `company`. Copy `repository` and `account` from step 2.
 
@@ -17,12 +18,15 @@ One Mac can handle one company. Coconuts checks GitHub at startup and every five
 It checks up to 20 requests per pass and rotates through larger lists. A full queue leaves work on GitHub for later.
 
 Only direct requests from another account with write access qualify. Drafts wait. Forks never run.
-Coconuts checks the request again before starting a session. A new request on the same commit gets its own session.
+Coconuts checks the request again before starting a session. Each new request on the same commit gets its own session.
 
 Remove the file to stop. Coconuts requests cancellation on the next local check.
-A GitHub check also stops work for withdrawn requests and changed commits. The agent might already have posted.
+A GitHub check also stops work for withdrawn requests and changed commits. The agent may already have acted.
 
-Run `coconuts github reviews status --json` for the last check and 20 recent results.
-Wait time starts at queue entry. Run time starts at submission. The session supplies the cost, if known.
-Coconuts confirms a review by its author, commit and request marker. It retries confirmation for up to 30 minutes.
-Inspect GitHub after an interruption. Coconuts never repeats a session that might have posted.
+The agent gets the request type, link, event ID, requester, account and PR commit when applicable.
+Before a write, the agent must check GitHub and the local settings again.
+
+Run `coconuts github reviews status --json` for the last check and 20 recent requests.
+Each request has a link to GitHub, a session state, a wait time, a run time and a cost if known.
+`finished` means the session ended successfully. The agent can finish without changing anything on GitHub.
+After an interruption, check the agent's work. Coconuts retries only when it knows the session never started.
