@@ -133,7 +133,7 @@ Read these before you change how data is kept or shared. If a change breaks one,
   member of the company can read it and can see the app as that member has it.
 - The app is becoming one bento of widgets, built with Expo (VISION.md, "What is decided", 3 and 11): no tab bar
   and no list of chats, a widget is the display of a session and a tap opens its chat, and the same widgets go on
-  the Home Screen. The rules here that speak of tabs describe the app built with Exact, which stays as it is until
+  the Home Screen. A question makes a widget, and the app has no "new chat". The rules here that speak of tabs describe the app built with Exact, which stays as it is until
   the Expo app replaces it. Start nothing new on tabs or on the list of chats, and build a new view as a widget.
 - Coconuts is for any company. A value of one deployment (an id of an app, a host, a key, a name) comes from the
   company file (`scripts/company.py`), never from the code.

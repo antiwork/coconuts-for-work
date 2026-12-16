@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # The sha256 of VISION.md as the owner set it on 2026-12-10, with what the owner decided by 2026-12-13, and with the word company in
 # place of space (the owner, 2026-12-13), and with the bento of widgets as the one view of the app and Expo as its toolchain
 # (the owner, 2026-12-16).
-VISION_SHA256 = 'f1252db654e2113d5eb53755e1e1f38d393b4bec5122095b9a2729f47bad2de3'
+VISION_SHA256 = 'f0b2bf212bee0ef9c6f7ab33571f3cc84fdb25c119719df6a43d3ed5ff95aa07'
 SENTENCE = ('Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a '
             'GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.')
 REMINDERS = ('VISION.md', 'README.md', 'AGENTS.md', 'CONTRIBUTING.md', '.github/pull_request_template.md',

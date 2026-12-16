@@ -39,19 +39,25 @@ of the direction: build to it, and do not open it again in a pull request.
    deployment is in its company file, outside the repository, and a clone without that file builds as a made-up
    company. The owner (2026-12-13): "it's meant to be used by others".
 2. **The company sets what its people see.** The bento and each widget on it are the configuration of the company,
-   not app code and not a member's own design. The company gives a few bentos, and a member chooses one of them:
-   that is the whole choice of a member. The owner (2026-12-13): "very important the company sets what people see.
+   not app code and not a member's own design. The company gives a few bentos, and a member chooses one of them.
+   A member adds to it in one way only: by asking a question, which makes a widget (3). What a member added is known
+   and seen like the rest (4, 5). The owner (2026-12-13): "very important the company sets what people see.
    the middle ground is the ability to update to one of a few company provided layouts".
 3. **The app is one bento of widgets.** The main and only view is a grid of widgets of different sizes, set off
    from each other as on a pin board. There is no tab bar and no list of chats. A widget is the display of a session
    of the agent: the sessions at work now, the most important thing, a page of the company, any HTML. A tap on a
-   widget opens its chat. A bento is entirely custom: any number of widgets, in any order. The same widgets go on
+   widget opens its chat. A widget starts with a question: a person asks, a session of the agent answers it on its
+   display, and that display is the widget. The person and the agent then change it by turns in its chat, each from
+   their side. Asking is the way in. The app has no "new chat": that is what people use every other app for. A
+   bento is entirely custom: any number of widgets, in any order. The same widgets go on
    the Home Screen of a phone, so a person need not open the app to watch the company. Coconuts is for watching the
    work of a company, and it does not compete with chat apps on a list of chats. The owner (2026-12-13): "entirely
    custom". The owner (2026-12-15): "the interface is through widgets, each widget is a mote session using the
    display primitive, and when tapped it opens that chat". The owner (2026-12-16): "make a bento the main / only
    view and get rid of tabs and the chat list too. competing with everyone else with a chat list is too hard and
-   the coconuts is focus observability of stuff", in an "offset grid like Pinterest".
+   the coconuts is focus observability of stuff", in an "offset grid like Pinterest". And: "question → widget via
+   mote session with display to answer q → can be updated via chat turns both ways and that's the entry point not
+   like new chat that's what ppl use all other things for".
 4. **What each person chose is known and kept.** The service keeps the bento and the choices of each member, and
    each member of the company can read them. The owner (2026-12-13): "it should be known and saved so it's clear
    what prefs people have".
