@@ -23,6 +23,11 @@ class EvidenceCheck(unittest.TestCase):
     def test_a_change_of_a_screen_without_pictures_fails(self):
         self.assertIn('exact/app.contract', evidence_check.fault(['exact/app.contract'], 'It looks better now.'))
 
+    def test_a_screen_of_the_expo_app_needs_pictures_and_its_tooling_does_not(self):
+        self.assertIn('app/src/screens/ChatsScreen.tsx',
+                      evidence_check.fault(['app/src/screens/ChatsScreen.tsx'], 'It looks better now.'))
+        self.assertEqual(evidence_check.fault(['app/package.json', 'app/package-lock.json', 'app/AGENTS.md'], ''), '')
+
     def test_one_picture_is_not_before_and_after(self):
         body = '![after](https://github.com/user-attachments/assets/1b-2c)'
         self.assertNotEqual(evidence_check.fault(['site/index.html'], body), '')

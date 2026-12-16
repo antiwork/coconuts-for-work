@@ -1,5 +1,8 @@
 # Coconuts on Exact
 
+The app moves to Expo (the owner, 2026-12-16): `docs/expo.md`. This file describes `exact/` as it is, the inventory of
+what the Expo app in `app/` must do; new features go to `app/`, and `exact/` gets only small fixes.
+
 `exact/` is the core loop of Coconuts (Home, the inbox, a chat, a page and the one bar) rebuilt as an Exact app. It is the first step of moving the
 client to Exact, Exact Build and AppDrop. The former Swift app (`ios/` and `mac/`) is deprecated. The Python service
 in `backend/` is unchanged.
