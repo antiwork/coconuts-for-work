@@ -1,6 +1,7 @@
 # Vision
 
-The owner set this direction on 2026-12-10, and on 2026-12-13 added what is decided (below). It is the direction of the company, and only the owner changes it.
+The owner set this direction on 2026-12-10, on 2026-12-13 added what is decided (below), and on 2026-12-16 made
+the bento of widgets the one view of the app. It is the direction of the company, and only the owner changes it.
 
 **Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.**
 
@@ -37,18 +38,25 @@ of the direction: build to it, and do not open it again in a pull request.
 1. **Coconuts is for any company.** The repository holds no name, host or key of one company. What belongs to one
    deployment is in its company file, outside the repository, and a clone without that file builds as a made-up
    company. The owner (2026-12-13): "it's meant to be used by others".
-2. **The company sets what its people see.** The tab bar and the whole layout are the configuration of the company,
-   not app code and not a member's own design. The company gives a few layouts, and a member chooses one of them:
+2. **The company sets what its people see.** The bento and each widget on it are the configuration of the company,
+   not app code and not a member's own design. The company gives a few bentos, and a member chooses one of them:
    that is the whole choice of a member. The owner (2026-12-13): "very important the company sets what people see.
    the middle ground is the ability to update to one of a few company provided layouts".
-3. **A layout is entirely custom.** Any number of tabs, in any order, each a page or a screen of the app. Chat is a
-   tab like the others: the company places it, or leaves it out. The owner (2026-12-13): "entirely custom like n
-   tabs including any including chat".
-4. **What each person chose is known and kept.** The service keeps the layout and the choices of each member, and
+3. **The app is one bento of widgets.** The main and only view is a grid of widgets of different sizes, set off
+   from each other as on a pin board. There is no tab bar and no list of chats. A widget is the display of a session
+   of the agent: the sessions at work now, the most important thing, a page of the company, any HTML. A tap on a
+   widget opens its chat. A bento is entirely custom: any number of widgets, in any order. The same widgets go on
+   the Home Screen of a phone, so a person need not open the app to watch the company. Coconuts is for watching the
+   work of a company, and it does not compete with chat apps on a list of chats. The owner (2026-12-13): "entirely
+   custom". The owner (2026-12-15): "the interface is through widgets, each widget is a mote session using the
+   display primitive, and when tapped it opens that chat". The owner (2026-12-16): "make a bento the main / only
+   view and get rid of tabs and the chat list too. competing with everyone else with a chat list is too hard and
+   the coconuts is focus observability of stuff", in an "offset grid like Pinterest".
+4. **What each person chose is known and kept.** The service keeps the bento and the choices of each member, and
    each member of the company can read them. The owner (2026-12-13): "it should be known and saved so it's clear
    what prefs people have".
-5. **Anyone can see what anyone else sees.** The app shows the company as another member has it, to each member of
-   the company and not only to the person who runs it. The owner (2026-12-13): "if you don't know, hard to have
+5. **Anyone can see what anyone else sees.** The app shows the bento of another member, with its widgets as that
+   member has them, to each member of the company and not only to the person who runs it. The owner (2026-12-13): "if you don't know, hard to have
    empathy and manage well", and "anyone can see anyone else's, managing up is more impt than managing down".
 6. **Money is in view.** Each chat shows what it cost in dollars, and Finance shows what the agents spend by the hour
    and by the day, with a way down to the single turn. The purpose is to spend fewer tokens and to find waste from
@@ -57,14 +65,20 @@ of the direction: build to it, and do not open it again in a pull request.
 7. **The service first, then the command, then the app.** Each thing that Coconuts can do is in the service, then
    in the `coconuts` command for an agent and an operator, and the app is one client of it. No feature is in the
    app alone (the owner, 2026-12-11).
-8. **A company starts with Finance, Product and Support.** They are pages that the agent writes, and the company can
-   change them as it changes any layout. The Product page has a log of releases by default (the owner, 2026-12-13).
+8. **A company starts with Finance, Product and Support.** They are widgets on the first bento, each with a page
+   that the agent writes, and the company can change them as it changes any bento. The Product page has a log of
+   releases by default (the owner, 2026-12-13).
 9. **A change that a person can see comes with pictures.** Before and after, in the pull request, and the owner
    reviews it (the owner, 2026-12-10).
 10. **Each company has its own vision and values.** They are part of the configuration of the company, set as
     the company sets any setting, and the app shows them to the people of the company. Coconuts holds no vision or
     values of one company in its code. The owner (2026-12-13): "The company itself should also have vision and
     values which will be in app too and config".
+
+11. **The app is built with Expo.** One app for iPhone, Android and the web, on a toolchain that the company already
+    trusts. The app built with Exact stays on phones, with its tab bar, only until the Expo app does what it does;
+    nothing new starts on it. The owner (2026-12-16): "we can go to expo. this will allow Android iOS and web and
+    I trust it".
 
 A question that this list does not answer is still open. Ask the owner; do not choose in the code in the owner's place.
 
