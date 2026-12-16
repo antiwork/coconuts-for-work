@@ -568,6 +568,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const changed = useCallback(() => setChange((n) => n + 1), []);
 
   const request = useRef(0);
+  const needsRead = useRef(true);
   const disconnect = useCallback(async () => {
     if (request.current < 0) return;
     request.current = -1;
@@ -600,7 +601,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       if (error instanceof Unpaired) disconnect();
       else setFailure(failureOf(error));
     } finally {
-      if (current === request.current) setPulling(false);
+      if (current === request.current) {
+        needsRead.current = false;
+        setPulling(false);
+      }
     }
   }, [mac, member, disconnect, openSession]);
 
@@ -688,9 +692,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     changed();
   };
 
-  // Keep measurements and the scroll position stable until the Mac receives the new order.
+  // A lift pauses reads. Only a change or an interrupted read needs a refresh on release.
+  useEffect(() => { needsRead.current = true; }, [read, change, saving]);
   useEffect(() => {
-    if (drag.lifted !== null || saving) return;
+    if (!needsRead.current || drag.lifted !== null || saving) return;
     read();
     return () => { if (request.current >= 0) request.current++; };
   }, [read, change, drag.lifted, saving]);
