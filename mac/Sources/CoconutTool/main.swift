@@ -1356,11 +1356,8 @@ case "github":
         }
         guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
         let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
-        let company = words.options.values.first, json = words.flags.contains("--json")
-        if words.positional == ["status"] {
-            serve { await tool.githubReviewStatus(company: company, json: json) }
-        }
-        serve { await tool.githubReviews(company: company, json: json) }
+        let action: TeamTool.GitHubCommand = (words.positional.isEmpty ? .reviews : .status)
+        serve { await tool.github(action, company: words.options.values.first, json: words.flags.contains("--json")) }
     }
     let words = finishWords(command, rest, options: ["--folder"], flags: ["--json"])
     switch (words.positional.first, words.positional.count) {
