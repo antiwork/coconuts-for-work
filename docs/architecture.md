@@ -55,7 +55,10 @@ Each chat of an agent with a member has its own session in the harness. The chat
 
 In a direct chat, the service makes the private folder `<data>/members/<member ID>/` of the member. The rules of the
 turn tell the agent to keep its notes about the member there (`team_turns.member_rules`). Until a sandbox enforces
-it, only these rules keep the members apart. `coconuts confine` runs one command of an agent in a macOS sandbox (see
+it, only these rules keep the members apart. This folder stays closed to every other member: it is not a
+conversation but the working folder of the runs for one member, which can leave files there that a later run executes
+(such as `.git/hooks`), so a run for one member never reads or writes the folder of another member.
+`coconuts confine` runs one command of an agent in a macOS sandbox (see
 [Confined runs of an agent of a company](install-and-update.md#confined-runs-of-an-agent-of-a-company)).
 
 ### The title of a conversation
