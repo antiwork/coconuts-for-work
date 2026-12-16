@@ -72,6 +72,7 @@ def company() -> dict:
     found = json.loads(path.read_text())
     if company_file.made_up(found):
         sys.exit('No company is set: write company.json or set COCONUTS_COMPANY (docs/company.md).')
+    os.environ[company_file.ENVIRONMENT] = str(path.resolve())
     return found
 
 
