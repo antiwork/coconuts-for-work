@@ -8,8 +8,9 @@ dearest turns. A turn without a price for its model is counted as such (`no_pric
 a screen are the work of the app.
 
 What a member sees (the owner, 2026-12-06: each member of a space of the Mac may see its spend): every sum of the
-space. A chat row has the title only for a conversation of the reader and for a group chat that the reader is in. The
-chats of the other members are one row, `private`, with no title, no ID, no member and no number of chats.
+space, chat by chat. Nothing is private inside a company (VISION.md, 5), so a conversation of another member is a row
+as the own one is, with its title and with `member` and `member_name`, and a group chat is a row with its title for
+each member of the space.
 """
 from __future__ import annotations
 
@@ -146,7 +147,7 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
         if chat is None:
             chat = chats[seen['key']] = dict(_sum(), **{name: value for name, value in seen.items()
                                                         if name not in ('agent', 'agent_name')},
-                                             agent='' if seen['kind'] == 'private' else seen['agent_name'],
+                                             agent=seen['agent_name'],
                                              chats=set(),
                                              split={field: 0.0 for field in KINDS})
         by_model = models.setdefault(model, dict(_sum(), model=model, output_tokens=0))
@@ -200,18 +201,15 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
     for _, _, (cost_usd, _, run, seen, split) in sorted(top, reverse=True):
         turns.append(dict(
             chat=seen['key'], kind=seen['kind'], agent=seen['agent_name'],
-            **{name: seen[name] for name in ('title', 'bot', 'thread', 'group', 'member_name') if name in seen},
+            **{name: seen[name] for name in ('title', 'bot', 'thread', 'group', 'member', 'member_name') if name in seen},
             cost_usd=round(cost_usd, 4), estimated=run['estimated'], model=run['model'] or '',
             seconds=round(max(0.0, run['ended_at'] - run['started_at'])), started_at=run['started_at'],
             **{field: run[field] or 0 for field in TOKEN_FIELDS},
             split=None if split is None else {field: round(value, 4) for field, value in split.items()}))
     listed = _ranked(chats.values(), cost, MAX_CHATS)
     for chat in listed:
-        # How many chats one row stands for (the runs of the helpers of an agent). The row of the chats of the other
-        # members has no number: a member does not learn how many chats another member has.
-        held = chat.pop('chats')
-        if chat['kind'] != 'private':
-            chat['chats'] = len(held)
+        # How many chats one row stands for (the runs of the helpers of an agent).
+        chat['chats'] = len(chat.pop('chats'))
     return dict(
         range=range_name, bucket='hour' if step == 3600 else 'day', utc_offset_minutes=offset, start=start, end=end,
         now=now,
@@ -295,22 +293,22 @@ class Spend:
     def _phone_spend(self, space: str, member: str, data: dict, now: float | None = None) -> dict:
         """GET /v1/team/rooms/<room>/spend?range=day|week|month&tz=<minutes east of UTC> for the phone of a member:
         the spend of the agents that this Mac shares with the space, as `spend` gives it. A row of `chats` is `direct`
-        (a conversation of the reader: `bot`, `thread`, `title`), `group` (a group chat that the reader is in:
-        `group`, `title`), `work` (the runs outside a chat of one agent), `coconuts` (the model calls of Coconuts for
-        the members of the space: titles, suggestions) or `private`: every chat of the other members as one row."""
+        (a conversation with an agent: `bot`, `thread`, `title`; one of another member also has `member` and
+        `member_name`), `group` (a group chat of the space: `group`, `title`), `work` (the runs outside a chat of one
+        agent) or `coconuts` (the model calls of Coconuts for the members of the space: titles, suggestions)."""
         from .team_pages import team_id
+        from .usage import member_names
         with self.lock:
+            people = member_names(self.db)
             row = self.team_store.room(space)
             shares = self.team_store.shares(space)
             names = self._phone_names(row) if row else {}
             members = {person['member'] for person in (*self.team_store.members(space),
                                                          *self._team_phone_members(space))}
-            titles = {(share, thread): title for share, thread, title in self.db.execute(
-                'SELECT bot, thread, title FROM team_direct_threads WHERE room=? AND member=?', (space, member))}
-            groups = dict(self.db.execute('''SELECT g.id, g.name FROM team_groups g JOIN team_group_members m
-                ON m.room=g.room AND m.grp=g.id WHERE g.room=? AND m.member=?''', (space, member)).fetchall()) \
+            titles = {(who, share, thread): title for who, share, thread, title in self.db.execute(
+                'SELECT member, bot, thread, title FROM team_direct_threads WHERE room=?', (space,))}
+            groups = dict(self.db.execute('SELECT id, name FROM team_groups WHERE room=?', (space,)).fetchall()) \
                 if getattr(self.team_store, 'groups', False) else {}
-        private = dict(key='private', kind='private')
 
         def place(run):
             bot, parts = run['bot_id'], _chat_parts(run)
@@ -324,12 +322,17 @@ class Spend:
             if parts[:1] == ['team']:
                 if len(parts) < 4 or parts[1] != space:
                     return None
-                if parts[2] == 'group' and parts[3] in groups:
-                    return dict(base, key=f'group:{parts[3]}', kind='group', group=parts[3], title=groups[parts[3]])
-                if parts[2] == 'direct' and parts[3] == member:
-                    thread = parts[4] if len(parts) > 4 else ''
-                    return dict(base, key=f'direct:{base["agent"]}:{thread or "main"}', kind='direct',
-                                bot=base['agent'], thread=thread or 'main', title=titles.get((share, thread)) or None)
-                return dict(base, **private)
+                if parts[2] == 'group':
+                    # A group chat that is gone keeps its row, with no title, so the sums stay whole.
+                    return dict(base, key=f'group:{parts[3]}', kind='group', group=parts[3],
+                                title=groups.get(parts[3]))
+                if parts[2] == 'direct':
+                    who, thread = parts[3], parts[4] if len(parts) > 4 else ''
+                    chat = dict(base, key=f'direct:{base["agent"]}:{thread or "main"}', kind='direct',
+                                bot=base['agent'], thread=thread or 'main',
+                                title=titles.get((who, share, thread)) or None)
+                    # The key and the fields of the own conversation stay as they were; one of another member says whose.
+                    return chat if who == member else dict(chat, key=f'{chat["key"]}:{who}', member=who,
+                                                           member_name=people.get(who))
             return dict(base, key=f'work:{base["agent"]}', kind='work')
         return dict(room=space, **self._spend(('space', space, member), data.get('range'), data.get('tz'), place, now))
