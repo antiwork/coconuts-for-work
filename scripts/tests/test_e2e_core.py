@@ -173,6 +173,11 @@ class Company(ScratchCase):
         self.assertNotIn('private words', json.dumps(view))
         self.assertNotIn('private answer', json.dumps(view))
         self.assertIs(view['private_chats'], False)
+        # The same view of the widgets of Ann: her list in the order of her layout, and nothing of her chat.
+        look = self.ben.get(f'{self.base}/widgets?member={self.ann.member}')
+        self.assertEqual((look['member_name'], look['viewer'], look['layout']['id']), ('Ann', self.ben.member, 'quiet'))
+        self.assertEqual([widget['id'] for widget in look['widgets']][:3], ['sessions', 'top-priority', 'page:grow'])
+        self.assertNotIn('private', json.dumps(look).replace('"private": true', '').replace('"private": false', ''))
         # No setting opens them: the route of `coconuts company settings` has no such switch, and a view that a
         # phone asks to be open is the same view.
         for body in ({'features': {'private_chats': True}}, {'features': {'include_private_chats': True}},
@@ -207,6 +212,8 @@ class Company(ScratchCase):
         self.assertEqual([sorted(item) for item in other['sessions']['items']], [['kind', 'private', 'since', 'state']],
                          'A session in the chat of another member is a row with nothing of it.')
         self.assertNotIn('private words', json.dumps(other))
+        self.assertEqual(self.ben.status('GET', f'{self.base}/widgets?member={self.ann.member}'), 409,
+                         'A look into the widgets of another member is a view, which starts with a start.')
         tool = self.scratch.mac('GET', f'{self.base}/widgets?member=Ben')
         self.assertEqual(tool['sessions'], other['sessions'], 'The command reads what the widgets of a member show.')
         # The starter pages of the company are boards: each is a display with its tiles.

@@ -165,7 +165,9 @@ class Command(ScratchCase):
         self.assertEqual((read['member_name'], read['sessions'], [display['key'] for display in read['displays']]),
                          ('Ann', phone['sessions'], [display['key'] for display in phone['displays']]))
         text = self.scratch.tool('member', 'widgets', 'Ann', '--company', 'Acme').stdout
-        for words in ('Widgets of Ann in Acme', 'Sessions: 0 working, 0 waiting', 'Top priority:', 'Displays'):
+        self.assertEqual([widget['id'] for widget in read['widgets']], [widget['id'] for widget in phone['widgets']])
+        for words in ('Widgets of Ann in Acme', 'Layout: Default', 'In this order: Sessions (medium), Top priority',
+                      'Sessions: 0 working, 0 waiting', 'Top priority:', 'Displays'):
             self.assertIn(words, text)
         out = self.scratch.base / 'widget.png'
         refused = self.scratch.tool('member', 'widgets', 'picture', 'Ann', read['displays'][0]['key'], '--out', str(out),
