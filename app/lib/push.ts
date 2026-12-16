@@ -173,9 +173,8 @@ export const relayRoute = async (deps: RelayDeps, deviceId: string, token: strin
 // A phone that is no longer paired keeps no route: it asks the relay to erase the registration (DELETE with the manage
 // token; the relay keeps only a mark that answers the Mac 410), forgets its routing key and its App Attest key, and a
 // new pairing makes a new route. A relay that does not answer erases the registration after 180 days.
-export const dropRoute = async (deps: Pick<RelayDeps, 'relay' | 'fetch' | 'resetAttestation' | 'get'>, forget: () => void): Promise<void> => {
+export const dropRoute = async (deps: Pick<RelayDeps, 'relay' | 'fetch' | 'resetAttestation' | 'get'>): Promise<void> => {
   const kept = read(deps);
-  forget();
   if (!kept) return;
   const reset = deps.resetAttestation({ account: kept.keyId }).catch(() => undefined);
   if (kept.route?.manage_token) {

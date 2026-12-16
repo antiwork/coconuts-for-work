@@ -11,7 +11,7 @@ import { Platform } from 'react-native';
 import { attest, resetAttestation } from '../modules/coconut-attest';
 import { publicKeyOf, random, noPause } from './crypto';
 import type { Mac } from './mac';
-import { RELAY } from './mac';
+import { forget, RELAY } from './mac';
 import { openNotification } from './push-envelope';
 import { chatOf, navigateOf } from './push';
 export { chatOf, sessionOf } from './push';
@@ -151,13 +151,22 @@ export const onTap = (open: (chat: string) => void): (() => void) => {
   };
 };
 
-// Unpair: the Mac forgets the token, the relay the route, and the phone its key, so no notification opens any more.
-export const unregister = async (mac: Mac): Promise<void> => {
-  if (!native) return;
+// Clear the key before the pairing. If storage fails, keep the same connection and notification route.
+export const disconnectPhone = async (mac: Mac): Promise<void> => {
+  const key = native ? getItem() : null;
   revoked.add(mac);
-  // Clear the local key synchronously. A new pairing must never reuse the route being removed.
-  await Promise.all([
-    dropRoute(deps(), () => setItem('')),
+  try {
+    if (key) setItem('');
+    await forget();
+  } catch (error) {
+    revoked.delete(mac);
+    if (key) setItem(key);
+    throw error;
+  }
+  if (!native) return mac.close();
+  // The pairing screen can open while the old Mac and the relay remove the route.
+  Promise.all([
+    dropRoute({ ...deps(), get: () => key }),
     Promise.allSettled(writes).then(() => unregisterPush((method, path, body) => mac.send(method, path, body))),
-  ]);
+  ]).catch(() => undefined).finally(() => mac.close());
 };

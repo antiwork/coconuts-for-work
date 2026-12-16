@@ -14,6 +14,7 @@ export interface Session {
   tiles: Tile[];
   page: string | null;
   active?: Session[];
+  hasGroups?: boolean;
   working: boolean;
   failed: boolean;
   pinned: boolean;
@@ -82,7 +83,7 @@ export const fromWidgets = (found: Widgets, me: Person, of = me): Session[] => {
           title: title || 'A session', working: state === 'working' })];
       });
       const lines = found.sessions.items.map((item) => (item.title || 'A session') + (item.state === 'waiting' ? ' (waiting)' : ''));
-      out.push(session({ id: widget.id, kind: 'running', title: 'Active sessions', active,
+      out.push(session({ id: widget.id, kind: 'running', title: 'Active sessions', active, hasGroups: active.length < lines.length,
         body: lines.join('\n') || 'No active sessions', at: widget.as_of }));
     }
   }

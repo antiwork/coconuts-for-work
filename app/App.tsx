@@ -8,10 +8,10 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, dollars, loadBento, loadMessages, moved, pictureOf, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
-import { RELAY, Unpaired, forget, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { RELAY, Unpaired, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { homeScreen } from './modules/coconut-widgets';
-import { onTap, onToken, register, sessionOf, unregister } from './lib/notify';
+import { onTap, onToken, register, sessionOf, disconnectPhone } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
 import type { Box, Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
@@ -423,9 +423,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     const active = session.active;
     setMenu(null);
     if (!active) return setOpen(session);
-    if (active.length === 1) return setOpen(active[0]);
+    if (active.length === 1 && !session.hasGroups) return setOpen(active[0]);
     setOpen(null);
-    setMenu({ title: session.title, note: active.length ? '' : session.body,
+    const note = session.hasGroups ? 'This app cannot open group chats yet.' : active.length ? '' : session.body;
+    setMenu({ title: session.title, note,
       choices: active.map((item) => ({ text: item.title, onPress: () => setOpen(item) })) });
   }, []);
 
@@ -436,10 +437,8 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const disconnect = useCallback(async () => {
     if (request.current < 0) return;
     request.current = -1;
-    // Erase the push key now. Let the remote deletions finish after the pairing screen opens.
-    unregister(mac).catch(() => undefined).finally(() => mac.close());
     try {
-      await forget();
+      await disconnectPhone(mac);
     } catch (error) {
       request.current = 0;
       setFailure(failureOf(error));
