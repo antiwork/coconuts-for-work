@@ -26,6 +26,8 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
         case project(id: String, name: String)
         /// `project.<ID> remove`: the project goes from the list. Its folder stays.
         case removeProject(id: String)
+        /// `project.<ID>.repo <owner/name>`: the GitHub repository of the project. `remove` (nil) clears it.
+        case projectRepo(id: String, repo: String?)
     }
 
     public static let usage = TeamFailure(lines: ["This is not a form of coconuts company settings. Run coconuts help company."],
@@ -70,6 +72,8 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
             return value == "remove" ? .remove(id: parts[1]) : .layout(id: parts[1], json: value)
         case ("project", 2) where !parts[1].isEmpty && !value.isEmpty:
             return value == "remove" ? .removeProject(id: parts[1]) : .project(id: parts[1], name: value)
+        case ("project", 3) where !parts[1].isEmpty && parts[2] == "repo" && !value.isEmpty:
+            return .projectRepo(id: parts[1], repo: value == "remove" ? nil : value)
         case ("layouts", 1):
             return .order(value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         default:
@@ -116,6 +120,10 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
             case .removeProject(let id):
                 guard let at = project(id) else { throw TeamFailure("The company has no project \(id).") }
                 projects.remove(at: at)
+                projectsTouched = true
+            case .projectRepo(let id, let repo):
+                guard let at = project(id) else { throw TeamFailure("The company has no project \(id).") }
+                projects[at]["repo"] = repo
                 projectsTouched = true
             }
         }
@@ -181,7 +189,8 @@ extension TeamTool {
         }
         for project in settings["projects"] as? [[String: Any]] ?? [] {
             let id = project["id"] as? String ?? "?"
-            lines.append("Project \(id): \(project["name"] as? String ?? id)")
+            let repo = (project["repo"] as? String).map { ", the GitHub repository \($0)" } ?? ""
+            lines.append("Project \(id): \(project["name"] as? String ?? id)\(repo)")
         }
         let features = settings["features"] as? [String: Any] ?? [:]
         return lines + features.keys.sorted().map {

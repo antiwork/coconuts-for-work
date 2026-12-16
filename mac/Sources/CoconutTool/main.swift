@@ -77,6 +77,10 @@ let commands = [
                                                 or its new name. A new chat may start in it, with its own folder
                                                 in the folder of the company. At most 20, an ID of a-z, 0-9 and -.
                     project.<ID> remove         the project leaves the list. Its folder and its chats stay.
+                    project.<ID>.repo <owner/name>
+                                                the GitHub repository of the project, such as acme/shop: the agent
+                                                gets it in each turn of a chat or a session in the project.
+                                                remove clears it. Nothing is cloned.
                     feature.<ai_spend|group_chats|chat_costs> on|off
                                                 the AI spend on Finance, the group chats, and what a reply and
                                                 a chat cost, for the whole company.

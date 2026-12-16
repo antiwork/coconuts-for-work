@@ -46,7 +46,12 @@ Two things are settings of a space:
 3. Its projects, in the same file: each a part of the space for one business or product of it (the owner,
    2026-12-11: "There are projects now"), with an ID and a name, in the order that the company gives:
 
-       {"projects": [{"id": "store", "name": "Store"}, {"id": "app", "name": "App"}]}
+       {"projects": [{"id": "store", "name": "Store", "repo": "acme/store"}, {"id": "app", "name": "App"}]}
+
+   A project may name one GitHub repository, `repo`, as `owner/name` (the owner, 2026-12-16: projects map to
+   different GitHub repositories). The rules of each turn of a chat in the project name it, so the agent knows where
+   the issues, the pull requests and the top priority of the work are. The service only keeps the name: it clones
+   nothing, and the folder of the project is no checkout of the repository.
 
    A project has its own folder, `projects/<ID>` in the folder of the space (the folder of its starter agent, as for
    the layouts), which the service makes when it keeps the project and again before each turn of a chat in it. A new
@@ -111,6 +116,8 @@ PROJECTS = 'projects'
 MAX_TABS = 12
 MAX_NAME = 40
 LAYOUT_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,31}')
+# The GitHub repository of a project, `owner/name`, as GitHub names them.
+REPO = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}')
 PAGE_KEY = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 SYMBOL = re.compile(r'[A-Za-z0-9._-]{0,64}')
 CHAT = {'kind': 'chat', 'name': 'Chat', 'symbol': ''}
@@ -236,10 +243,14 @@ def checked_layouts(value) -> list[dict]:
 
 def _project(value) -> dict | None:
     """One project as the file keeps it, or None."""
-    if not isinstance(value, dict) or set(value) - {'id', 'name'}:
+    if not isinstance(value, dict) or set(value) - {'id', 'name', 'repo'}:
         return None
-    ident, name = value.get('id'), _name(value.get('name'))
-    return {'id': ident, 'name': name} if isinstance(ident, str) and LAYOUT_ID.fullmatch(ident) and name else None
+    ident, name, repo = value.get('id'), _name(value.get('name')), value.get('repo')
+    if not isinstance(ident, str) or not LAYOUT_ID.fullmatch(ident) or not name:
+        return None
+    if repo is not None and (not isinstance(repo, str) or not REPO.fullmatch(repo)):
+        return None
+    return {'id': ident, 'name': name, **({'repo': repo} if repo else {})}
 
 
 def projects_of(value) -> list[dict]:
@@ -258,8 +269,9 @@ def checked_projects(value) -> list[dict]:
         raise ServiceError(400, f'projects is a list of at most {MAX_PROJECTS} projects.')
     found = projects_of(value)
     if len(found) != len(value):
-        raise ServiceError(400, 'A project is {"id", "name"}: the id is 1 to 32 lower-case letters, digits and hyphens, '
-                                f'no two projects share one, and the name is 1 to {MAX_NAME} characters.')
+        raise ServiceError(400, 'A project is {"id", "name"} and can have "repo": the id is 1 to 32 lower-case letters, '
+                                'digits and hyphens, no two projects share one, the name is 1 to '
+                                f'{MAX_NAME} characters, and repo is one GitHub repository as owner/name.')
     return found
 
 

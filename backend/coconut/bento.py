@@ -64,7 +64,8 @@ A session that a member asked for, as one entry of `widgets` (widgets.py):
   `turns`, a count), because money is in view. Null while the company has `chat_costs` off.
 - `by` names the member who asked. A session is one session on each bento that has it.
 
-- `project` is the project of the company that the session is in (`{"id", "name"}`), when the ask named one. Its
+- `project` is the project of the company that the session is in (`{"id", "name"}`, and `repo`, its GitHub
+  repository, when the project names one), when the ask named one. Its
   conversation is in that project, as a conversation of a chat is (team_phones._phone_send), so each turn works in
   the folder of the project (team_turns.RULES_PROJECT). An ask without one is in no project, as a chat without one.
   The projects for the select of an app are `settings.projects` of `GET /v1/team/rooms/<company>/settings`
