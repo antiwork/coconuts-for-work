@@ -11,7 +11,7 @@ The name is Coconuts, with an s. As a title it is Coconuts for Work.
 ## What is decided
 
 1. **For any company.** Nothing of one company is in the repository. It is in the company file.
-2. **The company gives the bentos, and each member makes one their own.** A bento is a set of sessions. A session that the company gives stays on each bento: a member moves it and cannot remove it. A session that the company gives stays on each bento: a member moves it and cannot remove it.
+2. **The company gives the bentos, and each member makes one their own.** A bento is a set of sessions. A session that the company gives stays on each bento: a member moves it and cannot remove it.
 3. **There is one thing: a session with an agent.** A widget and a chat are two views of it. The app is one bento: an offset grid of widgets. A tap on a widget opens its chat. A question starts a session. No pages, no tabs, no list of chats, no "new chat", no Settings screen: a company is managed in a chat or with the command. The same widgets go on the Home Screen.
 4. **What each person chose is known and kept.** The service saves each bento.
 5. **Anyone can see what anyone else sees.** A member switches to the bento of any other member, and adds a session from it to their own. Nothing is private inside a company: each member can open each session, with its chat.
@@ -22,8 +22,6 @@ The name is Coconuts, with an s. As a title it is Coconuts for Work.
 10. **Each company has its own vision and values.** They are its configuration, and the app shows them.
 11. **The app is built with Expo.** iPhone, Android and the web.
 12. **A company has one agent.** A question can name a project, which is a GitHub repository. With none, it goes to the agent as it is.
-12. **No Settings screen.** A company is managed through a chat or the command.
-13. **One agent for a company.** A question can name a project, and a project is a GitHub repository. A question with no project goes to the agent as it is.
 
 What this list does not answer is open. Ask the owner.
 
