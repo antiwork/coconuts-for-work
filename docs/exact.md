@@ -1752,7 +1752,8 @@ The target of Exact is 100 ms from saving an edit to seeing it, on the web host 
 
 1. Web host (`bun host/web/dev.mjs`, or `bun exact.mjs web`): the fast one. It needs the Rust toolchain and a compile, so
    it needs a machine with 10 GB free. `scripts/agent.mjs` takes screenshots of it.
-2. Updates to a phone, over the air: the workflow `Exact updates` (`.github/workflows/exact-updates.yml`). `build`
+2. Updates to a phone, over the air: the workflow `Exact updates` (`.github/workflows/exact-updates.yml`), removed on
+   2026-12-16 (#800): no installed binary could take an update any more, and no new binary is made. What follows says how it worked. `build`
    makes a release binary with an update store on GitHub's `xcode-27` runner (an IPA in the artifact
    `coconut-exact-ipa`, which goes to AppDrop with `npx appdrop app.ipa --update <link>`) and publishes nothing.
    `push` publishes the Contract, the assets and `app.ts` to every installed binary that can take them, which takes

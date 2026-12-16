@@ -9,8 +9,8 @@
 #   command  On a Mac: builds the `coconuts` command and the real helper of the company log, and runs the end to end
 #            tests again with both, so the tests of the command run (test_e2e_command.py).
 #
-#   app      The tests of the app (exact/app.test.contract, `bun exact.mjs test web`), on the runner of
-#            exact-updates.yml and with the cache that its runs on main save: the checkout of Exact at the pinned
+#   app      The tests of the app (exact/app.test.contract, `bun exact.mjs test web`), on the runner of the
+#            removed exact-updates.yml and with the cache that its runs on main saved (issue #800, #805): the checkout of Exact at the pinned
 #            commit with its patches and its set-up. This job only reads that cache and never saves one, so a pull
 #            request cannot change what main builds with. Without the cache (the first runs after a bump of Exact,
 #            before a run of exact-updates.yml on main saved it) the job says so in a notice and passes: the set-up

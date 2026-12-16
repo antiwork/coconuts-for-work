@@ -103,9 +103,9 @@ Coconuts copies no login: the key of the model is the agent's own, Claude Code a
 
 ## Pair the iPhone
 
-Install the iPhone app from TestFlight before pairing. See [the iPhone setup](iphone-install.md).
+Install the iPhone app with a cable from a Mac before pairing. See [the iPhone setup](iphone-install.md).
 
-A person at the Mac opens Coconuts (`/Applications/Coconut.app`). Its window shows a code for the iPhone app, then a pairing code: point the camera of the iPhone at it, and the phone pairs by itself. The window turns the phones of the Mac on. The rest of this section is the same pairing in a terminal, for an agent.
+A person at the Mac opens Coconuts (`/Applications/Coconut.app`). Its window shows a pairing code: point the camera of the iPhone at it, and the phone pairs by itself. The window turns the phones of the Mac on. The rest of this section is the same pairing in a terminal, for an agent.
 
 The phone of a member of a company pairs with a Mac of that company. Before a pairing, turn the phones of the Mac on: `coconuts settings phones on`.
 

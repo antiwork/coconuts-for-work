@@ -153,7 +153,7 @@ extension SetupModel {
                 case "paired": model.phone = .paired
                 case "failed":
                     model.phone = .failed("Coconuts could not reach its server. Check the internet connection, then try again.")
-                default: model.phone = .getApp
+                default: model.phone = .start
                 }
             }
         }
