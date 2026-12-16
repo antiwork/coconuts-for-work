@@ -41,3 +41,6 @@ yarn-error.*
 /android
 
 .company/
+
+# a native build of a local module
+/modules/*/android/build/
