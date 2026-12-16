@@ -27,7 +27,7 @@ const config: ExpoConfig = {
   slug: 'coconuts',
   scheme: 'coconut',
   version: '1.0.0',
-  runtimeVersion: '4',
+  runtimeVersion: '5',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
