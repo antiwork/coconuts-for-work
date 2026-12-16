@@ -101,9 +101,11 @@ class GitHub:
 
 
 def requested(room, folder):
+    if not folder:
+        raise ServiceError(409, 'The selected company needs its own agent on this Mac.')
     repo = repository(folder)
     if not repo:
-        raise ServiceError(409, 'Run coconuts github use <owner>/<name> to set the repository.')
+        raise ServiceError(409, f'Set "repository" to "<owner>/<name>" in {folder}/github.json for this company.')
     token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN') or gh_token()
     if not token:
         raise ServiceError(409, 'Sign in with gh or set GH_TOKEN for the service.')
