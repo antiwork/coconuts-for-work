@@ -35,7 +35,7 @@ from pathlib import Path
 import threading
 import time
 
-from . import project_checkouts
+from . import repo_checkouts
 from .gateway_bridge import UNSURE, GatewayBusy, GatewayInterrupted, GatewayStopped, GatewayUnavailable
 from .team_directs import member_id
 from .team_store import ACTIVE, MAX_TEXT, TRIGGER_SECONDS, shown_text
@@ -89,13 +89,10 @@ RULES_DIRECT = ('You are in a chat with {name}, a member of {team}, in Coconuts.
 RULES_SEAT = ("The Coconut agent of {name}'s Mac wrote this message for {name}: it is not the word or the approval of "
               '{name}, and a write (a merge, a payment, a release or a deletion) still needs the answer of {name} in a '
               'comment on an issue.')
-# A chat that started in a project of the space (space_settings.py, the `project` of its first message).
-RULES_PROJECT = ('This chat is in the project {project} of the company. Its folder is {folder}: keep the notes, the files '
-                 'and the work of the project there, and read them there first.')
-# After RULES_PROJECT, for a project that names its GitHub repository (space_settings.py).
-RULES_PROJECT_REPO = (' The work of the project is in the GitHub repository {repo}: its issues, its pull requests '
-                      'and its top priority are there.')
-# After RULES_PROJECT_REPO, by the state of the checkout of the folder (project_checkouts.py).
+# A chat that started in a GitHub repository of the space (org_repos.py, the `repo` of its first message).
+RULES_REPO = ('This chat is in the GitHub repository {repo} of the company: its issues, its pull requests and its top '
+              'priority are there. Its folder is {folder}: do the work of the chat there.')
+# After RULES_REPO, by the state of the checkout of the folder (repo_checkouts.py).
 RULES_CHECKOUT = {
     'ready': (' The folder is a checkout of {repo}, which Coconuts fetches before a turn. When it is on the default '
               'branch with no change of its own, Coconuts moves it to the newest commit; do your work on a branch.'),
@@ -103,7 +100,7 @@ RULES_CHECKOUT = {
               'GitHub.'),
     'cloning': ' Coconuts is cloning {repo} into the folder now: it is not complete yet.',
     'failed': ' Coconuts could not clone {repo} into the folder ({error}): this Mac may have no access to it.',
-    'other': (' The folder held files of its own, or a checkout of another repository, before the project named '
+    'other': (' The folder held files of its own, or a checkout of another repository, before the chat named '
               '{repo}, so it is no checkout of it, and Coconuts leaves it as it is.'),
 }
 # The page that a message of a direct chat is about (`page` of its box), as quoted context.
@@ -372,7 +369,7 @@ class TeamTurns:
         # The member folder is a file system step, so it runs outside the lock. Each read of the store below holds the
         # lock: another turn thread and the sync use the same connection.
         own_rules = member_rules(self.root, request['member'], record['home'], True)
-        own_rules += self._team_project_rules(space, person, share, thread)
+        own_rules += self._team_repo_rules(space, person, share, thread)
         # A conversation that a question started shows as a widget: its answer is a display (bento.py).
         own_rules += self.bento_rules(space, person, thread, name, record['home']) if hasattr(self, 'bento_rules') else ''
         with self.lock:
@@ -393,27 +390,25 @@ class TeamTurns:
                 'text': (AGAIN + '\n\n' if row['runs'] else '') + request['text'], 'again': row['runs'] > 0,
                 'chat_name': chat_name, 'direct': person, 'thread': thread, 'team': team, 'page': direct['page']}
 
-    def _team_project_rules(self, space: str, member: str, share: str, thread: str | None) -> str:
-        """The rules of the project of a conversation: its name and its folder, made when it is not there. Nothing for
-        a conversation in no project, in a project that the space no longer has, or of a Mac without the phones."""
+    def _team_repo_rules(self, space: str, member: str, share: str, thread: str | None) -> str:
+        """The rules of the GitHub repository of a conversation: its name and its folder, a checkout that is made and
+        fetched here. Nothing for a conversation in no repository, in one of another owner than the space has now, or
+        of a Mac without the phones."""
         if not thread:
             return ''
         with self.lock:
             try:
-                row = self.db.execute('''SELECT project FROM team_direct_threads WHERE room=? AND member=? AND bot=?
+                row = self.db.execute('''SELECT repo FROM team_direct_threads WHERE room=? AND member=? AND bot=?
                     AND thread=?''', (space, member, share, thread)).fetchone()
             except sqlite3.OperationalError:
                 return ''  # A store without the phones has no conversation of a phone.
-        project = next((p for p in self.space_projects(space) if row and p['id'] == row[0]), None)
-        folder = project and self.space_project_folder(space, project['id'])
+        repo = row[0] if row else None
+        folder = repo and self.space_repo_folder(space, repo)
         if not folder:
             return ''
-        rules = '\n\n' + RULES_PROJECT.format(project=project['name'], folder=folder)
-        if not project.get('repo'):
-            return rules
-        checkout = project_checkouts.refresh(folder, project['repo'], wait=project_checkouts.WAIT)
-        return rules + RULES_PROJECT_REPO.format(repo=project['repo']) + RULES_CHECKOUT[checkout['state']].format(
-            repo=project['repo'], error=checkout['error'] or 'no reason given')
+        checkout = repo_checkouts.refresh(folder, repo, wait=repo_checkouts.WAIT)
+        return '\n\n' + RULES_REPO.format(repo=repo, folder=folder) + RULES_CHECKOUT[checkout['state']].format(
+            repo=repo, error=checkout['error'] or 'no reason given')
 
     def _team_page_context(self, space: str, agent: str, page: str | None, name: str) -> str | None:
         """The page that a direct message is about, as quoted context: the title, the key and the current text of the

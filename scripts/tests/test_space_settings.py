@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
 from coconut.service import Service  # noqa: E402
 from coconut.service_base import ServiceError  # noqa: E402
-from coconut.space_settings import CHAT, COSTS_OFF, DEFAULTS, checked_layouts, checked_projects, layouts_of, member_layout, resolved, tabs_of  # noqa: E402
+from coconut.space_settings import CHAT, COSTS_OFF, DEFAULTS, checked_layouts, layouts_of, member_layout, resolved, tabs_of  # noqa: E402
 
 ROOM, MAC, ANN, BEN = 'a' * 64, 'b' * 64, '1' * 64, '2' * 64
 BASE = f'/v1/team/rooms/{ROOM}'
@@ -19,38 +19,17 @@ BASE = f'/v1/team/rooms/{ROOM}'
 class Resolved(unittest.TestCase):
     def test_no_file_is_the_defaults(self):
         self.assertEqual(resolved(None), DEFAULTS)
-        self.assertEqual(DEFAULTS, {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True},
-                                    'projects': []})
+        self.assertEqual(DEFAULTS, {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True}})
 
     def test_a_file_changes_only_its_valid_fields(self):
         got = resolved({'features': {'ai_spend': False, 'chat_costs': 'no', 'more': True}, 'theme': 'red',
                         'tabs': [{'id': 'finance', 'shown': False}]})
-        self.assertEqual(got, {'features': {'ai_spend': False, 'group_chats': True, 'chat_costs': True, 'release_log': True},
-                               'projects': []})
+        self.assertEqual(got, {'features': {'ai_spend': False, 'group_chats': True, 'chat_costs': True, 'release_log': True}})
         self.assertEqual(resolved({'features': []}), DEFAULTS)
 
-    def test_a_file_has_each_valid_project_once_in_its_order(self):
-        got = resolved({'projects': [{'id': 'store', 'name': ' Store '}, {'id': 'Bad id', 'name': 'X'},
-                                     {'id': 'app', 'name': 'App'}, {'id': 'store', 'name': 'Again'}, 'app']})
-        self.assertEqual(got['projects'], [{'id': 'store', 'name': 'Store'}, {'id': 'app', 'name': 'App'}])
-        self.assertEqual(resolved({'projects': {'id': 'store'}})['projects'], [])
-
-    def test_projects_that_are_not_valid_are_refused(self):
-        for bad in ({'id': 'store'}, [{'id': 'store', 'name': ''}], [{'id': 'a', 'name': 'A'}, {'id': 'a', 'name': 'B'}],
-                    [{'id': 'a', 'name': 'A', 'folder': '/'}], [{'id': f'p{n}', 'name': 'P'} for n in range(21)]):
-            with self.assertRaises(ServiceError) as refused:
-                checked_projects(bad)
-            self.assertEqual(refused.exception.status, 400)
-        self.assertEqual(checked_projects([]), [])
-
-    def test_a_project_names_one_github_repository_as_owner_and_name(self):
-        shop = {'id': 'shop', 'name': 'Shop', 'repo': 'acme/shop'}
-        self.assertEqual(checked_projects([shop, {'id': 'site', 'name': 'Site', 'repo': None}]),
-                         [shop, {'id': 'site', 'name': 'Site'}])
-        for bad in ('shop', 'acme/', '/shop', 'acme/shop/more', 'https://github.com/acme/shop', 'acme/..', 'a b/shop', 7):
-            with self.assertRaises(ServiceError, msg=bad):
-                checked_projects([dict(shop, repo=bad)])
-            self.assertEqual(resolved({'projects': [dict(shop, repo=bad)]})['projects'], [])
+    def test_the_projects_of_a_file_of_before_do_nothing(self):
+        self.assertEqual(resolved({'projects': [{'id': 'store', 'name': 'Store', 'repo': 'acme/store'}]}), DEFAULTS)
+        self.assertNotIn('projects', DEFAULTS)
 
 
 
@@ -234,33 +213,17 @@ class Routes(unittest.TestCase):
             self.tool('PUT', {'layouts': [PLAIN]})
         self.assertEqual(refused.exception.status, 409)
         self.tool('PUT', {'features': {'ai_spend': False}})
-        with self.assertRaises(ServiceError) as refused:
-            self.tool('PUT', {'projects': [{'id': 'store', 'name': 'Store'}]})
-        self.assertEqual(refused.exception.status, 409)
         self.tool('DELETE')
 
-    def test_the_company_sets_the_projects_and_each_has_a_folder_in_the_space(self):
-        store, app = {'id': 'store', 'name': 'Store'}, {'id': 'app', 'name': 'App'}
-        got = self.tool('PUT', {'projects': [store, app]})
-        self.assertEqual(got['settings']['projects'], [store, app])
-        self.assertEqual(json.loads(self.file.read_text())['projects'], [store, app])
-        for ident in ('store', 'app'):
-            self.assertTrue((self.folder / 'projects' / ident).is_dir())
-        self.assertEqual(self.phone('GET', '/settings')['settings']['projects'], [store, app])
-        self.assertEqual(self.service.space_projects(ROOM), [store, app])
-        # A change of a switch keeps the projects, and a refusal changes nothing.
+    def test_a_company_has_no_projects_any_more(self):
+        with self.assertRaises(ServiceError) as refused:
+            self.tool('PUT', {'projects': [{'id': 'store', 'name': 'Store'}]})
+        self.assertEqual(refused.exception.status, 400)
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        self.file.write_text(json.dumps({'projects': [{'id': 'store', 'name': 'Store'}]}))
+        self.assertNotIn('projects', self.tool('GET')['settings'])
         self.tool('PUT', {'features': {'ai_spend': False}})
-        with self.assertRaises(ServiceError):
-            self.tool('PUT', {'projects': [store, store], 'features': {'ai_spend': True}})
-        got = self.tool('GET')['settings']
-        self.assertEqual((got['projects'], got['features']['ai_spend']), ([store, app], False))
-        # An empty list is a space with no project: the file loses the field, and the folders stay.
-        self.tool('PUT', {'projects': []})
         self.assertNotIn('projects', json.loads(self.file.read_text()))
-        self.assertTrue((self.folder / 'projects' / 'store').is_dir())
-        self.tool('PUT', {'projects': [store]})
-        self.tool('DELETE')
-        self.assertEqual(self.tool('GET')['settings']['projects'], [])
 
     def test_a_member_chooses_one_of_the_layouts_and_no_own_tabs(self):
         self.tool('PUT', {'layouts': [DESK, PLAIN, {'id': 'one-bar', 'name': 'One bar', 'oneBar': True}]})

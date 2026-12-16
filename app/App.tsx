@@ -388,7 +388,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const [member, setMember] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
   const [open, setOpen] = useState<Session | null>(null);
-  const [project, setProject] = useState<string | null>(null);
+  const [repo, setRepo] = useState<string | null>(null);
   const [change, setChange] = useState(0);
   const [pulling, setPulling] = useState(false);
   // The chat of a tapped notification, until the bento that holds its session is read.
@@ -627,11 +627,11 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         )}
         {bento !== null && <View {...pan.panHandlers}><Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={setOpen} drag={drag} /></View>}
       </ScrollView>
-      {bento !== null && mine && bento.agent && bento.projects.length > 0 && (
+      {bento !== null && mine && bento.agent && bento.repos.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingTop: 8 }} keyboardShouldPersistTaps="handled">
-          {bento.projects.map((item) => (
-            <Pressable key={item.id} testID={`project-${item.id}`} onPress={() => setProject(project === item.id ? null : item.id)} style={{ backgroundColor: project === item.id ? t.mine : t.card, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 }}>
-              <Text style={{ color: project === item.id ? t.onMine : t.soft, fontSize: 13, fontWeight: '600' }}>{item.name}</Text>
+          {bento.repos.map((item) => (
+            <Pressable key={item} testID={`repo-${item}`} onPress={() => setRepo(repo === item ? null : item)} style={{ backgroundColor: repo === item ? t.mine : t.card, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 }}>
+              <Text style={{ color: repo === item ? t.onMine : t.soft, fontSize: 13, fontWeight: '600' }}>{item.split('/')[1]}</Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -640,7 +640,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         <Ask
           placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
           onSend={async (words) => {
-            setOpen(await ask(mac, bento, words, project));
+            setOpen(await ask(mac, bento, words, repo));
             changed();
           }}
         />

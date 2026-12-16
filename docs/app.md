@@ -22,8 +22,8 @@ bento. A widget is a session with the agent, and a tap opens the same session as
   with its answer, who asked, what it cost and whether the agent works on it; the sessions that the company gives,
   with their tiles; the top priority; what the agents spent today and in the last 7 days, with a bar for each
   day (a tap shows where it went); and what the agents work on now.
-- The field at the bottom asks the agent (`POST .../widgets`), in a project of the company when one is chosen above
-  it. The answer stays as a widget. There is no list of chats and no "new chat".
+- The field at the bottom asks the agent (`POST .../widgets`), in a GitHub repository of the company when one is chosen above
+  it (the repositories of its GitHub owner). The answer stays as a widget. There is no list of chats and no "new chat".
 - A tap opens the session as a chat. The member who asked writes in it; each other member reads it.
 - The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
   the own bento.

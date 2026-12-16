@@ -168,8 +168,8 @@ extension TeamTool {
             let spent = (cost?["cost_known"] as? Bool ?? false)
                 ? String(format: ", $%.2f, turns: %d", cost?["cost_usd"] as? Double ?? 0, cost?["turns"] as? Int ?? 0) : ""
             let by = (widget["by"] as? [String: Any])?["name"] as? String ?? "?"
-            let project = ((widget["project"] as? [String: Any])?["name"] as? String).map { ", in the project \($0)" } ?? ""
-            lines.append("  \(widget["title"] as? String ?? "?") (\(widget["id"] as? String ?? "?")), asked by \(by)\(project), "
+            let repo = (widget["repo"] as? String).map { ", in the repository \($0)" } ?? ""
+            lines.append("  \(widget["title"] as? String ?? "?") (\(widget["id"] as? String ?? "?")), asked by \(by)\(repo), "
                          + "\(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
         }
         let displays = answer["displays"] as? [[String: Any]] ?? []

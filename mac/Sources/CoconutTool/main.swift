@@ -73,21 +73,12 @@ let commands = [
                     layout.<ID> remove          the layout goes. Its members are on the default.
                     layouts <ID>,<ID>...        the order of the layouts.
                     default <ID>                the layout of a member who chose none.
-                    project.<ID> '<name>'       a project of the company (such as a business or a product of it),
-                                                or its new name. A new chat may start in it, with its own folder
-                                                in the folder of the company. At most 20, an ID of a-z, 0-9 and -.
-                    project.<ID> remove         the project leaves the list. Its folder and its chats stay.
-                    project.<ID>.repo <owner/name>
-                                                the GitHub repository of the project, such as acme/shop: the agent
-                                                gets it in each turn of a chat or a session in the project.
-                                                remove clears it. Its empty folder becomes a
-                                                checkout of it, fetched before each turn.
                     feature.<ai_spend|group_chats|chat_costs> on|off
                                                 the AI spend on Finance, the group chats, and what a reply and
                                                 a chat cost, for the whole company.
                     The service checks each value, and a refusal changes nothing.
           company settings reset [--company <name or ID>] [--json]
-                    Put the settings back: each feature on, no project (their folders stay), and the two layouts of
+                    Put the settings back: each feature on, and the two layouts of
                     a company that set none: One bar, and Default with the tabs that the company had before its
                     first layouts. (Layouts that were set before Coconuts kept those tabs leave Default with the page
                     tabs of the last default layout, and Chat last.) The reset deletes no page, no chat and no
