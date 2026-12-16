@@ -765,33 +765,46 @@ is signed in as `fixture` with four items and one top priority; its acts, its si
 
 ## The alert at the top
 
-Each tab screen (a page tab, Chat) and Home of the one bar has one place for an alert, under the bar of the screen and
-over its content (`TopAlert` in `parts.contract`). It shows one thing at most, the first of these that holds:
+Each tab screen (a page tab, Chat) and Home of the one bar has one place for an alert: a red band at the very top of
+the screen, over the bar of the screen and everything else, as the band of a phone that has no network (`TopAlert` in
+`parts.contract`; the owner, 2026-12-16: "should be like red status bar and 100% with and bg at very top of app"). It
+shows one thing at most, the first of these that holds:
 
 1. **No connection to the Mac.** A paired phone that has had no connection to its Mac for more than 5 seconds
-   (`connectGrace` of `app.contract`) says "Not connected to your Mac", with one gray line under it: why, when the app
-   knows (the banner of a round that failed, as "Your Mac does not answer. Check that it is awake."), else "Trying
-   again…". A device with no network at all (`onLine` of `exactPage`) says "No internet connection" and "Coconuts
-   connects again when you are back online". The Android host of this Exact does not report it, so an Android phone
-   says "Not connected to your Mac" there too. A tap starts a new round now (`reconnectNow`, at most once in 10 seconds)
-   and reads the state again. The alert goes by itself when the Mac answers.
+   (`connectGrace` of `app.contract`) says "Not connected to your Mac" in bold, with the alert sign, and then why, when
+   the app knows (the banner of a round that failed, as "Your Mac does not answer. Check that it is awake."), else
+   "Trying again…". A device with no network at all (`onLine` of `exactPage`) says "No internet connection" and
+   "Coconuts connects again when you are back online". The Android host of this Exact does not report it, so an Android
+   phone says "Not connected to your Mac" there too. A tap starts a new round now (`reconnectNow`, at most once in 10
+   seconds) and reads the state again. The alert goes by itself when the Mac answers.
 2. **The top priority.** A phone that is signed in to GitHub shows the open issue with the label `top priority`
-   ([issues.md](issues.md), "The top priority"): "Top priority" small in the orange of an issue that waits, and the
-   title of the issue on two lines at most. A tap opens the page of the issue.
+   ([issues.md](issues.md), "The top priority"): "Top priority" in bold, then the title of the issue. A tap opens the
+   page of the issue.
 
-With neither, the place is not there, and the screen is as before. The alert is in the flow of the screen: it takes its
-own height and covers nothing, so the tab bar, the field of Ask and the one bar stay where they are. On a page tab and
-on Chat it stays under the bar while the content scrolls; on Home it is the first row of the list, under the two glass
-buttons. A search of the bar covers the screen, so it hides the alert.
+The band is as wide as the screen, with no margin and no round corner, and both alerts have the same red
+(`alertFill`, #d70015) in light and in dark, with white words: 5.4 to 1, and the red that iOS itself uses for Increase
+Contrast. The words are one line, cut with an ellipsis; VoiceOver reads the band as one button, with all its words and
+then what a tap does. The words stop growing at 20 points, so the band is 32 to 40 points high under the status bar.
+
+On a phone the red also fills the place of the status bar, and the words stand under the icons of the phone, which
+the band asks to be light (`status-bar-style="light-content"`). The band is the first child of its route. It pulls
+itself up by the safe area of the route and pads that much (`--exact-safe-area-inset-top`), so no gap of the ground
+shows over it. A route whose first child is a `header` gives that header to the system as its bar, and a system bar
+stands at the top of the window, where nothing of the screen can be over it. So while the band shows, the `header`
+of a tab is the second child: it is no bar of the system then, and the app draws it in the screen, under the band, with
+the same buttons and title. Without the band it is the bar of the system again. On the web and on a Mac the band is
+the first row of the screen, as wide as the window.
+
+With neither alert the band is not there, and the screen is as before, with no gap. The band is in the flow of the
+screen: it takes its own height and covers nothing, so the tab bar, the field of Ask and the one bar stay where they
+are. On Home the two glass buttons start under the band (`homeTop`). A search of the bar covers the screen, so it hides
+the band. On a short Android screen on its side (`alertInBar`) the alert stays one text button in the bar of the tab,
+as before: a band and that bar together leave no row of the list there.
 
 The 5 seconds are counted on the clock while the app is in front (`lostAt`, `lostLong`), and each return to the app
 starts them again. So the connection of a launch and of a return shows no alert, as it shows no banner (Live data,
 "Reads"; #599). Until the alert shows, the line "Connecting to <Mac>…" of the screens is as before; the alert takes its
-place, with the same words under its title when they say why.
-
-The card is white on the ground, round at 14 and 44 points high at least, and the whole card is the control. The
-warning has the alert sign and its title in the red of a failure (`attention`). VoiceOver reads the card as one button:
-its words, then what a tap does. Its title stops growing at 24 points and its small lines at 20, as a row of the inbox.
+place, with the same words after its title when they say why.
 
 Data. `home.connected` is the connection (`loadHome`). The top priority is `top` of `loadIssues`, at most one issue,
 which `readIssues` reads with the inbox (issues.md). The page of an issue finds it there when it is no item of the

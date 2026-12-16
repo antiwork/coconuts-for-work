@@ -1094,13 +1094,16 @@ component IssueLine
           text age font="-exact-subheadline" font-size="min(-exact-subheadline, 20px)" line-height=(20 / 15) font-variant-numeric="tabular-nums" text-align="right" color=quiet() flex-shrink=0
         text `${item.review ? "Review requested · " : item.pullRequest ? "Pull request · " : ""}${item.repo}#${item.number}${item.tasks.length > 0 ? ` · ${item.done} of ${item.tasks.length}` : ""}` font="-exact-footnote" font-size="min(-exact-footnote, 20px)" line-height=(16 / 13) font-variant-numeric="tabular-nums" color=hueInk("orange") line-clamp=1 testId=`${test}-meta`
 
-// The alert at the top of a tab screen (docs/exact.md, "The alert at the top"): one card under the bar of the screen,
-// round at 14 and 44 points high at least, and the whole card is the control. A warning (no connection to the Mac) has
-// the alert sign and its title in the red of a failure, with one gray line under it that says what happens next. The
-// top priority has "Top priority" small in the orange of an issue that waits (IssueLine) over the title of the issue,
-// which takes two lines at most, and the chevron of a row that opens. The card is white, not the orange ground of a
-// row of the inbox, so it reads as one thing apart from the list under it. The title stops growing at 24 points and
-// the small lines at 20, as the rows of the inbox, since the card stands over the screen as a bar does.
+// The alert at the top of a tab screen (docs/exact.md, "The alert at the top"): one red band at the very top of the
+// screen, over the bar of the screen, as the band of a phone that has no network. It is the first child of its route
+// and as wide as the screen, with no margin and no round corner. Its red also fills the place of the status bar: the
+// band pulls itself up by the safe area of the route and pads that much, so its words stand under the icons of the
+// phone, which it asks to be light (`status-bar-style`). The words are one line in white: the eyebrow in bold
+// ("Top priority"), then the title, then why, cut with an ellipsis. The whole band is the control. The words stop
+// growing at 20 points, so the row of the words is `alertTall` high, which Home of the one bar reads to set its two
+// buttons under the band.
+fn alertFill(): string = "#d70015"
+fn alertTall(): string = "clamp(32px, 1.9rem, 40px)"
 component TopAlert
   props
     warning: bool
@@ -1112,18 +1115,15 @@ component TopAlert
     act: action
     test: string
   view
-    button press=act appearance="none" display="flex" flex-direction="row" align-items="center" gap=10 text-align="start" min-height=44 margin="8px 16px" padding="10px 14px" box-sizing="border-box" border-radius=14 flex-shrink=0 background-color=cardFill() aria-label=`${eyebrow != "" ? `${eyebrow}: ` : ""}${title}${detail != "" ? `. ${detail}` : ""}. ${hint}` testId=test
-      if warning
-        image "symbol:alert-fill" font="-exact-body" font-size="min(-exact-body, 26px)" color=attention() flex-shrink=0 aria-hidden=true
-      column flex=1 min-width=0 gap=2
+    button press=act appearance="none" display="block" width="100%" margin-top="calc(0px - var(--exact-safe-area-inset-top))" padding="var(--exact-safe-area-inset-top) 0px 0px" box-sizing="border-box" border-radius=0 flex-shrink=0 background-color=alertFill() color="#ffffff" status-bar-style="light-content" text-align="start" aria-label=`${eyebrow != "" ? `${eyebrow}: ` : ""}${title}${detail != "" ? `. ${detail}` : ""}. ${hint}` testId=test
+      row align-items="center" justify-content="center" gap=6 height=alertTall() padding="0px 16px" box-sizing="border-box"
+        if warning
+          image "symbol:alert-fill" font="-exact-footnote" font-size="min(-exact-footnote, 20px)" color="#ffffff" flex-shrink=0 aria-hidden=true
         if eyebrow != ""
-          text eyebrow font="-exact-caption1" font-size="min(-exact-caption1, 20px)" font-weight=600 color=hueInk("orange") line-clamp=1 testId=`${test}-eyebrow`
-        text title font="-exact-subheadline" font-size="min(-exact-subheadline, 24px)" font-weight=600 color=(warning ? attention() : primary()) line-clamp=2 class=Breaks testId=`${test}-title`
+          text eyebrow font="-exact-footnote" font-size="min(-exact-footnote, 20px)" font-weight=700 color="#ffffff" white-space="nowrap" flex-shrink=0 testId=`${test}-eyebrow`
+        text title font="-exact-footnote" font-size="min(-exact-footnote, 20px)" font-weight=(eyebrow != "" ? 500 : 700) color="#ffffff" line-clamp=1 min-width=0 flex-shrink=(detail != "" ? 0 : 1) testId=`${test}-title`
         if detail != ""
-          text detail font="-exact-footnote" font-size="min(-exact-footnote, 20px)" color=quiet() line-clamp=2 class=Breaks testId=`${test}-detail`
-      // The chevron is a letter: `symbol:forward-chevron` draws blank in a button of the web host.
-      if not warning
-        text "›" font="-exact-title3" font-size="min(-exact-title3, 26px)" color="-exact-tertiary-label" flex-shrink=0 aria-hidden=true
+          text detail font="-exact-footnote" font-size="min(-exact-footnote, 20px)" font-weight=500 color="#ffffff" line-clamp=1 min-width=0 testId=`${test}-detail`
 
 // Go through all: the first row of the inbox when more than one item waits. It opens the page of the first item, and
 // each next item takes its place (WalkBar), so the person answers one after the other and opens no row. It has the
