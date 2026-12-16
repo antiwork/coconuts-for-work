@@ -306,8 +306,18 @@ const emptyDraft: Draft = { words: '', busy: false, failure: '' };
 const useDrafts = () => useState<Record<string, Draft>>({});
 const Drafts = React.createContext<ReturnType<typeof useDrafts> | null>(null);
 
-function DraftProvider({ children }: { children: React.ReactNode }) {
-  return <Drafts.Provider value={useDrafts()}>{children}</Drafts.Provider>;
+function DraftProvider({ children, idle }: { children: React.ReactNode; idle: Bento | null }) {
+  const t = useTheme();
+  const drafts = useDrafts();
+  const busy = Object.values(drafts[0]).some((draft) => draft.busy || draft.words !== '');
+  const cancelUpdate = useUpdates(busy ? null : idle);
+  return (
+    <Drafts.Provider value={drafts}>
+      <KeyboardAvoidingView onTouchStart={cancelUpdate} behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
+        {children}
+      </KeyboardAvoidingView>
+    </Drafts.Provider>
+  );
 }
 
 function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number }) {
@@ -655,10 +665,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const band = failure !== '' ? failure : top?.body ?? '';
 
   const shownValue = useMemo(() => (bento === null ? null : { mac, bento }), [mac, bento]);
+  const idle = mine && member === null && !shown && !menu && !pulling && !drag.lifted;
   return (
-    <DraftProvider>
+    <DraftProvider idle={idle ? bento : null}>
     <Shown.Provider value={shownValue}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
       {band !== '' && (
         <Pressable testID="band" onPress={() => (failure !== '' ? changed() : top && setOpen(top))} style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
           <Text numberOfLines={1} style={{ color: '#ffffff', fontSize: 15 }}>
@@ -716,7 +726,6 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
           </SafeAreaProvider>
         )}
       </Modal>
-    </KeyboardAvoidingView>
     </Shown.Provider>
     </DraftProvider>
   );
@@ -725,7 +734,6 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
 function Root() {
   const t = useTheme();
   const [mac, setMac] = useState<Mac | null | undefined>(undefined);
-  useUpdates();
   useEffect(() => {
     savedMac().then(setMac);
   }, []);
