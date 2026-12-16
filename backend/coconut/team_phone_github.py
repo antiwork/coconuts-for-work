@@ -14,6 +14,12 @@ you" or "Review requested", with the repository, the number and the title. A tap
 the work hours of the phone (push_schedule.py) or while its notice did not reach the relay, so it notifies at a later
 read while it is still in the inbox. After a rate limit the Mac asks nothing until GitHub allows it again.
 
+With the same read the Mac asks for the top priority of the phone (docs/issues.md, "The top priority"; TOP_ASK, the
+same as TOP_ASK of exact/app.ts): the open issue with the label `top priority` that changed last, among the owners of
+the repositories of the inbox. The file of the phone keeps it as `top` (the repository, the number and the title, or
+null for none) with `top_at`, the time of the read, for the widgets (widgets.py). When this one search fails, the last
+one stays.
+
 The notices go the same sealed relay route as the notices of a chat (team_phone_push.py). A phone with no route gets
 none.
 """
@@ -41,6 +47,9 @@ API = 'https://api.github.com'
 # review. The kind of each ask names its notice.
 ASKS = (('assigned', 'is:open assignee:@me archived:false'),
         ('review', 'is:open is:pr review-requested:@me archived:false'))
+# The top priority (exact/app.ts, TOP_ASK), with a `user:` for each owner of a repository of the inbox, TOP_OWNERS at most.
+TOP_ASK = 'is:open is:issue label:"top priority" archived:false'
+TOP_OWNERS = 5
 TITLES = {'assigned': 'Assigned to you', 'review': 'Review requested'}
 POLL = 60
 FOLDER = 'github'
@@ -71,10 +80,10 @@ def item_key(repo: str, number: int) -> str:
     return f'{repo}#{number}'.replace('/', '--').replace('#', '--')
 
 
-def search(token: str, ask: str) -> tuple[list[dict], bool]:
+def search(token: str, ask: str, most: int = 100) -> tuple[list[dict], bool]:
     """One search of GitHub as the person: the items (`id` `<owner>/<name>#<n>`, `repo`, `number`, `title`) and whether
     GitHub had more than one page of them."""
-    request = Request(f'{API}/search/issues?' + urlencode({'q': ask, 'sort': 'updated', 'per_page': 100}), headers={
+    request = Request(f'{API}/search/issues?' + urlencode({'q': ask, 'sort': 'updated', 'per_page': most}), headers={
         'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'Coconuts'})
     try:
@@ -97,6 +106,13 @@ def search(token: str, ask: str) -> tuple[list[dict], bool]:
             items.append({'id': f'{repo}#{number}', 'repo': repo, 'number': number,
                           'title': str(row.get('title') or '')})
     return items, int(data.get('total_count') or 0) > len(items)
+
+
+def top_ask(repos) -> str | None:
+    """The search of the top priority for an inbox with these repositories, or None for an inbox with no owner: a
+    search that names no owner would cover every public repository of GitHub."""
+    owners = list(dict.fromkeys(repo.split('/')[0] for repo in repos))[:TOP_OWNERS]
+    return ' '.join([TOP_ASK, *(f'user:{owner}' for owner in owners)]) if owners else None
 
 
 class TeamPhoneGithub:
@@ -229,6 +245,7 @@ class TeamPhoneGithub:
         except GithubPaused as pause:
             self._github_paused[device] = pause.until
             return
+        top = self._github_top(device, token, kept, found)
         names = {f'{item["kind"]} {item["id"]}': item for item in found.values()}
         seen = kept.get('seen')
         pending = kept.get('pending') or {}
@@ -258,7 +275,46 @@ class TeamPhoneGithub:
         with self._github_lock:
             # A hand-off or a sign-out during the read wins.
             if (self._github_read(device) or {}).get('token') == token:
-                self._github_write(device, {**kept, 'seen': seen, 'pending': pending})
+                self._github_write(device, {**kept, **top, 'seen': seen, 'pending': pending})
+
+    def _github_top(self, device: str, token: str, kept: dict, found: dict) -> dict:
+        """The top priority of a phone, as the fields `top` and `top_at` of its file: one search more with the read of
+        the inbox. An inbox with no item has no owner to search, and then no top priority. A search that fails, or
+        that GitHub holds back, changes nothing: the last one stays, with its time."""
+        from .service_base import now
+        ask = top_ask(sorted(item['repo'] for item in found.values()))
+        if ask is None:
+            return {'top': None, 'top_at': now()}
+        try:
+            items, _ = search(token, ask, 1)
+        except GithubPaused as pause:
+            self._github_paused[device] = pause.until
+            return {}
+        except Exception as error:
+            log.warning('Coconuts could not read the top priority for a phone: %s', type(error).__name__)
+            return {}
+        return {'top': {key: items[0][key] for key in ('repo', 'number', 'title')} if items else None, 'top_at': now()}
+
+    def github_top(self, member: str) -> dict:
+        """The top priority that the phones of a member last read, for the widgets: `state` is `ok` with the issue
+        (`repository`, `number`, `title`, `url`, and `key`, its name in a route of the app), `none` when GitHub has no
+        such issue, `signed_out` when no phone of the member handed this Mac a token, and `unread` before the first
+        read. `as_of` is the time of that read."""
+        with self.lock:
+            devices = [row[0] for row in self.db.execute('SELECT id FROM devices WHERE member=? ORDER BY id', (member,))]
+        with self._github_lock:
+            files = [kept for device in devices if (kept := self._github_read(device))]
+        if not files:
+            return {'state': 'signed_out', 'as_of': None}
+        read = sorted((kept for kept in files if isinstance(kept.get('top_at'), str)), key=lambda kept: kept['top_at'])
+        if not read:
+            return {'state': 'unread', 'as_of': None}
+        top = read[-1].get('top')
+        if not isinstance(top, dict):
+            return {'state': 'none', 'as_of': read[-1]['top_at']}
+        return {'state': 'ok', 'as_of': read[-1]['top_at'], 'repository': top['repo'], 'number': top['number'],
+                'title': top['title'], 'url': f'https://github.com/{top["repo"]}/issues/{top["number"]}',
+                'key': item_key(top['repo'], top['number'])}
 
     def _github_schedule(self, device: str) -> dict:
         with self.lock:

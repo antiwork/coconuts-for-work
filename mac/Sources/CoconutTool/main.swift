@@ -108,6 +108,16 @@ let commands = [
                     Print who looked at the app as which member of the company, and when, the newest first. Each
                     member of a company can see what another member sees, and each start is one line. --json prints
                     the answer of the service as JSON: room and views.
+          member widgets <member> [--company <name or ID>] [--json]
+                    Print what the Home Screen widgets of a phone member show now: the sessions of the agents that
+                    wait or run (a chat of another member is "Private chat" and nothing more), the top priority that
+                    the Mac last read from GitHub as the member, and each page of the company as a display, with its
+                    tiles when it is a board. Each part says how old it is. --json prints the answer of the service.
+          member widgets picture <member> <page key> --out <file.png> [--size small|medium|large]
+                                 [--appearance light|dark] [--company <name or ID>]
+                    Save a page of the company as the picture that a widget of that size shows: the top of the page,
+                    as wide as the widget, in light or dark. The size is medium and the appearance light when not
+                    given. Coconut.app draws it, so a service that runs outside the app refuses.
           member invite <name> [<company>] [--of <member ID>] [--json]
                     With the phones on: make a one-time pairing link for a phone of this member, and show it as a QR
                     code. The camera of the phone reads the code and opens Coconuts, which pairs. Prints the link,
@@ -295,6 +305,12 @@ let commands = [
     Command(name: "service", text: """
           service   Run the Coconuts service. The login item uses this command.
         """, example: "coconuts service", appOnly: true),
+    Command(name: "widget", text: """
+          widget draw --file <page.html> --out <file.png> --width <points> --height <points> --scale <1 to 3>
+                      --appearance light|dark
+                    Draw the file of a page as the picture that a Home Screen widget shows. The service runs this
+                    for member widgets picture and for a phone.
+        """, example: "coconuts member widgets picture Ann spend --out spend.png", flags: nil, appOnly: true),
     // The earlier names. Each does what it did. The words after them are the words of before.
     Command(name: "space", text: """
           space     The earlier name of company, with the same words: space [--json], space create, space join,
@@ -921,6 +937,19 @@ case "agent":
     }
 case "member":
     switch rest.first {
+    case "widgets"?:
+        let command: WidgetCommand
+        do {
+            command = try WidgetCommand.parse(Array(rest.dropFirst()))
+        } catch {
+            fail(WidgetCommand.usage.lines.joined(separator: "\n"), code: 64)
+        }
+        guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
+        guard TeamPhones.isOn(install: install) else {
+            fail("The phones of the members are off on this Mac. Run coconuts settings phones on.")
+        }
+        let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
+        serve { await tool.widget(command) }
     case "views"?:
         let command: MemberViewsCommand
         do {
@@ -1242,6 +1271,21 @@ case "chat":
     }
     let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
     serve { await tool.chat(command) }
+case "widget":
+    if rest.first == "draw" {
+        // For the service only: draw the file of a page as a picture (WidgetDrawing). WebKit needs the main thread.
+        guard let asked = WidgetDrawing.arguments(Array(rest.dropFirst())) else {
+            fail(WidgetCommand.usage.lines.joined(separator: "\n"), code: 64)
+        }
+        let drawing = MainActor.assumeIsolated {
+            WidgetDrawing(file: asked.file, out: asked.out, width: asked.width, height: asked.height, scale: asked.scale,
+                          dark: asked.dark) { drawn in exit(drawn ? 0 : 1) }
+        }
+        MainActor.assumeIsolated { drawing.start() }
+        RunLoop.main.run()
+        exit(1)
+    }
+    fail(WidgetCommand.usage.lines.joined(separator: "\n"), code: 64)
 case "usage", "spend":
     // `spend` is `usage read`, the earlier name, which still works.
     if typed == "spend" && SpendCommand.isAsked(rest) {
