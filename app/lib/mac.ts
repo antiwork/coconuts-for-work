@@ -6,7 +6,8 @@ import { Platform } from 'react-native';
 import { keep, kept } from './store';
 
 const GIVEN = process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
-export const RELAY = Platform.OS === 'web' && typeof location !== 'undefined' && !GIVEN.startsWith('http://127.0.0.1:') ? `${location.origin}/relay` : GIVEN;
+// A page reaches the relay only through `/relay` of its own address: the relay answers no page of another address.
+export const RELAY = Platform.OS === 'web' && typeof location !== 'undefined' ? `${location.origin}/relay` : GIVEN;
 const DIRECT = process.env.EXPO_PUBLIC_COCONUTS_DIRECT ?? '';
 const SAVED = 'coconuts.pairing';
 const LONG = 45000;

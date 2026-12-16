@@ -136,8 +136,8 @@ class Stack:
 
     def answer_code(self, code: str, member: str) -> None:
         """Seal a setup into the box of a pairing code of the phone, as `coconuts member pair <code> <name>` does.
-        The seal is the TypeScript of the app (scripts/app_seal_box.ts): the command of the Mac is not built here."""
-        subprocess.run([*(['bun'] if shutil.which('bun') else ['npx', '--yes', 'tsx']), str(Path(__file__).with_name('app_seal_box.ts')),
+        The seal is the TypeScript of the app (scripts/app_seal_box.mts): the command of the Mac is not built here."""
+        subprocess.run([*(['bun'] if shutil.which('bun') else ['npx', '--yes', 'tsx']), str(Path(__file__).with_name('app_seal_box.mts')),
                         self.relay_url, code], input=json.dumps(self.setup(member)), text=True, check=True, timeout=30)
 
     def stop(self) -> None:
