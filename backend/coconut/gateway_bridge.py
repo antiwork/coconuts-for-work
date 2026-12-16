@@ -631,6 +631,8 @@ class TurnEvents:
         elif kind == 'delete' and event['message_id'] == self.segment:
             self.emit('text_delta', {'text': '', 'replace': True})
             self.segment, self.text = None, ''
+        elif kind == 'done' and event.get('outcome') == 'not_started':
+            raise GatewayUnavailable('The runner could not start the agent.')
         elif kind == 'done' and event.get('outcome') == 'busy':
             if self.segment is not None:
                 # Text of the other turn that reached this turn before the gateway skipped it.

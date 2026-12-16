@@ -298,19 +298,23 @@ class Chat:
     def turn(self, turn: dict) -> tuple[str, dict | None]:
         """Run one turn. Return the outcome and the usage of its `done`."""
         tool = self.runner.harness
+        # A system turn has no reader for a setup message. Let its caller retry before any tool ran.
+        unavailable = 'not_started' if turn.get('starter') == 'system' else 'failure'
         if not self.home.is_dir():
             log.warning('The agent folder of a turn is not there.')
-            return 'failure', None
+            return unavailable, None
         signed = tool.account(self.home)['signed_in'] if tool.installed() else False
         if signed is None:
             log.warning('A turn did not run: the harness %s did not say whether it is signed in.', tool.name)
-            return 'failure', None
+            return unavailable, None
         problem = tool.MISSING if not tool.installed() else None if signed else tool.SIGNED_OUT
         problem = problem or tool.prepare(self.home)
         if problem:
             # The message is the whole answer. A failed turn would add a second message of the service to it.
             log.warning('A turn did not run: the harness %s is %s.', tool.name,
                         {tool.MISSING: 'missing', tool.SIGNED_OUT: 'signed out'}.get(problem, 'not usable in the agent folder'))
+            if unavailable == 'not_started':
+                return unavailable, None
             return ('success' if self.say(turn, 'runner', problem) else 'failure'), None
         session = self.runner.session(self.id)
         if session and tool.session_lost(self.home, session):
