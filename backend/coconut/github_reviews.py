@@ -8,6 +8,7 @@ import subprocess
 import time
 from http.client import HTTPException
 from itertools import count
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -23,7 +24,7 @@ SECONDS = 45
 
 def repository(folder):
     try:
-        value = json.loads(read_regular(folder / 'github.json', 'github.json', 4096)) if folder else None
+        value = json.loads(read_regular(Path(folder) / 'github.json', 'github.json', 4096)) if folder else None
     except (OSError, ValueError, ProfileError):
         return None
     repo = value.get('repository') if isinstance(value, dict) else None

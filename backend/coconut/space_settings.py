@@ -374,6 +374,11 @@ class SpaceSettings:
             part.unlink(missing_ok=True)
             raise
 
+    def _github_agent(self, space, row):
+        # Use the company's own agent, but read github.json from its home, as github use does.
+        owner = self._space_layout_folder(space, row)
+        return (self._team_agent(owner[0]) or {}) if owner else {}
+
     def _team_route(self, method: str, path: str, data: dict) -> dict:
         parts = path.strip('/').split('/')[2:]
         if method == 'GET' and len(parts) == 4 and parts[0] == 'rooms' and parts[2:] == ['github', 'reviews']:
@@ -381,8 +386,8 @@ class SpaceSettings:
                 row = self.team_store.room(parts[1])
                 if row is None:
                     raise ServiceError(404, NO_SPACE)
-                agent = self._space_layout_folder(parts[1], row)
-            return github_reviews.requested(parts[1], agent[1] if agent else None)
+                agent = self._github_agent(parts[1], row)
+            return github_reviews.requested(parts[1], agent.get('home'))
         if len(parts) != 3 or parts[0] != 'rooms' or parts[2] != 'settings' or method not in ('GET', 'PUT', 'DELETE'):
             return super()._team_route(method, path, data)
         space = parts[1]
