@@ -9,6 +9,8 @@
 #   command  On a Mac: builds the `coconuts` command and the real helper of the company log, and runs the end to end
 #            tests again with both, so the tests of the command run (test_e2e_command.py).
 #
+#   journey  On a Mac: the web build of the Expo app (app/) pairs with a scratch Mac by a link and by a code, shows
+#            the bento, asks the agent and opens the session (app/journey/web.test.ts).
 #   app      The tests of the app (exact/app.test.contract, `bun exact.mjs test web`), on the runner of
 #            exact-updates.yml and with the cache that its runs on main save: the checkout of Exact at the pinned
 #            commit with its patches and its set-up. This job only reads that cache and never saves one, so a pull
@@ -99,6 +101,40 @@ jobs:
           npm ci
           npm run typecheck
           npm test
+
+  journey:
+    # The journey of a new member in the web build of the Expo app, against a scratch Mac on the runner: the real
+    # service, the real relay Worker (wrangler dev) and the real Swift tunnel (scripts/app_scratch.py). A Mac for the
+    # Swift; the Chrome of the image drives the page.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install the relay Worker and the app
+        run: |
+          set -euo pipefail
+          (cd relay && npm ci --ignore-scripts)
+          (cd app && npm ci)
+      - name: Pair by a link and by a code, see the bento, ask and open the session
+        working-directory: app
+        env:
+          JOURNEY_OUT: ${{ runner.temp }}/journey
+        run: npm run journey
+      - name: Keep the screens of a failed journey
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journey
+          path: ${{ runner.temp }}/journey
+          if-no-files-found: ignore
 
   app:
     runs-on: xcode-27
