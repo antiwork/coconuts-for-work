@@ -52,9 +52,9 @@ extension TeamTool {
             var lines: [String]
             switch answer.state {
             case "off":
-                lines = ["Automatic reviews off. Configuration: \(answer.file)"]
+                lines = ["Automatic GitHub requests off. Configuration: \(answer.file)"]
             case "held":
-                lines = ["Automatic reviews paused."]
+                lines = ["Automatic GitHub requests paused."]
             default:
                 let kinds = (answer.kinds ?? ["review"]).map { $0 == "review" ? "reviews" : "issue assignments" }
                 lines = ["Automatic \(kinds.joined(separator: " and ")) on. Repository: \(answer.repository ?? "?"). GitHub account: \(answer.account ?? "?")."]
@@ -70,7 +70,7 @@ extension TeamTool {
                 return "\(one.url)  event \(one.event)  \(state)  wait \(time(one.waitSeconds))  "
                     + "run \(one.runSeconds.map(time) ?? "-")  cost \(cost)"
             }
-            if answer.deliveries.isEmpty && answer.state != "off" { lines.append("No review request was queued yet.") }
+            if answer.deliveries.isEmpty && answer.state != "off" { lines.append("The service has not queued any GitHub requests.") }
             return TeamOutput(lines: lines)
         } catch let failure as TeamFailure {
             return TeamOutput(lines: failure.lines, status: failure.status)

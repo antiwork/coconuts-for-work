@@ -44,8 +44,6 @@ WAKE_GAP = 60
 BUDGET = 120
 # Check the next batch of ready requests on each pass.
 MAX_REQUESTS = 20
-# The open issues of the account are read in at most this many pages of 100.
-ISSUE_PAGES = 10
 # The status lists this many deliveries.
 RECENT = 20
 # A delivery that waits in the queue, or that finished without a review on GitHub, for this long is named in `attention`.
@@ -225,13 +223,15 @@ def _issue(item, number: int | None = None) -> bool:
     return 'pull_request' not in item
 
 
-def assigned(api: str, login: str, ident: int, token: str, until: float) -> list[dict]:
+def assigned(api: str, login: str, ident: int, token: str, until: float):
     """The open issues of the repository that are assigned to the account now, the oldest first, with no pull
     request. Only the number of each is kept: no title and no body."""
     url = f'{api}/issues?state=open&assignee={quote(login, safe="")}&sort=created&direction=asc'
-    return [{'number': item['number'], 'head': '', 'kind': ASSIGNMENT}
-            for items in github_reviews.pages(url, token, until, ISSUE_PAGES) for item in items
-            if _issue(item) and item['state'] == 'open' and any(one['id'] == ident for one in item['assignees'])]
+    # Keep the issues already seen if a later page fails. Each turn verifies the issue before it starts.
+    for items in github_reviews.pages(url, token, until):
+        for item in items:
+            if _issue(item) and item['state'] == 'open' and any(one['id'] == ident for one in item['assignees']):
+                yield {'number': item['number'], 'head': '', 'kind': ASSIGNMENT}
 
 
 def current_issue(api: str, ident: int, number: int, token: str, until: float) -> tuple[str, str | None, int | None]:

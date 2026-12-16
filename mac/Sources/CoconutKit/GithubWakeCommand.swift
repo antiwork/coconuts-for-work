@@ -21,9 +21,9 @@ extension TeamTool {
             let answer = try JSONDecoder.team.decode(Answer.self, from: data)
             if json { return TeamOutput(lines: [try AgentTool.text(data)]) }
             switch answer.state {
-            case "on": return TeamOutput(lines: ["The service checks GitHub soon. A hint only brings the next check forward."])
-            case "held": return TeamOutput(lines: ["Nothing changed: automatic GitHub requests are paused. Run coconuts github reviews status."])
-            default: return TeamOutput(lines: ["Nothing changed: automatic GitHub requests are off for this company."])
+            case "on": return TeamOutput(lines: ["The service received the signal. After a failed check, it waits for the next scheduled check."])
+            case "held": return TeamOutput(lines: ["Automatic GitHub requests are paused. Run coconuts github reviews status."])
+            default: return TeamOutput(lines: ["Automatic GitHub requests are off for this company."])
             }
         } catch let failure as TeamFailure {
             return TeamOutput(lines: failure.lines, status: failure.status)

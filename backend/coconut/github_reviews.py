@@ -9,13 +9,13 @@ import os
 import re
 import time
 from http.client import HTTPException
+from itertools import count
 from urllib.error import HTTPError
 from urllib.parse import quote
 
 from . import org_repos
 from .service_base import ServiceError
 
-PAGES = 30
 SECONDS = 45
 # A login of GitHub, also of a managed user (`ada_acme`) and of an app (`juno[bot]`).
 LOGIN = re.compile(r'[A-Za-z0-9_-]{1,100}(?:\[bot\])?')
@@ -40,15 +40,16 @@ def account(token: str, until: float) -> tuple[str, int]:
     return login, ident
 
 
-def pages(url: str, token: str, until: float, limit: int):
+def pages(url: str, token: str, until: float):
     """Read open issues or pull requests in creation order. Check for shifts at page boundaries."""
     previous = None
-    for page in range(1, limit + 1):
+    # _page enforces the deadline across the entire list.
+    for page in count(1):
         items, link = _page(f'{url}&per_page=100&page={page}', token, until)
         if not isinstance(items, list):
             raise ValueError('GitHub returned no list')
         # Closing an item can shift the page boundary. Recheck the last
-        # position of the previous page after reading this one. Only fetch the one PR at that position.
+        # position of the previous page after reading this one. Fetch only the item at that position.
         if previous is not None:
             boundary, _ = _page(f'{url}&per_page=1&page={(page - 1) * 100}', token, until)
             if (not isinstance(boundary, list) or len(boundary) != 1 or not isinstance(boundary[0], dict)
@@ -60,7 +61,6 @@ def pages(url: str, token: str, until: float, limit: int):
         if len(items) != 100:
             raise ValueError('GitHub returned a short page before the last page')
         previous = items[-1]['number']
-    raise ValueError(f'GitHub returned more than {limit} pages')
 
 
 def requests(repo: str, ident: int, token: str, until: float, full: bool = False) -> list[dict]:
@@ -68,7 +68,7 @@ def requests(repo: str, ident: int, token: str, until: float, full: bool = False
     owner, name = repo.split('/')
     pulls = f'{base}/repos/{quote(owner)}/{quote(name)}/pulls?state=open&sort=created&direction=asc'
     found = {}
-    for items in pages(pulls, token, until, PAGES):
+    for items in pages(pulls, token, until):
         for item in items:
             number = item.get('number') if isinstance(item, dict) else None
             asked = item.get('requested_reviewers') if isinstance(item, dict) else None
