@@ -75,8 +75,6 @@ IN_THREAD = f"AND COALESCE({THREAD_OF}, '')=?"
 USAGE_REPLIES = 2000
 # A long poll waits at most this long. The socket of a request closes after 35 seconds (server.py).
 WAIT_SECONDS = 25
-# The calls of /v1/decide that one member can make in a minute: each call costs the Mac owner a model call.
-DECIDE_PER_MINUTE = 30
 MEMBER_ID = re.compile('[0-9a-f]{64}')
 
 
@@ -223,7 +221,6 @@ class TeamPhones:
         # The text so far of the message that an agent writes now, by the run of its turn (_team_draft). Only memory
         # has it, under `_phones_changes`.
         self._phones_drafts: dict[tuple, dict] = {}
-        self._phones_decides: dict[str, list[float]] = {}
         # One title call at a time for the service (_phone_model_title). A busy call keeps the first-line title.
         self._phones_titling = threading.Lock()
 
@@ -344,20 +341,6 @@ class TeamPhones:
                     'space_name': row['name'] if row and row['state'] == ACTIVE else ''}
         if (method, path) == ('GET', '/v1/updates'):
             return self._phone_updates(space, member, data)
-        if (method, path) == ('POST', '/v1/decide'):
-            # The context comes from the phone, so the call reads nothing of another member (decide.py). The Mac pays
-            # for the call only while the space is active, as for a send.
-            from .decide import decide
-            stamp = time.monotonic()
-            with self.lock:
-                calls = [at for at in self._phones_decides.get(member, ()) if stamp - at < 60]
-                if len(calls) >= DECIDE_PER_MINUTE:
-                    raise ServiceError(429, 'Too many requests. Wait one minute.')
-                self._phones_decides[member] = calls + [stamp]
-                row = self.team_store.room(space)
-            if row is None or row['state'] != ACTIVE:
-                raise ServiceError(409, NOT_ACTIVE)
-            return decide(self, data, member)
         if (method, path) == ('GET', '/v1/team/rooms'):
             with self.lock:
                 row = self.team_store.room(space)
