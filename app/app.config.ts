@@ -5,8 +5,10 @@ import type { ExpoConfig } from 'expo/config';
 
 const root = join(__dirname, '..');
 // The same places as scripts/company.py source(): COCONUTS_COMPANY, company.json of the checkout, then the one of the Mac.
-const named = [process.env.COCONUTS_COMPANY, join(root, 'company.json'), join(homedir(), '.config/coconuts/company.json')]
-  .find((path): path is string => !!path && existsSync(path));
+const places = process.env.COCONUTS_COMPANY
+  ? [process.env.COCONUTS_COMPANY]
+  : [join(root, 'company.json'), join(homedir(), '.config/coconuts/company.json')];
+const named = places.find((path) => existsSync(path));
 const company = JSON.parse(readFileSync(named ?? join(root, 'company.example.json'), 'utf8'));
 const updates = company.app_updates as { url: string; certificate: string } | undefined;
 const real = !String(company.relay.url).endsWith('.example');
