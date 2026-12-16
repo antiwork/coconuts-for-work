@@ -29,6 +29,6 @@ Before a write, the agent must check GitHub and the local settings again.
 Run `coconuts github reviews status --json` for the last check and 20 recent requests.
 Each request has a link to GitHub, a session state, a wait time, a run time and a cost if known.
 `finished` means the session ended successfully. The agent can finish without changing anything on GitHub.
-The local JSON output includes the first 16,000 characters of the agent's final answer, if any.
+The local JSON output includes the first 16,000 characters of the agent's last message, if any.
 If a PR changes while it waits, Coconuts checks the new commit on the next pass before starting.
 After an interruption, check the agent's work. Coconuts retries only when it knows the session never started.

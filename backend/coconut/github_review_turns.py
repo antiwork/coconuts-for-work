@@ -180,6 +180,9 @@ class GithubReviewTurns:
                 else:
                     self._review_set(room, event, state=WITHDRAWN, note='The request ended.', ended_at=time.time())
             for event, number in sorted((e, n) for n, e in checked.items() if e and n in batch):
+                # A stop takes time. Leave a replacement request on GitHub until the next check.
+                if number in running:
+                    continue
                 kind, head = ready[number]
                 row = self._review_row(room, event)
                 if row and row['state'] != RETRY:
@@ -286,7 +289,8 @@ class GithubReviewTurns:
 
         def record(message, payload):
             nonlocal outcome, answer
-            if message == 'text_delta':
+            # The bundled runner marks every complete message as interim, including the last.
+            if message in ('text_delta', 'interim_message'):
                 answer = payload['text'][:MAX_TEXT] or None
             elif message == 'interim_seal':
                 answer = None
