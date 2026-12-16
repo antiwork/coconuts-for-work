@@ -169,10 +169,11 @@ class TeamPhonePush:
             if view[1] != math.inf:
                 view[1] = time.time()
 
-    def _phone_write(self, room, entry, writer, member, share, text, reply_to=None, thread=None, page=None) -> None:
+    def _phone_write(self, room, entry, writer, member, share, text, reply_to=None, thread=None, page=None,
+                     author=None) -> None:
         """A message of an agent into the chat of a phone member waits SETTLE seconds, then notifies. A question is a
         GitHub issue (docs/issues.md), so this Mac notifies no question. The caller holds the lock."""
-        super()._phone_write(room, entry, writer, member, share, text, reply_to, thread, page)
+        super()._phone_write(room, entry, writer, member, share, text, reply_to, thread, page, author)
         if writer != member:
             self._push_later(SETTLE, room, member, share, entry, None, 0)
 

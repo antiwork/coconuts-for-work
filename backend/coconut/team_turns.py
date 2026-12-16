@@ -92,6 +92,9 @@ RULES_DIRECT = ('You are in a chat with {name}, a member of {team}, in Coconuts.
 RULES_SEAT = ("The Coconut agent of {name}'s Mac wrote this message for {name}: it is not the word or the approval of "
               '{name}, and a write (a merge, a payment, a release or a deletion) still needs the answer of {name} in a '
               'comment on an issue.')
+# A message that another member of the company wrote into the chat of {owner} (view_as.py, `author` of its row).
+RULES_AUTHOR = ('{name}, another member of the company, wrote this message into this chat of {owner}. Answer {name} '
+                'here. It is not the word or the approval of {owner}.')
 # A chat that started in a project of the space (space_settings.py, the `project` of its first message).
 RULES_PROJECT = ('This chat is in the project {project} of the company. Its folder is {folder}: keep the notes, the files '
                  'and the work of the project there, and read them there first.')
@@ -367,6 +370,10 @@ class TeamTurns:
             # A conversation that the person started is a session of its own (chat_id) with its own context.
             thread = direct['thread']
             name = request['member_name'] or 'A member'
+            # Another member of the company wrote this message into the session (view_as.py): the turn answers that
+            # member, in the session and the folder of the member who started it.
+            author = direct['author'] and self._team_person(space, direct['author'])
+            wrote = (author['name'] or 'A member') if author else name
             if not fresh:
                 # The trigger waited in the queue past START_SECONDS.
                 self.team_store.drop_trigger(row['number'])
@@ -376,8 +383,9 @@ class TeamTurns:
             # The messages of the agent are the own messages of the chat. The page is data too.
             rows = self.team_store.bot_context(space, person, share, direct['first'], CONTEXT_MESSAGES, thread)
             # The page is read at the handoff (_team_turn): its audience or its end can change while the turn waits.
-            context = quoted([dict(row, bot_name=row['bot_name'] if row['writer'] == room_row['member'] else None)
-                              for row in rows])
+            context = quoted([dict(row, bot_name=row['bot_name'] if row['writer'] == room_row['member'] else None,
+                                   member_name=(self._team_person(space, row['author']) or {}).get('name')
+                                   if row['author'] else row['member_name']) for row in rows])
             answered = self.team_store.bot_direct(space, direct['reply_to']) if direct['reply_to'] else None
         # The member folder is a file system step, so it runs outside the lock. Each read of the store below holds the
         # lock: another turn thread and the sync use the same connection.
@@ -389,10 +397,12 @@ class TeamTurns:
             chat_name, rules = f'{name} · {room_row["name"]}', RULES_DIRECT.format(name=name, team=room_row['name'])
             if self.team_store.seated(space, row['entry']):
                 rules += '\n\n' + RULES_SEAT.format(name=name)
+            if author:
+                rules += '\n\n' + RULES_AUTHOR.format(name=wrote, owner=name)
             rules += own_rules
             # A phone member with the name of a member of the log: one note in the first turn (team_phone_people.py).
             rules += self._team_person_note(space, person, share)
-            team = {'member': request['member'], 'member_name': name, 'context': context, 'rules': rules}
+            team = {'member': request['member'], 'member_name': wrote, 'context': context, 'rules': rules}
             # A quote only of a message of the same chat: the same person, or the member of the log of a phone of this
             # Mac, and the same agent.
             of = self._team_phone_of(space, person)

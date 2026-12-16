@@ -19,7 +19,9 @@ bento. A widget is a session with the agent, and a tap opens the same session as
   with their tiles; the top priority; and what the agents work on now.
 - The field at the bottom asks the agent (`POST .../widgets`), in a project of the company when one is chosen above
   it. The answer stays as a widget. There is no list of chats and no "new chat".
-- A tap opens the session as a chat. The member who asked writes in it; each other member reads it.
+- A tap opens the session as a chat. The member who asked writes in it; each other member reads it. The service
+  takes a message of each other member too (`POST .../view-as/<member>/directs/<agent>/messages`); the app does not
+  send one yet.
 - The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
   the own bento; on the own bento it moves the session to the top, or removes one that the member added.
 - A Mac of before these routes shows the conversations with the agent, and a question starts one.

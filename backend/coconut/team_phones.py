@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS team_phones (room TEXT NOT NULL, member TEXT NOT NULL
 NO_ROUTE = 'This route was not found.'
 NO_TEAM = 'This phone is not in this company.'
 NOT_ACTIVE = 'This company is not active on this Mac now.'
+OTHER_SESSION = ('In the session of another member you write words into a conversation that it has: name its thread, '
+                 'and send no file, page or project.')
 NO_PROJECT = 'A new chat may start in a project of this company: name one of its projects, or none.'
 # The messages of one conversation of a chat (`thread`, an empty text for the original one).
 IN_THREAD = f"AND COALESCE({THREAD_OF}, '')=?"
@@ -504,6 +506,11 @@ class TeamPhones:
             row = quoted.get(view['reply_to'])
             view['reply'] = row and {'id': row['entry'], 'this_mac': row['writer'] == member,
                                      'text': row['text'][:PREVIEW]}
+        # A message that another member wrote into this chat names that member (`by`); each other message has no `by`.
+        for view, row in zip(views, rows):
+            if row['author']:
+                person = self._team_person(space, row['author'])
+                view['by'] = {'member': row['author'], 'name': person['name'] if person else ''}
         return views
 
     def _phone_messages(self, space: str, member: str, share: str, data: dict) -> dict:
@@ -536,8 +543,11 @@ class TeamPhones:
         return {'room': space, 'bot': team_id(space, share), **thread_field(thread),
                 **chat_costs(runs, replies, self.root)}
 
-    def _phone_send(self, space: str, member: str, share: str, data: dict, repeat: str) -> dict:
-        """A message of the member to the agent, and its trigger. With an `Idempotency-Key`, the entry ID comes from
+    def _phone_send(self, space: str, member: str, share: str, data: dict, repeat: str,
+                    author: str | None = None) -> dict:
+        """A message of the member to the agent, and its trigger. With `author`, another member of the company writes
+        it into a conversation that this chat has (view_as.py): no new conversation, no page, no project and no file.
+        With an `Idempotency-Key`, the entry ID comes from
         the space, the member and the key, so a repeat finds the first write. A key of another message (other text,
         reply or agent) answers 409, as in Team.team_request. `thread` names the conversation (`main`, `new` or one of
         the chat). A message about a page (`about_document_id`, the ID of a space page of the agent) goes to the
@@ -545,6 +555,9 @@ class TeamPhones:
         of the space (space_settings.py): the new conversation is in that project."""
         # With files (team_phone_files.py), the text can be empty.
         files = data.get('files')
+        if author is not None and (files or data.get('about_document_id') is not None or data.get('project') is not None
+                                   or data.get('thread') in (None, 'new')):
+            raise ServiceError(400, OTHER_SESSION)
         text = '' if files and not str(data.get('text') or '').strip() else message_text(data.get('text'))
         reply_to = data.get('reply_to')
         if reply_to is not None and not entry_id(reply_to):
@@ -558,14 +571,15 @@ class TeamPhones:
         if project is not None and (data.get('thread') != 'new' or about
                                     or project not in [p['id'] for p in self.space_projects(space)]):
             raise ServiceError(400, NO_PROJECT)
-        entry = digest(f'{space}:phone:{member}:{repeat}')[:32] if repeat else token_hex(16)
+        entry = digest(f'{space}:phone:{author or member}:{repeat}')[:32] if repeat else token_hex(16)
         named, asked = False, data.get('thread')
         with self.transaction():
-            first = self.db.execute('''SELECT member, writer, bot, text, reply_to, page, thread FROM team_directs
-                WHERE room=? AND entry=?''', (space, entry)).fetchone()
+            first = self.db.execute('''SELECT member, writer, bot, text, reply_to, page, thread, author
+                FROM team_directs WHERE room=? AND entry=?''', (space, entry)).fetchone()
             # A repeat names the conversation of the first write, or `new` for a conversation that it started. A
             # message about a page can have gone to the conversation of that page in place of the one that it named.
             if first is not None and (tuple(first[:6]) != (member, member, share, text, reply_to, about)
+                                      or first[7] != author
                                       or not self._phone_files_same(member, entry, files)
                                       or asked not in (None, first[6] or MAIN)
                                       and not (asked == 'new' and first[6] == entry) and not about):
@@ -582,11 +596,16 @@ class TeamPhones:
                 thread = self._phone_about(space, member, share, agents, about) if about else None
                 if thread is None:
                     thread = self._phone_thread(space, member, share, asked, entry)
+                if author is not None and self._team_person(space, author) is None:
+                    raise ServiceError(404, 'This company has no such member.')
                 if thread and thread == entry:
                     self.db.execute('''INSERT INTO team_direct_threads (room, member, bot, thread, title, project)
                         VALUES (?, ?, ?, ?, ?, ?)''', (space, member, share, thread, chat_title(text) or None, project))
                     named = chat_title(text) and os.path.lexists(self.root / TITLE_SETTINGS)
-                self._phone_write(space, entry, member, member, share, text, reply_to, thread or None, page=about)
+                self._phone_write(space, entry, member, member, share, text, reply_to, thread or None, page=about,
+                                  author=author)
+                if author is not None:
+                    self._phones_tell(author)
                 self._phone_files_bind(space, member, entry, files)
                 for agent in agents:
                     self.team_store._queue(space, agent, entry)
@@ -802,16 +821,20 @@ class TeamPhones:
         return {'room': space, 'bot': team_id(space, share), 'message': message}
 
     def _phone_write(self, room: str, entry: str, writer: str, member: str, share: str, text: str,
-                     reply_to: str | None = None, thread: str | None = None, page: str | None = None) -> None:
+                     reply_to: str | None = None, thread: str | None = None, page: str | None = None,
+                     author: str | None = None) -> None:
         """One row of the chat of a phone member, after the newest one. A message about a page has its entry in
-        `page`. The columns `ask` and `answer` stay for the rows of an older version: this Mac writes neither. The
-        caller holds the transaction."""
+        `page`. `author` is another member of the company who wrote the message into this chat (view_as.py): the
+        row is a message of the member's side of the chat, and it says who wrote it. The columns `ask` and `answer`
+        stay for the rows of an older version: this Mac writes neither. The caller holds the transaction."""
         first = self.db.execute('''SELECT COALESCE(MAX(first), 0) + 1 FROM team_directs WHERE room=? AND member=?
             AND bot=?''', (room, member, share)).fetchone()[0]
         at = now()
         self.db.execute('''INSERT INTO team_directs (room, entry, first, writer, member, text, reply_to, created_at,
-            updated_at, edited, bot, thread, ask, answer, page) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)''',
-                        (room, entry, first, writer, member, text, reply_to, at, at, share, thread, None, None, page))
+            updated_at, edited, bot, thread, ask, answer, page, author)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)''',
+                        (room, entry, first, writer, member, text, reply_to, at, at, share, thread, None, None, page,
+                         author))
         if writer != member:
             # The message of the agent is complete: its draft goes, and the same change tells the phone both.
             with self._phones_changes:
@@ -820,6 +843,10 @@ class TeamPhones:
                             if (kept['member'], kept['bot'], kept['thread']) == place]:
                     del self._phones_drafts[run]
         self._phones_tell(member)
+        # Each other member who wrote in this chat has it open or follows it: their phones learn of the change too.
+        for other, in self.db.execute('''SELECT DISTINCT author FROM team_directs WHERE room=? AND member=? AND bot=?
+                AND author IS NOT NULL''', (room, member, share)).fetchall():
+            self._phones_tell(other)
 
     def _phones_tell(self, member: str | None = None, room: str | None = None) -> None:
         """Note a change for the phones of a member, or of each member of a space, and wake the long polls."""

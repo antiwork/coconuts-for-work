@@ -74,8 +74,9 @@ A session that a member asked for, as one entry of `widgets` (widgets.py):
 Nothing of a session is closed inside the company (view_as.py): each reader gets the same entry, with the title,
 `line`, `reason`, the cost and who asked, and `open` is the chat. `open.member` is the member whose chat it is, the
 member who asked: that member reads and writes it with the routes of the chat, and each other member reads it with
-`GET /v1/team/rooms/<company>/view-as/<member>/directs/<agent>/messages?thread=<conversation>`. Only the member who
-asked writes in it.
+`GET /v1/team/rooms/<company>/view-as/<member>/directs/<agent>/messages?thread=<conversation>`, and writes in it, in
+the own name, with a `POST` to the same path and `{"text", "thread"}` (view_as.py): the agent answers there, and the
+message has `by`, the member who wrote it.
 
 Each member changes the own bento, always: the company has no switch for it.
 

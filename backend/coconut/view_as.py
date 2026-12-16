@@ -19,10 +19,12 @@ What a member sees of another member:
   `at`. `private` is false in each row, and stays for an app of before this rule;
 - the messages of each of them, with the routes below.
 
-It is a view and nothing else: the routes below read. No route takes the member for a write, so nobody sends a
-message, changes a layout or answers anything in the name of another member. A member writes only as that member,
-in the own chats (a message of a second member in the chat of a member with an agent is not built: team_directs
-has the member of the chat and the agent as its two writers).
+Nobody writes in the name of another member: no route changes a layout, a pin or a read position of another member,
+and no message is sent as that member. One write goes into what another member has. A member writes a message, in the
+own name, into a session of another member with the agent (the owner, 2026-12-16: a member follows the work of another
+and answers in it): the agent takes its turn there and answers, and each member reads who wrote. In the store the
+message is a row of the member's side of that chat (team_directs has two writers, the member of the chat and the
+agent, and each rule of a chat counts on that) with `author`, the member who wrote it.
 
 The log records who looked, and no access depends on it. A look at a member that has no line in the last
 START_SECONDS writes one line of `<data>/spaces/<space ID>/view-as.log`: the time, the viewer (ID and name) and the
@@ -38,6 +40,13 @@ Routes of the phone of a member of the space:
   of that member with the agent, as the routes of the own chat answer it (team_phones.py: `thread`, `before`,
   `limit`), with `member` and `name` of the member whose chat it is. `this_mac` of a message is true for a message
   that this member wrote, not the reader. `unread` and `typing` are those of that member.
+  A message that another member wrote there has `by`: `{"member", "name"}`.
+- `POST /v1/team/rooms/<space>/view-as/<member ID>/directs/<agent ID>/messages` with `{"text", "thread"}` (and
+  `reply_to`, and an `Idempotency-Key`): the reader writes a message into the conversation `thread` of that chat
+  (`main`, or one that the chat has), and the agent takes its turn. The answer is the one of a send in the own chat,
+  and the message has `by`, the reader. No new conversation, no file, no page and no project (400): a member starts
+  a session of the own with a question. The member of the chat gets no notification of the system for it; the phones of
+  the member and of each member who wrote there learn of each change.
 - `GET /v1/team/rooms/<space>/view-as/<member ID>/groups/<group ID>/messages`: the messages of a group chat that
   the member is in, as the member reads them.
 - `GET /v1/team/rooms/<space>/view-as`: `{"room", "views"}`, the starts of views of the reader's own member, the newest
@@ -126,6 +135,18 @@ class ViewAs:
             name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()
         return {**answer, 'member': member, 'name': name[0] if name else ''}
 
+    def _view_write(self, space: str, viewer: str, member: str, chat: str, data: dict, repeat: str) -> dict:
+        """A message of the viewer, in the own name, into a conversation of the chat of another member with an agent."""
+        if not isinstance(data, dict):
+            raise ServiceError(400, 'Send the text and the thread of the message.')
+        if member == viewer:
+            raise ServiceError(400, 'This is your own chat: write in it with its own route.')
+        self._view_seen(space, viewer, member)
+        answer = self._phone_send(space, member, self._phone_share(space, chat), data, repeat, author=viewer)
+        with self.lock:
+            name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()
+        return {**answer, 'member': member, 'name': name[0] if name else ''}
+
     def _view(self, space: str, viewer: str, member: str) -> dict:
         self._view_seen(space, viewer, member)
         with self.lock:
@@ -172,7 +193,7 @@ class ViewAs:
         if len(parts) < 5 or parts[:3] != ['v1', 'team', 'rooms'] or parts[4] != 'view-as':
             return super().phone_request(method, path, data, place, repeat)
         # The space of the phone decides: a member views only the members of the own space. Each route below reads,
-        # and no method writes anything of another member.
+        # but one: a message of the reader, in the own name, into a session of another member.
         if parts[3] != space:
             raise ServiceError(403, OTHER_SPACE)
         if parts[4:] == ['view-as'] and method == 'GET':
@@ -185,4 +206,6 @@ class ViewAs:
             return self._view(space, member, parts[5])
         if len(parts) == 9 and method == 'GET':
             return self._view_chat(space, member, parts[5], parts[6], parts[7], parts[8], data)
-        raise ServiceError(405, 'A view of a member only reads.')
+        if len(parts) == 9 and method == 'POST' and parts[6] == 'directs' and parts[8] == 'messages':
+            return self._view_write(space, member, parts[5], parts[7], data, repeat)
+        raise ServiceError(405, 'In the view of a member you read, and you write a message into a session with an agent.')

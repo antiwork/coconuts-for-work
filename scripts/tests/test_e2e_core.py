@@ -154,8 +154,8 @@ class Company(ScratchCase):
     def test_anyone_can_see_what_anyone_else_sees(self):
         """Decision 5, and the owner, 2026-12-16: "no privacy here it's a work app meant for collab on work". Each
         member of the company, not only the person who runs it, sees the app as another member has it, and reads each
-        chat of that member. Nobody writes in the name of another member, a phone outside the company is refused,
-        and the log records who looked."""
+        chat of that member. A member writes into the session of another in the own name, nobody writes in the name of
+        another member, a phone outside the company is refused, and the log records who looked."""
         self.scratch.mac('PUT', f'{self.base}/settings', {'layouts': [DESK, QUIET], 'default': 'desk'})
         self.ann.send('PUT', '/v1/arrangement', {'arrangement': {'layout': 'quiet'}})
         self.ask(self.ann, 'The words of Ann.', 'An answer for Ann.')
@@ -174,11 +174,36 @@ class Company(ScratchCase):
                          [('The words of Ann.', True), ('An answer for Ann.', False)])
         self.assertEqual((read['member'], read['name']), (self.ann.member, 'Ann'))
         self.assertTrue(self.ben.get(there + '/threads')['threads'])
-        # Ben writes nothing there: no route takes another member for a write, and the own chat of Ben has none of it.
-        for method, path in (('POST', there + '/messages'), ('PUT', there + '/messages'), ('POST', there + '/read')):
-            self.assertIn(self.ben.status(method, path, {'text': 'In the name of Ann.'}), (404, 405), (method, path))
+        # Ben changes nothing of Ann there, and starts nothing new in her chat.
+        for method, path, body in (('PUT', there + '/messages', {'text': 'In the name of Ann.'}),
+                                   ('POST', there + '/read', {'first': 1}),
+                                   ('POST', there + '/messages', {'text': 'A new one.', 'thread': 'new'}),
+                                   ('POST', there + '/messages', {'text': 'No thread.'})):
+            self.assertIn(self.ben.status(method, path, body), (400, 404, 405), (method, path, body))
         self.assertEqual(self.ben.get(there + '/messages')['messages'], read['messages'])
-        self.assertEqual(self.ben.get(f'{self.base}/directs/{chats[0]["id"]}/messages')['messages'], [])
+        # Ben writes into the session of Ann in his own name, and the agent answers him there.
+        sent = self.ben.send('POST', there + '/messages', {'text': 'A word of Ben.', 'thread': 'main'})
+        self.assertEqual((sent['message']['text'], sent['message']['by'], sent['member']),
+                         ('A word of Ben.', {'member': self.ben.member, 'name': 'Ben'}, self.ann.member))
+        turn = self.scratch.answer(self.home, 'An answer for Ben.')
+        self.assertEqual((turn['text'], turn['team']['member_name'], turn['team']['member']),
+                         ('A word of Ben.', 'Ben', self.ann.member),
+                         'The harness gets the message with the name of its writer, in the session of Ann.')
+        self.assertIn('Ben, another member of the company, wrote this message into this chat of Ann',
+                      turn['team']['rules'])
+        own = self.agent_chat(self.ann)
+        both = wait_for(lambda: [message for message in self.ann.get(own + '/messages')['messages']
+                                 if message['text'] == 'An answer for Ben.'] and
+                        self.ann.get(own + '/messages')['messages'], 'the answer for Ben in the chat of Ann')
+        self.assertEqual([(message['text'], message['this_mac'], (message.get('by') or {}).get('name'))
+                          for message in both[:4]][::-1],
+                         [('The words of Ann.', True, None), ('An answer for Ann.', False, None),
+                          ('A word of Ben.', True, 'Ben'), ('An answer for Ben.', False, None)],
+                         'Ann reads who wrote each message of her session.')
+        self.assertEqual([message['text'] for message in self.ben.get(there + '/messages')['messages'][:2]],
+                         ['An answer for Ben.', 'A word of Ben.'], 'Ben reads the answer in the session of Ann.')
+        self.assertEqual(self.ben.get(f'{self.base}/directs/{chats[0]["id"]}/messages')['messages'], [],
+                         'The own chat of Ben has none of it.')
         # The same view of the widgets of Ann: her list in the order of her layout.
         look = self.ben.get(f'{self.base}/widgets?member={self.ann.member}')
         self.assertEqual((look['member_name'], look['viewer'], look['layout']['id']), ('Ann', self.ben.member, 'quiet'))
@@ -192,7 +217,7 @@ class Company(ScratchCase):
         views = self.scratch.mac('GET', f'{self.base}/view-as')['views']
         self.assertIn(('Ben', 'Ann'), [(line['viewer_name'], line['member_name']) for line in views])
         self.assertIn('Ben', [line['viewer_name'] for line in self.ann.get(f'{self.base}/view-as')['views']])
-        # A view only reads.
+        # A view changes nothing of the other member.
         self.assertEqual(self.ben.status('PUT', f'{self.base}/view-as/{self.ann.member}', {}), 405)
 
     def test_a_widget_shows_the_sessions_of_the_company_to_each_member(self):
@@ -309,7 +334,14 @@ class Company(ScratchCase):
         there = f'{self.base}/view-as/{self.ann.member}/directs/{opened["chat"]}/messages?thread={thread}'
         self.assertEqual([message['text'] for message in self.ben.get(there)['messages']], texts,
                          'Ben reads the chat of the session of Ann.')
-        self.assertEqual(self.ben.status('POST', there, {'text': 'A word of Ben.'}), 405, 'Only Ann writes in it.')
+        # Ben answers in the session of Ann, in his own name: the same session takes its turn, with the rule of
+        # its display, and each of them reads the answer on the widget.
+        said = self.ben.send('POST', there, {'text': 'A word of Ben.', 'thread': thread})['message']
+        self.assertEqual((said['by']['name'], said['thread']), ('Ben', thread))
+        again = self.scratch.answer(self.home, 'An answer for Ben.')
+        self.assertEqual((again['team']['member_name'], turn['key'] in again['team']['rules']), ('Ben', True))
+        wait_for(lambda: self.asked(self.ann)[0]['line'] == 'An answer for Ben.', 'the answer for Ben on the widget')
+        self.assertEqual(self.asked(self.ben, self.ann.member)[0]['state'], 'ready')
         self.assertEqual(self.asked(self.ben), [], 'A session on the bento of Ann is not on the bento of Ben.')
         # Ben adds the session to the own bento, with no look first: the same session, so Ben follows the work.
         self.assertEqual(self.ben.send('POST', f'{self.base}/widgets', add)['added'], widget['id'])

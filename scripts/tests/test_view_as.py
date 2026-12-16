@@ -92,7 +92,7 @@ class ViewAs(unittest.TestCase):
             self.service.team_request('PUT', BASE + '/settings', {'features': {'private_chats': True}})
         self.assertEqual(refused.exception.status, 400)
 
-    def test_a_view_only_reads(self):
+    def test_a_view_changes_nothing_of_the_other_member(self):
         self.phone('POST', BASE + '/view-as', {'member': BEN})
         own = Path(self.root) / 'members' / BEN / 'layout.json'
         before = own.read_text()
@@ -107,6 +107,23 @@ class ViewAs(unittest.TestCase):
         # The routes of the viewer are those of the viewer: a write of the layout changes the file of Ann only.
         self.phone('PUT', '/v1/arrangement', {'arrangement': {'layout': 'plain'}})
         self.assertEqual(own.read_text(), before)
+
+    def test_a_message_into_the_session_of_another_member_names_a_conversation_and_has_words_only(self):
+        there = f'{BASE}/view-as/{BEN}/directs/{ROOM[:32]}x/messages'
+        for body, status in (({'text': 'A word.'}, 400), ({'text': 'A word.', 'thread': 'new'}, 400),
+                             ({'text': 'A word.', 'thread': 'main', 'files': ['f' * 32]}, 400),
+                             ({'text': 'A word.', 'thread': 'main', 'project': 'p'}, 400),
+                             ({'text': 'A word.', 'thread': 'main', 'about_document_id': 'd'}, 400)):
+            with self.assertRaises(ServiceError) as refused:
+                self.service._phone_send(ROOM, BEN, 'e' * 64, body, '', author=ANN)
+            self.assertEqual(refused.exception.status, status, body)
+        with self.assertRaises(ServiceError) as refused:
+            self.phone('POST', f'{BASE}/view-as/{ANN}/directs/{ROOM[:32]}x/messages', {'text': 'A word.', 'thread': 'main'})
+        self.assertEqual(refused.exception.status, 400, 'The own chat has its own route.')
+        with self.assertRaises(ServiceError) as refused:
+            self.phone('POST', there, {'text': 'A word.', 'thread': 'main'})
+        self.assertIn(refused.exception.status, (404, 409), 'An agent that the company does not have, or that does not answer.')
+        self.assertEqual(self.service.db.execute('SELECT COUNT(*) FROM team_directs').fetchone()[0], 0)
 
     def test_a_phone_outside_the_space_and_a_member_that_is_none_are_refused(self):
         other, eve = 'c' * 64, '9' * 64

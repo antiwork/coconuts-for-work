@@ -220,7 +220,7 @@ TEAM_BOT = ('entry', 'member', 'name', 'avatar', 'color', 'open', 'direct')
 # member of the chat, and `writer` is the member that wrote the message. `bot` is the entry ID of the `bot` entry of a
 # chat with an agent, or null for a chat of two people. `page` is the entry ID of the page that a message is about.
 DIRECT_FIELDS = ('entry', 'first', 'writer', 'member', 'member_name', 'text', 'reply_to', 'created_at', 'updated_at',
-                 'edited', 'bot', 'bot_name', 'page', 'preview', 'thread', 'ask', 'answer')
+                 'edited', 'bot', 'bot_name', 'page', 'preview', 'thread', 'ask', 'answer', 'author')
 # The conversation of a direct message with an agent: its `thread` while a row of team_direct_threads says that the person
 # of the chat started that conversation, else null (the original conversation). The check runs at read time, so the
 # order in which the entries come does not count, and the removal of the first message keeps the conversation.
@@ -845,7 +845,9 @@ class TeamStore:
         columns = {row[1] for row in self.db.execute('PRAGMA table_info(team_directs)')}
         # `ask` is the question of an agent as JSON (team_asks.py). No older version wrote one in a box.
         # `thread` and `answer` are the conversation and the chosen option of a message of a chat with an agent.
-        for column in ('bot', 'page', 'ask', 'thread', 'answer'):
+        # `author` is the member who wrote a message into the chat of another member with an agent (view_as.py). The
+        # row keeps the member of the chat as its `writer`, so each rule of a chat of two writers stays as it is.
+        for column in ('bot', 'page', 'ask', 'thread', 'answer', 'author'):
             if column not in columns:
                 self.db.execute(f'ALTER TABLE team_directs ADD COLUMN {column} TEXT')
         # One index on the space, the member, the agent and `first` gives a page, the unread count and the newest message
@@ -1810,7 +1812,7 @@ class TeamStore:
         # The name of the other member and of the agent is the last one that the store showed, also after a `delete`
         # (team_names).
         return f'''SELECT d.entry, d.first, d.writer, d.member, n.name, d.text, d.reply_to, d.created_at, d.updated_at,
-            d.edited, d.bot, k.name, d.page, d.preview, {THREAD_OF}, d.ask, d.answer FROM team_directs d
+            d.edited, d.bot, k.name, d.page, d.preview, {THREAD_OF}, d.ask, d.answer, d.author FROM team_directs d
             LEFT JOIN team_names n ON n.room=d.room AND n.member=d.member AND n.kind='member'
             LEFT JOIN team_names k ON k.room=d.room AND k.entry=d.bot AND k.kind='bot'
             WHERE d.room=? AND {shown} AND {where}'''
