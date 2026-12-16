@@ -774,48 +774,6 @@ Events: a change of the reactions that a message of the store shows adds `team_b
 
 No log line has an emoji or a name.
 
-#### Link previews
-
-A message of a person in a direct chat with an agent can carry one link preview of the first link of its text, as in WhatsApp. The app of the sender loads the page while the person writes, and sends the preview with the message when it is ready. A send never waits for a preview. A reader shows the preview from the message and loads nothing from the network for it, so the site of a link does not learn the address and the time of each reader.
-
-The preview is `{"url": "https://example.com/a", "title": "Example page", "site": "example.com"}`: the field `preview` of the box of a `direct` entry. A message without a preview has no field. It has no picture.
-
-Rules of a preview that fits:
-
-1. It is an object with exactly the keys `url`, `title` and `site`.
-2. Each value is text of at most its limit as sent: 2,000 code points for `url`, 200 for `title` and 100 for `site`. Companies around a value count toward the limit.
-3. Each value is valid Unicode text without a line break (each break of `str.splitlines`).
-4. `url` is not empty, starts with `http://` or `https://`, and `text` of the message contains it exactly.
-5. `title` and `site` are not empty after a trim. The Mac writes and shows them trimmed.
-
-A reader checks the count of the keys first, then the type and the length of each value, and only then reads a value. So a hostile preview of up to 1 MiB costs no work that grows with its size. The search of `url` in `text` reads at most 2,000 code points of `url` in at most 16,000 code points of `text`.
-
-- A Mac writes only a preview that fits. A send route answers 400 with "The link preview does not fit the rules of a preview, so send the message without it." for each other value, and writes nothing. The app sends only a preview that fits, so a person does not see this. Null is no preview.
-- A reader checks the same rules when it reads an entry or a box. A preview that does not fit is left out, and the message shows without it. A preview never makes a message invalid. The payload keeps the preview as its member wrote it.
-- An edit (`PATCH`) takes no preview. The Mac keeps the preview of the message while the new text contains its `url` exactly, else the preview goes from the new write. A preview that went does not come back.
-- `team_directs` keeps the preview that fits in the column `preview`, as JSON, or null. A store of an older version gets the column in `migrate`. The update reads no stored entry again: no version before the column writes a preview. A message with a preview that this Mac stored with an older version shows without it until an edit. A box of a direct message needs the helper, so a pass could not read it again anyway.
-- Each message view of a direct chat has the key `preview`: the object, or null. An older service sends no key, and the app then knows that this Mac has no previews.
-- A preview changes no unread count, no read position, no notification and no event: the alert has the text of the message only.
-- A message of an agent has no preview: a Mac with no person has no app that makes one. A reader still reads a preview in such a message by the rules above.
-- No text for a model has a preview: the trigger text, the context of the chat, the page context and the quote of a reply have the text of each message only. The link is in the text. A Mac with no person keeps the preview of a direct message of a person in `team_directs`, and no turn reads the column.
-- An older Mac keeps the field by rule 2 of a `message` entry, and its reader of a box ignores a field that it does not know. So it shows the message without the preview. An older app ignores the key.
-
-A message in an answer with a preview, and one without:
-
-```json
-{"room": "<room ID>", "message": {"id": "<entry ID>", "first": 43, "member": "<member ID of Ada>", "member_name": "Ada",
-  "this_mac": true, "bot": null, "bot_name": null, "text": "Look at https://example.com/a", "reply_to": null,
-  "reply": null, "chat": null, "mentions": [], "reactions": [],
-  "preview": {"url": "https://example.com/a", "title": "Example page", "site": "example.com"},
-  "created_at": "2026-11-15T12:00:00.000000Z", "edited_at": null}}
-{"room": "<room ID>", "message": {"id": "<entry ID>", "first": 44, "member": "<member ID of Ada>", "member_name": "Ada",
-  "this_mac": true, "bot": null, "bot_name": null, "text": "Lunch at noon?", "reply_to": null, "reply": null,
-  "chat": null, "mentions": [], "reactions": [], "preview": null,
-  "created_at": "2026-11-15T12:01:00.000000Z", "edited_at": null}}
-```
-
-No log line has a preview.
-
 #### A question for a person
 
 **This section is the history of a Mac before 2026-12-10.** Since that day a question of an agent for a person is a GitHub issue assigned to them, and Coconuts keeps no card, no decision and no tool of a turn: `POST /v1/gateway/tools` answers 409, a send with `ask` or `close` is `recorded: false`, and the route `POST /v1/decisions/<card>/answer` is gone (`docs/issues.md`, "The work of an agent"). The paragraphs below describe the cards that an older Mac still holds in its chat history, which this code reads and writes nothing of.
@@ -1245,42 +1203,6 @@ A phone member reacts on a message of its chat with `PUT .../directs/<agent>/mes
 When this Mac forgets a company (`TeamStore.remove_room`), the phone members of the company, their devices and their codes go in the same transaction, also while the setting is off.
 
 The operator lists the phone members with `coconuts member` (each member with its member ID and the ID of each phone) and removes one with `coconuts member remove <ID>` (`team_phone_admin.py`). The command writes the store, so it works while the service runs or is stopped, and with the setting on or off. A phone ID deletes the row of that phone in `devices`, with its push rows. A member ID deletes the rows of its phones in `devices` with their push rows, its codes in `pairing` and its row in `team_phones`. The service reads the device of each request from the store, so the next request of a removed phone answers 401, also after the setting goes off and on. The chat of a removed member stays in `team_directs`, with its name in `team_names`. Nobody reads it again: a new pairing makes a new member. When no phone of the Mac has the key of a removed phone any more, the command takes the key out of `tunnel/peers.json`, adds the hash of its relay token to `tunnel/revoked.json`, and restarts the sidecar. At its connection the sidecar asks the relay to remove each token in that file. The relay ends the open sockets of the removed phone with `revoked` and answers 401 to its token after it, so the app forgets the pairing and shows its pairing screen. The file keeps the newest 64 hashes. The sidecar keeps 31 phone keys at most and drops the oldest key for a new phone. So a new code and a pairing are refused while the oldest key belongs to a paired phone (`team_phone_admin.relay_full`). The refusal names that phone, and the operator removes it first.
-
-#### Group chats of phone members
-
-A phone member makes a group chat with chosen phone members of its company, with the agent of this Mac or with no agent (`backend/coconut/team_groups.py`, the owner, 2026-12-10). It is not the Team chat of before 2026-12-04: it has chosen members, not every member, and it lives on this Mac only. No row goes into the log, so a member with a Mac of their own cannot be in one, and the other Macs do not see that the chat exists. Without the setting `team-phones`, the store has none of its tables and no route answers.
-
-- `team_groups` keeps the chat: its ID (32 hex characters), its name, the member who made it (`creator`), and `bot`, the entry ID of the `bot` entry of its agent, or null for a chat of people only. `team_group_members` keeps its members, each with a read position. `team_group_messages` keeps its messages: `writer` is the member ID of the person, or an empty text for the agent.
-- Only the creator changes the name and the members. A removed member no longer sees the chat, and its routes answer 404 for that member. A new member sees the older messages too, and starts with the chat read. When the creator leaves, the member who is in the chat the longest takes that place. The chat of the last member goes, with its messages.
-- Each member sees one list of messages. Each message names its writer (`writer`, `writer_name`). The read position and the unread count are of each member.
-- A message notifies the phones of each member but the writer, by the rules of item 6 of [Phones of a Mac with no person](#phones-of-a-mac-with-no-person): the name of the chat as the title, "<name of the writer>: <text>" as the body, `thread-id` `<room>:<group>`, `coconut` with `kind` `direct` and `direct` `{"team": <room ID>, "group": <group ID>}`, and `navigate` `/chat/dm-g-<room>-<group>?from=push&device=<device>`. The badge counts the unread group chats too. A phone that shows the chat waits as for a direct chat.
-- With an agent, each message of a member starts one turn of that agent, by the trigger and the turn of a direct chat (rules 4 and 5 of [The Mac with no person](#the-mac-with-no-person)). The chat ID is `<bot ID>:team:<room ID>:group:<group ID>` (`team_turns.chat_id`): one session for the whole chat, so the turns of one chat run one at a time. The text of the turn starts with the name of the writer and a colon. The rules (`team_groups.RULES_GROUP`) name the chat, its members and the writer, and say that each member reads the reply. The turn has the private folder of the writer only (`team_turns.RULES_MEMBER`), with one more rule: the other members read the reply, so nothing of that folder goes into it that the writer did not ask to share. The quoted context is the messages of the chat since the last message of the agent. The usage of the turn counts under the writer.
-- Each message of the reply, a notice of a failed turn and a send outside a turn (`POST /v1/gateway/messages` on that chat ID) go into the chat for every member. A turn stops when its message is gone, its writer left the chat, or the agent no longer answers in the company. While a trigger of the chat waits or runs, the chat has `typing`.
-- Without an agent, or while the agent does not answer in the company, a message starts no turn: it is a message of people.
-- A group chat takes no photo and no file yet: a send with `files` answers 409, and `POST /v1/gateway/files` on its chat ID answers 409. It has no conversations, no draft of a reply that the agent still writes, no edit and no removal of a message.
-
-The routes of the tunnel listener, each only for a member of the chat. An older app never asks them.
-
-| Request | Answer |
-| --- | --- |
-| `GET /v1/team/rooms/<room>/groups` | `{room, groups, people}`: the group chats of the member, newest first, and the phone members that it can add to one (`member`, `name`). |
-| `POST /v1/team/rooms/<room>/groups`, body `{name, members, agent?}` | Makes a chat and answers `{room, group}`. `name` has at most 80 characters. `members` are member IDs of phone members of the company, at least one other than the writer, at most 64 with the writer. `agent` is the company agent ID of an agent that the phone sees, or absent for no agent. A member that is not in the company answers 409, and another agent 404. |
-| `GET .../groups/<group>` | `{room, group}`. |
-| `PATCH .../groups/<group>`, body `{name?, members?}` | Only the creator, else 403. `members` is the whole list after the change. Answers `{room, group}`. |
-| `POST .../groups/<group>/leave` | The member leaves: `{room, group, left: true}`. |
-| `GET .../groups/<group>/messages?before=<first>&limit=<n>` | One page, newest first: `{room, group, messages, before}`. |
-| `POST .../groups/<group>/messages`, body `{text, reply_to?}` | Writes a message and answers `{room, group, message}`. The `Idempotency-Key` rule is that of a direct chat. |
-| `POST .../groups/<group>/read`, body `{first}` | Moves the read position of the member: `{room, group, read, unread}`. |
-| `PUT .../groups/<group>/messages/<id>/reaction`, body `{emoji}` | The one reaction of the member on a message, which each member sees: `{room, group, message}`. See [Reactions](#reactions). |
-| `GET .../groups/<group>/usage` | What the turns of the agent in the chat cost, with the fields of the `usage` of a direct chat. |
-
-A `group` of an answer: `id`, `name`, `creator`, `mine` (true for the creator), `agent` (the company agent ID, or null), `agent_name`, `members` (each `member`, `name` and `you`), `unread`, `typing` (the seconds left of the sign of the agent, or null), `last_message` (`first`, `this_mac`, `writer_name`, the first 200 code points of `text`, `created_at`, or null), `created_at`, and `changed`, a short hash that differs whenever a message, a reaction, the name or a member does. A message has the fields of a direct message (`id`, `first`, `this_mac`, `text`, `reply_to`, `reply`, `reactions`, `files`, `created_at`, `edited_at`), with `this_mac` true for the messages of the reader, and `writer` (a member ID, or null for the agent) and `writer_name`. `reply` has `writer_name` too.
-
-The room view of a phone (`GET /v1/team/rooms`) also has `groups` and `group_people`, with the values of `GET .../groups`. An app reads from them that this Mac has group chats. Its `member_name` is the name of the reader, which the app puts first in the name of a new chat with no name. A change of a chat moves the cursor of each of its members (`team_changed` of `GET /v1/updates`).
-
-A phone member that the operator removes (`coconuts member remove`) is no longer a member of its chats, and its messages keep its name. When this Mac forgets a company, its group chats go in the same transaction.
-
-The operator of the Mac sets up chats too. A tool of this Mac, with the token of the bridge file, asks the service on its own address: `GET /v1/team/rooms/<room>/groups` gives each group chat of the company and `people` (each phone member), and `POST /v1/team/rooms/<room>/groups` with `{name, creator, members, agent?}` makes a chat as the phone member `creator` would on the phone. `creator` and each of `members` is a member ID, or a name that only one phone member of the company has. `agent` is a company agent ID or the name of an agent that the phones see; without it the chat has no agent. The command for it is `coconuts chat`, which lists the chats, and `coconuts chat create <name> --creator <member> --with <member>[,<member>]... [--agent <name>]`. `PATCH /v1/team/rooms/<room>/groups` with `{chat, add?, remove?}` adds phone members to a chat and removes members from it (`coconuts chat add`, `coconuts chat remove`): `chat` is the ID of the chat or a name that only one chat has, a new member starts with the chat read, and the last member is never removed, because a chat without a member goes with its messages. `POST /v1/team/rooms/<room>/sends` with `{agent, text}` and `chat` or `member` writes a message of an agent of this Mac outside a turn (`coconuts chat send`), into a group chat of that agent or into its direct chat with a phone member, on the path of a send of the harness (`POST /v1/gateway/messages`). No route for a tool writes a message, a reaction or a read mark in the name of a member.
 
 #### A send outside a turn
 
