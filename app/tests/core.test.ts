@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as c from '../lib/crypto';
-import { fromWidgets } from '../lib/data';
+import { fromWidgets, moved } from '../lib/data';
 import * as t from '../lib/tunnel';
 
 const bytes = (n: number, s: number): Uint8Array => Uint8Array.from({ length: n }, (_, i) => (i * 7 + s) & 255);
@@ -61,4 +61,14 @@ test('the bento shows what the service gives, in its order', () => {
   assert.equal(priority.body, 'Ship the app');
   assert.deepEqual([asked.body, asked.by, asked.cost, asked.owner, asked.pinned], ['Plenty.', 'Ben', 0.08, 'ben', false]);
   assert.deepEqual([failed.body, failed.failed, failed.by, failed.cost], ['No access.', true, '', null]);
+});
+
+test('a session dragged onto another takes its place', () => {
+  const order = ['a', 'b', 'c', 'd'];
+  assert.deepEqual(moved(order, 'a', 'c'), ['b', 'c', 'a', 'd']);
+  assert.deepEqual(moved(order, 'd', 'b'), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(moved(order, 'b', 'a'), ['b', 'a', 'c', 'd']);
+  assert.deepEqual(moved(order, 'c', 'd'), ['a', 'b', 'd', 'c']);
+  assert.deepEqual(moved(order, 'b', 'b'), order);
+  assert.deepEqual(moved(order, 'b', 'x'), order);
 });

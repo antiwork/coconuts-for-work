@@ -94,7 +94,8 @@ async function control(path: string): Promise<string> {
 }
 
 async function newPage(): Promise<Page> {
-  const page = await (await browser!.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+  const video = process.env.JOURNEY_VIDEO ? { recordVideo: { dir: process.env.JOURNEY_VIDEO, size: { width: 430, height: 932 } } } : {};
+  const page = await (await browser!.newContext({ viewport: { width: 430, height: 932 }, ...video })).newPage();
   page.on('pageerror', (error) => console.error(`page: ${error.message}`));
   await page.goto(site);
   await page.getByPlaceholder('Or paste a pairing link').waitFor({ timeout: 60_000 });
@@ -163,4 +164,83 @@ test('pair by the code of the phone, see the bento, ask, open the session and go
   assert.ok(code, `No code on the pairing screen: ${command}`);
   await control(`/code?code=${encodeURIComponent(code)}&member=Bob`);
   await useBento(page, 'Which product sold best this week?');
+}));
+
+// The sessions that a question started on the bento of a member, in the order of the service.
+async function serviceOrder(name: string): Promise<string[]> {
+  const room = (JSON.parse(await control('/mac?path=/v1/team/rooms')).rooms as { room: string; state: string }[]).find((r) => r.state === 'active')!.room;
+  const found = JSON.parse(await control(`/mac?path=${encodeURIComponent(`/v1/team/rooms/${room}/widgets?member=${name}`)}`));
+  return (found.widgets as { id: string }[]).map((w) => w.id).filter((id) => id.startsWith('ask:'));
+}
+
+// Where each widget of a question stands on the screen.
+async function places(page: Page): Promise<Record<string, string>> {
+  const all = page.locator('[data-testid^="widget-ask:"]');
+  await all.first().waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  // From the name of the company, so that the scroll of the bento does not count.
+  const top = (await page.getByTestId('company').boundingBox())!;
+  const out: Record<string, string> = {};
+  for (const one of await all.all()) {
+    const box = (await one.boundingBox())!;
+    out[(await one.getAttribute('data-testid'))!.slice(7)] = `${Math.round(box.x - top.x)},${Math.round(box.y - top.y)}`;
+  }
+  return out;
+}
+
+test('drag a session to another place: the order stays after a restart and on a second device', { timeout: 240_000 }, () => journey('drag', async (page) => {
+  await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Cy'));
+  await page.getByTestId('ask').waitFor({ timeout: 60_000 });
+  const close = page.getByTestId('chat-close');
+  for (const question of ['First question of Cy', 'Second question of Cy', 'Third question of Cy']) {
+    await page.getByTestId('ask').fill(question);
+    await page.getByTestId('ask-send').click();
+    await close.waitFor({ timeout: 30_000 });
+    await close.click();
+    await close.waitFor({ state: 'detached', timeout: 10_000 });
+  }
+  await page.locator('[data-testid^="widget-ask:"]', { hasText: 'Third question of Cy' }).first().waitFor({ timeout: 30_000 });
+  const before = await serviceOrder('Cy');
+  assert.equal(before.length, 3, `The bento of Cy: ${before}`);
+  // Hold the first session of the bento, then drag it onto the last one.
+  const [moving, onto] = [before[0], before[2]];
+  const widget = (id: string) => page.getByTestId(`widget-${id}`);
+  // The sessions of the questions stand under the pages of the company: bring them into the screen.
+  await page.locator('[data-testid^="widget-ask:"]').last().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  const from = (await widget(moving).boundingBox())!;
+  const to = (await widget(onto).boundingBox())!;
+  assert.ok([from, to].every((box) => box.y > 0 && box.y + box.height < 932), `Not on the screen: ${JSON.stringify([from, to])}`);
+  const [x, y] = [from.x + from.width / 2, from.y + from.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(900);
+  for (let step = 1; step <= 20; step += 1) {
+    await page.mouse.move(x + ((to.x + to.width / 2 - x) * step) / 20, y + ((to.y + to.height / 2 - y) * step) / 20);
+    await page.waitForTimeout(30);
+  }
+  await page.mouse.up();
+  const want = [before[1], before[2], before[0]];
+  for (let tries = 0; JSON.stringify(await serviceOrder('Cy')) !== JSON.stringify(want); tries += 1) {
+    assert.ok(tries < 50, `The service kept ${await serviceOrder('Cy')}, not ${want}`);
+    await page.waitForTimeout(200);
+  }
+  assert.equal(await page.getByTestId('menu-close').isVisible(), false, 'A drag opened the menu.');
+  await page.waitForTimeout(1500);
+  const seen = await places(page);
+  await page.reload();
+  assert.deepEqual(await places(page), seen, 'The order changed after a restart.');
+  const second = await newPage();
+  try {
+    await second.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Cy'));
+    assert.deepEqual(await places(second), seen, 'The second device shows another order.');
+  } finally {
+    await second.context().close();
+  }
+  // A long press without a drag still opens the menu.
+  await widget(before[1]).hover();
+  await page.mouse.down();
+  await page.waitForTimeout(900);
+  await page.mouse.up();
+  await page.getByTestId('menu-Move to the top').waitFor({ timeout: 5_000 });
 }));

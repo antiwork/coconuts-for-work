@@ -1,12 +1,13 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActivityIndicator, Animated, AppState, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  useWindowDimensions, type HostInstance, type ScrollViewInstance,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, ago, ask, dollars, loadBento, loadMessages, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
+import { add, ago, ask, dollars, loadBento, loadMessages, moved, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, forget, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { onTap, onToken, register, sessionOf, unregister } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
@@ -176,15 +177,30 @@ function Tiles({ tiles, whole }: { tiles: Tile[]; whole: boolean }) {
   );
 }
 
-function Widget({ session, onOpen, onHold }: { session: Session; onOpen: () => void; onHold: () => void }) {
+interface Drag {
+  lifted: string | null; target: string | null; offset: Animated.ValueXY;
+  place: (id: string, view: HostInstance | null) => void; onLift: (session: Session) => void; onLet: (session: Session) => void;
+}
+
+function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => void; drag: Drag }) {
   const t = useTheme();
+  const lifted = drag.lifted === session.id;
+  const target = drag.target === session.id && !lifted;
   const answered = session.body !== '' || session.tiles.length > 0;
   const strong = session.kind === 'priority';
   const foot = [session.working && session.kind === 'chat' ? 'Working…' : '', session.by, dollars(session.cost), ago(session.at)].filter((part) => part !== '').join(' · ');
   return (
+    <Animated.View
+      ref={(view: HostInstance | null) => drag.place(session.id, view)}
+      style={{
+        zIndex: lifted ? 10 : 0, elevation: lifted ? 10 : 0, borderRadius: 24, opacity: target ? 0.45 : 1, ...(drag.lifted === null ? {} : { userSelect: 'none' } as object),
+        transform: lifted ? [...drag.offset.getTranslateTransform(), { scale: 1.04 }] : [],
+        shadowColor: '#000000', shadowOpacity: lifted ? 0.25 : 0, shadowRadius: 16, shadowOffset: { width: 0, height: 8 },
+      }}
+    >
     <Pressable
-      testID={`widget-${session.id}`} onPress={onOpen} onLongPress={onHold} disabled={session.kind === 'running'}
-      style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 10, opacity: pressed ? 0.7 : 1 })}
+      testID={`widget-${session.id}`} onPress={onOpen} onLongPress={() => drag.onLift(session)} onPressOut={() => drag.onLet(session)} disabled={session.kind === 'running'}
+      style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 10, opacity: pressed && !lifted ? 0.7 : 1 })}
     >
       <Text numberOfLines={answered ? 2 : 5} style={{ color: answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
       {session.tiles.length > 0 && <Tiles tiles={session.tiles} whole={false} />}
@@ -193,12 +209,13 @@ function Widget({ session, onOpen, onHold }: { session: Session; onOpen: () => v
       )}
       {foot !== '' && <Text style={{ color: t.soft, fontSize: 12 }}>{foot}</Text>}
     </Pressable>
+    </Animated.View>
   );
 }
 
 const weight = (session: Session): number => 3 + Math.min(7, Math.ceil(session.body.length / 22)) + Math.ceil(session.title.length / 20);
 
-function Grid({ sessions, onOpen, onHold }: { sessions: Session[]; onOpen: (session: Session) => void; onHold: (session: Session) => void }) {
+function Grid({ sessions, onOpen, drag }: { sessions: Session[]; onOpen: (session: Session) => void; drag: Drag }) {
   const blocks: (Session | [Session[], Session[]])[] = [];
   for (const session of sessions) {
     if (session.tiles.length > 0 || session.kind !== 'chat') {
@@ -213,17 +230,18 @@ function Grid({ sessions, onOpen, onHold }: { sessions: Session[]; onOpen: (sess
     const sum = (column: Session[]): number => column.reduce((n, s) => n + weight(s), 0);
     last[sum(last[0]) <= sum(last[1]) + 2 ? 0 : 1].push(session);
   }
+  const holds = (session: Session): boolean => session.id === drag.lifted;
   return (
     <View style={{ gap: 12 }}>
       {blocks.map((block, i) => (Array.isArray(block) ? (
-        <View key={i} style={{ flexDirection: 'row', gap: 12 }}>
+        <View key={i} style={{ flexDirection: 'row', gap: 12, zIndex: block.some((column) => column.some(holds)) ? 10 : 0 }}>
           {block.map((column, c) => (
-            <View key={c} style={{ flex: 1, gap: 12, marginTop: c === 1 && column.length > 0 ? 26 : 0 }}>
-              {column.map((session) => <Widget key={session.id} session={session} onOpen={() => onOpen(session)} onHold={() => onHold(session)} />)}
+            <View key={c} style={{ flex: 1, gap: 12, marginTop: c === 1 && column.length > 0 ? 26 : 0, zIndex: column.some(holds) ? 10 : 0 }}>
+              {column.map((session) => <Widget key={session.id} session={session} onOpen={() => onOpen(session)} drag={drag} />)}
             </View>
           ))}
         </View>
-      ) : <Widget key={block.id} session={block} onOpen={() => onOpen(block)} onHold={() => onHold(block)} />))}
+      ) : <View key={block.id} style={{ zIndex: holds(block) ? 10 : 0 }}><Widget session={block} onOpen={() => onOpen(block)} drag={drag} /></View>))}
     </View>
   );
 }
@@ -457,6 +475,112 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       ...(session.pinned ? [] : [{ text: 'Remove from my bento', bad: true, onPress: () => act(remove(mac, bento, session.id)) }]),
     ] : [{ text: 'Add to my bento', onPress: () => act(add(mac, bento, session.id)) }] });
   };
+
+  // A long press lifts a session of the own bento; a drag then moves it to the place of the session under the finger,
+  // and near the top or the bottom of the screen the bento scrolls. A long press without a drag opens the menu.
+  const { height } = useWindowDimensions();
+  const [lifted, setLifted] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const offset = useRef(new Animated.ValueXY()).current;
+  const views = useRef(new Map<string, HostInstance>()).current;
+  const rects = useRef(new Map<string, { x: number; y: number; w: number; h: number }>()).current;
+  const scroller = useRef<ScrollViewInstance>(null);
+  const scroll = useRef({ y: 0, start: 0, most: 0, content: 0, view: 0 });
+  const live = useRef({ id: null as string | null, to: null as string | null, moved: false, x: 0, y: 0, dx: 0, dy: 0, edge: null as ReturnType<typeof setInterval> | null });
+  const end = (): void => {
+    const now = live.current;
+    if (now.edge !== null) clearInterval(now.edge);
+    live.current = { ...now, id: null, to: null, moved: false, edge: null };
+    offset.setValue({ x: 0, y: 0 });
+    setLifted(null);
+    setTarget(null);
+  };
+  const follow = (): void => {
+    const now = live.current;
+    const shift = scroll.current.y - scroll.current.start;
+    offset.setValue({ x: now.dx, y: now.dy + shift });
+    const y = now.y + shift;
+    let to: string | null = null;
+    let near = Infinity;
+    rects.forEach((r, id) => {
+      const inside = now.x >= r.x && now.x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+      const far = inside ? -1 : Math.hypot(now.x - (r.x + r.w / 2), y - (r.y + r.h / 2));
+      if (far < near) [near, to] = [far, id];
+    });
+    if (to !== now.to) {
+      now.to = to;
+      setTarget(to);
+    }
+    const speed = now.y < 110 ? -14 : now.y > height - 130 ? 14 : 0;
+    if (speed === 0 && now.edge !== null) {
+      clearInterval(now.edge);
+      now.edge = null;
+    } else if (speed !== 0 && now.edge === null) {
+      now.edge = setInterval(() => {
+        const step = live.current.y < 110 ? -14 : 14;
+        const next = Math.max(0, Math.min(scroll.current.most, scroll.current.y + step));
+        if (next === scroll.current.y) return;
+        scroll.current.y = next;
+        scroller.current?.scrollTo({ y: next, animated: false });
+        follow();
+      }, 16);
+    }
+  };
+  const drop = (): void => {
+    const { id, to } = live.current;
+    end();
+    if (bento === null || id === null || to === null || id === to) return;
+    const order = moved(bento.sessions.map((s) => s.id), id, to);
+    const byId = new Map(bento.sessions.map((s) => [s.id, s]));
+    setBento({ ...bento, sessions: order.map((one) => byId.get(one) as Session) });
+    act(putOrder(mac, bento, order));
+  };
+  const dropOf = useRef(drop);
+  dropOf.current = drop;
+  const endOf = useRef(end);
+  endOf.current = end;
+  const followOf = useRef(follow);
+  followOf.current = follow;
+  const pan = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: () => live.current.id !== null,
+    onMoveShouldSetPanResponder: () => live.current.id !== null,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => {
+      live.current.moved = true;
+    },
+    onPanResponderMove: (_, g) => {
+      Object.assign(live.current, { x: g.moveX, y: g.moveY, dx: g.dx, dy: g.dy });
+      followOf.current();
+    },
+    onPanResponderRelease: () => dropOf.current(),
+    onPanResponderTerminate: () => endOf.current(),
+  }), []);
+  const drag: Drag = {
+    lifted, target, offset,
+    place: (id, view) => {
+      if (view === null) views.delete(id);
+      else views.set(id, view);
+    },
+    onLift: (session) => {
+      if (bento === null || !bento.kept || !mine || session.kind === 'running' || session.kind === 'priority') {
+        hold(session);
+        return;
+      }
+      live.current = { ...live.current, id: session.id, to: null, moved: false, dx: 0, dy: 0 };
+      scroll.current.start = scroll.current.y;
+      rects.clear();
+      views.forEach((view, id) => view.measureInWindow((x, y, w, h) => rects.set(id, { x, y, w, h })));
+      setLifted(session.id);
+    },
+    onLet: (session) => {
+      setTimeout(() => {
+        if (live.current.id !== session.id || live.current.moved) return;
+        end();
+        hold(session);
+      }, 0);
+    },
+  };
+
   const shown = open === null ? null : bento?.sessions.find((s) => s.id === open.id) ?? open;
   const top = bento?.sessions.find((s) => s.kind === 'priority') ?? null;
   const band = failure !== '' ? failure : top?.body ?? '';
@@ -471,6 +595,14 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         </Pressable>
       )}
       <ScrollView
+        ref={scroller} scrollEnabled={lifted === null} scrollEventThrottle={16}
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          Object.assign(scroll.current, { y: contentOffset.y, content: contentSize.height, view: layoutMeasurement.height });
+          scroll.current.most = Math.max(0, contentSize.height - layoutMeasurement.height);
+        }}
+        onContentSizeChange={(_, h) => Object.assign(scroll.current, { content: h, most: Math.max(0, h - scroll.current.view) })}
+        onLayout={(e) => Object.assign(scroll.current, { view: e.nativeEvent.layout.height, most: Math.max(0, scroll.current.content - e.nativeEvent.layout.height) })}
         style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => { setPulling(true); read().finally(() => setPulling(false)); }} />}
       >
@@ -493,7 +625,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         {bento !== null && bento.sessions.length === 0 && (
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
-        {bento !== null && <Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={setOpen} onHold={hold} />}
+        {bento !== null && <View {...pan.panHandlers}><Grid sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={setOpen} drag={drag} /></View>}
       </ScrollView>
       {bento !== null && mine && bento.agent && bento.projects.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingTop: 8 }} keyboardShouldPersistTaps="handled">
