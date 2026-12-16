@@ -8,6 +8,7 @@ import {
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, dollars, loadBento, loadMessages, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, forget, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { onTap, onToken, register, sessionOf, unregister } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
 import type { Box, Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
@@ -325,6 +326,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const [project, setProject] = useState<string | null>(null);
   const [change, setChange] = useState(0);
   const [pulling, setPulling] = useState(false);
+  // The chat of a tapped notification, until the bento that holds its session is read.
+  const [tapped, setTapped] = useState<{ chat: string; before: Bento | null } | null>(null);
+  const latest = useRef<Bento | null>(null);
+  latest.current = bento;
   const changed = useCallback(() => setChange((n) => n + 1), []);
 
   const read = useCallback(async () => {
@@ -368,8 +373,31 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     };
   }, [mac, changed]);
 
+  useEffect(() => {
+    register(mac).catch(() => undefined);
+    const token = onToken(mac);
+    const tap = onTap((chat) => {
+      setMember(null);
+      setTapped({ chat, before: latest.current });
+      changed();
+    });
+    return () => {
+      token();
+      tap();
+    };
+  }, [mac, changed]);
+
+  useEffect(() => {
+    if (tapped === null || bento === null || bento.of.id !== bento.me.id) return;
+    const found = sessionOf(bento.sessions, tapped.chat);
+    // A bento read before the tap may not hold a new session yet: wait for the next read, then give up.
+    if (!found && bento === tapped.before) return;
+    if (found) setOpen(found);
+    setTapped(null);
+  }, [tapped, bento]);
+
   const unpair = (): void => Alert.alert(mac.name, build(), [
-    { text: 'Unpair this phone', style: 'destructive', onPress: () => forget().then(onUnpaired) },
+    { text: 'Unpair this phone', style: 'destructive', onPress: () => unregister(mac).finally(() => forget().then(onUnpaired)) },
     { text: 'Cancel', style: 'cancel' },
   ]);
 

@@ -192,7 +192,9 @@ class TeamGroups(unittest.TestCase):
         with self.service.transaction():
             self.service.db.execute("INSERT INTO devices(id,name,token_hash,created_at,member) VALUES (?,?,?,'',?)",
                                     (phone.device, 'Phone', 'test', BEN))
-        self.assertTrue(self.service.phone_request('GET', '/v1/push/config', {}, phone)['fcm'])
+        config = self.service.phone_request('GET', '/v1/push/config', {}, phone)
+        self.assertTrue(config['fcm'])
+        self.assertEqual(config['device_id'], 'android')
         data = dict(token=token, environment='fcm', enabled=True, relay=route)
         for bad in [dict(data, relay=None), dict(data, token=token + '\n'), dict(data, environment='production')]:
             with self.assertRaises(ServiceError):

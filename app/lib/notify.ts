@@ -1,0 +1,148 @@
+// Notifications on an iPhone and on Android (docs/app.md, Notifications). The relay sends them through APNs and FCM;
+// the Mac seals the words for this phone, and the relay never sees them (lib/push.ts, lib/push-envelope.ts).
+// - iPhone: a visible alert that the notification service (`notification-service/`) opens before iOS shows it.
+// - Android: a data message of high priority, opened here in a background task and shown as a local notification.
+// expo-notifications gives the permission, the token of the device (never Expo's push service) and the tap.
+import * as Application from 'expo-application';
+import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
+import * as TaskManager from 'expo-task-manager';
+import { Platform } from 'react-native';
+import { attest, resetAttestation } from '../modules/coconut-attest';
+import { publicKeyOf, random, noPause } from './crypto';
+import type { Mac } from './mac';
+import { RELAY } from './mac';
+import { openNotification } from './push-envelope';
+import { chatOf, navigateOf } from './push';
+export { chatOf, sessionOf } from './push';
+import { dropRoute, pushFault, registerPush, relayOrDirect, unregisterPush, type PushConfig, type PushEnvironment, type RelayDeps } from './push';
+
+const TASK = 'coconut-notification';
+const CHANNEL = 'messages';
+// The item that the notification service reads too: it must stay readable while the phone is locked, after the first
+// unlock, and keep this service name and key (notification-service/NotificationService.swift).
+const ITEM = 'coconut-push';
+const OPTIONS: SecureStore.SecureStoreOptions = { keychainService: ITEM, keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
+
+export const native = Platform.OS === 'ios' || Platform.OS === 'android';
+// From the native build, not the JS bundle: an over-the-air update reaches builds of both kinds.
+const appId = (): string => Application.applicationId ?? '';
+// The APNs environment of the build, from its provisioning profile: `development` for a build by cable. A build from
+// the App Store or TestFlight has no profile in it and is `production`.
+const environment = async (): Promise<PushEnvironment> =>
+  Platform.OS === 'android' ? 'fcm' : (await Application.getIosPushNotificationServiceEnvironmentAsync()) === 'development' ? 'development' : 'production';
+
+const getItem = (): string | null => SecureStore.getItem(ITEM, OPTIONS);
+const setItem = (value: string): void => SecureStore.setItem(ITEM, value, OPTIONS);
+const deps = (): RelayDeps => ({
+  relay: RELAY, appId: appId(), attest, resetAttestation, get: getItem, set: setItem, random,
+  fetch: (url, init) => fetch(url, init),
+  keys: async () => {
+    const privateKey = random(32);
+    return { privateKey, publicKey: await publicKeyOf(privateKey) };
+  },
+});
+
+// Android: a data message, opened and shown. It shows nothing for a message that does not open with this phone's key.
+const show = async (data: string): Promise<void> => {
+  const alert = await openNotification(data, getItem(), deviceOf(), Date.now(), noPause);
+  if (!alert) return;
+  await Notifications.scheduleNotificationAsync({
+    identifier: alert.tag,
+    content: { title: alert.title, body: alert.body, data: { navigate: alert.navigate } },
+    trigger: Platform.OS === 'android' ? { channelId: CHANNEL } : null,
+  });
+};
+const deviceOf = (): string => {
+  try {
+    return (JSON.parse(getItem() ?? '') as { deviceId?: string }).deviceId ?? '';
+  } catch {
+    return '';
+  }
+};
+// The data of a message, as push-envelope reads it: the map of the FCM message as one JSON text.
+const dataOf = (value: unknown): string | null => {
+  const given = value as { data?: unknown; dataString?: unknown } | null;
+  if (typeof given?.dataString === 'string') return given.dataString;
+  const map = (given?.data ?? given) as { dataString?: unknown; coconut_encrypted?: unknown } | null;
+  if (typeof map?.dataString === 'string') return map.dataString;
+  return typeof map?.coconut_encrypted === 'string' ? JSON.stringify(map) : null;
+};
+
+if (Platform.OS === 'android') {
+  TaskManager.defineTask<unknown>(TASK, async ({ data, error }) => {
+    if (error) return;
+    const found = dataOf(data);
+    if (found) await show(found);
+  });
+  Notifications.registerTaskAsync(TASK).catch(() => undefined);
+}
+
+if (native) {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+  });
+}
+
+// Registers this phone with the relay and the Mac, once at each start of the bento and at each new token. A phone
+// that refuses notifications, or a Mac before `device_id`, gets none, and the app works as before.
+export const register = async (mac: Mac): Promise<string> => {
+  if (!native) return '';
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Messages', importance: Notifications.AndroidImportance.HIGH });
+  }
+  const permission = await Notifications.requestPermissionsAsync();
+  if (!permission.granted) return 'Notifications are off for Coconuts in Settings.';
+  const device = await Notifications.getDevicePushTokenAsync();
+  const config = await mac.get<PushConfig & { device_id?: string }>('/v1/push/config');
+  if (!config.device_id) return 'Your Mac does not send notifications to this app yet. Update Coconuts on the Mac.';
+  const token = String(device.data);
+  const env = await environment();
+  const route = await relayOrDirect(deps(), config.device_id, token, env, config, true, Date.now());
+  if (!route) return pushFault() || 'The relay gave no route.';
+  const subscription = env === 'fcm' ? { android: { token, appId: appId() } } : { apple: { deviceToken: token, appId: appId() } };
+  await registerPush((method, path, body) => mac.send(method, path, body), subscription, config, env, route);
+  return '';
+};
+
+// New tokens: the phone registers again.
+export const onToken = (mac: Mac): (() => void) => {
+  if (!native) return () => undefined;
+  const heard = Notifications.addPushTokenListener(() => {
+    register(mac).catch(() => undefined);
+  });
+  return () => heard.remove();
+};
+
+// A tap on a notification, also the one that started the app: `open` gets the chat ID.
+export const onTap = (open: (chat: string) => void): (() => void) => {
+  if (!native) return () => undefined;
+  const opened = (response: Notifications.NotificationResponse | null): void => {
+    const chat = chatOf(navigateOf(response?.notification.request));
+    if (chat) open(chat);
+  };
+  Notifications.getLastNotificationResponseAsync().then(opened).catch(() => undefined);
+  const heard = Notifications.addNotificationResponseReceivedListener(opened);
+  // Android with the app open: the data message comes here, and is shown the same way.
+  const received = Platform.OS === 'android'
+    ? Notifications.addNotificationReceivedListener((notification) => {
+      if (notification.request.trigger && (notification.request.trigger as { type?: string }).type === 'push') {
+        const found = dataOf((notification.request.trigger as { remoteMessage?: unknown }).remoteMessage ?? notification.request.content.data);
+        if (found) show(found).catch(() => undefined);
+      }
+    })
+    : null;
+  return () => {
+    heard.remove();
+    received?.remove();
+  };
+};
+
+// Unpair: the Mac forgets the token, the relay the route, and the phone its key, so no notification opens any more.
+export const unregister = async (mac: Mac): Promise<void> => {
+  if (!native) return;
+  await unregisterPush((method, path, body) => mac.send(method, path, body)).catch(() => undefined);
+  await dropRoute(deps(), () => {
+    SecureStore.deleteItemAsync(ITEM, OPTIONS).catch(() => undefined);
+  });
+};

@@ -9,6 +9,10 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 | `lib/data.ts` | What the bento and a chat show, read from the routes of the service |
 | `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
+| `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
+| `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the Mac; opening a sealed notification on Android |
+| `modules/coconut-attest/` | App Attest (iOS) and Play Integrity (Android), the proof the relay asks for a route |
+| `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
 | `lib/updates.ts` | Takes an over-the-air update when the app opens, and every 30 seconds while it is open |
 | `app.config.ts` | The config of the build, from the company file (docs/company.md) |
 
@@ -45,7 +49,10 @@ pairing link and `curl '127.0.0.1:8798/code?code=<code>&member=Ann'` answers a c
 
 `npm run typecheck` and `npm test` in `app/` (the job `expo` of `tests.yml`): the crypto and the pairing against
 vectors that the Exact app gave, the first message of the handshake, a link of the Mac, what the bento shows of an
-answer of the service, and the ask (a widget, or a message in a new thread when the Mac has no widgets).
+answer of the service, the ask (a widget, or a message in a new thread when the Mac has no widgets), and
+notifications: a notification sealed by the Mac's own sealer (`scripts/push-encrypt.swift`) opens on Android, a changed
+one does not, the tap finds its session, and the relay route is proven with App Attest or Play Integrity over the exact
+payload.
 
 ## Run it
 
@@ -73,7 +80,36 @@ the repository. The company file names the Worker (`app_updates`, docs/company.m
 when it opens and while it is open, and starts again with it at once. A change of native code needs a new build and
 a new `runtimeVersion` in `app.config.ts`.
 
+## Notifications
+
+A new message of an agent reaches the phone while the app is closed, and a tap opens its session. The words go
+end to end: the Mac seals each notification to a key that only this phone has (`backend/coconut/push_relay.py`), and the
+relay (`relay/`) only forwards it to Apple or Google.
+
+1. After pairing, the app asks for permission, takes the device token (`expo-notifications`), and asks the Mac for its
+   push config (`GET /v1/push/config`: the relay, the Mac's sender key, and the ID of this phone).
+2. It asks the relay for a route: a challenge, then a proof over the payload (the token, the environment, the app ID
+   and the phone's X25519 key), App Attest on an iPhone and Play Integrity on Android (`modules/coconut-attest/`).
+3. It gives the Mac the token and the route (`PUT /v1/device/push`). Unpairing deletes both.
+4. iPhone: APNs wakes the notification service extension (`notification-service/`), which opens the envelope with the
+   key that the app kept in the Keychain group of the app, and shows the words. A notification that does not open keeps
+   the relay's fixed text ("Open Coconuts to read this update."). Android: FCM wakes the app with a data message, and a background task opens it and shows it on
+   the channel `messages`.
+5. A tap gives the app the chat of the notification (`/chat/dm-<chat>[-<thread>]`), and the bento opens the session of
+   that chat.
+
+The APNs environment comes from the build: `production` by default, `development` for a build by cable
+(`scripts/app.py iphone` sets `COCONUTS_PUSH_ENVIRONMENT`). The app reads it from its provisioning profile.
+
+What a build needs, once for each company (docs/expo.md, section 11):
+
+- developer.apple.com, Identifiers: Push Notifications and App Attest on the app ID, and an app ID for
+  `<bundle id>.notifications` (the extension) with a profile.
+- Firebase: the Android app with the package of the build, and its `google-services.json` at
+  `app/.company/google-services.json` (or the path in `COCONUTS_GOOGLE_SERVICES`). A build without it gets no token on
+  Android. Play Integrity: the Cloud project linked in the Play Console, and the relay's Android settings.
+
 ## Not there yet
 
-Notifications, attachments, group chats, the GitHub inbox, Home Screen widgets, and a move to any place of the
+Attachments, group chats, the GitHub inbox, Home Screen widgets, and a move to any place of the
 bento. The Exact app in `exact/` stays on phones until the owner says this app replaces it.
