@@ -507,16 +507,16 @@ class GatewayBridge:
         return {'ok': True}
 
     def submit_turn(self, task_id: str, home, chat_id: str, text: str, *, chat_name: str, team: dict,
-                    deadline: float) -> str:
+                    deadline: float, starter: str = '') -> str:
         """Register a turn for the adapter of `home`, and return its ID for follow(). From then on, cancel() of its
         task stops it, also before an adapter takes it.
 
         `team` has the sender, the context and the rules of the chat of a space (team_turns.py), which the adapter
-        reads. Its member is the starter of the turn (usage.TURN_USAGE). `deadline` stops the turn at that monotonic
-        time."""
+        reads. Its member is the starter of the turn (usage.TURN_USAGE), and a turn that no person started names
+        its `starter` (`system`) and has no member. `deadline` stops the turn at that monotonic time."""
         turn = _Turn(task_id, os.path.realpath(home), chat_id, text, chat_name)
         turn.request['team'] = team
-        starter = team.get('member') or ''
+        starter = team.get('member') or starter
         if starter:
             turn.request['starter'] = starter
         turn.deadline = deadline

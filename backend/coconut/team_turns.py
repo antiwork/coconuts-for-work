@@ -38,7 +38,7 @@ import time
 from . import repo_checkouts
 from .gateway_bridge import UNSURE, GatewayBusy, GatewayInterrupted, GatewayStopped, GatewayUnavailable
 from .team_directs import member_id
-from .team_store import ACTIVE, MAX_TEXT, TRIGGER_SECONDS, shown_text
+from .team_store import ACTIVE, MAX_TEXT, REVIEW_ENTRY, TRIGGER_SECONDS, shown_text
 from .team_sync import ROOM_ERRORS
 
 log = logging.getLogger(__name__)
@@ -251,6 +251,10 @@ class TeamTurns:
         with self.lock:
             rows = self.team_store.started_triggers()
         for row in rows:
+            if row['entry'].startswith(REVIEW_ENTRY):
+                # A review request never runs again: its run can have posted on GitHub (github_review_turns.py).
+                self._review_interrupted(row)
+                continue
             if row['runs'] < RUNS:
                 with self.transaction():
                     self.team_store.again_trigger(row['number'])
@@ -289,6 +293,8 @@ class TeamTurns:
             self._turns_wake.set()
 
     def _turns_run_one(self, space: str, agent: str, chat: str):
+        if chat.startswith(REVIEW_ENTRY):
+            return self._review_run(space, agent, chat)
         while not self.stopping.is_set() and not self._draining:
             turn = self._team_take(space, agent, chat)
             if turn is None:

@@ -259,8 +259,12 @@ TRIGGER_FIELDS = ('number', 'room', 'bot', 'entry', 'started', 'runs')
 # The chat of a trigger `t` in which its turns run one at a time (TeamTurns): each conversation of each direct chat
 # (`direct:<member>:<thread>`, an empty thread for the original one). Other chats run at once. A trigger of a message of
 # the Team chat, of a version before 2026-12-04, has `chats`: its turn finds no direct message and drops it.
+# A trigger of a review request of GitHub (github_review_turns.py) names no entry of the log: its `entry` is
+# REVIEW_ENTRY and the ID of the request event, and that is its chat, so each request is a session of its own.
+REVIEW_ENTRY = 'github-review:'
 TRIGGER_CHAT = f'''COALESCE((SELECT 'direct:' || d.member || ':' || COALESCE({THREAD_OF}, '') FROM team_directs d
-    WHERE d.room=t.room AND d.entry=t.entry), 'chats')'''
+    WHERE d.room=t.room AND d.entry=t.entry),
+    CASE WHEN substr(t.entry, 1, {len(REVIEW_ENTRY)})='{REVIEW_ENTRY}' THEN t.entry ELSE 'chats' END)'''
 # With the group chats of phone members (team_groups.py): a trigger of a message of a group chat has `group:<group>`.
 GROUP_TRIGGER_CHAT = f'''COALESCE((SELECT 'group:' || g.grp FROM team_group_messages g WHERE g.room=t.room
     AND g.entry=t.entry), {TRIGGER_CHAT})'''

@@ -87,6 +87,7 @@ from .team_phone_push import TeamPhonePush
 from .team_phones import TeamPhones
 from .team_sync import TEAM_EVENT
 from .space_settings import SpaceSettings
+from .github_review_turns import GithubReviewTurns
 from .spend import Spend
 from .usage import Usage, open_turn_usage
 from .team_turns import SAID, SAY_FAILED, TeamTurns, parse_chat, parts
@@ -163,7 +164,7 @@ def code_version(project: Path) -> str | None:
         return None
 
 
-class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithub, TeamPhonePush, TeamPhoneFiles,
+class Service(Bento, Widgets, ViewAs, MemberPrefs, GithubReviewTurns, SpaceSettings, TeamPhoneGithub, TeamPhonePush, TeamPhoneFiles,
               TeamPhonePages, TeamPhonePeople, TeamPhones, TeamTurns, Documents, Team, Usage, Spend):
     """The one service object. server.Handler serves it with Handler._service_routes."""
 
@@ -211,6 +212,7 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
                                  person=runner_setting(self.root)[1])
         self._init_team()
         self._init_team_turns()
+        self._init_github_reviews()
         # The setting `team-phones`: the phones of the members (team_phones.py).
         self._init_team_phones(phones)
 
@@ -272,12 +274,14 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
     def start(self):
         self._start_team()
         self._start_team_turns()
+        self._start_github_reviews()
 
     def close(self):
         self.stopping.set()
         # A running turn ends at once, and the trigger keeps `started`: the next start posts the notice.
         self.gateway_bridge.close()
         self._close_team_turns()
+        self._close_github_reviews()
         self._close_team()
         with self.lock:
             self.db.close()

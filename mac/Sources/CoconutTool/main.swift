@@ -275,6 +275,9 @@ let commands = [
                     List open pull requests that ask this Mac's GitHub account for a review.
                     The command checks the company repository and marks drafts. It excludes team requests.
                     --json prints the company ID, repository, account and requests.
+          github reviews status [--company <name or ID>] [--json]
+                    Show the last check, recent requests, queue times, run times and costs.
+                    Automatic reviews start only after you enable them. See docs/github-reviews.md.
         """, example: "coconuts github use ada/engine", flags: nil),
     Command(name: "confine", text: """
           confine [--member <member ID>] [--store <folder>]... [--own <path>]... [--read-only <path>]...
@@ -1348,12 +1351,16 @@ case "agent":
 case "github":
     if rest.first == "reviews" {
         let words = finishWords(command, Array(rest.dropFirst()), options: Set(CompanyOption.names), flags: ["--json"])
-        guard words.positional.isEmpty, words.options.count <= 1 else {
+        guard (words.positional.isEmpty || words.positional == ["status"]), words.options.count <= 1 else {
             fail("Run coconuts help github.", code: 64)
         }
         guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
         let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
-        serve { await tool.githubReviews(company: words.options.values.first, json: words.flags.contains("--json")) }
+        let company = words.options.values.first, json = words.flags.contains("--json")
+        if words.positional == ["status"] {
+            serve { await tool.githubReviewStatus(company: company, json: json) }
+        }
+        serve { await tool.githubReviews(company: company, json: json) }
     }
     let words = finishWords(command, rest, options: ["--folder"], flags: ["--json"])
     switch (words.positional.first, words.positional.count) {

@@ -19,6 +19,7 @@ PAGES = 30
 SECONDS = 45
 # A login of GitHub, also of a managed user (`ada_acme`) and of an app (`juno[bot]`).
 LOGIN = re.compile(r'[A-Za-z0-9_-]{1,100}(?:\[bot\])?')
+SHA = re.compile(r'[0-9a-f]{40}(?:[0-9a-f]{24})?')
 NO_REPOSITORY = 'Choose a repository first. Run coconuts github use <owner>/<name>.'
 NO_TOKEN = 'The service needs a GitHub account. Sign in with gh or set GH_TOKEN for the service.'
 
@@ -30,7 +31,7 @@ def _page(url: str, token: str, until: float) -> tuple:
     return org_repos._fetch(url, token, timeout=min(org_repos.TIMEOUT, left))
 
 
-def _read(repo: str, token: str) -> dict:
+def _read(repo: str, token: str, full: bool = False) -> dict:
     base, until = os.environ.get('COCONUT_GITHUB_API') or org_repos.API, time.monotonic() + SECONDS
     user = _page(f'{base}/user', token, until)[0]
     login, ident = (user.get('login'), user.get('id')) if isinstance(user, dict) else (None, None)
@@ -60,8 +61,14 @@ def _read(repo: str, token: str) -> dict:
             if any(person['id'] == ident for person in asked):
                 found[number] = {'number': number, 'url': f'https://github.com/{repo}/pull/{number}',
                                  'draft': item['draft']}
+                if full:
+                    head = item['head'].get('sha') if isinstance(item.get('head'), dict) else None
+                    if not isinstance(head, str) or not SHA.fullmatch(head):
+                        raise ValueError('GitHub did not identify the head commit')
+                    found[number]['head'] = head
         if 'rel="next"' not in link:
-            return {'repository': repo, 'account': login, 'requests': [found[number] for number in sorted(found)]}
+            return {'repository': repo, 'account': login, **({'id': ident} if full else {}),
+                    'requests': [found[number] for number in sorted(found)]}
         if len(items) != 100:
             raise ValueError('GitHub returned a short page before the last page')
         previous = items[-1]['number']

@@ -75,6 +75,7 @@ coconuts agent use claude-code                       # or: answer with the Claud
 coconuts github status                               # gh, its account, the repository
 coconuts github use ada/engine                       # the repository of the work of the company, into github.json
 coconuts github reviews                              # the open pull requests that ask the account of this Mac for a review
+coconuts github reviews status                       # the reviews of the agent on these requests: on or off, last check, state, wait, run time, cost (docs/github-reviews.md)
 ```
 
 `coconuts setup` prints these lines, in this order. A line that needs an action ends with `Run: <command>`. `--json` prints the same facts.
