@@ -32,11 +32,11 @@ The file describes two things, and a company fills in one or both.
 | Key | What it is |
 |---|---|
 | `publisher`, `apple_team_id` | The legal name in the Developer ID certificate, and the Apple team that signs the apps. |
-| `bundle_ids.phone`, `bundle_ids.exact`, `bundle_ids.mac` | The iPhone app of the App Store and TestFlight; the Exact Mac app, a cable build and the Android app; Coconut.app of `mac/`. |
+| `bundle_ids.phone`, `bundle_ids.exact`, `bundle_ids.mac` | The iPhone app of the App Store and TestFlight; the app of `app/` (a cable build, Android); Coconut.app of `mac/`. |
 | `mac.label_prefix` | The start of the launchd labels of a Mac: `<prefix>.service` (the login item of the service), `<prefix>.relay`, `<prefix>.tunnel`. |
 | `mac.sparkle_public_key` | The public half of the key that signs each archive of the update feed of Coconut.app. |
 | `updates.url`, `updates.worker` | The update feed of Coconut.app (`updates/`), which also serves the install script at `/install`. |
-| `exact_updates.public_key` | The public half of the key that signs the over-the-air updates of the Exact app. |
+| `exact_updates.public_key` | Read by nothing since the app built with Exact went (2026-12-16). |
 | `app_updates.url`, `app_updates.worker`, `app_updates.certificate` | The over-the-air updates of the Expo app (`scripts/app.py`): the address and the name of their Worker, and the certificate of the key that signs each update. Optional: without it the app takes no updates. |
 | `app_store.app_id`, `app_store.public_testflight_group` | The iPhone app in App Store Connect, and its public TestFlight group. |
 | `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
@@ -44,9 +44,6 @@ The file describes two things, and a company fills in one or both.
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, and where `/iphone` sends a person for the iPhone app. |
 | `cloudflare_account_id` | The account of the Workers. |
 
-One more file belongs to a publisher with an Android app: `google-services.json` of its Firebase project, next to its
-company file. `exact/google-services.json` is a stand-in of the example company with no project behind it, and an
-Android build of another company without its own file fails with one line.
 
 A file may have a key at the top that a commit does not know yet: `check` names it and goes on. So the file of a
 deployment gets a new key before the commit that reads it merges, and a new key is always a new key at the top. A
@@ -132,15 +129,13 @@ byte. It fails when a value of the example company is left in what the tool read
 
 | File | How to build with your company |
 |---|---|
-| `exact/app.json`, `exact/app.ts` | `sh scripts/exact-own-id.sh <arguments of bun exact.mjs>`. It changes the files for the command and puts them back. `app.json` has the bundle id and the update key, and `app.ts` has the relay in two constants, because Exact takes only a literal in a grant. `COCONUT_EXACT_VARIANT=phone` builds the iPhone app of the store. |
 | `links/wrangler.toml`, `relay/wrangler.toml` | `npm run deploy` in the folder. It writes `wrangler.company.toml` and deploys that file. |
 | `updates/wrangler.toml`, `updates/install.sh` | The workflow "Mac release" renders the first and deploys it, and `scripts/mac_feed.py` writes the install script of the company into the feed. |
 | `site/` | `python3 scripts/company_site.py build` writes the site of the company into `build/site`, and `deploy` deploys it. |
 | `tunnel/TeamLog.swift` | It has the host of the invite links. `scripts/mac_app.py` compiles and packages the file of the company, and `scripts/team.py build` compiles it in a checkout. |
 | `README.md`, `docs/`, `skills/` | They name the hosts and the ids of the example company. The source package of an install carries them with the values of its company (`render_text`), so the agent of a Mac reads the install command and the labels of its own deployment. |
 
-A plain `bun exact.mjs` builds the example company, which is right for the tests and the web build. Such an app
-cannot pair: the relay of the example company does not exist. A plain
+A plain
 `wrangler deploy` reads the example company, which names an account that does not exist, and fails.
 
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
@@ -181,6 +176,5 @@ A clone without a company file builds the example company. It cannot be taken fo
 ## What is left in the repository
 
 `ALLOWED` of `scripts/generic_check.py` holds no value of a deployment any more: only this repository, its code
-owner, the publisher of the license and the harness. Two files still belong to one deployment and are not text:
-`.github/exact-mac/developer-id.provisionprofile`, which the workflow "Exact Mac" embeds, and `site/qr.svg`, a picture
+owner, the publisher of the license and the harness. One file still belongs to one deployment and is not text: `site/qr.svg`, a picture
 of the address of `/iphone` of one site.

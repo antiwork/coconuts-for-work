@@ -30,8 +30,8 @@ struct CheckRow: Identifiable, Equatable {
 
 /// The part of the iPhone step that shows.
 enum PhoneStage: Equatable {
-    /// The code that opens the page of the iPhone app.
-    case getApp
+    /// What to do on the iPhone, with the button that shows the pairing code.
+    case start
     case working(String)
     /// The pairing code, and when it ends.
     case link(String, expires: Date)
@@ -45,8 +45,6 @@ enum PhoneStage: Equatable {
 @MainActor
 @Observable
 final class SetupModel {
-    /// Where a person gets the iPhone app (README.md).
-    static var iPhoneApp: String { Company.current.phoneApp }
     static let pythonPage = URL(string: "https://www.python.org/downloads/macos/")!
 
     var step: SetupStatus.Step = .install
@@ -57,7 +55,7 @@ final class SetupModel {
     var names: SpaceSetup.Names
     var spacePhase: Phase = .waiting
     var spaceLine = ""
-    var phone: PhoneStage = .getApp
+    var phone: PhoneStage = .start
     var status: SetupStatus?
     var claudeFound = false
     /// The Claude Code that the window started with the guide still runs in Terminal.
@@ -161,7 +159,7 @@ final class SetupModel {
         pairing = nil
         link = nil
         // A code with no watcher must not show at the next open.
-        phone = .getApp
+        phone = .start
         pairsAnother = false
         ownSpace = false
         chatOffered = false
@@ -328,7 +326,7 @@ final class SetupModel {
                 turnChatOn()
             } else if step == .space, joining == nil, !chatOff, spacePhase == .waiting {
                 createSpace()
-            } else if step == .phone, phone == .getApp, pairing == nil {
+            } else if step == .phone, phone == .start, pairing == nil {
                 startPairing()
             } else if step == .done, claudeFound, !guideStarted, guideLine.isEmpty, status?.agentFolder != nil,
                       status?.finished != true {
@@ -589,7 +587,7 @@ final class SetupModel {
 
     func pairAnother() {
         pairsAnother = true
-        phone = .getApp
+        phone = .start
         step = .phone
     }
 

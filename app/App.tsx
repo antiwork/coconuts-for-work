@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, dollars, loadBento, loadMessages, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
@@ -213,32 +213,64 @@ function Grid({ sessions, onOpen, onHold }: { sessions: Session[]; onOpen: (sess
   );
 }
 
+interface Choice { text: string; bad?: boolean; onPress: () => void }
+interface MenuOf { title: string; note?: string; choices: Choice[] }
+
+function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable testID="menu-close" onPress={onClose} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
+        {menu !== null && (
+          <View style={{ backgroundColor: t.ground, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 12, paddingBottom: insets.bottom + 12, gap: 8 }}>
+            <View style={{ padding: 10, gap: 4 }}>
+              <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{menu.title}</Text>
+              {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={{ color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
+            </View>
+            {menu.choices.map((choice) => (
+              <Pressable key={choice.text} testID={`menu-${choice.text}`} onPress={() => { onClose(); choice.onPress(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+                <Text style={{ color: choice.bad ? t.bad : t.ink, fontSize: 17, fontWeight: '600' }}>{choice.text}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+      </Pressable>
+    </Modal>
+  );
+}
+
 function Ask({ placeholder, onSend, bottom }: { placeholder: string; onSend: (words: string) => Promise<void>; bottom: number }) {
   const t = useTheme();
   const [words, setWords] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
   const send = async (): Promise<void> => {
     const said = words.trim();
     if (said === '' || busy) return;
     setBusy(true);
+    setFailure('');
     try {
       await onSend(said);
       setWords('');
     } catch (error) {
-      Alert.alert('Not sent', failureOf(error));
+      setFailure(`Not sent. ${failureOf(error)}`);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8, paddingBottom: bottom + 8, backgroundColor: t.ground }}>
-      <TextInput
-        testID="ask" value={words} onChangeText={setWords} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
-        style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
-      />
-      <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
-        {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 22, fontWeight: '700', marginTop: -2 }}>↑</Text>}
-      </Pressable>
+    <View style={{ paddingBottom: bottom + 8, backgroundColor: t.ground, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
+      {failure !== '' && <Text testID="ask-failure" style={{ color: t.bad, fontSize: 13, paddingHorizontal: 22, paddingTop: 8 }}>{failure}</Text>}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 }}>
+        <TextInput
+          testID="ask" value={words} onChangeText={setWords} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+          style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
+        />
+        <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
+          {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 22, fontWeight: '700', marginTop: -2 }}>↑</Text>}
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -396,25 +428,19 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     setTapped(null);
   }, [tapped, bento]);
 
-  const unpair = (): void => Alert.alert(mac.name, build(), [
-    { text: 'Unpair this phone', style: 'destructive', onPress: () => unregister(mac).finally(() => forget().then(onUnpaired)) },
-    { text: 'Cancel', style: 'cancel' },
-  ]);
+  const [menu, setMenu] = useState<MenuOf | null>(null);
+  const unpair = (): void => setMenu({ title: mac.name, note: build(), choices: [{ text: 'Unpair this phone', bad: true, onPress: () => unregister(mac).finally(() => forget().then(onUnpaired)) }] });
 
   const mine = bento === null || bento.of.id === bento.me.id;
   const act = (work: Promise<unknown>): void => {
-    work.then(changed).catch((error) => Alert.alert('Not done', failureOf(error)));
+    work.then(changed).catch((error) => setMenu({ title: 'Not done', note: failureOf(error), choices: [] }));
   };
   const hold = (session: Session): void => {
     if (bento === null || !bento.kept || session.kind === 'running' || session.kind === 'priority') return;
-    Alert.alert(session.title, undefined, mine ? [
+    setMenu({ title: session.title, choices: mine ? [
       { text: 'Move to the top', onPress: () => act(toTop(mac, bento, session.id)) },
-      ...(session.pinned ? [] : [{ text: 'Remove from my bento', style: 'destructive' as const, onPress: () => act(remove(mac, bento, session.id)) }]),
-      { text: 'Cancel', style: 'cancel' as const },
-    ] : [
-      { text: 'Add to my bento', onPress: () => act(add(mac, bento, session.id)) },
-      { text: 'Cancel', style: 'cancel' as const },
-    ]);
+      ...(session.pinned ? [] : [{ text: 'Remove from my bento', bad: true, onPress: () => act(remove(mac, bento, session.id)) }]),
+    ] : [{ text: 'Add to my bento', onPress: () => act(add(mac, bento, session.id)) }] });
   };
   const shown = open === null ? null : bento?.sessions.find((s) => s.id === open.id) ?? open;
   const top = bento?.sessions.find((s) => s.kind === 'priority') ?? null;
@@ -430,7 +456,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         </Pressable>
       )}
       <ScrollView
-        style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14 }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+        style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => { setPulling(true); read().finally(() => setPulling(false)); }} />}
       >
         <Pressable onLongPress={unpair} style={{ paddingHorizontal: 6 }}>
@@ -472,6 +498,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
           }}
         />
       )}
+      <Menu menu={menu} onClose={() => setMenu(null)} />
       <Modal visible={shown !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(null)}>
         {shown !== null && bento !== null && (
           <SafeAreaProvider>

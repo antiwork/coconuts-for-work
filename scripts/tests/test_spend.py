@@ -195,35 +195,42 @@ class MemberView(unittest.TestCase):
     def ask(self, member, **query):
         return self.service._phone_spend(ROOM, member, query, now=NOON)
 
-    def test_a_member_sees_the_sums_of_the_space_and_only_the_names_of_its_own_chats(self):
+    def test_a_member_sees_the_sums_of_the_space_and_each_chat_of_each_member_by_its_name(self):
         report = self.ask(ANN, range='day', tz='0')
         self.assertEqual(report['room'], ROOM)
         self.assertEqual(report['total']['cost_usd'], 1.0 + 0.5 + 4.0 + 2.0 + 8.0 + 16.0 + 0.25)
         chats = {chat['key']: chat for chat in report['chats']}
+        bens = f'direct:{AGENT}:{"f" * 31}0:{BEN}'
         self.assertEqual(set(chats), {f'direct:{AGENT}:{self.thread}', f'direct:{AGENT}:main', f'group:{self.group}',
-                                      'private', f'work:{AGENT}', 'coconuts:title'})
+                                      bens, f'group:{self.hidden}', f'work:{AGENT}', 'coconuts:title'})
         own = chats[f'direct:{AGENT}:{self.thread}']
         self.assertEqual((own['title'], own['bot'], own['thread'], own['cost_usd']), ('Refund policy', AGENT, self.thread, 1.0))
+        self.assertFalse({'member', 'member_name'} & set(own), 'The row of the own chat is as it was.')
         self.assertEqual(chats[f'group:{self.group}']['title'], 'Launch')
-        # Every chat of another member is one row: no title, no ID, no member and no number of chats.
-        private = chats['private']
-        self.assertEqual((private['cost_usd'], private['turns'], private['agent']), (12.0, 2, ''))
-        self.assertFalse({'title', 'bot', 'thread', 'group', 'member_name', 'chats'} & set(private))
-        text = json.dumps(report)
-        for secret in ('A secret of Ben', 'Only Ben', self.hidden, BEN, 'f' * 31 + '0', 'Not shared'):
-            self.assertNotIn(secret, text)
-        hidden = [turn for turn in report['turns'] if turn['kind'] == 'private']
-        self.assertEqual([turn['cost_usd'] for turn in hidden], [8.0, 4.0])
-        self.assertFalse({'title', 'bot', 'thread', 'group'} & set(hidden[0]))
+        # Nothing is private inside a company: the chat of another member is a row with its title and whose it is,
+        # and a group chat that the reader is not in is a row with its name.
+        other = chats[bens]
+        self.assertEqual((other['kind'], other['title'], other['member'], other['member_name'], other['agent'],
+                          other['thread'], other['cost_usd'], other['turns'], other['chats']),
+                         ('direct', 'A secret of Ben', BEN, 'Ben', 'Juno', 'f' * 31 + '0', 4.0, 1, 1))
+        group = chats[f'group:{self.hidden}']
+        self.assertEqual((group['title'], group['cost_usd'], group['chats']), ('Only Ben', 8.0, 1))
+        self.assertNotIn('private', {chat['kind'] for chat in report['chats']} | {turn['kind'] for turn in report['turns']})
+        turn = next(turn for turn in report['turns'] if turn['chat'] == bens)
+        self.assertEqual((turn['title'], turn['member'], turn['member_name'], turn['cost_usd']),
+                         ('A secret of Ben', BEN, 'Ben', 4.0))
+        # Still outside: an agent that the space does not have, and another space.
+        self.assertNotIn('Not shared', json.dumps(report))
         self.assertEqual([(agent['name'], agent['cost_usd']) for agent in report['agents']],
                          [('Juno', 31.5), ('Coconuts', 0.25)])
 
-    def test_the_other_member_sees_the_same_total_and_its_own_names(self):
+    def test_the_other_member_sees_the_same_total_and_the_same_names(self):
         report = self.ask(BEN, range='day', tz='0')
         self.assertEqual(report['total']['cost_usd'], self.ask(ANN, range='day', tz='0')['total']['cost_usd'])
         titles = {chat.get('title') for chat in report['chats']}
-        self.assertTrue({'A secret of Ben', 'Only Ben', 'Launch'} <= titles)
-        self.assertNotIn('Refund policy', titles)
+        self.assertTrue({'A secret of Ben', 'Only Ben', 'Launch', 'Refund policy'} <= titles)
+        whose = {chat['title']: chat.get('member_name') for chat in report['chats'] if chat['kind'] == 'direct'}
+        self.assertEqual((whose['Refund policy'], whose['A secret of Ben']), ('Ann', None))
 
     def test_the_route_of_the_phone_answers_only_for_its_space(self):
         path = f'/v1/team/rooms/{ROOM}/spend'

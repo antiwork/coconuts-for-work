@@ -76,9 +76,9 @@ The check `provenance` (`scripts/provenance_check.py`) fails a pull request, or 
 
 Each pull request that changes what a person sees has a screenshot or a video of **before** and of **after**. This is a requirement, and a pull request without them is not ready for review.
 
-- What a person sees: a screen, a tab, a page of the fixture, a text, a color or a motion of the app (`exact/`), the window of the Mac app (`mac/`), the site (`site/`), a page of the relay or the links, the App Store listing.
+- What a person sees: a screen, a tab, a page of the fixture, a text, a color or a motion of the app (`app/`), the window of the Mac app (`mac/`), the site (`site/`), a page of the relay or the links.
 - Show the phone and the Mac where both show the change, in light and in dark. For a flow or a motion, a video is better than stills.
-- Take them from the change as it runs: `bun exact.mjs verify` writes screenshots of each screen into `exact/.exact/verify/`, and `bun exact.mjs web` serves the app. For "before", use a second worktree at `origin/main`.
+- Take them from the change as it runs: `npx expo export --platform web` in `app/` builds the app for a browser, and `scripts/app_scratch.py` gives it a scratch Mac (`docs/app.md`). For "before", use a second worktree at `origin/main`.
 - Put them in the description, under "Before / After", in a table. Attach the files with `gh pr create --attach ./before.png --attach ./after.png` or `gh pr edit --attach`, or drop them into the description. Never commit them to the repository.
 - When nothing that a person sees changes (the service, the docs, a skill, CI), write one line in the description instead: `Before/After: nothing a person sees changes (<why>)`.
 
@@ -89,7 +89,7 @@ The check `evidence` (`scripts/evidence_check.py`) fails a pull request that cha
 - The backend uses the Python standard library only. Do not add a dependency without a strong reason.
 - Keep modules small and single-purpose. Do not grow `backend/coconut/service.py`.
 - Do not hold the service lock during subprocess calls, network calls, or full table reads.
-- The apps are in `exact/` (`docs/exact.md`). `mac/` holds Coconut.app without a window and the `coconuts` tool, built with SwiftPM (`mac/README.md`).
+- The app is in `app/`, built with Expo (`docs/app.md`). `mac/` holds Coconut.app without a window and the `coconuts` tool, built with SwiftPM (`mac/README.md`).
 - The relay is a Cloudflare Worker in plain JavaScript with exact dependency pins.
 
 ## Tests
@@ -102,13 +102,8 @@ pull request and each push to `main`:
   tests (`scripts/tests/test_e2e_*.py`).
 - `node --test test/*.test.mjs` in `links/` and in `relay/`: the tests of the two Workers.
 
-The tests of the app (`exact/app.test.contract`) run with `bun exact.mjs test web` in `exact/`. The job `app` of the
-check runs them when a pull request changes `exact/`, with the Exact toolchain from the cache that `exact-updates.yml`
-saves on `main` (docs/exact.md). While `main` has no such cache, the job says so in a notice and passes, and the tests
-run by hand. A test that failed runs once more, alone (`scripts/app_tests.py`): when it then passes, the job passes and
-names the test in a notice. Such a test is a fault to fix, not to leave. A step of a test waits on the clock for what
-it reads (`clock data`, `clock settle`) and scrolls with the wheel: what a real read answers between two steps, and how
-far the drag of a finger throws a list, depend on the speed of the machine.
+The tests of the app run with `npm test` and `npm run typecheck` in `app/` (the job `expo` of the check), and the
+journey of a new member with `npm run journey`.
 
 An end to end test starts the real service on a scratch folder (`scripts/tests/e2e_support.py`) and talks to it as its
 clients do: the operator and the agent on the routes of the `coconuts` command, or through the built command on a Mac

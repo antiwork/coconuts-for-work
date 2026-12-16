@@ -9,15 +9,9 @@
 #   command  On a Mac: builds the `coconuts` command and the real helper of the company log, and runs the end to end
 #            tests again with both, so the tests of the command run (test_e2e_command.py).
 #
-#   app      The tests of the app (exact/app.test.contract, `bun exact.mjs test web`), on the runner of
-#            exact-updates.yml and with the cache that its runs on main save: the checkout of Exact at the pinned
-#            commit with its patches and its set-up. This job only reads that cache and never saves one, so a pull
-#            request cannot change what main builds with. Without the cache (the first runs after a bump of Exact,
-#            before a run of exact-updates.yml on main saved it) the job says so in a notice and passes: the set-up
-#            alone takes longer than every other check together (docs/exact.md). On a pull request it runs only
-#            when the pull request changes exact/, this file or the script that runs the tests. A test that failed
-#            runs once more, alone (scripts/app_tests.py): when it then passes, the job passes and names the test in
-#            a notice, so a test that fails now and then is seen.
+#   expo     The types and the tests of the app (app/).
+#   journey  On a Mac: the web build of the Expo app (app/) pairs with a scratch Mac by a link and by a code, shows
+#            the bento, asks the agent and opens the session (app/journey/web.test.ts).
 name: tests
 
 on:
@@ -100,104 +94,36 @@ jobs:
           npm run typecheck
           npm test
 
-  app:
-    runs-on: xcode-27
-    # Measured on pull request 754: 24 minutes. 1 for the cache, 3 for the set-up of the web, 8 for the build of the
-    # app for the web and 12 for the tests.
-    timeout-minutes: 40
-    env:
-      # The three values of exact-updates.yml, which name its cache. Change them there and here together.
-      EXACT_COMMIT: 88fa1f1818895e776f6268caa9503b89ddf2e97b
-      HERMES_LEAN_SYS_MIRROR: https://github.com/expo/ibex2/releases/download
-      BUN_VERSION: 1.4.4
+  journey:
+    # The journey of a new member in the web build of the Expo app, against a scratch Mac on the runner: the real
+    # service, the real relay Worker (wrangler dev) and the real Swift tunnel (scripts/app_scratch.py). A Mac for the
+    # Swift; the Chrome of the image drives the page.
+    runs-on: macos-latest
+    timeout-minutes: 20
     steps:
-      # The merge commit of a pull request and its first parent, the head of main, for the list of changed files.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - name: Ask whether the app changed
-        id: changed
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -qE '^(exact/|\.github/workflows/tests\.yml$|scripts/app_tests\.py$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice title=The tests of the app did not run::This pull request changes nothing in exact/."
-          fi
-      # The key of "Name the caches" of exact-updates.yml.
-      - name: Name the cache
-        id: key
-        if: steps.changed.outputs.run == 'true'
-        env:
-          PATCHES: ${{ hashFiles('.github/exact-patches/*.patch') }}
-        run: |
-          set -euo pipefail
-          xcode=$(xcodebuild -version | tr -cs 'A-Za-z0-9.' '-')
-          echo "key=exact-updates-v1-$RUNNER_OS-$RUNNER_ARCH-$xcode-bun$BUN_VERSION-$EXACT_COMMIT-$PATCHES" >> "$GITHUB_OUTPUT"
-      # Only a restore, with the paths of exact-updates.yml in their order: GitHub finds a cache by its key and its
-      # paths. No step of this job saves a cache.
-      - name: Restore the cache of Exact that main saved
-        id: cache
-        if: steps.changed.outputs.run == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          key: ${{ steps.key.outputs.key }}
-          path: |
-            ${{ runner.temp }}/exact
-            !${{ runner.temp }}/exact/game/target
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            ~/.cargo/hermes-lean-sys
-            ~/.rustup/toolchains/1.*
-            exact/target/push-tools
-      - name: Say that there is no cache
-        if: steps.changed.outputs.run == 'true' && steps.cache.outputs.cache-hit != 'true'
-        run: |
-          echo "::notice title=The tests of the app did not run::main has no cache of Exact at $EXACT_COMMIT yet. A run of exact-updates.yml on main saves it. Run the tests by hand: cd exact && bun exact.mjs test web."
-      - name: Install Bun and rustup
-        if: steps.cache.outputs.cache-hit == 'true'
+          python-version: '3.13'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install the relay Worker and the app
         run: |
           set -euo pipefail
-          test "$(git -C "$RUNNER_TEMP/exact" rev-parse HEAD)" = "$EXACT_COMMIT"
-          curl -fsSL https://bun.sh/install | bash -s "bun-v$BUN_VERSION"
-          command -v rustup >/dev/null || curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --default-toolchain none --profile minimal
-          echo "BUN=$HOME/.bun/bin/bun" >> "$GITHUB_ENV"
-          echo "EXACT=$RUNNER_TEMP/exact" >> "$GITHUB_ENV"
-          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      # wasm-bindgen as its makers built it, checked against the hash of that file: Exact builds it from its sources
-      # when it is missing, which takes over 2 minutes. When Exact asks for another version, `setup` below still builds
-      # that one, so a wrong version here costs time and breaks nothing. Change the version and the hash together.
-      - name: Install wasm-bindgen
-        if: steps.cache.outputs.cache-hit == 'true'
+          (cd relay && npm ci --ignore-scripts)
+          (cd app && npm ci)
+      - name: Pair by a link and by a code, see the bento, ask and open the session
+        working-directory: app
         env:
-          VERSION: 0.2.130
-          SHA256: b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444
-        run: |
-          set -euo pipefail
-          name="wasm-bindgen-$VERSION-aarch64-apple-darwin"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.tar.gz" "https://github.com/rustwasm/wasm-bindgen/releases/download/$VERSION/$name.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/$name.tar.gz" | shasum -a 256 -c -
-          mkdir -p "$HOME/.cargo/bin"
-          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
-          cp "$RUNNER_TEMP/$name/wasm-bindgen" "$HOME/.cargo/bin/"
-      # The cache holds what an iPhone build needs. The web host needs more (the nightly Rust, wasm-bindgen, wasm-opt,
-      # a Chrome), and Exact installs what is missing.
-      - name: Set up Exact for the web
-        if: steps.cache.outputs.cache-hit == 'true'
-        working-directory: ${{ runner.temp }}/exact
-        run: |
-          set -euo pipefail
-          check() { bun scripts/exact.mjs setup --check --platform web; }
-          if ! check; then
-            bun scripts/exact.mjs setup --platform web
-            check
-          fi
-      - name: The tests of the app
-        if: steps.cache.outputs.cache-hit == 'true'
-        working-directory: exact
-        run: python3 ../scripts/app_tests.py
+          JOURNEY_OUT: ${{ runner.temp }}/journey
+        run: npm run journey
+      - name: Keep the screens of a failed journey
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journey
+          path: ${{ runner.temp }}/journey
+          if-no-files-found: ignore

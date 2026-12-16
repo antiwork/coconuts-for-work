@@ -26,7 +26,7 @@ curl -fsSL https://coconuts-updates.acme.example/install | bash
    This repository names no company: each host and id in it is the one of the example company "Acme" (`company.example.json`), which does not exist. The values of a real deployment are in its company file, and its guides and its site name them: a Mac with Coconuts has this page with the command of its own deployment, and the site of a deployment answers at `/install`. See [the company of a deployment](docs/company.md), also to use the standard app with your own Macs or to publish your own.
 
 2. Open Coconuts in the Applications folder. Its window sets up your company, with your agent.
-3. [Install the iPhone app](https://testflight.apple.com/join/Example0). The window shows a code for it. Then point the camera of the iPhone at the pairing code in the window. An agent pairs a phone in a terminal: see [Pair the iPhone](docs/install-and-update.md#pair-the-iphone).
+3. [Install the iPhone app](docs/iphone-install.md) with a cable from a Mac. Then point the camera of the iPhone at the pairing code in the window. An agent pairs a phone in a terminal: see [Pair the iPhone](docs/install-and-update.md#pair-the-iphone).
 4. In the same window, press **Start** at "Finish the set-up with Claude Code". [Claude Code](https://code.claude.com/docs/en/setup) opens in Terminal and does the rest: the skills of your agent, its model, and GitHub. It asks you two questions. Without Claude Code, see [Finish the set-up](docs/install-and-update.md#finish-the-set-up-the-skills-the-model-and-github).
 
 Your iPhone reaches the Mac through an encrypted relay, so the Mac needs no VPN and no open port. To update, run `coconuts update`. More in [install and update](docs/install-and-update.md).

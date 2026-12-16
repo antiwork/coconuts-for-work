@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "playwright-core": "^1.66.0",
     "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   },
@@ -34,7 +35,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "journey": "tsx --test --test-concurrency=1 journey/*.test.ts"
   },
   "private": true
 }

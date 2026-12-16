@@ -14,7 +14,7 @@ the same icon.
 
 Usage: python3 scripts/app-icon.py [svg path]
 Writes the SVG (default: a temporary file) and, with rsvg-convert and ImageMagick (`brew install librsvg imagemagick`),
-the opaque PNGs of Coconut.app, the Exact app and the website. scripts/mac-icon.swift makes the Mac icon from
+the opaque PNGs of Coconut.app, the phone app and the website. scripts/mac-icon.swift makes the Mac icon from
 mac/icon.png when Coconut.app is built.
 """
 import math
@@ -124,7 +124,7 @@ FUZZ = (420, ['#6e3a1c', '#7c4322', '#874a26', '#9e5a30'])
 LIP = ('#d8955a', 0.6)
 OUTPUTS = [
     ('mac/icon.png', 1024),
-    ('exact/assets/icon-1024.png', 1024),
+    ('app/assets/icon.png', 1024),
     ('site/coconut.png', 256),
 ]
 

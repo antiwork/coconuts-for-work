@@ -100,6 +100,7 @@ message in the name of a member.
 from __future__ import annotations
 
 import json
+from urllib.parse import unquote
 
 from .agent_chats import chat_title
 from .service_base import ServiceError, digest, instant
@@ -395,7 +396,7 @@ class Bento:
         if (method, rest) == ('PUT', []) and set(data) == {'order'}:
             return self.bento_order(space, member, data['order'])
         if method == 'DELETE' and len(rest) == 1 and not data:
-            return self.bento_remove(space, member, rest[0])
+            return self.bento_remove(space, member, unquote(rest[0]))
         raise ServiceError(400, 'A bento changes with POST and add, PUT and order, or DELETE and the ID of a session.')
 
     def _team_route(self, method: str, path: str, data: dict):

@@ -3,5 +3,5 @@
   "compilerOptions": {
     "strict": true
   },
-  "exclude": ["app.config.ts", "tests", "node_modules", "dist", "ios", "android"]
+  "exclude": ["app.config.ts", "tests", "journey", "node_modules", "dist", "ios", "android"]
 }

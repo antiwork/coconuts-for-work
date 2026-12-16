@@ -43,7 +43,9 @@ Mac (the camera of the phone itself also opens the app with it: the code is a `c
 `python3 scripts/app_scratch.py` starts a scratch Mac on this machine: the real service, the real relay Worker
 (`wrangler dev`) and the real Swift tunnel, with the company Acme. `curl '127.0.0.1:8798/link?member=Ann'` gives a
 pairing link and `curl '127.0.0.1:8798/code?code=<code>&member=Ann'` answers a code. An app built with
-`EXPO_PUBLIC_COCONUTS_RELAY=http://127.0.0.1:8797` pairs with it.
+`EXPO_PUBLIC_COCONUTS_RELAY=http://127.0.0.1:8797` pairs with it. A browser reaches that relay only through `/relay`
+of the address of the page (the relay answers no page of another address): `app/journey/web.test.ts` serves the web
+build with that path.
 
 ## Tests
 
@@ -53,6 +55,11 @@ answer of the service, the ask (a widget, or a message in a new thread when the 
 notifications: a notification sealed by the Mac's own sealer (`scripts/push-encrypt.swift`) opens on Android, a changed
 one does not, the tap finds its session, and the relay route is proven with App Attest or Play Integrity over the exact
 payload.
+
+`npm run journey` in `app/` (the job `journey` of `tests.yml`) starts a scratch Mac and the web build of the app, and
+in Chrome pairs by a link and by the code of the phone, sees the bento, asks the agent, opens the session of the
+question and goes back. It needs a Mac with Xcode, Node and Google Chrome, and `npm ci` in `relay/`. The screens of a
+failed run are in `JOURNEY_OUT`. Not covered: an iPhone simulator and an Android emulator, the camera and the copy.
 
 ## Run it
 
@@ -112,4 +119,5 @@ What a build needs, once for each company (docs/expo.md, section 11):
 ## Not there yet
 
 Attachments, group chats, the GitHub inbox, Home Screen widgets, and a move to any place of the
-bento. The Exact app in `exact/` stays on phones until the owner says this app replaces it.
+bento. The Exact app that this app replaces is gone from the repository since 2026-12-16; phones that have it keep it
+until they install this one, and pair again.

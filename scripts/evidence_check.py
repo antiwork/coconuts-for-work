@@ -12,10 +12,9 @@ import subprocess
 import sys
 
 # A change under one of these is a change that a person can see.
-SEEN = ('exact/', 'site/', 'mac/Sources/CoconutApp/', 'links/src/', 'relay/src/review.js', 'relay/src/published.js',
-        'review/pages/', 'app-store/')
+SEEN = ('app/', 'site/', 'mac/Sources/CoconutApp/', 'links/src/', 'relay/src/review.js', 'relay/src/published.js')
 # Under them, these are not: tests, tools and notes.
-NOT_SEEN = ('.test.contract', '.md', 'exact/exact.mjs', 'exact/package.json', 'exact/bun.lock', 'exact/tsconfig.json',
+NOT_SEEN = ('.test.ts', '.md', 'app/lib/', 'app/package.json', 'app/package-lock.json', 'app/tsconfig.json', 'app/app.config.ts',
             'wrangler.toml', '_redirects')
 MEDIA = re.compile(r'!\[[^\]]*\]\([^)\s]+\)|<(?:img|video)\b[^>]*\bsrc=|https://github\.com/user-attachments/assets/[\w-]+'
                    r'|https://\S+\.(?:png|jpe?g|gif|webp|mp4|mov)\b', re.I)

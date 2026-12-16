@@ -141,7 +141,7 @@ export const reply = (mac: Mac, bento: Bento, s: Session, words: string): Promis
   mac.send('POST', `/v1/team/rooms/${enc(bento.room)}/directs/${enc(s.chat as string)}/messages`, { text: words, thread: s.thread });
 
 export const add = (mac: Mac, bento: Bento, id: string): Promise<unknown> => mac.send('POST', `/v1/team/rooms/${enc(bento.room)}/widgets`, { add: id });
-export const remove = (mac: Mac, bento: Bento, id: string): Promise<unknown> => mac.send('DELETE', `/v1/team/rooms/${enc(bento.room)}/widgets/${enc(id)}`, {});
+export const remove = (mac: Mac, bento: Bento, id: string): Promise<unknown> => mac.send('DELETE', `/v1/team/rooms/${enc(bento.room)}/widgets/${id}`, {});
 export const toTop = (mac: Mac, bento: Bento, id: string): Promise<unknown> =>
   mac.send('PUT', `/v1/team/rooms/${enc(bento.room)}/widgets`, { order: [id, ...bento.sessions.map((s) => s.id).filter((other) => other !== id)] });
 
