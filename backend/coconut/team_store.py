@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS team_triggers (number INTEGER PRIMARY KEY AUTOINCREME
     bot TEXT NOT NULL, entry TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, UNIQUE (room, bot, entry));
 CREATE TABLE IF NOT EXISTS github_reviews (room TEXT NOT NULL, event INTEGER NOT NULL, repository TEXT NOT NULL,
     bot TEXT NOT NULL, number INTEGER NOT NULL, head TEXT NOT NULL, state TEXT NOT NULL, note TEXT,
-    queued_at REAL NOT NULL, started_at REAL, ended_at REAL, review INTEGER, kind TEXT NOT NULL DEFAULT 'review',
+    queued_at REAL NOT NULL, started_at REAL, ended_at REAL, kind TEXT NOT NULL DEFAULT 'review',
     PRIMARY KEY (room, event));
 CREATE INDEX IF NOT EXISTS github_reviews_recent ON github_reviews(room, queued_at);
 CREATE TABLE IF NOT EXISTS team_agent_mail (number INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL,

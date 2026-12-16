@@ -145,7 +145,9 @@ def started(pid: int) -> str:
 def prompt(turn: dict) -> str:
     """The text of one turn for the agent: the rules of the chat, what the chat said before, then the message."""
     team = turn.get('team') if isinstance(turn.get('team'), dict) else {}
-    parts = [f'(Coconuts, the chat "{turn.get("chat_name") or "Coconut"}". {team.get("rules") or ""} {NO_TOOLS})']
+    # A system session has no person in the chat.
+    guidance = '' if turn.get('starter') == 'system' else ' ' + NO_TOOLS
+    parts = [f'(Coconuts, the chat "{turn.get("chat_name") or "Coconut"}". {team.get("rules") or ""}{guidance})']
     if team.get('context'):
         parts.append(str(team['context']))
     answered = team.get('reply_to') if isinstance(team.get('reply_to'), dict) else {}

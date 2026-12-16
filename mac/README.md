@@ -75,7 +75,7 @@ coconuts agent use claude-code                       # or: answer with the Claud
 coconuts github status                               # gh, its account, the repository
 coconuts github use ada/engine                       # the repository of the work of the company, into github.json
 coconuts github reviews                              # the open pull requests that ask the account of this Mac for a review
-coconuts github reviews status                       # the reviews of the agent on these requests: on or off, last check, state, wait, run time, cost (docs/github-reviews.md)
+coconuts github reviews status                       # the latest GitHub check, session state, wait, run time and cost (docs/github-reviews.md)
 coconuts github wake                                 # a webhook receiver that verified the signature of GitHub says: check now (docs/github-reviews.md)
 ```
 

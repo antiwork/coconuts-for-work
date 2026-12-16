@@ -277,8 +277,7 @@ let commands = [
                     --json prints the company ID, repository, account and requests.
           github reviews status [--company <name or ID>] [--json]
                     Show the last check, recent requests, queue times, run times and costs.
-                    Automatic reviews start only after you enable them. See docs/github-reviews.md.
-                    The same list has the issue assignments of docs/github-reviews.md.
+                    Review requests and issue assignments start sessions only if enabled. See docs/github-reviews.md.
           github wake [--company <name or ID>] [--json]
                     Tell the service to check GitHub soon. A webhook receiver runs it after it verified the
                     signature of GitHub. It takes no payload and changes nothing while automatic requests are off.
