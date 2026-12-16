@@ -1934,8 +1934,9 @@ test "Settings shows GitHub, and after Sign out the inbox offers the sign-in"
   expect tree missing "issue-example--shop--412"
 
 // The alert at the top of each tab screen (docs/exact.md, "The alert at the top") shows the top priority of GitHub
-// (docs/issues.md, "The top priority"): the one open issue with the label `top priority`. A tap opens it as a row of
-// the inbox does, also when it is assigned to another member and so is no row of the inbox.
+// (docs/issues.md, "The top priority"): the one open issue with the label `top priority`. It is a band at the very top
+// of the screen, over the bar of the tab and as wide as the screen. A tap opens the issue as a row of the inbox does,
+// also when it is assigned to another member and so is no row of the inbox.
 test "the top priority shows at the top of each tab, and a tap opens its issue"
   stored fixture true
   clock data
@@ -1943,9 +1944,18 @@ test "the top priority shows at the top of each tab, and a tap opens its issue"
   expect text "slot1-top-priority-eyebrow" == "Top priority"
   expect text "slot1-top-priority-title" == "Checkout fails for cards that need a bank approval"
   expect tree missing "slot1-top-connection"
+  expect layout "slot1-top-priority" top == 0
+  expect layout "slot1-top-priority" left == 0
+  expect layout "slot1-top-priority" width == layout "app" width within 1
+  expect layout "slot1-top-priority" height <= 40
+  expect layout "slot1-title" top >= layout "slot1-top-priority" bottom
+  expect layout "slot1-settings" top >= layout "slot1-top-priority" bottom
   tap "tab-chats"
   clock settle
   expect text "chats-top-priority-title" == "Checkout fails for cards that need a bank approval"
+  expect layout "chats-top-priority" top == 0
+  expect layout "chats-top-priority" width == layout "app" width within 1
+  expect layout "chats-title" top >= layout "chats-top-priority" bottom
   expect tree missing "issue-example--shop--390"
   tap "chats-top-priority"
   clock settle
@@ -1958,7 +1968,7 @@ test "the top priority shows at the top of each tab, and a tap opens its issue"
   expect text "chats-title" == "Chat"
   expect tree has "chats-top-priority"
 
-// Home of the one bar has the same alert, over the inbox.
+// Home of the one bar has the same band at its very top, over its two buttons and the inbox.
 test "the top priority shows on Home of the one bar"
   stored fixture true
   clock data
@@ -1971,13 +1981,19 @@ test "the top priority shows on Home of the one bar"
   clock settle
   expect tree has "home"
   expect text "home-top-priority-title" == "Checkout fails for cards that need a bank approval"
+  expect layout "home-top-priority" top == 0
+  expect layout "home-top-priority" width == layout "app" width within 1
+  expect layout "chats-eye" top >= layout "home-top-priority" bottom
+  expect layout "space-button" top >= layout "home-top-priority" bottom
 
-// A phone that is not signed in to GitHub has no top priority: the place is not there, and nothing asks for a sign-in.
+// A phone that is not signed in to GitHub has no top priority: the band is not there, the bar of the tab is at the top
+// again with no gap, and nothing asks for a sign-in.
 test "signed out of GitHub, no top priority shows"
   stored fixture true
   clock data
   clock settle
   expect tree has "slot1-top-priority"
+  expect layout "slot1-title" top >= 32
   tap "slot1-settings"
   clock settle
   clock data
@@ -1992,9 +2008,11 @@ test "signed out of GitHub, no top priority shows"
   back
   clock settle
   expect tree missing "slot1-top-priority"
+  expect layout "slot1-title" top <= 24
   tap "tab-chats"
   clock settle
   expect tree missing "chats-top-priority"
+  expect layout "chats-title" top <= 24
 
 // The top priority leaves the alert when its issue closes.
 test "a closed top priority leaves the top of the tabs"
@@ -2011,7 +2029,7 @@ test "a closed top priority leaves the top of the tabs"
   expect tree missing "slot1-top-priority"
 
 // A paired phone with no connection to its Mac says so in the alert, but only after `connectGrace` (5 seconds), so the
-// connection of a launch shows nothing. A tap starts a new round and reads the state again, and the alert goes when
+// connection of a launch shows nothing. It is the same band at the very top. A tap starts a new round and reads the state again, and the alert goes when
 // the Mac answers. These tests answer a source, so `contract verify` runs them, and a host skips them. They answer the
 // layout too: the world of `contract verify` answers a source that a test leaves open with made-up values, and a
 // made-up layout keeps its tasks running in the place of the clock of the test.
@@ -2033,6 +2051,9 @@ test "the alert says Not connected to your Mac after five seconds, and goes when
   expect state lostLong == true
   expect text "chats-top-connection-title" == "Not connected to your Mac"
   expect text "chats-top-connection-detail" == "Trying again…"
+  expect layout "chats-top-connection" top == 0
+  expect layout "chats-top-connection" width == layout "app" width within 1
+  expect layout "chats-title" top >= layout "chats-top-connection" bottom
   expect tree missing "chats-banner"
   tap "chats-top-connection"
   clock settle

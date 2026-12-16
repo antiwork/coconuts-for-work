@@ -58,7 +58,7 @@ It reads and writes nothing more than the page of an item does. A row of the inb
 
 ## The top priority
 
-A company has one top priority: the open issue with the label `top priority`. The app shows it at the top of each tab screen and of Home of the one bar, over everything else: "Top priority" small over the title of the issue (the alert at the top, docs/exact.md). A tap opens the page of the issue, as a row of the inbox does.
+A company has one top priority: the open issue with the label `top priority`. The app shows it at the top of each tab screen and of Home of the one bar, over everything else, and on Android and the web over the bar of the screen too: a red band as wide as the screen with "Top priority" and the title of the issue on one line (the alert at the top, docs/exact.md). A tap opens the page of the issue, as a row of the inbox does.
 
 - The label is a label of GitHub with that name, in a repository of an organization or a person that owns a repository of the inbox. The search names those owners, because a search without them would cover every public repository of GitHub. A person with an empty inbox sees no top priority. Coconuts makes no label and sets none: a person or an agent puts it on an issue on GitHub (`gh issue edit <number> --add-label "top priority"`) and takes it off there.
 - There is only one. When more than one open issue has the label, the app shows the one that changed last, and no list of the others. Take the label off the old one.
