@@ -298,7 +298,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(tracked, '')
 
     def test_each_release_workflow_loads_the_company_before_it_builds(self):
-        for name in ('exact-updates.yml', 'exact-mac.yml', 'mac-release.yml'):
+        for name in ('exact-mac.yml', 'mac-release.yml'):
             text = (ROOT / '.github/workflows' / name).read_text()
             self.assertIn('uses: ./.github/actions/company', text, name)
             self.assertIn('json: ${{ secrets.COCONUTS_COMPANY_JSON || vars.COCONUTS_COMPANY_JSON }}', text, name)
@@ -374,8 +374,7 @@ class Readers(unittest.TestCase):
         self.assertEqual(service.EXAMPLE['relay'], {key: example['relay'][key] for key in ('url', 'public_pages_domain')})
         self.assertEqual(host.EXAMPLE_COMPANY, {'label_prefix': example['mac']['label_prefix'], 'relay': example['relay']['url']})
         swift = (ROOT / 'mac/Sources/CoconutKit/Company.swift').read_text()
-        for value in (example['bundle_ids']['mac'], example['mac']['label_prefix'], example['relay']['url'],
-                      example['site']['iphone_url']):
+        for value in (example['bundle_ids']['mac'], example['mac']['label_prefix'], example['relay']['url']):
             self.assertIn(f'"{value}"', swift)
 
     def install(self, value=None):

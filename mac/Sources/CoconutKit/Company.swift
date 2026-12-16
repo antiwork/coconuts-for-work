@@ -13,32 +13,26 @@ public struct Company: Equatable, Sendable {
     public let labelPrefix: String
     /// The relay of the company (`relay.url`).
     public let relay: String
-    /// Where a person gets the iPhone app (`site.iphone_url`): its page in the App Store or in TestFlight.
-    public let phoneApp: String
 
     public static let labelKey = "CoconutLabelPrefix"
     public static let relayKey = "CoconutPushRelayURL"
-    public static let phoneAppKey = "CoconutPhoneAppURL"
 
     /// The example company. scripts/tests/test_company.py keeps these values the same as company.example.json.
     public static let example = Company(bundleID: "com.acme.coconuts.mac", labelPrefix: "com.acme.coconuts.login",
-                                        relay: "https://coconuts-relay.acme.example",
-                                        phoneApp: "https://testflight.apple.com/join/Example0")
+                                        relay: "https://coconuts-relay.acme.example")
 
-    public init(bundleID: String, labelPrefix: String, relay: String, phoneApp: String) {
+    public init(bundleID: String, labelPrefix: String, relay: String) {
         self.bundleID = bundleID
         self.labelPrefix = labelPrefix
         self.relay = relay
-        self.phoneApp = phoneApp
     }
 
     /// The company of an Info.plist, or nil for one that does not name all of it.
     public init?(info: [String: Any]?) {
         guard let bundleID = info?["CFBundleIdentifier"] as? String, !bundleID.isEmpty,
               let labelPrefix = info?[Company.labelKey] as? String, !labelPrefix.isEmpty,
-              let relay = info?[Company.relayKey] as? String, !relay.isEmpty,
-              let phoneApp = info?[Company.phoneAppKey] as? String, !phoneApp.isEmpty else { return nil }
-        self.init(bundleID: bundleID, labelPrefix: labelPrefix, relay: relay, phoneApp: phoneApp)
+              let relay = info?[Company.relayKey] as? String, !relay.isEmpty else { return nil }
+        self.init(bundleID: bundleID, labelPrefix: labelPrefix, relay: relay)
     }
 
     /// True for the example company: its relay is a host of `.example`, a name that no real host can have (RFC 2606).

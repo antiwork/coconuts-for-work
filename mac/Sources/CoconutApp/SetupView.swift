@@ -336,15 +336,27 @@ struct PhoneStep: View {
 
     var body: some View {
         switch model.phone {
-        case .getApp:
-            code(SetupModel.iPhoneApp, side: 150, title: "First, get Coconuts on your iPhone",
-                 text: "Point the camera of your iPhone at this code. It opens TestFlight, where you install Coconuts.",
-                 link: SetupModel.iPhoneApp) {
-                Button("I Have the App") { model.startPairing() }
+        case .start:
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Open Coconuts on your iPhone")
+                    .font(.body.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Then show the pairing code here and scan it with the app.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Coconuts is not on your iPhone yet? It is installed with a cable from a Mac. "
+                     + "Ask the person who set up Coconuts.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Show Pairing Code") { model.startPairing() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
+                    .padding(.top, 4)
             }
+            .padding(.vertical, 6)
         case .working(let text):
             Notice(phase: .working, text: text).padding(.vertical, 6)
         case .link(let link, let expires):

@@ -52,7 +52,7 @@ class GenericCheck(unittest.TestCase):
     def test_an_allowed_use_passes_only_in_its_files(self):
         line = 'Copyright (c) 2026 Gumroad, Inc.'
         self.assertEqual(generic_check.findings(line, 'LICENSE.md'), [])
-        for name in ('relay/wrangler.toml', '.github/workflows/exact-updates.yml', 'exact/app.json', 'LICENSE.md.txt'):
+        for name in ('relay/wrangler.toml', '.github/workflows/exact-mac.yml', 'exact/app.json', 'LICENSE.md.txt'):
             self.assertEqual([word for _, word, _ in generic_check.findings(line, name)], ['Gumroad'], name)
         self.assertEqual(generic_check.findings('/VISION.md @slavingia', '.github/CODEOWNERS'), [])
         self.assertEqual(len(generic_check.findings('/VISION.md @slavingia', 'README.md')), 1)

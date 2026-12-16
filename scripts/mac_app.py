@@ -121,8 +121,6 @@ def info_plist(version: str, build: str) -> dict:
         # The start of the launchd labels of this company (mac/Sources/CoconutKit/Company.swift). The app and its tool
         # read it here, and the id of the bundle is their preference domain.
         'CoconutLabelPrefix': VALUES['label_prefix'],
-        # Where the setup window sends a person for the iPhone app.
-        'CoconutPhoneAppURL': VALUES['iphone_url'],
     }
 
 
