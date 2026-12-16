@@ -38,11 +38,13 @@ of the direction: build to it, and do not open it again in a pull request.
 1. **Coconuts is for any company.** The repository holds no name, host or key of one company. What belongs to one
    deployment is in its company file, outside the repository, and a clone without that file builds as a made-up
    company. The owner (2026-12-13): "it's meant to be used by others".
-2. **The company sets what its people see.** The bento and each widget on it are the configuration of the company,
-   not app code and not a member's own design. The company gives a few bentos, and a member chooses one of them.
-   A member adds to it in one way only: by asking a question, which makes a widget (3). What a member added is known
-   and seen like the rest (4, 5). The owner (2026-12-13): "very important the company sets what people see.
-   the middle ground is the ability to update to one of a few company provided layouts".
+2. **The company gives the bentos, and each member makes one their own.** The company gives a few bentos, as its
+   configuration and not as app code, and a member starts from one of them. A member then changes their own bento
+   easily: adds a widget by asking a question (3), adds a widget they like from the bento of another member (5), and
+   moves or removes widgets. The service saves each bento, and what a member changed is known and seen like the rest
+   (4, 5). The owner (2026-12-13): "very important the company sets what people see. the middle ground is the
+   ability to update to one of a few company provided layouts". The owner (2026-12-16): "Members can more easily
+   customize their own bento but yes it'll save".
 3. **The app is one bento of widgets.** The main and only view is a grid of widgets of different sizes, set off
    from each other as on a pin board. There is no tab bar and no list of chats. A widget is the display of a session
    of the agent: the sessions at work now, the most important thing, a page of the company, any HTML. A tap on a
@@ -64,6 +66,9 @@ of the direction: build to it, and do not open it again in a pull request.
 5. **Anyone can see what anyone else sees.** The app shows the bento of another member, with its widgets as that
    member has them, to each member of the company and not only to the person who runs it. The owner (2026-12-13): "if you don't know, hard to have
    empathy and manage well", and "anyone can see anyone else's, managing up is more impt than managing down".
+   A member switches between their own bento and the bento of any other member, and adds a widget they like from it
+   to their own. The owner (2026-12-16): "any member can see and switch between theirs and any other members and
+   add a widget they like to their own screen".
 6. **Money is in view.** Each chat shows what it cost in dollars, and Finance shows what the agents spend by the hour
    and by the day, with a way down to the single turn. The purpose is to spend fewer tokens and to find waste from
    inside the app. The owner (2026-12-10): "must have $ as part of chats that's important to encourage token
