@@ -142,8 +142,20 @@ export const reply = (mac: Mac, bento: Bento, s: Session, words: string): Promis
 
 export const add = (mac: Mac, bento: Bento, id: string): Promise<unknown> => mac.send('POST', `/v1/team/rooms/${enc(bento.room)}/widgets`, { add: id });
 export const remove = (mac: Mac, bento: Bento, id: string): Promise<unknown> => mac.send('DELETE', `/v1/team/rooms/${enc(bento.room)}/widgets/${id}`, {});
+// The order after a session moves to the place of another: down, it comes after that one; up, before it.
+export const moved = (order: string[], id: string, to: string): string[] => {
+  const at = order.indexOf(to);
+  if (id === to || at < 0 || !order.includes(id)) return order;
+  const rest = order.filter((other) => other !== id);
+  rest.splice(at, 0, id);
+  return rest;
+};
+
+export const putOrder = (mac: Mac, bento: Bento, order: string[]): Promise<unknown> =>
+  mac.send('PUT', `/v1/team/rooms/${enc(bento.room)}/widgets`, { order });
+
 export const toTop = (mac: Mac, bento: Bento, id: string): Promise<unknown> =>
-  mac.send('PUT', `/v1/team/rooms/${enc(bento.room)}/widgets`, { order: [id, ...bento.sessions.map((s) => s.id).filter((other) => other !== id)] });
+  putOrder(mac, bento, [id, ...bento.sessions.map((s) => s.id).filter((other) => other !== id)]);
 
 export const dollars = (cost: number | null): string => (cost === null ? '' : cost < 0.01 ? '<$0.01' : `$${cost.toFixed(2)}`);
 

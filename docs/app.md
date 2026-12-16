@@ -25,7 +25,12 @@ bento. A widget is a session with the agent, and a tap opens the same session as
   it. The answer stays as a widget. There is no list of chats and no "new chat".
 - A tap opens the session as a chat. The member who asked writes in it; each other member reads it.
 - The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
-  the own bento; on the own bento it moves the session to the top, or removes one that the member added.
+  the own bento.
+- On the own bento a long press lifts a widget, and a drag moves it to the place of the widget under the finger: down,
+  it comes after that one; up, before it. Near the top or the bottom of the screen the bento scrolls. The new order goes
+  to the service (`PUT .../widgets`), so it is the same after a restart and on each device of the member. A session that
+  the company gives moves too. A long press without a drag opens the menu: move the session to the top, or remove one
+  that the member added.
 - A Mac of before these routes shows the conversations with the agent, and a question starts one.
 - A red band at the very top says that the Mac is not reachable, else the top priority of the company. A tap tries
   again, or opens the priority.
@@ -58,7 +63,8 @@ payload.
 
 `npm run journey` in `app/` (the job `journey` of `tests.yml`) starts a scratch Mac and the web build of the app, and
 in Chrome pairs by a link and by the code of the phone, sees the bento, asks the agent, opens the session of the
-question and goes back. It needs a Mac with Xcode, Node and Google Chrome, and `npm ci` in `relay/`. The screens of a
+question and goes back. It also drags a session to another place and finds the order on the service, after a reload
+and on a second device of the member. `JOURNEY_VIDEO=<folder>` keeps a video of each page. It needs a Mac with Xcode, Node and Google Chrome, and `npm ci` in `relay/`. The screens of a
 failed run are in `JOURNEY_OUT`. Not covered: an iPhone simulator and an Android emulator, the camera and the copy.
 
 ## Run it
