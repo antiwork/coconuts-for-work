@@ -327,17 +327,19 @@ class Company(ScratchCase):
         reason = wait_for(lambda: [item.get('reason') for item in self.asked(self.ann) if item['id'] == failed['id']
                                    and item['state'] == 'failed'], 'the session of the turn that failed')[0]
         self.assertIn('could not finish', reason)
-        # The bento of a member is their own: Ann moves a session to the front, removes a session of the company and
-        # adds it again, and removes a session. No member changes the bento of another.
+        # The bento of a member is their own: Ann moves sessions to the front, also one of the company, and removes a
+        # session that she added. A session of the company is pinned. No member changes the bento of another.
         self.ann.send('PUT', f'{self.base}/widgets', {'order': [failed['id'], 'top-priority']})
         ids = [item['id'] for item in self.ann.get(f'{self.base}/widgets')['widgets'] if item['layout']]
         self.assertEqual((ids[:2], ids[-1]), ([failed['id'], 'top-priority'], widget['id']))
-        self.ann.send('DELETE', f'{self.base}/widgets/sessions')
-        gone = {item['id']: item['layout'] for item in self.ann.get(f'{self.base}/widgets')['widgets']}
-        self.assertIs(gone['sessions'], False)
-        self.assertEqual(self.ann.get(f'{self.base}/prefs')['members'][0]['bento']['removed'], ['sessions'])
-        self.ann.send('POST', f'{self.base}/widgets', {'add': 'sessions'})
-        self.assertIn('sessions', [item['id'] for item in self.ann.get(f'{self.base}/widgets')['widgets'] if item['layout']])
+        on = {item['id']: item['pinned'] for item in self.ann.get(f'{self.base}/widgets')['widgets'] if item['layout']}
+        self.assertEqual((on['sessions'], on['top-priority'], on['page:grow'], on[widget['id']]), (True, True, True, False))
+        for pinned in ('sessions', 'top-priority', 'page:grow'):
+            self.assertEqual(self.ann.status('DELETE', f'{self.base}/widgets/{pinned}'), 403,
+                             'The company keeps its sessions on every bento. A member moves them.')
+            self.assertEqual(self.scratch.mac_status('DELETE', f'{self.base}/widgets/{pinned}', {'member': 'Ann'}), 403)
+        self.assertEqual(self.ann.send('POST', f'{self.base}/widgets', {'add': 'sessions'})['added'], 'sessions')
+        self.assertEqual(self.ann.get(f'{self.base}/prefs')['members'][0]['bento']['order'], [failed['id'], 'top-priority'])
         for method, path, body in (('DELETE', f'/widgets/{failed["id"]}', None), ('PUT', '/widgets', {'order': [], 'member': self.ann.member})):
             self.assertIn(self.ben.status(method, self.base + path, body), (400, 404), path)
         self.assertEqual(self.ann.send('DELETE', f'{self.base}/widgets/{failed["id"]}')['removed'], failed['id'])
@@ -356,7 +358,7 @@ class Company(ScratchCase):
         # The company turns the own bentos off: the starting set for each member, and no ask, add, move or remove.
         self.scratch.mac('PUT', f'{self.base}/settings', {'features': {'own_bento': False}})
         for method, path, body in (('POST', '/widgets', {'text': 'One more?'}), ('POST', '/widgets', {'add': 'sessions'}),
-                                   ('PUT', '/widgets', {'order': []}), ('DELETE', '/widgets/sessions', None)):
+                                   ('PUT', '/widgets', {'order': []}), ('DELETE', f'/widgets/{widget["id"]}', None)):
             self.assertEqual(self.ann.status(method, self.base + path, body), 403, (method, path))
         self.assertEqual((self.asked(self.ann), self.asked(self.ben)), ([], []))
         self.scratch.mac('PUT', f'{self.base}/settings', {'features': {'own_bento': True}})

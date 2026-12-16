@@ -120,11 +120,13 @@ let commands = [
           member widgets order <member> <session ID>,<session ID>... [--company <name or ID>] [--json]
           member widgets remove <member> <session ID> [--company <name or ID>] [--json]
                     Arrange the bento of a member: the sessions on the screen of the member, which start as the
-                    sessions of the layout. add puts a session there: one of the company (page:<key>), one that
-                    the member removed, or one that a question started (ask:<ID>) and that the bento of a member
-                    has. The session is then on both bentos, and only the member who asked reads its chat. order
-                    moves the named sessions to the front, in this order. remove leaves the session as it is, on
-                    each other bento too. A member starts a session in the app with a question: no command asks,
+                    sessions of the layout. add puts a session there: one of the company (page:<key>), or one that
+                    a question started (ask:<ID>) and that the bento of a member has. The session is then on both
+                    bentos, and only the member who asked reads its chat. order moves the named sessions to the
+                    front, in this order. remove is for a session that the member added, and leaves the session as
+                    it is, on each other bento too. The sessions of the layout are pinned: order moves them, and
+                    remove refuses them, for the member and for this command. The company changes them with
+                    company settings. A member starts a session in the app with a question: no command asks,
                     because the ask is a message of the member.
           member widgets picture <member> <page key> --out <file.png> [--size small|medium|large]
                                  [--appearance light|dark] [--company <name or ID>]

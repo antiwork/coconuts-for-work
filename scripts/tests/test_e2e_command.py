@@ -166,7 +166,7 @@ class Command(ScratchCase):
                          ('Ann', phone['sessions'], [display['key'] for display in phone['displays']]))
         text = self.scratch.tool('member', 'widgets', 'Ann', '--company', 'Acme').stdout
         self.assertEqual([widget['id'] for widget in read['widgets']], [widget['id'] for widget in phone['widgets']])
-        for words in ('Widgets of Ann in Acme', 'Layout: Default', 'In this order: Sessions (medium), Top priority',
+        for words in ('Widgets of Ann in Acme', 'Layout: Default', 'In this order: Sessions (medium, pinned), Top priority',
                       'Sessions: 0 working, 0 waiting', 'Top priority:', 'Displays'):
             self.assertIn(words, text)
         out = self.scratch.base / 'widget.png'
@@ -189,17 +189,20 @@ class Command(ScratchCase):
                           if item['id'] == asked['id'] and item['state'] == 'ready'], 'the answer')
         prefs = self.scratch.tool_json('member', 'prefs', 'Ann')['members'][0]
         self.assertEqual([item['id'] for item in prefs['bento']['added']], [asked['id']])
-        self.assertIn(f'Bento: added {asked["id"]}; removed none', self.scratch.tool('member', 'prefs', 'Ann').stdout)
+        self.assertIn(f'Bento: added {asked["id"]}; in the order', self.scratch.tool('member', 'prefs', 'Ann').stdout)
         text = self.scratch.tool('member', 'widgets', 'Ann').stdout
         self.assertIn(f'A question ({asked["id"]}), asked by Ann, ready', text)
         self.assertNotIn('What sold', text + self.scratch.tool('member', 'widgets', 'Ann', '--json').stdout)
-        # The operator adds the session of Ann to the bento of Ben, moves it to the front, and removes Sessions there.
+        # The operator adds the session of Ann to the bento of Ben and moves it to the front. Sessions is pinned:
+        # the command removes it from no bento.
         self.assertIn('is on the bento of Ben', self.scratch.tool('member', 'widgets', 'add', 'Ben', asked['id']).stdout)
         self.scratch.tool('member', 'widgets', 'order', 'Ben', f'{asked["id"]},top-priority')
-        self.scratch.tool('member', 'widgets', 'remove', 'Ben', 'sessions')
+        pinned = self.scratch.tool('member', 'widgets', 'remove', 'Ben', 'sessions', check=False)
+        self.assertNotEqual(pinned.returncode, 0)
+        self.assertIn('The company keeps this one on every bento. You can move it.', pinned.stdout + pinned.stderr)
         on = [item['id'] for item in self.ben.get(f'{self.base}/widgets')['widgets'] if item['layout']]
-        self.assertEqual((on[:2], 'sessions' in on), ([asked['id'], 'top-priority'], False))
-        self.assertEqual(self.scratch.tool_json('member', 'widgets', 'add', 'Ben', 'sessions')['added'], 'sessions')
+        self.assertEqual((on[:2], 'sessions' in on), ([asked['id'], 'top-priority'], True))
+        self.assertIn('Sessions (medium, pinned)', self.scratch.tool('member', 'widgets', 'Ben').stdout)
         self.set('feature.own_bento', 'off')
         self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'One more?'}), 403)
         self.assertNotIn('a question started', self.scratch.tool('member', 'widgets', 'Ann').stdout)

@@ -31,7 +31,8 @@ One list serves the Home Screen and a grid in the app: `widgets`, the widgets of
 bento.py), `title`, `size` (the size that fits what it shows: `small`,
 `medium` or `large`), `as_of`, `open` (what a tap opens: `{"kind": "chat", "chat", "page"}`, `{"kind": "issue", "key",
 "url"}`, `{"kind": "page", "page"}`, `{"kind": "chats"}` or `{"kind": "issues"}`), and a display also `page` (its key
-in `displays`) and `picture` (true when it has no tile, so the widget asks for the picture). `layout` is true for a
+in `displays`) and `picture` (true when it has no tile, so the widget asks for the picture). `pinned` is true for a
+session that the company keeps on the bento: a member moves it and does not remove it. `layout` is true for a
 session on the bento of the member, and false for a session of the company that the member can add. The bento is the
 starting set of the layout of the member (the company sets the layouts and a member chooses one), as the member
 changed it: asked, added, moved and removed (bento.py). The service keeps both, and `coconuts member prefs` shows them.

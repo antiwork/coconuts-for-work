@@ -19,7 +19,7 @@ of the space (the owner, 2026-12-13: each member can know what the others see):
        "colors": 2, "pins": ["plan"],
        "notifications": {"paused_until": null, "agents": "all", "by": "default"},
        "unread": ["tabs"],
-       "bento": {"added": [{"id": "ask:<conversation>", "by": "<member ID>", "asked_at": "..."}], "removed": [],
+       "bento": {"added": [{"id": "ask:<conversation>", "by": "<member ID>", "asked_at": "..."}],
                  "order": []}}
 
   `by` says where a value comes from: "choice" (the member's own file has it), "default" (the member chose none, so
@@ -37,7 +37,7 @@ of the space (the owner, 2026-12-13: each member can know what the others see):
 A phone reads only the members of its own space (the route of another space answers it 403), and of each member
 only `member`, `name`, `layout`, `text`, `pins` and `bento`: what the member sees. `bento` is what the member changed
 of the starting set of the layout (bento.py): the sessions that the member added (for a session of a question, `by` is
-the member who asked), those that the member removed, and the order. It has IDs and never a question, which is a word of a private
+the member who asked) and the order of the member. It has IDs and never a question, which is a word of a private
 chat. A view of the member shows the pins too
 (view_as.py), so the list hides nothing by leaving them out; for a phone `pins` are the keys that pin a page, as
 the view has them, and for the operator each key of the file. The notifications are the member's own quiet hours and
@@ -98,7 +98,7 @@ class MemberPrefs:
         prefs = prefs_of(self.space_layouts(space), own, {name: settings[name] for name in SETTINGS}, notified)
         # What the member changed of the starting set of the layout (bento.py): IDs of sessions, never a question.
         return dict(prefs, bento=self.bento_prefs(space, member) if hasattr(self, 'bento_prefs')
-                    else {'added': [], 'removed': [], 'order': []})
+                    else {'added': [], 'order': []})
 
     def member_place(self, space: str, member: str, layout) -> None:
         """Put a member on a layout of the company, or with None back on its default: `layout` of the member's own

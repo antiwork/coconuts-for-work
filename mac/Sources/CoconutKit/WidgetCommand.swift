@@ -129,7 +129,7 @@ extension TeamTool {
                      + "\(answer["as_of"] as? String ?? "?")", ""]
         let layout = answer["layout"] as? [String: Any], listed = answer["widgets"] as? [[String: Any]] ?? []
         lines.insert("Layout: \(layout?["name"] as? String ?? "?") (\(layout?["by"] as? String ?? "?"))", at: 1)
-        lines.insert("In this order: " + listed.filter { $0["layout"] as? Bool ?? true }.map { "\($0["title"] as? String ?? "?") (\($0["size"] as? String ?? "?"))" }
+        lines.insert("In this order: " + listed.filter { $0["layout"] as? Bool ?? true }.map { "\($0["title"] as? String ?? "?") (\($0["size"] as? String ?? "?")\($0["pinned"] as? Bool ?? false ? ", pinned" : ""))" }
             .joined(separator: ", "), at: 2)
         let sessions = answer["sessions"] as? [String: Any], items = sessions?["items"] as? [[String: Any]] ?? []
         lines.append("Sessions: \(sessions?["working"] as? Int ?? 0) working, \(sessions?["waiting"] as? Int ?? 0) waiting")

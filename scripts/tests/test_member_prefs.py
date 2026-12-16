@@ -57,7 +57,7 @@ class Prefs(unittest.TestCase):
         self.assertEqual(ann, {'member': ANN, 'name': 'Ann', 'layout': {'id': 'other', 'name': 'Other', 'by': 'choice'},
                                'text': {'value': 'bigger', 'by': 'choice'}, 'colors': 1, 'pins': ['plan'],
                                'notifications': {'paused_until': None, 'agents': 'all', 'by': 'default'},
-                               'unread': ['tabs'], 'bento': {'added': [], 'removed': [], 'order': []}})
+                               'unread': ['tabs'], 'bento': {'added': [], 'order': []}})
         # The one bar of before the layouts decides the layout of Ben, so it is not unread.
         self.assertEqual((ben['layout'], ben['unread']), ({'id': 'one-bar', 'name': 'One bar', 'by': 'one_bar'}, []))
         self.assertEqual(ben['notifications'], {'paused_until': None, 'agents': 'urgent', 'by': 'choice'})
