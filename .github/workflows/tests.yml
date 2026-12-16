@@ -18,6 +18,9 @@
 #            when the pull request changes exact/, this file or the script that runs the tests. A test that failed
 #            runs once more, alone (scripts/app_tests.py): when it then passes, the job passes and names the test in
 #            a notice, so a test that fails now and then is seen.
+#
+#   expo     The checks of the Expo app (app/, docs/expo.md): the lint, the types and the unit tests (the crypto and the
+#            pairing values against vectors, the bento, the tiles). About one minute, on each pull request.
 name: tests
 
 on:
@@ -55,6 +58,29 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts --omit=dev
           node --test test/*.test.mjs
+
+  expo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install the packages of the app
+        working-directory: app
+        run: npm ci --ignore-scripts
+      - name: The lint and the types
+        working-directory: app
+        run: |
+          set -euo pipefail
+          npm run lint -- --max-warnings 0
+          npm run typecheck
+      - name: The unit tests of the app
+        working-directory: app
+        run: npm test
 
   command:
     # The default image. The tool also builds with the Swift of macos-15 (checked on pull request 754).

@@ -68,6 +68,23 @@ The Swift apps are gone (the owner, 2026-12-04). Build each feature and each cha
 (`docs/exact.md`). `mac/` keeps Coconut.app with one window, for the set-up of a Mac (the owner, 2026-12-10): the
 login items, the updates, the `coconuts` tool and that window. Add no other window, no menu and no other screen to it.
 
+## Expo app (`app/`)
+
+The app for iPhone, Android and the web is built with Expo in `app/` (VISION.md, 11; `docs/expo.md` is its plan).
+The rules above that name the Exact app hold for `exact/` until it goes. For `app/`:
+
+- Its checks are `npm run lint`, `npm run typecheck` and `npm test` in `app/`, and the job `expo` of `tests` runs
+  them. Run `npm run test:scratch` when you change the pairing, the connection or a read: it pairs with a scratch
+  Mac through the real relay and tunnel.
+- QA by hand is the iPhone simulator, an Android emulator and the web, against the scratch Mac of
+  `app/scripts/scratch.py`, never a live one. On a machine with a company file, set
+  `COCONUTS_COMPANY=../company.example.json`, so that no value of the company gets into a build or a picture.
+- The native folders `app/ios` and `app/android` are made by `expo prebuild`. Do not add them to the repository. A
+  value of a build comes from the company file through `app/app.config.ts`.
+- The app says company, people, agent, session, bento, widget and chat. It never says page, tab, layout or thread.
+- Use what the platform has: its navigation, its colors, its text sizes, its haptics. Do not draw a bar, a back
+  button or a sheet by hand.
+
 The service first, then the command, then the app: a capability lands as a function of the service with a route for a
 tool of the Mac, then as a `coconuts` command with the words below, and the phone app is a client that comes after or
 with them; a pull request that adds a screen for something the command cannot do says why (CONTRIBUTING.md).

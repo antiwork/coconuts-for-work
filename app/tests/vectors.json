@@ -1,0 +1,19 @@
+{
+  "setup": {
+    "version": 2,
+    "relay": "https://coconuts-relay.acme.example",
+    "route": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "mac_key": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "secret": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+    "expires": 1797400000,
+    "name": "Mac of Acme"
+  },
+  "link": "coconut://pair/anqgcytdmrswmz3infvgw3dnnzxxa4lson2hk5txpb4xu634pv7h6qcbijbuirkgi5eesssljrgu4t2qkfjfgvcvkzlvqwk2lnof2xs7eaqseizeeutcokbjfivsyljof4ydcmrtgq2tmnzyhe5dwpb5hy7wwirfyaacg2duoryhgorpf5rw6y3pnz2xi4znojswyylzfzqwg3lffzsxqylnobwgktlbmmqg6zraifrw2zi",
+  "ticket": "396605d6053801f070540668c918cec313705cc22942f1f4a11b7d276ed34070",
+  "ticket_hash": "15ec336fa672599cbe7bd9598868c25f5b96973fc6b9e4ad3846bbcfc86c415b",
+  "psk": "5a6cb68a80e80a263461ec0b4f1757c4789eba4060cd6d86b6f7b538ddcd328a",
+  "client": "c850a7799b9c8318bfe5251370504f0e8497503ab6fd586bb474317cd43c4b37",
+  "code": "aaaqeayeaudaocajbifqydiob4",
+  "box_id": "1d228ab884d178483a0e0e42db07204474f127216879f5b13ccca51c1a965173",
+  "box_key": "f68c3bdb1899514c12a0964dd1ea608b89d66740c96cfa5f355beba30cc103d2"
+}

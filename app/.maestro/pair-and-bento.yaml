@@ -1,0 +1,75 @@
+# The journey of a new phone: pair with a Mac by its link, see the bento, ask a question, open a session, and go back
+# to the bento.
+#
+# It runs against the scratch service of scripts/scratch.py, never a live one:
+#   maestro test -e APP_ID=com.acme.coconuts.dev -e LINK="$(curl -s 'http://127.0.0.1:8798/link?member=Ann')" .maestro
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+# A development build first shows its launcher. It lists the Metro servers of this machine: the one of this app is on
+# port 8091 (`npx expo start --dev-client --port 8091`). A release build has no launcher and skips this.
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Cancel"
+- runFlow:
+    when:
+      visible: "Development Build"
+    commands:
+      - tapOn: "http://.*:8091"
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+- extendedWaitUntil:
+    visible:
+      id: "pair-code"
+    timeout: 60000
+- takeScreenshot: pair
+- tapOn:
+    id: "pair-link"
+- inputText: ${LINK}
+- extendedWaitUntil:
+    visible: "Sessions"
+    timeout: 30000
+- assertVisible: "Top priority"
+- assertVisible:
+    id: "tile-page:grow"
+- takeScreenshot: bento
+- tapOn:
+    id: "ask"
+- inputText: "How many sales came in today?"
+- tapOn:
+    id: "ask-send"
+- extendedWaitUntil:
+    visible:
+      id: "tile-ask:.*"
+    timeout: 10000
+- takeScreenshot: asked
+- hideKeyboard
+- tapOn:
+    id: "tile-page:grow"
+- extendedWaitUntil:
+    visible:
+      id: "display"
+    timeout: 30000
+- takeScreenshot: session
+# The back of the platform: the button of the bar on an iPhone, the system's own on Android.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "8%,8%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- assertVisible:
+    id: "ask"
+- takeScreenshot: back
