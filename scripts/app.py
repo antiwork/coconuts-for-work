@@ -132,7 +132,7 @@ def update(found: dict) -> None:
     local = urlsplit(updates['url'])
     if local.hostname == '127.0.0.1':
         print(f'Serving the update at {updates["url"]} until Ctrl-C.')
-        run('npx', '--yes', 'wrangler@4', 'dev', '--ip', '127.0.0.1', '--port', str(local.port), cwd=OUT)
+        run('npx', '--yes', 'wrangler@4', 'dev', '--ip', '127.0.0.1', '--port', str(local.port or 80), cwd=OUT)
     else:
         run('npx', '--yes', 'wrangler@4', 'deploy', cwd=OUT)
 
