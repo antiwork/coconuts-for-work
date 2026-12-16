@@ -58,6 +58,8 @@ Routes:
   and for the phone of a member of the space: `{"room", "settings": {"layouts", "default", "features"}, "defaults"}`.
 - `GET /v1/team/rooms/<space>/repos` for a tool of this Mac and for the phone of a member of the space: `{"room",
   "owner", "repos", "error"}`, the repositories for the select of a new chat, each `{"repo", "private"}` (org_repos.py).
+- `GET /v1/team/rooms/<space>/github/reviews` for a tool of this Mac only: the open review requests of the GitHub
+  account of this Mac in the repository of the space (github_reviews.py). A phone has no such route.
 - `PUT /v1/team/rooms/<space>/settings` for a tool of this Mac only, with one or more of `layouts` (the whole list, in
   its order: a layout that the list lacks goes), `default` (the ID of a layout), `features` (a switch that the body
   does not name stays). A value that is not valid answers 400 and changes nothing.
@@ -87,7 +89,7 @@ import threading
 from pathlib import Path
 from secrets import token_hex
 
-from . import org_repos
+from . import github_reviews, org_repos
 from .service_base import ServiceError
 
 NAME = 'settings.json'
@@ -368,6 +370,14 @@ class SpaceSettings:
             found = self._space_layout_folder(space, row) if row else None
         return org_repos.owner_of(found[1]) if found else None
 
+    def space_reviews(self, space: str) -> dict:
+        """The open review requests of the GitHub account of this Mac in the repository of the space
+        (github_reviews.py). The read of GitHub runs outside the lock of the service."""
+        with self.lock:
+            row = self.team_store.room(space)
+            found = self._space_layout_folder(space, row) if row else None
+        return {'room': space, **github_reviews.requested(org_repos.repository_of(found[1]) if found else None)}
+
     def space_repos(self, space: str) -> dict:
         """The repositories of the space for the select of a new chat (org_repos.listed)."""
         return {'room': space, **org_repos.listed(self.space_owner(space))}
@@ -421,6 +431,11 @@ class SpaceSettings:
                 if self.team_store.room(parts[1]) is None:
                     raise ServiceError(404, NO_SPACE)
             return self.space_repos(parts[1])
+        if len(parts) == 4 and parts[0] == 'rooms' and parts[2:] == ['github', 'reviews'] and method == 'GET':
+            with self.lock:
+                if self.team_store.room(parts[1]) is None:
+                    raise ServiceError(404, NO_SPACE)
+            return self.space_reviews(parts[1])
         if len(parts) != 3 or parts[0] != 'rooms' or parts[2] != 'settings' or method not in ('GET', 'PUT', 'DELETE'):
             return super()._team_route(method, path, data)
         space = parts[1]

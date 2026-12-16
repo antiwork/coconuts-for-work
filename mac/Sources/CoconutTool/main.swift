@@ -271,6 +271,11 @@ let commands = [
                     Write the repository of the work of the company into github.json of the agent folder, where
                     the agent reads it. --folder can name only the folder of the agent of this Mac. --json prints
                     repository and file as JSON.
+          github reviews [--company <name or ID>] [--json]
+                    Print the open pull requests in the repository of the company that still ask the GitHub account
+                    of this Mac itself for a review, a draft too, each with its number and link, and which account
+                    was checked. The service reads GitHub and changes nothing. A read that is not whole is an
+                    error. --json prints the answer of the service as JSON: room, repository, account and requests.
         """, example: "coconuts github use ada/engine", flags: nil),
     Command(name: "confine", text: """
           confine [--member <member ID>] [--store <folder>]... [--own <path>]... [--read-only <path>]...
@@ -1342,6 +1347,17 @@ case "agent":
         fail("This is not a form of coconuts agent. Run coconuts help agent.", code: 64)
     }
 case "github":
+    if rest.first == "reviews" {
+        let command: GithubReviewsCommand
+        do {
+            command = try GithubReviewsCommand.parse(Array(rest.dropFirst()))
+        } catch {
+            fail(GithubReviewsCommand.usage.lines.joined(separator: "\n"), code: 64)
+        }
+        guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
+        let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
+        serve { await tool.githubReviews(command) }
+    }
     let words = finishWords(command, rest, options: ["--folder"], flags: ["--json"])
     switch (words.positional.first, words.positional.count) {
     case ("status"?, 1):

@@ -41,14 +41,20 @@ _lock = threading.Lock()
 _lists: dict[str, dict] = {}
 
 
-def owner_of(folder: Path | None) -> str | None:
-    """The GitHub owner of the company whose agent folder is `folder`: the owner of `repository` of its github.json."""
+def repository_of(folder: Path | None) -> str | None:
+    """The GitHub repository of the work of the company whose agent folder is `folder`: `repository` of its github.json."""
     try:
         value = json.loads((folder / FILE).read_text()) if folder else None
     except (OSError, ValueError):
         return None
     repo = value.get('repository') if isinstance(value, dict) else None
-    return repo.split('/')[0] if isinstance(repo, str) and REPO.fullmatch(repo) else None
+    return repo if isinstance(repo, str) and REPO.fullmatch(repo) else None
+
+
+def owner_of(folder: Path | None) -> str | None:
+    """The GitHub owner of the company whose agent folder is `folder`: the owner of `repository` of its github.json."""
+    repo = repository_of(folder)
+    return repo.split('/')[0] if repo else None
 
 
 def _token() -> str | None:
@@ -63,13 +69,18 @@ def _token() -> str | None:
     return (done.stdout.strip() or None) if done.returncode == 0 else None
 
 
-def _get(url: str, token: str | None) -> list:
+def _fetch(url: str, token: str | None) -> tuple:
+    """One GET of the API of GitHub: the JSON value of the answer and its `Link` header, which names a next page."""
     headers = {'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
                'User-Agent': 'coconuts'}
     if token:
         headers['Authorization'] = f'Bearer {token}'
     with urlopen(Request(url, headers=headers), timeout=TIMEOUT) as answer:
-        value = json.loads(answer.read())
+        return json.loads(answer.read()), answer.headers.get('Link') or ''
+
+
+def _get(url: str, token: str | None) -> list:
+    value = _fetch(url, token)[0]
     if not isinstance(value, list):
         raise ValueError('GitHub answered no list')
     return value

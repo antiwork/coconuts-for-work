@@ -74,6 +74,7 @@ pbpaste | coconuts agent key --stdin                 # the key of a model, from 
 coconuts agent use claude-code                       # or: answer with the Claude Code of this Mac
 coconuts github status                               # gh, its account, the repository
 coconuts github use ada/engine                       # the repository of the work of the company, into github.json
+coconuts github reviews                              # the open pull requests that ask the account of this Mac for a review
 ```
 
 `coconuts setup` prints these lines, in this order. A line that needs an action ends with `Run: <command>`. `--json` prints the same facts.
