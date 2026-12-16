@@ -15,7 +15,7 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
 | `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each thing of the bento shows, kept where the widgets read it; the Android widget |
 | `home-screen/`, `plugins/home-screen.js` | The iOS widget extension, and the plugin that adds it and the App Group to the build |
-| `lib/updates.ts` | Checks for updates on launch, on resume and every 30 seconds. The next launch applies the download |
+| `lib/updates.ts` | Expo checks on launch. The paired app checks again on resume |
 | `app.config.ts` | The config of the build, from the company file (docs/company.md) |
 
 ## What it shows
@@ -111,7 +111,12 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30
 ```
 
 An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside
-the repository. The company file names the Worker (`app_updates`, docs/company.md). The app downloads updates in the background. The next launch applies the download. A change of native code needs a new build and
+the repository. The company file names the Worker (`app_updates`, docs/company.md). Expo applies a downloaded update on the next launch.
+After at least five minutes in the background, the app can also apply a pending update on the member’s own bento.
+An open chat, a draft, a send, a menu, a drag or a manual refresh blocks the reload.
+The app skips the reload if you touch the screen, open a widget or tap a notification.
+It also skips the reload if the bento takes two seconds or more to refresh.
+A change of native code needs a new build and
 a new `runtimeVersion` in `app.config.ts`.
 
 ## Notifications
