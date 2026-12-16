@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from .gateway_bridge import GatewayBusy, GatewayUnavailable
 from .github_reviews import AgentGitHub, Held, LOGIN, READ_ERRORS, REPO, REVIEW, ASSIGNMENT, SECONDS, repository
 from .profiles import ProfileError, read_regular
-from .team_store import ACTIVE, REVIEW_ENTRY
+from .team_store import ACTIVE, MAX_TEXT, REVIEW_ENTRY
 from .team_turns import ADAPTER_SECONDS, TURN_SECONDS
 from .usage import chat_costs, runs_of_chat
 
@@ -267,13 +267,15 @@ class GithubReviewTurns:
             current, requester = gh.event(number, kind) if head is not None else (None, None)
             if current != event:
                 return end(WITHDRAWN, 'The request no longer qualifies.')
+            if head != row['head']:
+                return end(RETRY, 'The PR changed. Check the request again before starting.')
         except (Held, *READ_ERRORS) as error:
             return end(RETRY, reason(error))
 
         name = 'GitHub review request' if kind == REVIEW else 'GitHub issue assignment'
         text = (f'{name} from @{requester} for @{gh.login}. Event {event}.\n{url(row)}\n'
                 'Check that this request type is on for this repository and account. Run\n'
-                f'coconuts github reviews status --company {space} --json')
+                f'coconuts github reviews status --company {space}')
         if head:
             text += f'\nPR commit {head}.'
         with self._turns_gate:
@@ -286,17 +288,21 @@ class GithubReviewTurns:
                 if self.team_store.next_trigger(space, agent, entry) != trigger:
                     return
                 self.team_store.start_trigger(trigger['number'])
-                self._review_set(space, event, state=RUNNING, started_at=time.time(), head=head)
+                self._review_set(space, event, state=RUNNING, started_at=time.time())
             turn = self.gateway_bridge.submit_turn(
                 f'team:{space}:{agent}', home, chat(space, agent, event), text, chat_name=name,
                 team={'rules': RULES}, deadline=time.monotonic() + TURN_SECONDS, starter='system')
             self._reviews_active[event] = (bound, number, kind, head, turn)
 
-        outcome = INTERRUPTED
+        outcome, answer = INTERRUPTED, None
 
         def record(message, payload):
-            nonlocal outcome
-            if message in ('completed', 'failed'):
+            nonlocal outcome, answer
+            if message == 'text_delta':
+                answer = payload['text'][:MAX_TEXT] or None
+            elif message == 'interim_seal':
+                answer = None
+            elif message in ('completed', 'failed'):
                 outcome = FINISHED if message == 'completed' else FAILED
 
         try:
@@ -308,7 +314,7 @@ class GithubReviewTurns:
         finally:
             with self._turns_gate:
                 self._reviews_active.pop(event, None)
-        end(outcome)
+        end(outcome, answer if outcome == FINISHED else None)
 
     def github_review_status(self, space):
         now, problem, bound = time.time(), None, None
@@ -343,6 +349,9 @@ class GithubReviewTurns:
             link = url(row)
             del row['room'], row['repository']
             started, ended, queued = row['started_at'], row['ended_at'], row['queued_at']
+            # Only the local JSON response includes the agent's answer. Keep it out of the terminal summary.
+            if row['state'] == FINISHED:
+                row['answer'] = row.pop('note')
             why = None
             if row['state'] in (INTERRUPTED, FAILED):
                 why = 'The session did not finish. Check its work before trying again.'
