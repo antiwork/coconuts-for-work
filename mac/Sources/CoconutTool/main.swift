@@ -78,9 +78,8 @@ let commands = [
                                                 in the folder of the company. At most 20, an ID of a-z, 0-9 and -.
                     project.<ID> remove         the project leaves the list. Its folder and its chats stay.
                     feature.<ai_spend|group_chats|chat_costs> on|off
-                                                the AI spend on Finance, the group chats, what a reply and a chat
-                                                cost, and whether a member changes the own bento (asks, adds,
-                                                moves, removes), for the whole company.
+                                                the AI spend on Finance, the group chats, and what a reply and
+                                                a chat cost, for the whole company.
                     The service checks each value, and a refusal changes nothing.
           company settings reset [--company <name or ID>] [--json]
                     Put the settings back: each feature on, no project (their folders stay), and the two layouts of
@@ -107,8 +106,8 @@ let commands = [
                     as member prefs <member>.
           member views [--company <name or ID>] [--json]
                     Print who looked at the app as which member of the company, and when, the newest first. Each
-                    member of a company can see what another member sees, and the log has one line for each hour of it. --json prints
-                    the answer of the service as JSON: room and views.
+                    member of a company can see what another member sees, and the log has one line for each hour
+                    of it. --json prints the answer of the service as JSON: room and views.
           member widgets <member> [--company <name or ID>] [--json]
                     Print what the Home Screen widgets of a phone member show now: the sessions of the agents that
                     wait or run, each with the title of its chat, the top priority that
