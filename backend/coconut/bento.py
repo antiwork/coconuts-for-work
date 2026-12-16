@@ -2,8 +2,8 @@
 5; the owner, 2026-12-16: "sessions = widgets = chats just diff views of the same thing", "question → widget via
 [a] session with display to answer q → can be updated via chat turns both ways and that's the entry point", and
 "any member can see and switch between theirs and any other members and add a widget they like to their own screen",
-"there's only one agent but you can specify a project when creating a session/widget/chat"; and then,
-later that day: "select project just lists repos in org", so that choice is a GitHub repository).
+"there's only one agent"; and later that day, of the select of a project or a repository: "with a grid of widgets
+not sure it's needed", so an ask names nothing but the question).
 A bento has three changes: add a session, move, and remove one that the member added. A question adds the session
 that it starts.
 
@@ -52,7 +52,6 @@ A session that a member asked for, as one entry of `widgets` (widgets.py):
 
     {"id": "ask:<conversation>", "kind": "asked", "title", "size", "state", "as_of", "asked_at", "layout": true, "page": "<key>" or null, "picture": false, "display": {"accent", "tiles"} or null,
      "pinned": false, "by": {"member", "name"}, "line": "...", "cost": {...} or null,
-     "repo": "<owner>/<name>" or null,
      "open": {"kind": "chat", "chat": "<agent>", "thread": "<conversation>", "member": "<member who asked>"}}
 
 - `state` is `working` while a turn of the conversation waits or runs; `failed`, with `reason`, a line for a person,
@@ -65,12 +64,6 @@ A session that a member asked for, as one entry of `widgets` (widgets.py):
   `turns`, a count), because money is in view. Null while the company has `chat_costs` off.
 - `by` names the member who asked. A session is one session on each bento that has it.
 
-- `repo` is the GitHub repository of the company that the session is in, when the ask named one. Its conversation is
-  in that repository, as a conversation of a chat is (team_phones._phone_send), so each turn works in a checkout of
-  it (team_turns.RULES_REPO). An ask without one is in no repository, as a chat without one. The repositories for
-  the select of an app are `GET /v1/team/rooms/<company>/repos` (space_settings.py, org_repos.py), which each phone
-  of the company reads.
-
 Nothing of a session is closed inside the company (view_as.py): each reader gets the same entry, with the title,
 `line`, `reason`, the cost and who asked, and `open` is the chat. `open.member` is the member whose chat it is, the
 member who asked: that member reads and writes it with the routes of the chat, and each other member reads it with
@@ -80,9 +73,9 @@ asked writes in it.
 Each member changes the own bento, always: the company has no switch for it.
 
 Routes of the phone of a member of the company, each for the own bento of that member:
-- `POST /v1/team/rooms/<company>/widgets` with `{"text", "repo"}`: ask. A company has one agent, and the ask
+- `POST /v1/team/rooms/<company>/widgets` with `{"text"}`: ask. A company has one agent, and the ask
   goes to it: the body names no agent. (While more than one agent answers in a company, the ask goes to the first of
-  them by name.) `repo` is optional, a GitHub repository of the company. The answer is `{"room", "widget"}` at
+  them by name.) The answer is `{"room", "widget"}` at
   once, with the state `working`. An `Idempotency-Key` makes a repeat find the first ask.
 - `POST /v1/team/rooms/<company>/widgets` with `{"add": "<session ID>"}`: add a session to the own bento: a session
   of the company, or a session of a question that the bento of a member of the company has. The session is then on
@@ -234,7 +227,7 @@ class Bento:
             replies = self._phone_rows(space, member, share, f'AND d.writer!=? {IN_THREAD}', (member, thread), 400)
             bot = next((bot for bot, entry in self.team_store.shares(space).items() if entry == share), None)
             runs = runs_of_chat(self.db, chat_id(space, bot, member, thread)) if bot else []
-            title = self.db.execute('''SELECT title, repo FROM team_direct_threads WHERE room=? AND member=? AND
+            title = self.db.execute('''SELECT title FROM team_direct_threads WHERE room=? AND member=? AND
                 bot=? AND thread=?''', (space, member, share, thread)).fetchone()
             name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()
         last, said = rows[0] if rows else None, replies[0] if replies else None
@@ -270,7 +263,6 @@ class Bento:
             'asked_at': item['asked_at'], 'layout': True,
             'by': {'member': member, 'name': name[0] if name else ''},
             'page': key if found else None, 'picture': bool(found) and first is None, 'display': display, 'cost': costs,
-            'repo': title[1] if title else None,
             'open': {'kind': 'chat', 'chat': team_id(space, share), 'thread': thread, 'member': member},
             'line': chat_title(said['text'])[:LINE] if said is not None and state == 'ready' else '',
         }
@@ -298,7 +290,7 @@ class Bento:
 
     def _bento_ask(self, space: str, member: str, data: dict, repeat: str) -> dict:
         if not isinstance(data.get('text'), str) or not chat_title(data['text']):
-            raise ServiceError(400, 'Send text, the question, and repo for a question in a GitHub repository of the company.')
+            raise ServiceError(400, 'Send text, the question.')
         share = self._bento_agent(space)
         with self.lock:
             # A repeat of an ask that made its session is no new one (the entry ID of team_phones._phone_send).
@@ -307,8 +299,7 @@ class Bento:
             if len(added) >= MOST and first not in [item['id'] for item in added]:
                 raise ServiceError(409, FULL)
         # The ask is the first message of a new conversation of the chat, with its trigger (team_phones._phone_send).
-        sent = self._phone_send(space, member, share, {'text': data['text'], 'thread': 'new',
-                                                       **({'repo': data['repo']} if 'repo' in data else {})}, repeat)
+        sent = self._phone_send(space, member, share, {'text': data['text'], 'thread': 'new'}, repeat)
         thread = sent['thread']
         item = {'id': f'ask:{thread}', 'room': space, 'agent': share, 'member': member,
                 'asked_at': sent['message']['created_at']}
@@ -421,6 +412,6 @@ class Bento:
         data = data if isinstance(data, dict) else {}
         if 'member' in data:
             raise ServiceError(400, 'A phone changes only the bento of its own member.')
-        if (method, len(parts)) == ('POST', 5) and 'text' in data and set(data) <= {'text', 'repo'}:
+        if (method, len(parts)) == ('POST', 5) and set(data) == {'text'}:
             return self._bento_ask(space, member, data, repeat)
         return self._bento_write(method, space, member, parts[5:], data)

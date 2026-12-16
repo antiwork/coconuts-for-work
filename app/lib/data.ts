@@ -28,7 +28,7 @@ export interface Session {
 export interface Person { id: string; name: string }
 
 export interface Bento {
-  room: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[]; repos: string[]; kept: boolean;
+  room: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[]; kept: boolean;
 }
 
 export interface Message { id: string; mine: boolean; text: string; at: string; cost: number | null }
@@ -94,23 +94,18 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
   const agent = bot && { id: bot.id, name: bot.name };
   const of = (member !== null && people.find((p) => p.id === member)) || me;
   const bento = { room: room.room, company: room.name, agent, me, people, of };
-  const [found, listed] = await Promise.all([
-    mac.get<Widgets>(`${base}/widgets${of === me ? '' : `?member=${enc(of.id)}`}`).catch((error) => {
-      if (missing(error)) return null;
-      throw error;
-    }),
-    // The GitHub repositories of the company that a new question may start in (`owner/name`), none on an older Mac.
-    mac.get<{ repos?: { repo: string }[] }>(`${base}/repos`).catch(() => null),
-  ]);
-  const repos = (listed?.repos ?? []).map((item) => item.repo);
-  if (found) return { ...bento, sessions: fromWidgets(found, me), repos, kept: true };
+  const found = await mac.get<Widgets>(`${base}/widgets${of === me ? '' : `?member=${enc(of.id)}`}`).catch((error) => {
+    if (missing(error)) return null;
+    throw error;
+  });
+  if (found) return { ...bento, sessions: fromWidgets(found, me), kept: true };
   if (of !== me) throw new Error('Update Coconuts on the Mac to see the bento of another member.');
   const threads = agent ? (await mac.get<{ threads: Thread[] }>(`${base}/directs/${enc(agent.id)}/threads`)).threads : [];
   const sessions = threads.map((t) => session({
     id: `ask:${t.id}`, kind: 'chat', thread: t.id, chat: agent?.id ?? null, owner: me.id, pinned: true, working: t.typing !== null, at: t.last_message.created_at,
     title: t.title ?? (t.id === 'main' ? agent?.name ?? 'Agent' : t.last_message.text), body: t.last_message.this_mac ? '' : t.last_message.text,
   }));
-  return { ...bento, sessions, repos, kept: false };
+  return { ...bento, sessions, kept: false };
 };
 
 interface Sent { id: string; this_mac: boolean; text: string; created_at: string }
@@ -129,12 +124,12 @@ export const loadMessages = async (mac: Mac, bento: Bento, s: Session): Promise<
     .sort((a, b) => a.at.localeCompare(b.at));
 };
 
-export const ask = async (mac: Mac, bento: Bento, words: string, repo: string | null): Promise<Session> => {
+export const ask = async (mac: Mac, bento: Bento, words: string): Promise<Session> => {
   if (!bento.agent) throw new Error('This company has no agent yet.');
   const base = `/v1/team/rooms/${enc(bento.room)}`;
   const fresh = { kind: 'chat' as const, title: words, working: true, pinned: false, at: new Date().toISOString(), chat: bento.agent.id, owner: bento.me.id };
   try {
-    const made = (await mac.send<{ widget: Widget }>('POST', `${base}/widgets`, { text: words, ...(repo ? { repo } : {}) })).widget;
+    const made = (await mac.send<{ widget: Widget }>('POST', `${base}/widgets`, { text: words })).widget;
     return session({ ...fresh, id: made.id, thread: made.open?.thread ?? null, chat: made.open?.chat ?? bento.agent.id });
   } catch (error) {
     if (!missing(error)) throw error;
