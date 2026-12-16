@@ -121,8 +121,7 @@ async function useBento(page: Page, question: string): Promise<void> {
   await page.getByTestId('ask-send').click();
   await inChat();
   await back();
-  // The widget of the session itself, not the list of what the agents work on (disabled), which names it too.
-  const widget = page.locator('[data-testid^="widget-"]:not([aria-disabled="true"])', { hasText: question }).first();
+  const widget = page.locator('[data-testid^="widget-ask:"]', { hasText: question }).first();
   await widget.click({ timeout: 30_000 });
   await inChat();
   await back();

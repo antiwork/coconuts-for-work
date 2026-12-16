@@ -173,9 +173,8 @@ export const relayRoute = async (deps: RelayDeps, deviceId: string, token: strin
 // A phone that is no longer paired keeps no route: it asks the relay to erase the registration (DELETE with the manage
 // token; the relay keeps only a mark that answers the Mac 410), forgets its routing key and its App Attest key, and a
 // new pairing makes a new route. A relay that does not answer erases the registration after 180 days.
-export const dropRoute = async (deps: Pick<RelayDeps, 'relay' | 'fetch' | 'resetAttestation' | 'get'>, forget: () => void): Promise<void> => {
+export const dropRoute = async (deps: Pick<RelayDeps, 'relay' | 'fetch' | 'resetAttestation' | 'get'>): Promise<void> => {
   const kept = read(deps);
-  forget();
   if (!kept) return;
   const reset = deps.resetAttestation({ account: kept.keyId }).catch(() => undefined);
   if (kept.route?.manage_token) {
@@ -229,7 +228,7 @@ export const chatOf = (navigate: unknown): string | null => {
 // The ID of a direct chat with an agent in a notification is `dm-<chat of the widget>` and `-<thread>` when the session
 // has one (team_phone_push._push_item), so the session that it is about is found on the bento.
 export const sessionOf = <S extends { chat: string | null; thread: string | null }>(sessions: S[], chat: string): S | undefined =>
-  sessions.find((s) => s.chat !== null && chat === `dm-${s.chat}${s.thread ? `-${s.thread}` : ''}`);
+  sessions.find((s) => s.chat !== null && chat === `dm-${s.chat}${s.thread && s.thread !== 'main' ? `-${s.thread}` : ''}`);
 
 // The `navigate` of a tapped notification. Android: the data of the notification that the app showed. iPhone: the
 // payload that the notification service opened, which expo-notifications gives as the push trigger's `payload` (its

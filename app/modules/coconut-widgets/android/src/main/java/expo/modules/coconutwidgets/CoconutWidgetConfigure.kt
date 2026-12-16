@@ -26,7 +26,7 @@ class CoconutWidgetConfigure : Activity() {
     setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
     if (widget == AppWidgetManager.INVALID_APPWIDGET_ID) return finish()
 
-    val items = Shelf.items(this).orEmpty()
+    val (items, emptyMessage) = Shelf.stock(this)
     val screen = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     screen.addView(TextView(this).apply {
       text = getString(R.string.coconut_widget_choose)
@@ -35,7 +35,7 @@ class CoconutWidgetConfigure : Activity() {
     })
     if (items.isEmpty()) {
       screen.addView(TextView(this).apply {
-        text = getString(R.string.coconut_widget_empty)
+        text = getString(emptyMessage)
         textSize = 17f
         setPadding(48, 24, 48, 48)
       })

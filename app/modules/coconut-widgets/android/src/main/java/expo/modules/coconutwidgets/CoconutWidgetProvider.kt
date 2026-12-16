@@ -44,14 +44,14 @@ class CoconutWidgetProvider : AppWidgetProvider() {
 
     fun draw(context: Context, manager: AppWidgetManager, widget: Int) {
       val views = RemoteViews(context.packageName, R.layout.coconut_widget)
-      val items = Shelf.items(context)
+      val (items, emptyMessage) = Shelf.stock(context)
       val chosen = Shelf.chosen(context, widget)
-      val item = items?.let { list -> if (chosen == null) list.firstOrNull() else list.firstOrNull { it.id == chosen } }
+      val item = items.firstOrNull { chosen == null || it.id == chosen }
       views.setViewVisibility(R.id.coconut_widget_picture, View.GONE)
       views.setViewVisibility(R.id.coconut_widget_words, View.VISIBLE)
       if (item == null) {
         views.setTextViewText(R.id.coconut_widget_title, "")
-        views.setTextViewText(R.id.coconut_widget_line, context.getString(if (items == null) R.string.coconut_widget_empty else R.string.coconut_widget_gone))
+        views.setTextViewText(R.id.coconut_widget_line, context.getString(if (items.isEmpty()) emptyMessage else R.string.coconut_widget_gone))
         views.setTextViewText(R.id.coconut_widget_time, "")
         views.setOnClickPendingIntent(R.id.coconut_widget_root, open(context, widget, "coconut://"))
         manager.updateAppWidget(widget, views)
@@ -100,10 +100,9 @@ class CoconutWidgetProvider : AppWidgetProvider() {
     }
 
     private fun timeOf(context: Context, item: Item): String {
-      if (item.kind == "running") return context.getString(R.string.coconut_widget_now)
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return "" // java.time is there from Android 8
       val at = try { Instant.parse(item.at).toEpochMilli() } catch (_: Exception) { return "" }
-      return DateUtils.formatSameDayTime(at, System.currentTimeMillis(), DateFormat.SHORT, DateFormat.SHORT).toString()
+      return context.getString(R.string.coconut_widget_updated, DateUtils.formatSameDayTime(at, System.currentTimeMillis(), DateFormat.SHORT, DateFormat.SHORT))
     }
 
     private fun open(context: Context, widget: Int, url: String): PendingIntent {

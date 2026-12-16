@@ -13,6 +13,8 @@ export interface Session {
   body: string;
   tiles: Tile[];
   page: string | null;
+  active?: Session[];
+  hasGroups?: boolean;
   working: boolean;
   failed: boolean;
   pinned: boolean;
@@ -28,6 +30,7 @@ export interface Session {
 export interface Person { id: string; name: string }
 
 export interface Bento {
+  idle?: Session;
   room: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[]; kept: boolean;
 }
 
@@ -45,7 +48,7 @@ interface Widget {
 }
 export interface Widgets {
   widgets: Widget[];
-  sessions: { items: { title?: string; state?: string }[] };
+  sessions: { items: { title?: string; state?: string; chat?: string; thread?: string; member?: string }[] };
   top_priority: { state: string; as_of: string | null; title?: string; url?: string };
   displays: { key: string; title: string; updated_at: string; tiles: Tile[] }[];
 }
@@ -54,7 +57,7 @@ const enc = encodeURIComponent;
 const session = (fields: Partial<Session> & Pick<Session, 'id' | 'kind' | 'title'>): Session =>
   ({ body: '', tiles: [], page: null, working: false, failed: false, pinned: true, cost: null, at: '', thread: null, chat: null, owner: null, by: '', url: null, ...fields });
 
-export const fromWidgets = (found: Widgets, me: Person): Session[] => {
+export const fromWidgets = (found: Widgets, me: Person, of = me): Session[] => {
   const out: Session[] = [];
   for (const widget of found.widgets) {
     if (widget.kind === 'asked') {
@@ -74,8 +77,14 @@ export const fromWidgets = (found: Widgets, me: Person): Session[] => {
       if (display && display.tiles.length > 0) out.push(session({ id: widget.id, kind: 'display', title: display.title, tiles: display.tiles, at: display.updated_at }));
       else if (widget.picture === true && widget.page) out.push(session({ id: widget.id, kind: 'display', title: display?.title ?? widget.title, page: widget.page, at: display?.updated_at ?? widget.as_of }));
     } else if (widget.kind === 'sessions' && found.sessions.items.length > 0) {
-      const lines = found.sessions.items.map((item) => `${item.title ?? 'A session'}${item.state === 'waiting' ? ' (waits)' : ''}`);
-      out.push(session({ id: widget.id, kind: 'running', title: 'Working now', body: lines.join('\n'), working: true }));
+      const active = found.sessions.items.flatMap(({ chat, thread, member, title, state }) => {
+        if (!chat || !thread) return [];
+        return [session({ id: thread === 'main' ? `main:${chat}:${member ?? of.id}` : 'ask:' + thread, kind: 'chat', chat, thread, owner: member ?? of.id,
+          title: title || 'A session', working: state === 'working' })];
+      });
+      const lines = found.sessions.items.map((item) => (item.title || 'A session') + (item.state === 'waiting' ? ' (waiting)' : ''));
+      out.push(session({ id: widget.id, kind: 'running', title: 'Active sessions', active, hasGroups: active.length < lines.length,
+        body: lines.join('\n') || 'No active sessions', at: widget.as_of }));
     }
   }
   return out;
@@ -98,7 +107,13 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
     if (missing(error)) return null;
     throw error;
   });
-  if (found) return { ...bento, sessions: fromWidgets(found, me), kept: true };
+  if (found) {
+    // The grid hides an idle agent. A pinned Home Screen widget must keep its selection.
+    const card = found.sessions.items.length === 0 && found.widgets.find((w) => w.kind === 'sessions');
+    const idle = card ? session({ id: card.id, kind: 'running', title: 'Active sessions', active: [],
+      body: 'No active sessions', at: card.as_of }) : undefined;
+    return { ...bento, sessions: fromWidgets(found, me, of), idle, kept: true };
+  }
   if (of !== me) throw new Error('Update Coconuts on the Mac to see the bento of another member.');
   const threads = agent ? (await mac.get<{ threads: Thread[] }>(`${base}/directs/${enc(agent.id)}/threads`)).threads : [];
   const sessions = threads.map((t) => session({

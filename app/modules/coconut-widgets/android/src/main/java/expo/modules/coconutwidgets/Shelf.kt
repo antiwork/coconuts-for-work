@@ -8,6 +8,8 @@ import java.io.File
 // beside it, in the files of the app. Which thing each widget shows is in the preferences `coconut-widgets`.
 data class Item(val id: String, val kind: String, val title: String, val line: String, val at: String, val url: String, val pictures: Map<String, String>)
 
+data class Stock(val items: List<Item>, val emptyMessage: Int)
+
 object Shelf {
   private const val CHOSEN = "coconut-widgets"
   private val SAFE = Regex("^[A-Za-z0-9_-][A-Za-z0-9_.-]*$")
@@ -16,19 +18,17 @@ object Shelf {
 
   fun safe(name: String): Boolean = SAFE.matches(name)
 
-  fun items(context: Context): List<Item>? {
-    val file = File(folder(context), "widgets.json")
-    if (!file.exists()) return null
-    return try {
-      itemsOf(file.readText())
-    } catch (_: Exception) {
-      null
-    }
+  fun stock(context: Context): Stock = try {
+    stockOf(File(folder(context), "widgets.json").readText())
+  } catch (_: Exception) {
+    Stock(emptyList(), R.string.coconut_widget_empty)
   }
 
-  fun itemsOf(json: String): List<Item> {
-    val list = JSONObject(json).getJSONArray("items")
-    return (0 until list.length()).map { index ->
+  fun stockOf(json: String): Stock {
+    val snapshot = JSONObject(json)
+    if (snapshot.getString("company").isEmpty()) return Stock(emptyList(), R.string.coconut_widget_unpaired)
+    val list = snapshot.getJSONArray("items")
+    val items = (0 until list.length()).map { index ->
       val item = list.getJSONObject(index)
       val pictures = item.optJSONObject("pictures")
       Item(
@@ -37,6 +37,7 @@ object Shelf {
         pictures = pictures?.keys()?.asSequence()?.associateWith { pictures.getString(it) } ?: emptyMap(),
       )
     }
+    return Stock(items, R.string.coconut_widget_empty)
   }
 
   fun chosen(context: Context, widget: Int): String? = context.getSharedPreferences(CHOSEN, Context.MODE_PRIVATE).getString(widget.toString(), null)

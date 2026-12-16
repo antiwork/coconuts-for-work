@@ -156,8 +156,9 @@ each thing shows: its title, a line (the words of the answer or its first tiles)
 that the Mac draws (`GET .../widgets/picture`) in each size and appearance, at the scale of the screen. A picture is
 fetched once for each version of the page. `modules/coconut-widgets/` keeps them (`widgets/widgets.json` and the PNGs)
 in the App Group `group.<bundle id>` on an iPhone and in the files of the app on Android, drops what the bento no longer
-holds, and asks the system to draw the widgets again. A widget shows the time of what it shows, so a picture that the
-app has not refreshed for a while says how old it is. A thing that leaves the bento leaves its widget with a line that
+holds, and asks the system to draw the widgets again. Each widget shows when its data changed. Active sessions shows when the Mac last checked. A tap opens the only
+active session or lets the member pick one. When the last session ends, the widget says “No active sessions”.
+Unpairing clears the saved text and pictures. A thing that leaves the bento leaves its widget with a line that
 says to choose another.
 
 What a build needs: native code, so a new build (`runtimeVersion` 3), not an over-the-air update. A build by cable

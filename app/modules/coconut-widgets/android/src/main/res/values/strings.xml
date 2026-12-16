@@ -3,6 +3,7 @@
   <string name="coconut_widget_description">One thing of your bento: a session, a page, the top priority.</string>
   <string name="coconut_widget_choose">Choose what it shows</string>
   <string name="coconut_widget_empty">Open Coconuts once to fill this widget.</string>
+  <string name="coconut_widget_unpaired">Pair Coconuts to see your widgets.</string>
   <string name="coconut_widget_gone">This is no longer on your bento. Hold the widget to choose another.</string>
-  <string name="coconut_widget_now">Now</string>
+  <string name="coconut_widget_updated">Updated %1$s</string>
 </resources>
