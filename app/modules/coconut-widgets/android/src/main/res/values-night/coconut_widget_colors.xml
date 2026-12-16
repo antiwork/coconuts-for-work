@@ -1,0 +1,5 @@
+<resources>
+  <color name="coconut_widget_background">#1C1C1E</color>
+  <color name="coconut_widget_text">#FFFFFF</color>
+  <color name="coconut_widget_soft">#98989F</color>
+</resources>

@@ -3,12 +3,14 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Image, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActivityIndicator, Animated, AppState, Image, KeyboardAvoidingView, Linking, Modal, PanResponder, PixelRatio, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   useColorScheme, useWindowDimensions, type HostInstance, type ScrollViewInstance,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, dollars, loadBento, loadMessages, moved, pictureOf, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, forget, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { idOfLink, publish } from './lib/home-screen';
+import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, sessionOf, unregister } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
 import type { Box, Setup } from './lib/tunnel';
@@ -425,8 +427,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
 
   const read = useCallback(async () => {
     try {
-      setBento(await loadBento(mac, member));
+      const found = await loadBento(mac, member);
+      setBento(found);
       setFailure('');
+      publish(mac, found, homeScreen, Math.min(3, Math.max(1, Math.round(PixelRatio.get())))).catch(() => undefined);
     } catch (error) {
       if (error instanceof Unpaired) onUnpaired();
       else setFailure(failureOf(error));
@@ -477,6 +481,27 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       tap();
     };
   }, [mac, changed]);
+
+  // A tap on a Home Screen widget opens the app with `coconut://widget/<id>` (lib/home-screen.ts).
+  const [widget, setWidget] = useState<string | null>(null);
+  useEffect(() => {
+    const take = (url: string | null | undefined): void => {
+      const id = url ? idOfLink(url) : null;
+      if (id === null) return;
+      setMember(null);
+      setWidget(id);
+    };
+    Linking.getInitialURL().then(take).catch(() => undefined);
+    const heard = Linking.addEventListener('url', ({ url }) => take(url));
+    return () => heard.remove();
+  }, []);
+
+  useEffect(() => {
+    if (widget === null || bento === null || bento.of.id !== bento.me.id) return;
+    const found = bento.sessions.find((s) => s.id === widget);
+    if (found && found.kind !== 'running') setOpen(found);
+    setWidget(null);
+  }, [widget, bento]);
 
   useEffect(() => {
     if (tapped === null || bento === null || bento.of.id !== bento.me.id) return;

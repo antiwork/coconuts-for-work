@@ -27,7 +27,7 @@ const config: ExpoConfig = {
   slug: 'coconuts',
   scheme: 'coconut',
   version: '1.0.0',
-  runtimeVersion: '2',
+  runtimeVersion: '3',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
@@ -49,6 +49,7 @@ const config: ExpoConfig = {
     ['expo-camera', { cameraPermission: 'Coconuts reads the pairing code of your Mac.', recordAudioAndroid: false, microphonePermission: false }],
     ['expo-notifications', { mode: pushEnvironment, defaultChannel: 'messages' }],
     './plugins/notification-service.js',
+    './plugins/home-screen.js',
   ],
   updates: real && updates
     ? { url: `${updates.url}/manifest`, checkAutomatically: 'ON_LOAD', fallbackToCacheTimeout: 0, codeSigningCertificate: certificate, codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' } }

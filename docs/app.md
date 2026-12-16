@@ -13,6 +13,8 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 | `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the Mac; opening a sealed notification on Android |
 | `modules/coconut-attest/` | App Attest (iOS) and Play Integrity (Android), the proof the relay asks for a route |
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
+| `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each thing of the bento shows, kept where the widgets read it; the Android widget |
+| `home-screen/`, `plugins/home-screen.js` | The iOS widget extension, and the plugin that adds it and the App Group to the build |
 | `lib/updates.ts` | Takes an over-the-air update when the app opens, and every 30 seconds while it is open |
 | `app.config.ts` | The config of the build, from the company file (docs/company.md) |
 
@@ -125,9 +127,32 @@ What a build needs, once for each company (docs/expo.md, section 11):
   `app/.company/google-services.json` (or the path in `COCONUTS_GOOGLE_SERVICES`). A build without it gets no token on
   Android. Play Integrity: the Cloud project linked in the Play Console, and the relay's Android settings.
 
+## Home Screen widgets
+
+Each thing of the own bento can go on the Home Screen of an iPhone or an Android phone: a session, a page of any HTML
+(such as a report), the top priority, what the agents spent, and what they work on now. The person adds a Coconuts
+widget (small, medium or large) and picks the thing it shows: "Edit Widget" on an iPhone, the list that opens on
+Android (again on a long press). A tap opens the thing in the app (`coconut://widget/<id>`).
+
+A Home Screen widget cannot run a web view and cannot reach the Mac: the tunnel and its keys are in the app. So each
+time the app reads the own bento (on opening, on a change, on a pull), `lib/home-screen.ts` gives the native side what
+each thing shows: its title, a line (the words of the answer or its first tiles), its time, and for a page the pictures
+that the Mac draws (`GET .../widgets/picture`) in each size and appearance, at the scale of the screen. A picture is
+fetched once for each version of the page. `modules/coconut-widgets/` keeps them (`widgets/widgets.json` and the PNGs)
+in the App Group `group.<bundle id>` on an iPhone and in the files of the app on Android, drops what the bento no longer
+holds, and asks the system to draw the widgets again. A widget shows the time of what it shows, so a picture that the
+app has not refreshed for a while says how old it is. A thing that leaves the bento leaves its widget with a line that
+says to choose another.
+
+What a build needs: native code, so a new build (`runtimeVersion` 3), not an over-the-air update. A build by cable
+(`scripts/app.py iphone`, `-allowProvisioningUpdates`) registers the App Group and the App ID `<bundle id>.widgets`
+itself. A release build needs both on developer.apple.com (Identifiers): App Groups with `group.<bundle id>` on the
+app ID, and an app ID for `<bundle id>.widgets` with the same group and a profile.
+
 ## Not there yet
 
-Home Screen widgets, and a move to any place of the bento. Not planned (the owner, 2026-12-16): attachments, group
+A widget refreshes only when the app reads the bento; a refresh while the app stays closed (a push that wakes it, or
+a background task) is not there yet. Not planned (the owner, 2026-12-16): attachments, group
 chats and writing in the session of another member. Coconuts is for making widgets and for watching the business and
 its agents, not a chat app. The Exact app that this app replaces is gone from the repository since 2026-12-16; phones
 that have it keep it until they install this one, and pair again.
