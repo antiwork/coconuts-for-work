@@ -42,7 +42,7 @@ interface Widget {
   state?: 'working' | 'ready' | 'failed'; reason?: string; line?: string; display?: { tiles: Tile[] } | null; by?: { member: string; name: string };
   cost?: { cost_usd: number; turns: number } | null; open?: { chat?: string; thread?: string; member?: string };
 }
-interface Widgets {
+export interface Widgets {
   widgets: Widget[];
   sessions: { items: { title?: string; state?: string }[] };
   top_priority: { state: string; as_of: string | null; title?: string; url?: string };
@@ -53,7 +53,7 @@ const enc = encodeURIComponent;
 const session = (fields: Partial<Session> & Pick<Session, 'id' | 'kind' | 'title'>): Session =>
   ({ body: '', tiles: [], working: false, failed: false, pinned: true, cost: null, at: '', thread: null, chat: null, owner: null, by: '', url: null, ...fields });
 
-const fromWidgets = (found: Widgets, me: Person): Session[] => {
+export const fromWidgets = (found: Widgets, me: Person): Session[] => {
   const out: Session[] = [];
   for (const widget of found.widgets) {
     if (widget.kind === 'asked') {

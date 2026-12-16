@@ -83,6 +83,23 @@ jobs:
           export COCONUT_E2E_TEAM_HELPER="$RUNNER_TEMP/helper/team/team-helper"
           python3 -m unittest discover -s scripts/tests -p 'test_e2e_*.py'
 
+  expo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: The types and the tests of the Expo app
+        working-directory: app
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
   app:
     runs-on: xcode-27
     # Measured on pull request 754: 24 minutes. 1 for the cache, 3 for the set-up of the web, 8 for the build of the

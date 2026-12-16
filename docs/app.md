@@ -41,6 +41,11 @@ Mac (the camera of the phone itself also opens the app with it: the code is a `c
 pairing link and `curl '127.0.0.1:8798/code?code=<code>&member=Ann'` answers a code. An app built with
 `EXPO_PUBLIC_COCONUTS_RELAY=http://127.0.0.1:8797` pairs with it.
 
+## Tests
+
+`npm run typecheck` and `npm test` in `app/` (the job `expo` of `tests.yml`): the crypto and the pairing against
+vectors that the Exact app gave, a link of the Mac, and what the bento shows of an answer of the service.
+
 ## Run it
 
 It needs Node 22.
