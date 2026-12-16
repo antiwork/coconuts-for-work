@@ -3,6 +3,7 @@
 
     python3 scripts/app.py update     Publish app/ as an update. Each installed app takes it the next time it is open.
     python3 scripts/app.py iphone     Build the app and install it on the iPhone that is connected to this Mac.
+    python3 scripts/app.py android    Build the app and install it on the Android phone that is connected to this Mac.
     python3 scripts/app.py env        Write app/.env.local from the company file, for `npx expo start`.
 
 An update is a Cloudflare Worker with static assets, in the Expo Updates protocol: the bundles and the assets of
@@ -13,6 +14,9 @@ origin cannot call. The key that signs is outside the repository
 (`COCONUTS_APP_UPDATES_KEY`, else ~/.config/coconuts/app-updates/private-key.pem); the app has its certificate from
 the company file (`app_updates.certificate`) and takes no update that the key did not sign. `wrangler deploy` puts
 the Worker `app_updates.worker` online in the Cloudflare account of the company.
+
+A company whose updates are at http://127.0.0.1:<port> (a scratch company, docs/app.md) gets the same Worker with
+`wrangler dev` on that port of this Mac, in place of `wrangler deploy`.
 
 A change of native code (a new native module, a new Expo SDK) needs a new build and a new `runtimeVersion` in
 app/app.config.ts: an app takes only the updates of its own runtime version.
@@ -27,6 +31,7 @@ import subprocess
 import sys
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import company as company_file  # noqa: E402
@@ -124,7 +129,12 @@ def update(found: dict) -> None:
         'compatibility_date = "2026-09-10"\nworkers_dev = true\npreview_urls = false\n\n'
         '[assets]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
         f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n')
-    run('npx', '--yes', 'wrangler@4', 'deploy', cwd=OUT)
+    local = urlsplit(updates['url'])
+    if local.hostname == '127.0.0.1':
+        print(f'Serving the update at {updates["url"]} until Ctrl-C.')
+        run('npx', '--yes', 'wrangler@4', 'dev', '--ip', '127.0.0.1', '--port', str(local.port), cwd=OUT)
+    else:
+        run('npx', '--yes', 'wrangler@4', 'deploy', cwd=OUT)
 
 
 def iphone(found: dict) -> None:
@@ -148,8 +158,34 @@ def iphone(found: dict) -> None:
     print(f'Coconuts is on {ready[0]["deviceProperties"]["name"]}.')
 
 
+def android(found: dict) -> None:
+    env(found)
+    sdk = os.environ.setdefault('ANDROID_HOME', str(Path.home() / 'Library/Android/sdk'))
+    adb = shutil.which('adb') or str(Path(sdk) / 'platform-tools/adb')
+    # A phone, not an emulator; ANDROID_SERIAL chooses one when several are on the cable.
+    listed = [line.split() for line in run(adb, 'devices', capture_output=True, text=True).stdout.splitlines()[1:]]
+    ready = [fields[0] for fields in listed if len(fields) == 2 and fields[1] == 'device'
+             and not fields[0].startswith('emulator-')]
+    serial = os.environ.get('ANDROID_SERIAL') or (ready[0] if ready else '')
+    if not serial:
+        sys.exit('No Android phone is connected. Connect it with a cable, allow USB debugging on it, and run this again.')
+    abi = run(adb, '-s', serial, 'shell', 'getprop', 'ro.product.cpu.abi', capture_output=True, text=True).stdout.strip()
+    run('npx', 'expo', 'prebuild', '--platform', 'android', '--clean')
+    # The release variant of the template is signed with the debug key of the project: right for a phone on the cable,
+    # and a store build is signed elsewhere. It has the bundle in it and takes updates, as a store build does.
+    run('./gradlew', 'assembleRelease', f'-PreactNativeArchitectures={abi}', cwd=APP / 'android')
+    run(adb, '-s', serial, 'install', '-r', str(APP / 'android/app/build/outputs/apk/release/app-release.apk'))
+    # A scratch company has its relay and its updates on this Mac: the phone reaches them on the same ports.
+    for url in (found['relay']['url'], (found.get('app_updates') or {}).get('url', '')):
+        where = urlsplit(url)
+        if where.hostname == '127.0.0.1' and where.port:
+            run(adb, '-s', serial, 'reverse', f'tcp:{where.port}', f'tcp:{where.port}')
+    model = run(adb, '-s', serial, 'shell', 'getprop', 'ro.product.model', capture_output=True, text=True).stdout.strip()
+    print(f'Coconuts is on {model} ({serial}).')
+
+
 if __name__ == '__main__':
     action = sys.argv[1] if len(sys.argv) == 2 else ''
-    if action not in ('update', 'iphone', 'env'):
+    if action not in ('update', 'iphone', 'android', 'env'):
         sys.exit(__doc__)
-    {'update': update, 'iphone': iphone, 'env': env}[action](company())
+    {'update': update, 'iphone': iphone, 'android': android, 'env': env}[action](company())
