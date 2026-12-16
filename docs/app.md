@@ -154,7 +154,7 @@ Android (again on a long press). A tap opens the thing in the app (`coconut://wi
 A Home Screen widget cannot run a web view and cannot reach the Mac: the tunnel and its keys are in the app. So each
 time the app reads the own bento (on opening, on a change, on a pull), `lib/home-screen.ts` gives the native side what
 each thing shows: its title, a line (the words of the answer or its first tiles), its time, and for a page the pictures
-that the Mac draws (`GET .../widgets/picture`) in each size and appearance, at the scale of the screen. A picture is
+that the Mac draws (`GET .../widgets/picture`) in each pinned size and both appearances, at the scale of the screen. A picture is
 fetched once for each version of the page. `modules/coconut-widgets/` keeps them (`widgets/widgets.json` and the PNGs)
 in the App Group `group.<bundle id>` on an iPhone and in the files of the app on Android, drops what the bento no longer
 holds, and asks the system to draw the widgets again. Each widget shows when its data changed. Active sessions shows when the Mac last checked. A tap opens the only
@@ -162,15 +162,21 @@ active session or lets the member pick one. When the last session ends, the widg
 Unpairing clears the saved text and pictures. A thing that leaves the bento leaves its widget with a line that
 says to choose another.
 
-What a build needs: native code, so a new build (`runtimeVersion` 3), not an over-the-air update. A build by cable
+What a build needs: native code, so a new build (`runtimeVersion` 4), not an over-the-air update. A build by cable
 (`scripts/app.py iphone`, `-allowProvisioningUpdates`) registers the App Group and the App ID `<bundle id>.widgets`
 itself. A release build needs both on developer.apple.com (Identifiers): App Groups with `group.<bundle id>` on the
 app ID, and an app ID for `<bundle id>.widgets` with the same group and a profile.
 
+The app registers a background task when a phone pairs. The system decides when to run it.
+The task requests a minimum interval of 15 minutes. It skips the Mac when the phone has no widgets.
+If the Mac is offline or the phone cannot read its key, widgets keep the last snapshot.
+On iPhone the app checks the widget selection when it opens or resumes. With a widget, the app can read the
+pairing key after the first unlock on this device. Without a widget, the app requires an unlocked phone.
+The next refresh loads the pictures for a new size or selection. Until then, the widget shows text.
+
 ## Not there yet
 
-A widget refreshes only when the app reads the bento; a refresh while the app stays closed (a push that wakes it, or
-a background task) is not there yet. Not planned (the owner, 2026-12-16): attachments, group
+Not planned (the owner, 2026-12-16): attachments, group
 chats and writing in the session of another member. Coconuts is for making widgets and for watching the business and
 its agents, not a chat app. The Exact app that this app replaces is gone from the repository since 2026-12-16; phones
 that have it keep it until they install this one, and pair again.

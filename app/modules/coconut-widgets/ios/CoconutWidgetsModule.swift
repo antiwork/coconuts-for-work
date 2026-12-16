@@ -8,13 +8,24 @@ public class CoconutWidgetsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CoconutWidgets")
 
+    AsyncFunction("configured") { () async throws -> [[String: String]] in
+      guard #available(iOS 17.0, *) else { return [] }
+      let widgets: [WidgetInfo] = try await withCheckedThrowingContinuation { result in
+        WidgetCenter.shared.getCurrentConfigurations { result.resume(with: $0) }
+      }
+      return widgets.filter { $0.kind == "CoconutWidget" }.map { widget in
+        let choice = widget.widgetConfigurationIntent(of: Choose.self)
+        return ["id": choice?.thing?.id ?? "", "size": Shelf.size(widget.family)]
+      }
+    }
+
     Function("has") { (name: String) -> Bool in
-      guard let folder = Self.folder(), Self.safe(name) else { return false }
+      guard let folder = Shelf.folder(), Self.safe(name) else { return false }
       return FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path)
     }
 
     AsyncFunction("save") { (json: String, pictures: [String: String]) throws in
-      guard let folder = Self.folder() else { throw NoGroup() }
+      guard let folder = Shelf.folder() else { throw NoGroup() }
       let files = FileManager.default
       try files.createDirectory(at: folder, withIntermediateDirectories: true)
       for (name, base64) in pictures {
@@ -28,12 +39,6 @@ public class CoconutWidgetsModule: Module {
       }
       WidgetCenter.shared.reloadAllTimelines()
     }
-  }
-
-  static func folder() -> URL? {
-    guard let group = Bundle.main.object(forInfoDictionaryKey: "CoconutAppGroup") as? String,
-          let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-    return root.appendingPathComponent("widgets", isDirectory: true)
   }
 
   static func safe(_ name: String) -> Bool {

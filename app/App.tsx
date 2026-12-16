@@ -3,13 +3,14 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Image, KeyboardAvoidingView, Linking, Modal, PanResponder, PixelRatio, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActivityIndicator, Animated, AppState, Image, KeyboardAvoidingView, Linking, Modal, PanResponder, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   useColorScheme, useWindowDimensions, type HostInstance, type ScrollViewInstance,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, dollars, loadBento, loadMessages, moved, pictureOf, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, forget, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
+import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, sessionOf, unregister } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
@@ -461,7 +462,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         if (target) openSession(target);
       }
       setFailure('');
-      publish(mac, found, homeScreen, Math.min(3, Math.max(1, Math.round(PixelRatio.get())))).catch(() => undefined);
+      publish(mac, found, homeScreen, widgetScale()).catch(() => undefined);
     } catch (error) {
       if (current !== request.current) return;
       if (error instanceof Unpaired) disconnect();
@@ -489,8 +490,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         }
       }
     })();
+    checkWidgetAccess().catch(() => undefined);
     const heard = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
+        checkWidgetAccess().catch(() => undefined);
         mac.close();
         changed();
       }
@@ -721,8 +724,10 @@ function Root() {
   useEffect(() => {
     savedMac().then(setMac);
   }, []);
-  // Retry on each unpaired launch if the previous widget write failed.
   useEffect(() => {
+    if (mac === undefined) return;
+    scheduleWidgets(mac !== null).catch(() => undefined);
+    // Retry on each unpaired launch if the previous widget write failed.
     if (mac === null) clearWidgets(homeScreen).catch(() => undefined);
   }, [mac]);
   if (mac === undefined) return <View style={{ flex: 1, backgroundColor: t.ground }} />;

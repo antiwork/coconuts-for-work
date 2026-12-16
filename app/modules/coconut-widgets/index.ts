@@ -3,7 +3,9 @@
 // where the widget (`android/.../CoconutWidgetProvider.kt`) reads them. A build without it (the web) has no widgets.
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
+export type Choice = { id: string; size: string };
 export type Shelf = {
+  configured?(): Promise<Choice[]>;
   // True when a picture of this name is kept already.
   has(name: string): boolean;
   // Keeps the file of the widgets (JSON) and the new pictures (name -> base64 PNG), drops each picture that the file
