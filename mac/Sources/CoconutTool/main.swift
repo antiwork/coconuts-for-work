@@ -1,6 +1,7 @@
-// The `coconuts` tool in Coconut.app/Contents/Helpers. `coconut` is a second name of the same tool. The login item
-// runs `service`. A person or an agent runs the other commands: one noun, then a verb (`coconuts company join`), and the
-// noun alone lists. The nouns are the words that the app shows: company, member, agent, chat, page, spend. A word that is
+// The `coconuts` command, in Contents/Helpers of its folder in ~/Library (scripts/mac_command.py). `coconut` is a second
+// name of the same tool. Its LaunchAgents run `service` and `update --automatic`. A person or an agent runs the other
+// commands: one noun, then a verb (`coconuts company join`), and the noun alone lists. The nouns are the words that the
+// web app and the iPhone app show: company, member, agent, chat, page, spend. A word that is
 // not a command, an unknown flag or a wrong number of arguments prints one line and exits with 64.
 import CoconutKit
 import Foundation
@@ -13,7 +14,7 @@ struct Command {
     let example: String
     var flags: Set<String>? = []
     var arguments: ClosedRange<Int> = 0...0
-    /// Only the app and its login items run it. The help lists it under "For the app only".
+    /// Only the LaunchAgents and the service run it. The help lists it under "For the LaunchAgents only".
     var appOnly = false
     /// An earlier name. It works as before, and the list of the help does not show it.
     var earlier = false
@@ -27,16 +28,24 @@ let commands = [
         """, example: "coconuts status --json", flags: ["--json"]),
     Command(name: "update", text: """
           update [--wait] [--json]
-                    Check for a newer Coconut.app now, and install it. Prints the result and returns when the install
-                    starts: the service updates after its running agent work finishes, also the turn that ran this
-                    command. Run coconuts status later to see the end. --wait waits for the end (not inside an agent
-                    turn). --json prints only the result as JSON: outcome, version, before and message.
-        """, example: "coconuts update", flags: ["--wait", "--json"]),
+                    Check for a newer coconuts command now, and put it in place. Prints the result and returns: the
+                    service updates after its running agent work finishes, also the turn that ran this command. Run
+                    coconuts status later to see the end. --wait waits for the end (not inside an agent turn). --json
+                    prints only the result as JSON: outcome, version, before and message.
+        """, example: "coconuts update", flags: ["--wait", "--json", "--automatic", "--source"]),
+    Command(name: "install", text: """
+          install   Load the LaunchAgents of the service and of the hourly update check, and install the Coconuts
+                    source that this command carries in ~/Coconut. The install script runs it. A second run is safe.
+        """, example: "coconuts install", flags: []),
+    Command(name: "uninstall", text: """
+          uninstall Remove the LaunchAgents, the data and the install folder of Coconuts. It refuses, and changes
+                    nothing, while an agent of this Mac has the chat of Coconuts (coconuts agent disconnect-chat).
+        """, example: "coconuts uninstall", flags: []),
     Command(name: "settings", text: """
           settings [--json]
                     Print the update settings.
           settings automatic-updates on|off [--json]
-                    Turn automatic updates on or off. When on, Coconut.app checks every hour and installs.
+                    Turn automatic updates on or off. When on, Coconuts checks every hour and installs.
           settings phones on|off [--json]
                     Let the phones of the members of the companies of this Mac pair (coconuts member pair and
                     coconuts member invite), or stop them. The service starts again, and with the phones on it runs
@@ -127,7 +136,7 @@ let commands = [
                                  [--appearance light|dark] [--company <name or ID>]
                     Save a page of the company as the picture that a widget of that size shows: the top of the page,
                     as wide as the widget, in light or dark. The size is medium and the appearance light when not
-                    given. Coconut.app draws it, so a service that runs outside the app refuses.
+                    given. The coconuts command draws it, so a service that it does not run refuses.
           member invite <name> [<company>] [--of <member ID>] [--json]
                     With the phones on: make a one-time pairing link for a phone of this member, and show it as a QR
                     code. The camera of the phone reads the code and opens Coconuts, which pairs. Prints the link,
@@ -238,7 +247,7 @@ let commands = [
                     unknown, and the command exits with 1.
           setup company [--you <your name>] [--company <name>] [--agent <name>] [--folder <path>] [--json]
                     Make a company of your own, declare its agent for its folder, add the agent to the company and
-                    connect its chat, as the setup window of Coconut.app does. Without an option, the names are the
+                    connect its chat. Without an option, the names are the
                     name of your account, "<first name>'s company" and "Coconut", and the folder is
                     ~/coconuts/<company>, in lower case. A second run is safe: it uses again only an active
                     company with this name that this Mac made, and only the agent of this folder. It never changes another person's
@@ -276,7 +285,7 @@ let commands = [
             + "--own <home>/sessions/<session>. --own <home>/spill/<session>/ -- <command>", flags: nil),
     Command(name: "version", text: """
           version [--json]
-                    Print the version of Coconut.app. --json prints the version and the build.
+                    Print the version of the coconuts command. --json prints the version and the build.
         """, example: "coconuts version", flags: ["--json"]),
     Command(name: "help", text: """
           help [<command>]
@@ -284,11 +293,11 @@ let commands = [
         """, example: "coconuts help company", arguments: 0...1),
     Command(name: "install-source", text: """
           install-source [--if-needed]
-                    Install the Coconuts source that this app carries. --if-needed skips an install that is current.
-                    The app runs this after each update.
+                    Install the Coconuts source that this command carries. --if-needed skips an install that is
+                    current. The update agent runs this after each update.
         """, example: "coconuts install-source --if-needed", flags: ["--if-needed"], appOnly: true),
     Command(name: "service", text: """
-          service   Run the Coconuts service. The login item uses this command.
+          service   Run the Coconuts service. Its LaunchAgent uses this command.
         """, example: "coconuts service", appOnly: true),
     Command(name: "widget", text: """
           widget draw --file <page.html> --out <file.png> --width <points> --height <points> --scale <1 to 3>
@@ -331,13 +340,13 @@ let usage = """
 
     \(commands.filter { !$0.appOnly && !$0.earlier }.map(\.text).joined(separator: "\n"))
 
-    For the app only:
+    For the LaunchAgents only:
     \(commands.filter(\.appOnly).map(\.text).joined(separator: "\n"))
 
-    Coconut.app has one window, for the set-up: open the app to see it. Coconut.app --set-up sets up Coconuts without
-    a click. The install script opens the app with it. Coconuts keeps the companies of this Mac and the pages of its
-    agents, and touches nothing of the harness until coconuts agent connect-chat --confirm or coconuts setup company.
-    Coconut.app --remove removes the install. See docs/install-and-update.md.
+    The install script puts this command in ~/Library and runs coconuts install. Coconuts keeps the companies of this
+    Mac and the pages of its agents, and touches nothing of the harness until coconuts agent connect-chat --confirm or
+    coconuts setup company. A member works in the web app or the iPhone app: coconuts member invite prints the link.
+    coconuts uninstall removes the install. See docs/install-and-update.md.
 
     The earlier names still work: coconut for coconuts, and space, --space, setup space, team, --team, phones, pair,
     pair-link, usage read, settings team-phones and --audience team. coconuts help <earlier name> says which command
@@ -409,8 +418,8 @@ let executable = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.
 let helpers = URL(fileURLWithPath: executable).deletingLastPathComponent()
 let install = Install.standard()
 
-/// Wait, then exit. launchd starts a login item again after each exit, also after a clean one: the service exits
-/// with 0 when a bot asks for a restart. The wait keeps a login item that cannot start from a restart every few seconds.
+/// Wait, then exit. launchd starts the service agent again after each exit, also after a clean one: the service exits
+/// with 0 when a bot asks for a restart. The wait keeps an agent that cannot start from a restart every few seconds.
 func waitAndExit(_ message: String) -> Never {
     print(message)
     fflush(stdout)
@@ -440,10 +449,10 @@ func run(_ launch: Launch) -> Never {
     fail("Coconuts could not start \(launch.executable.path): \(String(cString: strerror(errno)))")
 }
 
-/// The version and the build of the app around this tool, read again each time: Sparkle can replace the app while the
-/// tool runs.
+/// The version and the build of the command, read again each time: `coconuts update` can replace the folder of the
+/// command while the tool runs.
 func appInfo() -> (version: String, build: String) {
-    // The tool lives in Contents/Helpers. Its app's Info.plist is in Contents.
+    // The tool lives in Contents/Helpers. The Info.plist of the command is in Contents.
     let info = NSDictionary(contentsOf: helpers.deletingLastPathComponent().appendingPathComponent("Info.plist"))
     return (info?["CFBundleShortVersionString"] as? String ?? "unknown", info?["CFBundleVersion"] as? String ?? "unknown")
 }
@@ -453,8 +462,15 @@ func appVersion() -> String {
     return "\(info.version) (\(info.build))"
 }
 
-/// What `coconuts update --json` prints: the outcome (up_to_date, installing, installed, failed, no_answer or timeout),
-/// the version, the version before the check, and the message of a failure.
+/// The folder of the command: `~/Library/<name>` with Contents/{Info.plist,Helpers,Resources} (scripts/mac_command.py).
+let commandRoot = helpers.deletingLastPathComponent().deletingLastPathComponent()
+
+/// The LaunchAgents of this command. Each runs the tool by the path of its folder, which an update keeps.
+let launchAgents = LaunchAgents(tool: helpers.appendingPathComponent("coconut"),
+                                logs: install.data.appendingPathComponent("logs", isDirectory: true))
+
+/// What `coconuts update --json` prints: the outcome (up_to_date, installing, installed, failed or timeout), the
+/// version, the version before the check, and the message of a failure.
 struct UpdateReport: Encodable {
     var outcome: String
     var version: String?
@@ -462,22 +478,121 @@ struct UpdateReport: Encodable {
     var message: String?
 }
 
-/// Start the app around this tool in the background, or do nothing when it runs. The tool lives in Contents/Helpers of
-/// the app, so it opens that app, also one that Launch Services does not know.
-func openApp() {
-    let open = Process()
-    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    open.arguments = ["-g", helpers.deletingLastPathComponent().deletingLastPathComponent().path]
-    open.standardError = FileHandle.nullDevice
-    try? open.run()
-    open.waitUntilExit()
+/// Install the Coconuts source that this command carries with scripts/deploy.py. The output goes to the terminal (or
+/// update.log for the update agent). Return the exit status and the line of a failure.
+func installSource(ifNeeded: Bool, install: Install = install) -> (status: Int32, failure: String?) {
+    let resources = helpers.deletingLastPathComponent().appendingPathComponent("Resources")
+    guard let source = BundledSource(resources: resources) else { return (1, "This command has no Coconuts source.") }
+    guard let directory = install.relativePath() else {
+        return (1, "The install folder \(install.root.path) must be inside your home folder.")
+    }
+    if install.isCheckout() {
+        print("\(install.root.path) is a Git checkout. Update its source with git pull.")
+        return (ifNeeded ? 0 : 1, nil)
+    }
+    if ifNeeded && !source.isNewer(than: install) {
+        print("Coconuts is up to date.")
+        return (0, nil)
+    }
+    let environment = commandEnvironment(loginPath: LoginEnvironment.loginPath())
+    guard let python = PythonLocator(environment: environment).locate() else { return (1, noPython) }
+    let launch = Launch.update(install: install, source: source, directory: directory, python: python,
+                               sidecar: helpers.appendingPathComponent("tunnel-sidecar"),
+                               teamHelper: helpers.appendingPathComponent("team-helper"), environment: environment)
+    let process = Process()
+    process.executableURL = launch.executable
+    process.arguments = Array(launch.arguments.dropFirst())
+    process.environment = launch.environment
+    process.currentDirectoryURL = launch.directory
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = output
+    do {
+        process.standardInput = try FileHandle(forReadingFrom: source.package)
+        try process.run()
+    } catch {
+        return (1, "Coconuts could not start its update: \(error.localizedDescription)")
+    }
+    // Each chunk goes on to the terminal at once: an install can take minutes.
+    var text = Data()
+    while case let chunk = output.fileHandleForReading.availableData, !chunk.isEmpty {
+        text.append(chunk)
+        FileHandle.standardOutput.write(chunk)
+    }
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+        return (process.terminationStatus, DeployResult.failureLine(output: String(decoding: text, as: UTF8.self)))
+    }
+    return (0, nil)
 }
 
-/// `coconuts update`: ask the app to check now, wait for its result, and wait for the new version to serve. A failure
-/// goes to standard error. With `json`, only the result is printed, as one JSON object on standard output.
-func checkForUpdates(wait: Bool, json: Bool) -> Int32 {
+/// `coconuts update --source`: install the source of this command when it is newer than the install, and record the
+/// end of a pending update or its failure. The update runs it with the new command after a swap.
+func installSourceAfterUpdate() -> Int32 {
     let preferences = UpdatePreferences()
-    let start = Date()
+    if install.isInstalled() {
+        let result = installSource(ifNeeded: true)
+        guard result.status == 0 else {
+            preferences.record(UpdateResult(time: Date(), outcome: .failed,
+                                            message: "The service update failed: \(result.failure ?? "unknown error")"))
+            return result.status == 0 ? 1 : result.status
+        }
+    }
+    if preferences.pendingInstall != nil {
+        preferences.record(UpdateResult(time: Date(), outcome: .installed, version: appVersion()))
+    }
+    return 0
+}
+
+/// The check of the feed: a newer release that runs on this Mac and has the signature of this company, put in the place
+/// of this command. Return the new version, nil when the command is up to date, or a failure.
+func swapCommand() -> Result<String?, CommandUpdate.Failure> {
+    let info = NSDictionary(contentsOf: helpers.deletingLastPathComponent().appendingPathComponent("Info.plist"))
+    guard let feed = (info?["CoconutFeedURL"] as? String).flatMap(URL.init(string:)),
+          let key = info?["CoconutPublicEDKey"] as? String, !key.isEmpty else {
+        return .failure(.feed("this command has no feed address or key in its Info.plist"))
+    }
+    let build = Int(appInfo().build) ?? 0
+    let releases: [CommandRelease]
+    switch CommandUpdate.fetch(feed, timeout: 60) {
+    case .failure(let failure): return .failure(failure)
+    case .success(let data):
+        do {
+            releases = try CommandUpdate.releases(feed: data)
+        } catch let failure as CommandUpdate.Failure {
+            return .failure(failure)
+        } catch {
+            return .failure(.feed(error.localizedDescription))
+        }
+    }
+    guard let release = CommandUpdate.newest(releases, after: build, feedHost: feed.host) else { return .success(nil) }
+    let archive: Data
+    switch CommandUpdate.fetch(release.url, timeout: 600) {
+    case .failure(let failure): return .failure(failure)
+    case .success(let data): archive = data
+    }
+    guard release.length == 0 || archive.count == release.length,
+          CommandUpdate.verify(archive, signature: release.signature, publicKey: key) else { return .failure(.signature) }
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("coconuts-\(UUID().uuidString).zip")
+    defer { try? FileManager.default.removeItem(at: file) }
+    do {
+        try archive.write(to: file)
+        let folder = try CommandUpdate.unpack(file, beside: commandRoot, bundleID: Company.current.bundleID)
+        try CommandUpdate.replace(commandRoot, with: folder)
+    } catch let failure as CommandUpdate.Failure {
+        return .failure(failure)
+    } catch {
+        return .failure(.archive(error.localizedDescription))
+    }
+    return .success(release.version)
+}
+
+/// `coconuts update`: check the feed now, put a newer command in place, and let the service update its source.
+/// `--automatic` is the hourly run of the update agent: it checks only while automatic updates are on, and then installs
+/// the source of the command when it is newer than the install. A person's run without `--wait` leaves the source to
+/// the update agent, which waits for the running agent work: a bot turn that waited here would wait for itself.
+func checkForUpdates(wait: Bool, json: Bool, automatic: Bool) -> Int32 {
+    let preferences = UpdatePreferences()
     let before = appVersion()
     func finish(_ outcome: String, _ code: Int32, version: String? = nil, message: String? = nil, line: String) -> Int32 {
         if json {
@@ -489,67 +604,137 @@ func checkForUpdates(wait: Bool, json: Bool) -> Int32 {
         }
         return code
     }
-    preferences.requestCheck(at: start)
-    DistributedNotificationCenter.default().postNotificationName(.init(UpdatePreferences.checkRequested), object: nil,
-                                                                 userInfo: nil, deliverImmediately: true)
-    // A running app gets the notification. A stopped app reads the request when `open` starts it.
-    openApp()
-    if !json {
+    func record(_ outcome: UpdateResult.Outcome, version: String? = nil, message: String? = nil) {
+        preferences.record(UpdateResult(time: Date(), outcome: outcome, version: version, message: message))
+    }
+    /// Install the source of the command in place now, and record the end of a pending update.
+    func source() -> Int32 {
+        let status = installSourceAfterUpdate()
+        guard status == 0 else {
+            let message = preferences.lastResult?.message ?? "The service update failed."
+            return finish("failed", status, message: message, line: message)
+        }
+        return finish("installed", 0, version: appVersion(),
+                      line: "Coconuts \(appVersion()) runs, and the service has its source.")
+    }
+    if automatic && !preferences.automaticUpdates { return source() }
+    if !json && !automatic {
         print("Checking for updates.")
         fflush(stdout)
     }
-    guard let result = waitForResult(preferences, after: start, seconds: 300) else {
-        return finish("no_answer", 1, line: "Coconut.app did not answer within five minutes. Run "
-                      + "pkill -x Coconut, then coconuts update again.")
-    }
-    switch result.outcome {
-    case .upToDate:
-        return finish("up_to_date", 0, version: before, line: "Coconut.app \(before) is up to date.")
-    case .failed:
-        return finish("failed", 1, message: result.message,
-                      line: "The update check failed: \(result.message ?? "unknown error")")
-    case .installed:
-        return finish("installed", 0, version: result.version ?? before,
-                      line: "Coconut.app \(result.version ?? before) is installed.")
-    case .installing:
-        // A bot turn that waits here would wait for itself: the service update waits for all running turns. So the
-        // command returns now, unless a person asks to wait.
-        let line = "Installing Coconuts \(result.version ?? "") now. The app restarts. The service updates after its "
-            + "running agent work finishes."
-        guard wait else {
-            return finish("installing", 0, version: result.version, line: line + "\nRun coconuts status later. \"Last "
-                          + "update result\" says \"installed\" when the service runs the new version.")
+    preferences.recordCheck()
+    switch swapCommand() {
+    case .failure(let failure):
+        record(.failed, message: failure.description)
+        return finish("failed", 1, message: failure.description, line: "The update check failed: \(failure.description)")
+    case .success(nil):
+        if automatic || preferences.pendingInstall != nil { return source() }
+        record(.upToDate)
+        return finish("up_to_date", 0, version: before, line: "Coconuts \(before) is up to date.")
+    case .success(let version?):
+        record(.installing, version: version)
+        if automatic || wait {
+            if !json { print("Coconuts \(version) is in place. Installing its source now.") }
+            // The new command installs its own source: this process still runs the code of the old one.
+            let status = ProcessFiles.wait(helpers.appendingPathComponent("coconut"), ["update", "--source"], quiet: json)
+            guard let latest = preferences.lastResult else { return status }
+            return latest.outcome == .installed
+                ? finish("installed", 0, version: latest.version ?? version,
+                         line: "Coconuts \(latest.version ?? version) runs, and the service has its source.")
+                : finish("failed", 1, message: latest.message, line: latest.message ?? "The update failed.")
         }
-        if !json {
-            print(line)
-            fflush(stdout)
-        }
+        // The update agent installs the source now, after the running agent work finishes.
+        _ = LaunchAgents.runLaunchctl(["kickstart", "gui/\(getuid())/\(Agent.update.rawValue)"])
+        return finish("installing", 0, version: version, line: "Coconuts \(version) is in place. The service updates "
+                      + "after its running agent work finishes.\nRun coconuts status later. \"Last update result\" "
+                      + "says \"installed\" when the service runs the new version.")
     }
-    let deadline = Date().addingTimeInterval(1800)
-    while Date() < deadline {
-        sleep(5)
-        guard let latest = preferences.lastResult, latest.time > result.time else { continue }
-        switch latest.outcome {
-        case .installed:
-            return finish("installed", 0, version: latest.version ?? appVersion(),
-                          line: "Coconut.app \(latest.version ?? appVersion()) runs, and the service has its source.")
-        case .failed:
-            return finish("failed", 1, message: latest.message,
-                          line: "The update failed: \(latest.message ?? "unknown error")")
-        case .upToDate, .installing:
-            continue
-        }
-    }
-    return finish("timeout", 1, line: "The update did not finish within 30 minutes. Run coconuts status to see the last error.")
 }
 
-func waitForResult(_ preferences: UpdatePreferences, after start: Date, seconds: TimeInterval) -> UpdateResult? {
-    let deadline = Date().addingTimeInterval(seconds)
-    while Date() < deadline {
-        if let result = preferences.lastResult, result.time >= start {
-            return result
-        }
-        sleep(1)
+/// The install of the LaunchAgents: launchd gives them no COCONUT_INSTALL_DIR, so they serve the folder of the preference
+/// or ~/Coconut. `install` and `uninstall` refuse a COCONUT_INSTALL_DIR that names another folder, so they never set up
+/// or remove a folder that the service does not use.
+func agentInstall(_ command: String) -> Install {
+    let agents = Install.standard(environment: [:])
+    guard agents == install else {
+        fail("coconuts \(command) works on \(agents.root.path), the folder of the service, and COCONUT_INSTALL_DIR names "
+             + "\(install.root.path). Run it without COCONUT_INSTALL_DIR.")
+    }
+    return agents
+}
+
+/// `coconuts install`: load the LaunchAgents of the service and the update check, then install the source that this
+/// command carries. A second run is safe: a current agent keeps running, and a current source is not installed again.
+func installCommand() -> Never {
+    if Company.current.isExample { fail(Company.exampleRefusal) }
+    let install = agentInstall("install")
+    let legacy = LegacyAgents.present()
+    guard legacy.isEmpty else {
+        fail("An earlier LaunchAgent runs Coconuts (\(legacy.joined(separator: ", "))). Run python3 "
+             + "\(install.root.path)/scripts/host.py migrate-to-app, then coconuts install again.")
+    }
+    // The service waits until the source is there (`service`), so the agents can load before the first install.
+    if let failure = launchAgents.install() { fail(failure) }
+    let result = installSource(ifNeeded: install.isInstalled(), install: install)
+    guard result.status == 0 else {
+        let message = "The service update failed: \(result.failure ?? "unknown error")"
+        UpdatePreferences().record(UpdateResult(time: Date(), outcome: .failed, message: message))
+        fail(message)
+    }
+    UpdatePreferences().record(UpdateResult(time: Date(), outcome: .installed, version: appVersion()))
+    print("Coconuts \(appVersion()) is installed in \(install.root.path), and launchd runs its service.")
+    print("Next: coconuts setup company, then coconuts member invite <name> to pair a phone or open the web app.")
+    exit(0)
+}
+
+/// `coconuts uninstall`: remove the LaunchAgents, run the uninstaller of the install folder, move that folder to the
+/// Trash and remove the preferences, in the order of UninstallRequest.run: a refusal changes nothing.
+func uninstallCommand() -> Never {
+    let install = agentInstall("uninstall")
+    let failure = UninstallRequest.run(install: install, unregister: { launchAgents.uninstall() },
+                                       unloaded: UninstallRequest.serviceUnloaded,
+                                       uninstall: { removeInstallFolder(install) },
+                                       register: { launchAgents.install() })
+    if let failure { fail(failure) }
+    let preferences = AppPreferences()
+    UninstallRequest.preferenceKeys.forEach { preferences.set(nil, forKey: $0) }
+    print("Coconuts removed its service, its data and \(install.root.path). To remove the command too, run: "
+          + "rm -rf \(TeamTool.shellWord(commandRoot.path)) and delete the coconuts link on your PATH.")
+    exit(0)
+}
+
+/// Run `desktop.py uninstall --yes` of the install, which stops the service and removes the data and edits nothing in
+/// the harness, then move the install folder to the Trash. Return the line of a failure, or nil. The install is the one
+/// that the LaunchAgents serve (`agentInstall`), never a checkout.
+func removeInstallFolder(_ install: Install) -> String? {
+    guard install.isInstalled(), !install.isCheckout() else {
+        return "coconuts uninstall removes only a folder that it installed: \(install.root.path)."
+    }
+    let environment = LoginEnvironment.make(base: ProcessInfo.processInfo.environment, loginPath: nil)
+    guard let python = PythonLocator(environment: environment).locate() else { return PythonLocator.missingLine }
+    let process = Process(), output = Pipe()
+    process.executableURL = python
+    process.arguments = [install.root.appendingPathComponent("scripts/desktop.py").path, "uninstall", "--yes"]
+    process.currentDirectoryURL = install.root
+    process.environment = environment
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = output
+    process.standardError = output
+    do {
+        try process.run()
+    } catch {
+        return "Coconuts could not start Python: \(error.localizedDescription)"
+    }
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+        return text.split(whereSeparator: \.isNewline).last.map(String.init) ?? "The uninstaller failed."
+    }
+    do {
+        try FileManager.default.trashItem(at: install.root, resultingItemURL: nil)
+    } catch {
+        return "Coconuts removed its data, but it could not move \(install.root.path) to the Trash: "
+            + error.localizedDescription
     }
     return nil
 }
@@ -661,8 +846,6 @@ struct RepositoryReport: Encodable {
 }
 
 func pairPhone(code: PairingCode, member: String, launch: Launch, json: Bool) -> Never {
-    // Before Python writes the ticket of the phone: a preview pairs only over a route on a relay on this Mac.
-    if PreviewRequest.isMarked(install) { previewRelay(PreviewRequest.storedRelay(install)) }
     let process = Process()
     process.executableURL = launch.executable
     process.arguments = Array(launch.arguments.dropFirst())
@@ -682,7 +865,6 @@ func pairPhone(code: PairingCode, member: String, launch: Launch, json: Bool) ->
           let relay = (fields["relay"] as? String).flatMap(URL.init(string:)),
           let expires = fields["expires"] as? Double,
           let secret = fields["secret"] as? String else { exit(1) }
-    previewRelay(relay.absoluteString)
     // With --json, the only output is the result.
     func say(_ line: String) {
         guard !json else { return }
@@ -726,15 +908,6 @@ func setTeamPhones(_ on: Bool, json: Bool) -> Never {
         fail((messages + ["\(error)"]).joined(separator: "\n"))
     }
     exit(0)
-}
-
-/// The rule of PreviewRequest.checkRelay, before a command contacts a relay. A failure exits with 1.
-func previewRelay(_ relay: String?) {
-    do {
-        try PreviewRequest.checkRelay(install: install, relay: relay)
-    } catch {
-        fail((error as? TeamFailure)?.lines.first ?? PreviewRequest.relayRefusal)
-    }
 }
 
 /// The invite link from standard input. A terminal does not show it.
@@ -782,20 +955,13 @@ func team(_ arguments: [String]) -> Never {
         guard let python = PythonLocator(environment: environment).locate() else { fail(noPython) }
         run(.teamChat(install: install, python: python, environment: environment, arguments: arguments))
     }
-    if case .create(_, _, let relay) = command { previewRelay(relay) }
-    if case .join = command, PreviewRequest.isMarked(install) {
-        // The link names its relay, and the tool cannot hold it to this Mac.
-        fail("This folder is a preview. A preview does not join a company with an invite link.")
-    }
     let tool = TeamTool(transport: BridgeTransport(install: install, timeout: command.timeout), readLink: readInviteLink)
     serve { await tool.run(request) }
 }
 
-/// The environment of a command that starts Python.
-/// The variables of a preview (COCONUT_PREVIEW and the two ports) stay only for a folder that a preview made.
+/// The environment of a command that starts Python, without the variables of the ports (ServiceEnvironment).
 func commandEnvironment(loginPath: String?) -> [String: String] {
-    let base = ProcessInfo.processInfo.environment
-    return PreviewRequest.environment(LoginEnvironment.make(base: base, loginPath: loginPath), base: base, install: install)
+    LoginEnvironment.make(base: ProcessInfo.processInfo.environment, loginPath: loginPath)
 }
 
 /// What the tool says when it finds no Python.
@@ -1029,37 +1195,13 @@ case "pair-link":
                                    member: linkedTo + arguments, link: true),
              json: flags.contains("--json"))
 case "install-source":
-    let resources = helpers.deletingLastPathComponent().appendingPathComponent("Resources")
-    guard let source = BundledSource(resources: resources) else { fail("This app has no Coconuts source.") }
-    guard let directory = install.relativePath() else {
-        fail("The install folder \(install.root.path) must be inside your home folder.")
-    }
-    if install.isCheckout() {
-        print("\(install.root.path) is a Git checkout. Update its source with git pull.")
-        exit(flags.contains("--if-needed") ? 0 : 1)
-    }
-    if flags.contains("--if-needed") && !source.isNewer(than: install) {
-        print("Coconuts is up to date.")
-        exit(0)
-    }
-    let environment = commandEnvironment(loginPath: LoginEnvironment.loginPath())
-    guard let python = PythonLocator(environment: environment).locate() else { fail(noPython) }
-    let launch = Launch.update(install: install, source: source, directory: directory, python: python,
-                               sidecar: helpers.appendingPathComponent("tunnel-sidecar"),
-                               teamHelper: helpers.appendingPathComponent("team-helper"), environment: environment)
-    let process = Process()
-    process.executableURL = launch.executable
-    process.arguments = Array(launch.arguments.dropFirst())
-    process.environment = launch.environment
-    process.currentDirectoryURL = launch.directory
-    do {
-        process.standardInput = try FileHandle(forReadingFrom: source.package)
-        try process.run()
-    } catch {
-        fail("Coconuts could not start its update: \(error.localizedDescription)")
-    }
-    process.waitUntilExit()
-    exit(process.terminationStatus)
+    let result = installSource(ifNeeded: flags.contains("--if-needed"))
+    if let failure = result.failure { FileHandle.standardError.write(Data((failure + "\n").utf8)) }
+    exit(result.status)
+case "install":
+    installCommand()
+case "uninstall":
+    uninstallCommand()
 case "status":
     let status = readStatus()
     // A stopped service has no listener to ask.
@@ -1089,7 +1231,7 @@ case "setup":
         if json {
             printJSON(status)
         } else {
-            status.lines(app: helpers.deletingLastPathComponent().deletingLastPathComponent().path).forEach { print($0) }
+            status.lines().forEach { print($0) }
         }
         if let unread = status.unread {
             // Not "no company": the service did not say. An agent must not start a set-up on this answer.
@@ -1106,7 +1248,6 @@ case "setup":
         if let folder {
             names.folder = URL(fileURLWithPath: NSString(string: folder).expandingTildeInPath).standardizedFileURL.path
         }
-        previewRelay(relay)
         let transport = BridgeTransport(install: install, timeout: 180)
         let chosen = names
         serve {
@@ -1239,7 +1380,9 @@ case "github":
         fail("This is not a form of coconuts github. Run coconuts help github.", code: 64)
     }
 case "update":
-    exit(checkForUpdates(wait: flags.contains("--wait"), json: flags.contains("--json")))
+    if flags.contains("--source") { exit(installSourceAfterUpdate()) }
+    exit(checkForUpdates(wait: flags.contains("--wait"), json: flags.contains("--json"),
+                         automatic: flags.contains("--automatic")))
 case "team":
     team(rest)
 case "widget":
@@ -1304,8 +1447,6 @@ case "settings":
         fail("coconuts settings: the form is coconuts settings automatic-updates on|off, or phones on|off. Run "
              + "coconuts help settings.", code: 64)
     }
-    DistributedNotificationCenter.default().postNotificationName(.init(UpdatePreferences.settingsChanged), object: nil,
-                                                                 userInfo: nil, deliverImmediately: true)
     if flags.contains("--json") {
         printJSON(["automatic_updates": preferences.automaticUpdates])
     } else {
@@ -1325,7 +1466,7 @@ case "confine":
     guard let python = PythonLocator(environment: commandEnvironment(loginPath: nil)).locate() else { fail(noPython) }
     // The run keeps the environment of its starter, not the login environment of the service.
     run(.confine(install: install, python: python,
-                 environment: PreviewRequest.stripped(ProcessInfo.processInfo.environment),
+                 environment: ServiceEnvironment.stripped(ProcessInfo.processInfo.environment),
                  bundle: helpers.deletingLastPathComponent().deletingLastPathComponent(), arguments: rest))
 case "version":
     let info = appInfo()

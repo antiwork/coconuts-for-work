@@ -200,7 +200,7 @@ export default {
     const match = url.pathname.match(/^\/i\/(.+)$/);
     if (!match) {
       const body = `<h1>Coconuts for Work</h1><p>An invite link looks like <code>${escape(env.LINKS_HOST || url.host)}/i/&lt;token&gt;</code>.</p>
-<p class="small"><a href="${escape(env.DOWNLOAD_URL || '')}">Download Coconuts for Mac</a></p>`;
+<p class="small">Install Coconuts for Mac in Terminal: <code>curl -fsSL ${escape(env.INSTALL_URL || '')} | bash</code></p>`;
       return page({ title: 'Coconuts for Work', body }, url.pathname === '/' ? 200 : 404);
     }
 
@@ -232,9 +232,8 @@ Ask an admin of ${escape(found.name)} for a new link.</p>`,
 <p>This invite ends ${escape(new Date(found.expires * 1000).toUTCString())}.</p>
 <p>On the Mac that joins, copy the address of this page. Run this command in Terminal, and paste the address when
 it asks for the invite link:</p>
-<p><code>/Applications/Coconut.app/Contents/Helpers/coconuts company join</code></p>
-<p class="small">No Coconuts on that Mac? <a href="${escape(env.DOWNLOAD_URL || '')}">Download Coconuts for Mac</a>, open it, and choose Set Up
-first.</p>`,
+<p><code>coconuts company join</code></p>
+<p class="small">No Coconuts on that Mac? Install it first: <code>curl -fsSL ${escape(env.INSTALL_URL || '')} | bash</code></p>`,
     });
   },
 };

@@ -33,7 +33,7 @@ xcuserdata/
 *.xcresult/
 *.ipa
 
-# Coconut.app builds (scripts/mac_app.py)
+# Builds of the coconuts command (scripts/mac_command.py)
 /build/
 
 # The assets of the update feed, which the Mac release workflow builds

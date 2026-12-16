@@ -31,11 +31,11 @@ def start() -> None:
 
 
 def uninstall(confirmed: bool = False) -> None:
-    """Remove the data of Coconuts. `confirmed` skips the question: `Coconut.app --remove` runs this without a person."""
+    """Remove the data of Coconuts. `confirmed` skips the question: `coconuts uninstall` runs this without a person,
+    after it removed its LaunchAgents."""
     if host.login_item_loaded():
-        # The login item would start the service again on an empty data folder.
-        raise SystemExit("Coconut.app runs this service. Remove it with: pkill -x Coconut; "
-                         "open -g /Applications/Coconut.app --args --remove")
+        # The LaunchAgent would start the service again on an empty data folder.
+        raise SystemExit("The coconuts command runs this service. Remove it with: coconuts uninstall")
     run([sys.executable, "scripts/cleanup.py"])
     print("This removes the companies of this Mac, their keys, the agents of this Mac and their pages stored in the local "
           "runtime. The folders of the agents stay.")

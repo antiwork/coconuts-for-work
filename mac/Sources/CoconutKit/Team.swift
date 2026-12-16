@@ -226,8 +226,7 @@ public struct BridgeTransport: TeamTransport {
     /// status read asks with a short timeout, so a service that hangs does not hold it.
     public let timeout: TimeInterval
 
-    /// The timeout of the team read of `coconuts status` and of the refresh of the app. The status
-    /// must show its other lines soon, and the refresh runs every five seconds.
+    /// The timeout of the team read of `coconuts status`. The status must show its other lines soon.
     public static let readTimeout: TimeInterval = 2
 
     /// The timeout of `coconuts company` (the list). The list also runs on a full install, whose service holds its lock

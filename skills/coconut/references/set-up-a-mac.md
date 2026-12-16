@@ -1,10 +1,10 @@
 # Set up a Mac, from the first step to the last
 
-This guide is for an agent in a terminal on the Mac, for example Claude Code that the window of Coconut.app started. Do each step in order, and do not stop between steps. A person is at the Mac, but ask them only where a step says **Ask**.
+This guide is for an agent in a terminal on the Mac, for example Claude Code that the person started after the install script. Do each step in order, and do not stop between steps. A person is at the Mac, but ask them only where a step says **Ask**.
 
 Each step has the same parts: **Check** (is it done already?), **Do** (the command), **Expect** (what success prints), **If it fails**. When the check says done, go to the next step. Each command is safe to run twice.
 
-`coconuts` is `/Applications/Coconut.app/Contents/Helpers/coconuts`, or the path that the message that started you gave. Run it by its full path. One command says where everything stands, and each step reads it again:
+`coconuts` is `~/Library/Coconuts/Contents/Helpers/coconuts`, or the path that the message that started you gave. Run it by its full path. One command says where everything stands, and each step reads it again:
 
 ```
 coconuts setup --json

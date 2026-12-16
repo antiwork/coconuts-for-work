@@ -217,7 +217,7 @@ class Company(ScratchCase):
         finance = next(display for display in other['displays'] if display['title'] == 'Finance')
         self.assertEqual((finance['agent'], finance['tiles'][0]['kind']), (self.AGENT, 'hero'))
         self.assertEqual(other['top_priority']['state'], 'signed_out')
-        # A service outside Coconut.app has no tool that draws a page, and says so.
+        # A service outside the coconuts command has no tool that draws a page, and says so.
         self.assertEqual(self.ben.status('GET', f'{self.base}/widgets/picture?page={finance["key"]}&size=small'), 503)
         self.scratch.answer(self.home, 'An answer.')
         wait_for(lambda: not self.ann.get(f'{self.base}/widgets')['sessions']['items'], 'the end of the session')

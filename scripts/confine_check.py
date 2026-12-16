@@ -4,7 +4,7 @@ of macOS: the language of a sandbox profile is not a stable interface of Apple.
 
     python3 scripts/confine_check.py                     the confine of this source
     python3 scripts/confine_check.py --tool <coconut>    the launcher of the installed tool, for example
-                                                         /Applications/Coconut.app/Contents/Helpers/coconut,
+                                                         ~/Library/Coconuts/Contents/Helpers/coconut,
                                                          with the backend of this checkout, not of the install
 
 The check makes a data folder with two members, A and B, and a home of a harness with a store of sessions, in a new

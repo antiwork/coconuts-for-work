@@ -70,8 +70,8 @@ def refuse_example(what: str) -> None:
 
 
 def port_setting(name: str, default: int) -> int:
-    """The port that the environment names, else the default. A preview of Coconut.app (`--preview`) gives its
-    service its own ports, so it never takes the ports of the Coconuts of this Mac."""
+    """The port that the environment names, else the default. A test gives its service its own ports, so it
+    never takes the ports of the Coconuts of this Mac."""
     value = os.environ.get(name)
     if value is None:
         return default
@@ -203,7 +203,7 @@ def process_state(pid: int) -> tuple[str, str] | None:
 
 # The state letters of ps: E, a process that exits (macOS). Z, a zombie: it exited and waits for its parent. X, dead
 # (Linux). Between its exit and the moment launchd collects it, ps shows the process as "(Python)" or "<defunct>", not
-# as its launch command. A service of the login item, a child of launchd, passes through these states at each stop.
+# as its launch command. A service of the LaunchAgent of the command, a child of launchd, passes through these states at each stop.
 EXITED = "ZX"
 EXITING = "E" + EXITED
 
@@ -319,7 +319,8 @@ def owned_agent(data_dir: Path | None = None) -> tuple[Path, bool]:
     return path, True
 
 
-# Coconut.app runs the service as this login item (scripts/mac_app.py, login_item). Its tool names the label in COCONUT_LOGIN_ITEM.
+# The `coconuts` command runs the service as this LaunchAgent (mac/Sources/CoconutKit/LaunchAgents.swift). Its tool names
+# the label in COCONUT_LOGIN_ITEM.
 LOGIN_ITEM_LABEL = deployment()["label_prefix"] + ".service"
 
 
@@ -333,7 +334,7 @@ def launchd_pid(label: str) -> int | None:
 def managed_current_process(data_dir: Path | None = None) -> bool:
     """Return True when launchd runs this process and starts it again after it exits, so a bot can ask for a restart."""
     if os.environ.get('COCONUT_LOGIN_ITEM') == LOGIN_ITEM_LABEL:
-        # The login item keeps KeepAlive on (scripts/mac_app.py). The variable alone proves nothing, so launchd decides.
+        # The LaunchAgent keeps KeepAlive on (LaunchAgents.swift). The variable alone proves nothing, so launchd decides.
         return launchd_pid(LOGIN_ITEM_LABEL) == os.getpid()
     try:
         path, loaded = owned_agent(data_dir)
@@ -553,12 +554,12 @@ def login_item_loaded() -> bool:
         return subprocess.run(['launchctl', 'print', f'gui/{os.getuid()}/{LOGIN_ITEM_LABEL}'],
                               capture_output=True, text=True).returncode == 0
     except OSError:
-        # No launchctl, for example on the Linux CI runner: no login item either.
+        # No launchctl, for example on the Linux CI runner: no LaunchAgent of the command either.
         return False
 
 
 def app_runs_service() -> bool:
-    """True when the login item of Coconut.app runs the service and no LaunchAgent of host.py does."""
+    """True when the LaunchAgent of the `coconuts` command runs the service and no LaunchAgent of host.py does."""
     try:
         _, loaded = owned_agent()
     except (SystemExit, OSError):
@@ -566,7 +567,7 @@ def app_runs_service() -> bool:
     return not loaded and login_item_loaded()
 
 
-# While this file exists, the `coconuts service` tool of Coconut.app waits before it starts host.py serve. It holds the
+# While this file exists, `coconuts service` waits before it starts host.py serve. It holds the
 # time at which the hold ends, so a failed update cannot keep the service stopped.
 UPDATE_HOLD = "update-hold"
 UPDATE_HOLD_SECONDS = 1800
@@ -586,7 +587,7 @@ def release_login_item() -> None:
 
 
 def inspect_for_update() -> dict:
-    """The mode that stop_for_update will return. "app": the login item of Coconut.app runs the service."""
+    """The mode that stop_for_update will return. "app": the LaunchAgent of the `coconuts` command runs the service."""
     if app_runs_service():
         return {"mode": "app", "project": str(ROOT), "data_dir": str(DEFAULT_DATA)}
     _, loaded = owned_agent()
@@ -599,7 +600,7 @@ def inspect_for_update() -> dict:
 
 
 def stop_for_app_update() -> dict:
-    """Stop a service of the login item. launchd starts the tool again at once, and the tool waits for the hold."""
+    """Stop a service of the command's LaunchAgent. launchd starts the tool again at once, and the tool waits for the hold."""
     private_directory(DEFAULT_DATA)
     hold_login_item()
     try:
@@ -612,14 +613,14 @@ def stop_for_app_update() -> dict:
     return {"mode": "app", "project": str(ROOT), "data_dir": str(DEFAULT_DATA)}
 
 
-# The LaunchAgent of the tunnel sidecar of an install without the app (scripts/tunnel.py).
+# The LaunchAgent of the tunnel sidecar of an install without the command (scripts/tunnel.py).
 TUNNEL_LABEL = deployment()["label_prefix"] + ".tunnel"
 
 
 def migrate_to_app() -> Path:
     """Stop the service of the LaunchAgents of host.py and tunnel.py, and move their files aside. Return that folder.
 
-    Coconut.app then registers its own login items. The data stays in place, so bots and paired phones keep working.
+    `coconuts install` then writes its own LaunchAgents. The data stays in place, so bots and paired phones keep working.
     The running turns finish first, as in an update.
     """
     agents = Path.home() / "Library/LaunchAgents"
@@ -779,16 +780,17 @@ def main() -> None:
         start(args)
     elif args.command == "migrate-to-app":
         if args.data_dir != DEFAULT_DATA:
-            raise SystemExit("Use the default data directory to move Coconuts to Coconut.app.")
+            raise SystemExit("Use the default data directory to move Coconuts to the coconuts command.")
         print(f"Moved the earlier LaunchAgents to {migrate_to_app()}.")
     elif args.command in {"stop", "restart", "status"}:
         if args.data_dir != DEFAULT_DATA:
             raise SystemExit("Use the default data directory for status, stop, and restart.")
         if args.command == "stop":
             if app_runs_service():
-                # A stop under the app holds the login item only until the hold ends.
-                raise SystemExit("Coconut.app runs this service. Turn Coconuts off in System Settings > General > Login "
-                                 "Items to stop it.")
+                # A stop under the command holds its LaunchAgent only until the hold ends.
+                raise SystemExit("The LaunchAgent of the coconuts command runs this service, and launchd starts it "
+                                 f"again. To stop it, run: launchctl bootout gui/{os.getuid()}/{LOGIN_ITEM_LABEL} "
+                                 "(coconuts install starts it again).")
             stop_for_update()
             print("Coconuts is stopped. Its data remains in .runtime.")
         elif args.command == "restart":

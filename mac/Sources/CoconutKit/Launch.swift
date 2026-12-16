@@ -24,7 +24,7 @@ public struct Launch: Equatable {
         if let sidecar {
             environment["COCONUT_SIDECAR"] = sidecar.path
         }
-        // host.py asks launchd whether this login item runs this process. Then a bot can ask for a restart: the service
+        // host.py asks launchd whether this LaunchAgent runs this process. Then a bot can ask for a restart: the service
         // exits, and launchd starts it again.
         environment["COCONUT_LOGIN_ITEM"] = Agent.service.rawValue
         return Launch(executable: python,
@@ -86,7 +86,8 @@ public struct Launch: Equatable {
 
     /// `coconuts confine ... -- <command>`: backend/coconut/confine.py runs the command of an agent run in a sandbox. It
     /// keeps the folder and the environment of the caller, and the process ID, because each step replaces the process.
-    /// `-I -S` keeps Python from loading code of the user. The run cannot change `bundle`, the app of this tool.
+    /// `-I -S` keeps Python from loading code of the user. The run cannot change `bundle`, the folder of this command
+    /// (~/Library/Coconuts).
     public static func confine(install: Install, python: URL, environment: [String: String], bundle: URL,
                                arguments: [String]) -> Launch {
         let script = "import sys; sys.path.insert(0, sys.argv.pop(1)); from coconut.confine import main; "
@@ -101,7 +102,7 @@ public struct Launch: Equatable {
 
 }
 
-/// The environment of a login item. launchd gives an agent only a short PATH, but the bots need the tools of the
+/// The environment of a LaunchAgent. launchd gives an agent only a short PATH, but the bots need the tools of the
 /// person's shell, for example `gh` and `git` from Homebrew. The old LaunchAgent copied the PATH of the shell that
 /// installed it. The tool reads it from the login shell at each start instead, so a new tool needs no new install.
 public enum LoginEnvironment {
@@ -110,8 +111,7 @@ public enum LoginEnvironment {
 
     /// The environment of a command: the base and the PATH of the login shell.
     public static func make(base: [String: String], loginPath: String?) -> [String: String] {
-        // Only a preview gives its variables to a program, and it adds them after this (PreviewRequest.variables).
-        var environment = PreviewRequest.stripped(base)
+        var environment = ServiceEnvironment.stripped(base)
         if let loginPath, !loginPath.isEmpty {
             environment["PATH"] = loginPath
         } else if (environment["PATH"] ?? "").isEmpty || environment["PATH"] == "/usr/bin:/bin:/usr/sbin:/sbin" {

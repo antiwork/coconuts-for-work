@@ -1,15 +1,15 @@
 import Foundation
 
-/// The company of this Coconut.app: who built it, and so the names that its Macs share (docs/company.md).
+/// The company of this coconuts command: who built it, and so the names that its Macs share (docs/company.md).
 ///
-/// The sources name no company. `scripts/mac_app.py` writes the values of the company file into the Info.plist of
-/// the bundle, and the app and the `coconut` tool in `Contents/Helpers` read them there at each start. A binary
+/// The sources name no company. `scripts/mac_command.py` writes the values of the company file into the Info.plist of
+/// the command folder, and the `coconut` tool in `Contents/Helpers` reads them there at each start. A binary
 /// outside of a bundle (`swift build`, a test) is the example company of `company.example.json`: its preference
 /// domain and its labels are not the ones of an installed Coconuts, so it cannot read or change one.
 public struct Company: Equatable, Sendable {
-    /// The id of the bundle (`bundle_ids.mac`). It is also the preference domain of the app and its tool.
+    /// The id of the bundle (`bundle_ids.mac`). It is also the preference domain of the command.
     public let bundleID: String
-    /// The start of each launchd label (`mac.label_prefix`): `<prefix>.service`, `<prefix>.relay`, `<prefix>.tunnel`.
+    /// The start of each launchd label (`mac.label_prefix`): `<prefix>.service`, `<prefix>.update`, `<prefix>.relay`, `<prefix>.tunnel`.
     public let labelPrefix: String
     /// The relay of the company (`relay.url`).
     public let relay: String
@@ -40,12 +40,12 @@ public struct Company: Equatable, Sendable {
     public var isExample: Bool { URL(string: relay)?.host?.hasSuffix(".example") ?? true }
 
     /// What a build of the example company says in place of a step that would change this Mac.
-    public static let exampleRefusal = "This Coconut.app is a build of the example company (company.example.json). "
-        + "It runs only as a preview: Coconut.app --preview <folder>. Build it with the company file of your "
+    public static let exampleRefusal = "This coconuts command is a build of the example company "
+        + "(company.example.json), so it installs nothing on this Mac. Build it with the company file of your "
         + "deployment to install it (docs/company.md)."
 
-    /// The Info.plist of the bundle around an executable: the app is in Contents/MacOS and the tool in
-    /// Contents/Helpers, so the file is one folder up from both.
+    /// The Info.plist of the folder of the command around an executable: the tool is in Contents/Helpers, so the file is
+    /// one folder up.
     public static func read(executable: URL) -> Company? {
         let contents = executable.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent()
         return Company(info: NSDictionary(contentsOf: contents.appendingPathComponent("Info.plist")) as? [String: Any])

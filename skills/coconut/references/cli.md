@@ -1,6 +1,6 @@
 # The `coconuts` command
 
-The tool is in the app bundle: `/Applications/Coconut.app/Contents/Helpers/coconuts`, or the same path in `~/Applications`. Run it by its full path in a shell. `coconuts help` prints the list below. `coconuts help <command>` or `coconuts <command> --help` prints the forms of one command and one example.
+The tool is `~/Library/Coconuts/Contents/Helpers/coconuts`. There is no Mac app. Run it by its full path in a shell. `coconuts help` prints the list below. `coconuts help <command>` or `coconuts <command> --help` prints the forms of one command and one example.
 
 Each command is one noun, then a verb, and the noun alone lists. The nouns are the words of the app: company, member, agent, chat, page, spend.
 
@@ -12,7 +12,7 @@ Each command whose result you read takes `--json`. It then prints one JSON objec
 |---|---|
 | `coconuts status` | Prints the app version, the update settings, the last update check and error, and the state of the service, the relay, the agents and the companies. |
 | `coconuts status --json` | Prints the state of the service, the relay, the agents and the companies as JSON. |
-| `coconuts update` | Checks for a newer Coconut.app now and installs it. Returns when the install starts. A failure goes to standard error and exits with 1. See `references/updates.md`. |
+| `coconuts update` | Checks for a newer `coconuts` command now and puts it in place. Returns when the new command is in place. A failure goes to standard error and exits with 1. See `references/updates.md`. |
 | `coconuts update --wait` | Also waits up to 30 minutes for the end. Do not use it inside an agent turn. |
 | `coconuts update --json` | Prints only the result as JSON: `outcome` (`up_to_date`, `installing`, `installed`, `failed`, `no_answer` or `timeout`), `version`, `before`, and `message`. |
 | `coconuts settings [--json]` | Prints the update settings. With `--json`: `automatic_updates`. |
@@ -56,7 +56,7 @@ Each command whose result you read takes `--json`. It then prints one JSON objec
 | `coconuts spend --by hour\|day\|agent\|chat\|model\|kind\|turn [--range day\|week\|month] [--tz <minutes>] [--json]` | Prints the spend over time as a table: the total with its change against the period before, its estimate and its pace (a projection), then the hours of today (`--by hour`), the days of the last 7 or 30 days (`--by day`), or the same turns by agent, chat, model or kind of token, or the dearest turns (`--by turn`). The range is `day`, or `week` for `--by day`; `--range` alone prints the hours or the days. A day follows the clock of the Mac, or the clock `--tz` minutes east of UTC. A turn without a price is "no price", never $0. Use it to find what to change: a chat that pays mostly for cache writes, a model that is dear for its share of the turns. With `--json`, the one object of the service (`GET /v1/agents/spend`). |
 | `coconuts page save --home <agent folder> --key <key> --title <title> [--format markdown\|html] [--summary <text>] --audience people --file <path or -> [--json]` | Saves a page of the Library. See below. |
 | `coconuts page delete --home <agent folder> --key <key> [--json]` | Deletes the page of the key with all its versions. A key with no page changes nothing. |
-| `coconuts version [--json]` | Prints the version of Coconut.app. With `--json`: `version` and `build`. |
+| `coconuts version [--json]` | Prints the version of the `coconuts` command. With `--json`: `version` and `build`. |
 
 `coconuts page read` exists, but the service refuses it: the service reads no page for an agent.
 
@@ -129,9 +129,9 @@ Each earlier name still works, with the same words after it. The help does not l
 
 The JSON of `--json` did not change with the names: a company is still `space` (`id`, `name`), `in_space`, `room` and `rooms`, and a step of the set-up is still `space`. A script that reads them still works.
 
-The app and its login items use these commands. Do not run them yourself:
+The LaunchAgents and the updates use these commands. Do not run them yourself:
 
-- `coconuts install-source` installs the source that the app carries. The app runs it after each update.
+- `coconuts install-source` installs the source that the command carries. An update runs it.
 - `coconuts service` runs the service. While the phones are on, the service runs the relay sidecar as its child.
 
 ## Usage of a helper run
@@ -164,7 +164,7 @@ The rules of `references/pages.md` hold.
 | `install` | The install folder. |
 | `service` | `running`, `starting`, `stopped`, or `not_installed`. |
 | `relay` | `connected`, `connecting`, `starting`, `offline`, `stopped`, or `not_installed`. |
-| `helper` | True when the team helper of the app is there. |
+| `helper` | True when the team helper of the command is there. |
 | `bots` | The names of the agents of this Mac. |
 | `team_chats` | The chat state of each agent. |
 | `teams` | The companies of this Mac. |
@@ -174,5 +174,6 @@ The fields `teams`, `team_chats`, `team_error` and `bots` keep their earlier nam
 
 ## Setup and removal
 
-- `Coconut.app --set-up` sets up Coconuts without a click. The install script opens the app with it. Coconut.app has no window: a person who opens it sees one alert, which offers **Set Up** on a Mac without Coconuts.
+- The install script (`curl -fsSL https://coconuts-updates.acme.example/install | bash`) puts the command in `~/Library/Coconuts` and runs `coconuts install`, which loads the LaunchAgents of the service and of the hourly update and installs the source. A Mac with the earlier Coconut.app moves with the same script: it keeps the data.
+- `coconuts uninstall` removes the LaunchAgents, runs the uninstaller of the install folder, moves that folder to the Trash, and removes the preferences. It refuses while an agent has its chat on. Run it only when the person asks.
 - `Uninstall Coconut.command` in the install folder removes Coconuts' data. Run it only when the person asks.

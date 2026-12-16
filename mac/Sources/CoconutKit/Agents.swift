@@ -1,17 +1,36 @@
 import Foundation
 
-/// The login item of the service of Coconut.app: a launch agent plist in `Contents/Library/LaunchAgents`, which the
-/// app registers with `SMAppService.agent(plistName:)`. It starts `Contents/Helpers/coconut service`.
+/// The LaunchAgents of Coconuts on a Mac. `coconuts install` writes them to ~/Library/LaunchAgents and loads them, and
+/// `coconuts uninstall` removes them (LaunchAgents.swift).
+///
+/// - `service` runs `coconuts service` at login, and again after each exit.
+/// - `update` runs `coconuts update --automatic` at login and every hour. It installs a newer release of the command
+///   while automatic updates are on (`coconuts settings automatic-updates`).
 public enum Agent: CaseIterable, Sendable {
     case service
+    case update
 
-    /// The launchd label: `<mac.label_prefix>.service` of the company of this bundle (Company.swift).
-    public var rawValue: String { "\(Company.current.labelPrefix).service" }
+    /// The launchd label: `<mac.label_prefix>.service` or `.update` of the company of this command (Company.swift).
+    public var rawValue: String {
+        switch self {
+        case .service: return "\(Company.current.labelPrefix).service"
+        case .update: return "\(Company.current.labelPrefix).update"
+        }
+    }
+
     public var plistName: String { "\(rawValue).plist" }
+
+    /// The words after the path of the command.
+    public var arguments: [String] {
+        switch self {
+        case .service: return ["service"]
+        case .update: return ["update", "--automatic"]
+        }
+    }
 }
 
 /// The LaunchAgents that `scripts/host.py install-service` and `scripts/tunnel.py install` write. While one of them
-/// exists, it runs Coconuts, and the app does not register its own login items: two copies of the service would share
+/// exists, it runs Coconuts, and `coconuts install` loads no agent of its own: two copies of the service would share
 /// one database.
 public enum LegacyAgents {
     public static var labels: [String] { ["local.coconut.agent", "\(Company.current.labelPrefix).tunnel"] }

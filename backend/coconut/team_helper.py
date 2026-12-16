@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 import subprocess
 
-# Coconut.app carries the helper, and its service login item names it here. A source install compiles the helper
+# The coconuts command carries the helper, and the LaunchAgent of its service names it here. A source install compiles the helper
 # into <data>/team (scripts/team.py build).
 HELPER_ENVIRONMENT = 'COCONUT_TEAM_HELPER'
 TIMEOUT_SECONDS = 30
@@ -43,7 +43,7 @@ class TeamFormatError(Exception):
 
 
 def helper_path(root) -> Path | None:
-    """The helper of Coconut.app, else the helper that this install compiled. None without a usable helper."""
+    """The helper of the coconuts command, else the helper that this install compiled. None without a usable helper."""
     named = os.environ.get(HELPER_ENVIRONMENT)
     if named and os.path.isfile(named) and os.access(named, os.X_OK):
         return Path(named)

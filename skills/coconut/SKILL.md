@@ -41,24 +41,24 @@ Before you answer a detail question, read the matching reference:
 ## Prerequisites
 
 - macOS 15 or later.
-- Coconut.app in `/Applications` or `~/Applications`.
+- The `coconuts` command in `~/Library/Coconuts`, which the install script puts there. There is no Mac app: members use the app on the phone or the web app.
 
-## The command of the app
+## The coconuts command
 
-The command of the app is `Coconut.app/Contents/Helpers/coconuts`. Always run it by its full path in a shell:
+The command is `~/Library/Coconuts/Contents/Helpers/coconuts`. The install script also links it as `coconuts` into a folder of the PATH, but the shell of an agent may not have that folder, so run it by its full path:
 
 ```
-/Applications/Coconut.app/Contents/Helpers/coconuts status
+~/Library/Coconuts/Contents/Helpers/coconuts status
 ```
 
-If the app is in `~/Applications`, use `~/Applications/Coconut.app/Contents/Helpers/coconuts`. Below, `coconuts` means this full path.
+Below, `coconuts` means this full path.
 
 Each command is one noun, then a verb: `coconuts company join`. The noun alone lists: `coconuts company`, `coconuts member`. The nouns are the words of the app: company, member, agent, chat, page, spend.
 
 | Task | Command |
 |---|---|
 | Show the version, the update state, the service, and the relay | `coconuts status` |
-| Install a newer Coconut.app now | `coconuts update` |
+| Install a newer `coconuts` command now | `coconuts update` |
 | Turn automatic updates on or off | `coconuts settings automatic-updates on` or `off` |
 | Let the phones of the members pair, or stop them | `coconuts settings phones on` or `off` |
 | Pair the phone of a member that shows a code | `coconuts member pair <code> <member>` |

@@ -3,7 +3,7 @@
 The source is the repository `antiwork/coconuts-for-work`. The install folder `~/Coconut` is not the place to edit.
 
 - `app/` is the app for the phone and the web, built with Expo (`docs/app.md`).
-- `mac/` is Coconut.app without a window: the login items, the updates and the `coconut` tool.
+- `mac/` is the `coconuts` command, with no Mac app: its LaunchAgents, its updates and its commands.
 - `backend/coconut/service.py` is the one service (`docs/architecture.md`).
 
 ## Procedure
@@ -32,7 +32,7 @@ The person sees the installed service, not `main`. Before you write a fix:
 A short request ("Coconuts needs to be X") is often for something that landed on `main` but has not reached the devices of the person. Grep `origin/main` for the words of the feature, and read `docs/`. Then build nothing, and answer what the person needs: is it on their Mac and their phone?
 
 1. Find the commit and its build number. A build number is the commit count: `git rev-list --count <sha>`.
-2. Mac: compare with the `Coconut.app` line of `coconuts status` (the build is in parentheses).
+2. Mac: compare with the `Coconuts` line of `coconuts status` (the build is in parentheses).
 3. Report for each device: on it now, or which build brings it. Say what you did not see yourself.
 
 ## Check by hand
