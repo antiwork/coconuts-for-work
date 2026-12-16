@@ -31,26 +31,44 @@ def _page(url: str, token: str, until: float) -> tuple:
     return org_repos._fetch(url, token, timeout=min(org_repos.TIMEOUT, left))
 
 
-def _read(repo: str, token: str, full: bool = False) -> dict:
-    base, until = os.environ.get('COCONUT_GITHUB_API') or org_repos.API, time.monotonic() + SECONDS
+def account(token: str, until: float) -> tuple[str, int]:
+    base = os.environ.get('COCONUT_GITHUB_API') or org_repos.API
     user = _page(f'{base}/user', token, until)[0]
     login, ident = (user.get('login'), user.get('id')) if isinstance(user, dict) else (None, None)
     if not isinstance(login, str) or not LOGIN.fullmatch(login) or type(ident) is not int or ident <= 0:
         raise ValueError('GitHub did not identify the account')
-    owner, name = repo.split('/')
-    pulls = f'{base}/repos/{quote(owner)}/{quote(name)}/pulls?state=open&sort=created&direction=asc'
-    found, previous = {}, None
-    for page in range(1, PAGES + 1):
-        items, link = _page(f'{pulls}&per_page=100&page={page}', token, until)
+    return login, ident
+
+
+def pages(url: str, token: str, until: float, limit: int):
+    """Read open issues or pull requests in creation order. Check for shifts at page boundaries."""
+    previous = None
+    for page in range(1, limit + 1):
+        items, link = _page(f'{url}&per_page=100&page={page}', token, until)
         if not isinstance(items, list):
             raise ValueError('GitHub returned no list')
-        # A PR that closed on an earlier page can move the next PR onto that page. Recheck the last
+        # Closing an item can shift the page boundary. Recheck the last
         # position of the previous page after reading this one. Only fetch the one PR at that position.
         if previous is not None:
-            boundary, _ = _page(f'{pulls}&per_page=1&page={(page - 1) * 100}', token, until)
+            boundary, _ = _page(f'{url}&per_page=1&page={(page - 1) * 100}', token, until)
             if (not isinstance(boundary, list) or len(boundary) != 1 or not isinstance(boundary[0], dict)
                     or boundary[0].get('number') != previous):
-                raise ValueError('the list of open pull requests changed during the read')
+                raise ValueError('the list changed during the read')
+        yield items
+        if 'rel="next"' not in link:
+            return
+        if len(items) != 100:
+            raise ValueError('GitHub returned a short page before the last page')
+        previous = items[-1]['number']
+    raise ValueError(f'GitHub returned more than {limit} pages')
+
+
+def requests(repo: str, ident: int, token: str, until: float, full: bool = False) -> list[dict]:
+    base = os.environ.get('COCONUT_GITHUB_API') or org_repos.API
+    owner, name = repo.split('/')
+    pulls = f'{base}/repos/{quote(owner)}/{quote(name)}/pulls?state=open&sort=created&direction=asc'
+    found = {}
+    for items in pages(pulls, token, until, PAGES):
         for item in items:
             number = item.get('number') if isinstance(item, dict) else None
             asked = item.get('requested_reviewers') if isinstance(item, dict) else None
@@ -66,13 +84,7 @@ def _read(repo: str, token: str, full: bool = False) -> dict:
                     if not isinstance(head, str) or not SHA.fullmatch(head):
                         raise ValueError('GitHub did not identify the head commit')
                     found[number]['head'] = head
-        if 'rel="next"' not in link:
-            return {'repository': repo, 'account': login, **({'id': ident} if full else {}),
-                    'requests': [found[number] for number in sorted(found)]}
-        if len(items) != 100:
-            raise ValueError('GitHub returned a short page before the last page')
-        previous = items[-1]['number']
-    raise ValueError(f'GitHub returned more than {PAGES} pages')
+    return [found[number] for number in sorted(found)]
 
 
 def requested(repo: str | None) -> dict:
@@ -82,7 +94,9 @@ def requested(repo: str | None) -> dict:
     if not token:
         raise ServiceError(409, NO_TOKEN)
     try:
-        return _read(repo, token)
+        until = time.monotonic() + SECONDS
+        login, ident = account(token, until)
+        return {'repository': repo, 'account': login, 'requests': requests(repo, ident, token, until)}
     except HTTPError as failure:
         why = {401: 'Check the GitHub credentials of the service.',
                404: 'Check the repository and access for the GitHub account.'}.get(failure.code, 'Try again later.')

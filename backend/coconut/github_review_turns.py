@@ -55,14 +55,8 @@ QUEUED, RETRY, RUNNING, FINISHED, FAILED, INTERRUPTED, WITHDRAWN = (
     'queued', 'retry', 'running', 'finished', 'failed', 'interrupted', 'withdrawn')
 FIELDS = ('room', 'event', 'repository', 'bot', 'number', 'head', 'state', 'note', 'queued_at', 'started_at',
           'ended_at', 'review', 'kind')
-# The kinds of request. Each has: the key of the file that chooses it and its default, the events of GitHub that make
-# and remove it, the key of the account that it names, the key of the person who made it, and its path in a URL.
-# The events of both kinds are issue events of GitHub, so their IDs never collide in the record. An issue has no
-# head: its record has an empty one, and `review` is the ID of the comment with the result.
+# Both events use the GitHub issue event ID. An assignment has no head. Its result is a comment.
 REVIEW, ASSIGNMENT = 'review', 'assignment'
-KINDS = {REVIEW: ('reviews', True, 'review_requested', 'review_request_removed', 'requested_reviewer',
-                  'review_requester', 'pull'),
-         ASSIGNMENT: ('assignments', False, 'assigned', 'unassigned', 'assignee', 'assigner', 'issues')}
 READ_ERRORS = (OSError, HTTPException, ValueError)
 BAD_FILE = (f'The file {FILE} in the data folder does not read. Write it as {{"company": "<company ID>", "repository": '
             '"<owner>/<name>", "account": "<login>"}, with the values that coconuts github reviews --json prints. '
@@ -84,9 +78,13 @@ Do not merge, close, push or change code or settings.'''
 ISSUE_CHAT_NAME = 'GitHub issue assignment'
 ISSUE_PROMPT = '''Work on {url} under the company rules. GitHub assignment {event} names {account}.
 Before you act, read the latest state of the issue and its existing work on GitHub: its comments, branches and
-pull requests. Verify your account, and that the issue is open and still assigned to you by assignment {event}.
+pull requests. Use gh as {account}. Confirm the issue is open and still assigned to you by event {event}.
 Stop if anything changed, the work is done or someone else is doing it.
-Post the result as one comment on the issue, with a link to each pull request you opened. End the comment with
+Before each GitHub write, use gh to read the current login, issue and latest assignment events from GitHub.
+Stop unless you are {account}, the issue is open and event {event} still assigns it to you.
+Check the local setting with coconuts github reviews status --company {company} --json.
+Stop unless assignments remain enabled for this repository and account. If any check fails, stop.
+Post one comment with the result and a link to each pull request you opened. End the comment with
 <!-- coconuts-request:{event} --> so the service can confirm delivery.
 Never close the issue, merge or deploy, and never change settings.'''
 
@@ -145,7 +143,11 @@ def asked(api: str, ident: int, number: int, token: str, until: float, trust: di
     request (or, for ASSIGNMENT, last assigned the issue to `ident`), or None: the request was removed, the account
     asked itself, or the requester has no write access.
     `api` is the URL of the repository in the API, and `trust` keeps the answer for each requester of one pass."""
-    made, removed, named, maker = KINDS[kind][2:6]
+    if kind == REVIEW:
+        made, removed = 'review_requested', 'review_request_removed'
+        named, maker = 'requested_reviewer', 'review_requester'
+    else:
+        made, removed, named, maker = 'assigned', 'unassigned', 'assignee', 'assigner'
     item = _last(f'{api}/issues/{number}/events', token, until, lambda item: item.get('event') in (
         made, removed) and _person(item, named, ident))
     if item is None or item['event'] != made:
@@ -171,8 +173,7 @@ def asked(api: str, ident: int, number: int, token: str, until: float, trust: di
 
 
 def confirmed(api, ident, number, token, event, head, until, kind) -> int | None:
-    """Check once. A later review of the same PR, even by the same account, can belong to another request.
-    For an issue, the comment of the account that ends with the mark of the event."""
+    """Only a review or comment with the marker for this request confirms delivery."""
     try:
         review = kind == REVIEW
         item = _last(f'{api}/pulls/{number}/reviews' if review else f'{api}/issues/{number}/comments', token, until,
@@ -213,19 +214,10 @@ def current(api: str, ident: int, number: int, token: str, until: float) -> tupl
     return 'ready', head, asked(api, ident, number, token, until, {})
 
 
-def _account(token: str, until: float) -> tuple[str, int]:
-    """The login and the ID of the GitHub account of the token."""
-    user = github_reviews._page(f'{os.environ.get("COCONUT_GITHUB_API") or org_repos.API}/user', token, until)[0]
-    login, ident = (user.get('login'), user.get('id')) if isinstance(user, dict) else (None, None)
-    if not isinstance(login, str) or not github_reviews.LOGIN.fullmatch(login) or type(ident) is not int or ident <= 0:
-        raise ValueError('GitHub did not identify the account')
-    return login, ident
-
-
 def _issue(item, number: int | None = None) -> bool:
     """Whether an item of GitHub is an issue and no pull request. An item that does not read raises."""
     people = item.get('assignees') if isinstance(item, dict) else None
-    if (type(item.get('number') if people is not None else None) is not int or item['number'] < 1
+    if (not isinstance(item, dict) or type(item.get('number')) is not int or item['number'] < 1
             or number not in (None, item['number']) or item.get('state') not in ('open', 'closed')
             or not isinstance(people, list)
             or any(not isinstance(one, dict) or type(one.get('id')) is not int for one in people)):
@@ -237,25 +229,9 @@ def assigned(api: str, login: str, ident: int, token: str, until: float) -> list
     """The open issues of the repository that are assigned to the account now, the oldest first, with no pull
     request. Only the number of each is kept: no title and no body."""
     url = f'{api}/issues?state=open&assignee={quote(login, safe="")}&sort=created&direction=asc'
-    found, previous = [], None
-    for page in range(1, ISSUE_PAGES + 1):
-        items, link = github_reviews._page(f'{url}&per_page=100&page={page}', token, until)
-        if not isinstance(items, list):
-            raise ValueError('GitHub returned no list')
-        if previous is not None:
-            # As in github_reviews._read: an issue that left an earlier page moves the next one onto it.
-            boundary, _ = github_reviews._page(f'{url}&per_page=1&page={(page - 1) * 100}', token, until)
-            if (not isinstance(boundary, list) or len(boundary) != 1 or not isinstance(boundary[0], dict)
-                    or boundary[0].get('number') != previous):
-                raise ValueError('the list of open issues changed during the read')
-        found += [{'number': item['number'], 'head': '', 'kind': ASSIGNMENT} for item in items
-                  if _issue(item) and item['state'] == 'open' and any(one['id'] == ident for one in item['assignees'])]
-        if 'rel="next"' not in link:
-            return found
-        if len(items) != 100:
-            raise ValueError('GitHub returned a short page before the last page')
-        previous = items[-1]['number']
-    raise ValueError(f'GitHub returned more than {ISSUE_PAGES} pages')
+    return [{'number': item['number'], 'head': '', 'kind': ASSIGNMENT}
+            for items in github_reviews.pages(url, token, until, ISSUE_PAGES) for item in items
+            if _issue(item) and item['state'] == 'open' and any(one['id'] == ident for one in item['assignees'])]
 
 
 def current_issue(api: str, ident: int, number: int, token: str, until: float) -> tuple[str, str | None, int | None]:
@@ -293,6 +269,7 @@ class GithubReviewTurns:
         self._reviews_thread.start()
 
     def _close_github_reviews(self):
+        self._reviews_wake.set()
         if self._reviews_thread is not None:
             self._reviews_thread.join(timeout=20)
 
@@ -314,7 +291,7 @@ class GithubReviewTurns:
                 or not org_repos.REPO.fullmatch(repository) or not isinstance(account, str)
                 or not github_reviews.LOGIN.fullmatch(account)):
             raise Held(BAD_FILE)
-        chosen = {kind: value.get(names[0], names[1]) for kind, names in KINDS.items()}
+        chosen = {REVIEW: value.get('reviews', True), ASSIGNMENT: value.get('assignments', False)}
         if any(type(on) is not bool for on in chosen.values()) or not any(chosen.values()):
             raise Held(BAD_FILE)
         return {'room': company, 'repository': repository, 'account': account,
@@ -356,7 +333,7 @@ class GithubReviewTurns:
             try:
                 with self._turns_gate:
                     active = list(self._reviews_active.values())
-                for bound, _, _, turn in active:
+                for bound, _, _, _, turn in active:
                     if not self._reviews_still(bound):
                         self.gateway_bridge.cancel(turn)
                 if not (self.root / FILE).exists():
@@ -374,7 +351,11 @@ class GithubReviewTurns:
                     self._reviews_pass(woken)
             except Exception:
                 log.exception('coconut.github_review_turns: a pass failed. The next pass tries again.')
-            self.stopping.wait(TICK)
+            # Wake as soon as the hint arrives. A pending hint waits out the cooldown without a busy loop.
+            if self._reviews_wake.is_set():
+                self.stopping.wait(TICK)
+            else:
+                self._reviews_wake.wait(TICK)
 
     def _reviews_pass(self, woken: bool = False) -> None:
         """One check of GitHub. Each read runs outside the lock of the service. `woken`: a hint came before it."""
@@ -388,20 +369,25 @@ class GithubReviewTurns:
                 return
             token = credentials(bound['repository'])
             api = _api(bound['repository'])
-            if REVIEW in bound['kinds']:
-                read = github_reviews._read(bound['repository'], token, full=True)
-            else:
-                read = dict(zip(('account', 'id'), _account(token, time.monotonic() + github_reviews.SECONDS)),
-                            requests=[])
-            if read['account'].lower() != bound['account'].lower():
+            account, ident = github_reviews.account(token, time.monotonic() + github_reviews.SECONDS)
+            if account.lower() != bound['account'].lower():
                 raise Held(OTHER_ACCOUNT)
-            ready = [dict(request, kind=REVIEW) for request in read['requests'] if not request['draft']]
-            check['drafts'] = len(read['requests']) - len(ready)
-            if ASSIGNMENT in bound['kinds']:
-                # One list for both kinds, by number: an issue and a pull request never share one.
-                ready = sorted(ready + assigned(api, read['account'], read['id'], token,
-                                                time.monotonic() + github_reviews.SECONDS),
-                               key=lambda request: request['number'])
+            ready, drafts, unavailable = [], set(), set()
+            # A failed list cannot withdraw its requests or block the other list.
+            for kind in bound['kinds']:
+                until = time.monotonic() + github_reviews.SECONDS
+                try:
+                    if kind == REVIEW:
+                        pulls = github_reviews.requests(bound['repository'], ident, token, until, full=True)
+                        drafts = {r['number'] for r in pulls if r['draft']}
+                        ready.extend(dict(r, kind=REVIEW) for r in pulls if not r['draft'])
+                    else:
+                        ready.extend(assigned(api, account, ident, token, until))
+                except READ_ERRORS as failure:
+                    unavailable.add(kind)
+                    check['error'] = f'{kind}: {_why(failure)}'
+            check['drafts'] = len(drafts)
+            ready.sort(key=lambda r: r['number'])
             until, trust, found = time.monotonic() + BUDGET, {}, {}
             check.update(ready=len(ready), beyond=max(0, len(ready) - MAX_REQUESTS))
             # Rotate the bounded batch. A set of old requests must never hide newer ones.
@@ -415,22 +401,24 @@ class GithubReviewTurns:
                     break
                 self._reviews_after = request['number']
                 try:
-                    event = asked(api, read['id'], request['number'], token, until, trust, request['kind'])
+                    event = asked(api, ident, request['number'], token, until, trust, request['kind'])
                 except READ_ERRORS as failure:
                     check['error'] = _why(failure)
                     continue
                 if event is not None:
                     found[event] = request
             # A review can take longer than the interval. Stop it on withdrawal, a new head or a new request.
-            for event, (old, number, head, turn) in active.items():
+            for event, (old, number, head, kind, turn) in active.items():
+                if old == bound and kind in unavailable:
+                    continue
                 request = next((r for r in ready if r['number'] == number), None)
                 if (old != bound or not request or request['head'] != head
-                        or (event not in found and asked(api, read['id'], number, token, until, trust, request['kind']) != event)):
+                        or (event not in found and asked(api, ident, number, token, until, trust, request['kind']) != event)):
                     self.gateway_bridge.cancel(turn)
             self._reviews_queue(bound, found, check)
             if check['error'] is None:
                 # The list covers every number. Only the current batch has a fresh event ID.
-                pending = {r['number'] for r in ready} | {r['number'] for r in read['requests']}
+                pending = {r['number'] for r in ready} | drafts
                 checked = {request['number'] for request in batch}
                 with self.transaction():
                     for event, number, kind in self.db.execute(
@@ -452,9 +440,9 @@ class GithubReviewTurns:
                         continue
                     if self.stopping.is_set() or time.monotonic() >= until or not self._reviews_still(bound):
                         break
-                    self._review_confirm(bound, read['id'], token, event, number, head, until, kind)
+                    self._review_confirm(bound, ident, token, event, number, head, until, kind)
         except Held as held:
-            for _, _, _, turn in active.values():
+            for _, _, _, _, turn in active.values():
                 self.gateway_bridge.cancel(turn)
             check['held'] = str(held)
         except READ_ERRORS as failure:
@@ -565,7 +553,7 @@ class GithubReviewTurns:
         api, until = _api(bound['repository']), time.monotonic() + BUDGET
         try:
             token = credentials(bound['repository'])
-            login, ident = _account(token, until)
+            login, ident = github_reviews.account(token, until)
             if login.lower() != bound['account'].lower():
                 return end(RETRY, 'the GitHub account of this Mac is another one')
             review = row['kind'] == REVIEW
@@ -580,8 +568,8 @@ class GithubReviewTurns:
             return end(RETRY, 'the pull request is a draft')
         if state == 'gone' or now != event:
             return end(WITHDRAWN, 'the request no longer stands')
-        url = f'https://github.com/{bound["repository"]}/{KINDS[row["kind"]][6]}/{row["number"]}'
-        text = (PROMPT if review else ISSUE_PROMPT).format(account=login, url=url, head=head, event=event)
+        url = f'https://github.com/{bound["repository"]}/{"pull" if review else "issues"}/{row["number"]}'
+        text = (PROMPT if review else ISSUE_PROMPT).format(account=login, url=url, head=head, event=event, company=space)
         with self._turns_gate:
             if self.stopping.is_set() or self._draining:
                 # The trigger waits, and nothing began.
@@ -595,7 +583,7 @@ class GithubReviewTurns:
                 f'team:{space}:{agent}', home, f'{agent}:team:{space}:{REVIEW_ENTRY}{event}', text,
                 chat_name=CHAT_NAME if review else ISSUE_CHAT_NAME, team={'rules': RULES}, deadline=time.monotonic() + TURN_SECONDS,
                 starter='system')
-            self._reviews_active[event] = (bound, row['number'], head, turn_id)
+            self._reviews_active[event] = (bound, row['number'], head, row['kind'], turn_id)
         ends = []
         try:
             # Only the end counts. The text of the turn goes nowhere: the agent posts on GitHub itself.
@@ -658,7 +646,7 @@ class GithubReviewTurns:
         deliveries = []
         for row in rows:
             review = row['kind'] == REVIEW
-            url, what = f'https://github.com/{row["repository"]}/{KINDS[row["kind"]][6]}/{row["number"]}', (
+            url, what = f'https://github.com/{row["repository"]}/{"pull" if review else "issues"}/{row["number"]}', (
                 'a review' if review else 'a comment with the result')
             turns = costs[row['event']]['turns']
             # The cost is known only when each turn of the session has one. No row of usage is an unknown cost.
