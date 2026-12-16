@@ -21,10 +21,10 @@ const macOf = (routes: Record<string, unknown>): { mac: Mac; calls: Call[] } => 
 const bento = { room: 'r 1', agent: { id: 'gus', name: 'Gus' }, me: { id: 'ann', name: 'Ann' } } as Bento;
 const widgets = '/v1/team/rooms/r%201/widgets';
 
-test('the ask makes a widget on the Mac, with the project when one is chosen', async () => {
+test('the ask makes a widget on the Mac, with the GitHub repository when one is chosen', async () => {
   const { mac, calls } = macOf({ [`POST ${widgets}`]: { widget: { id: 'ask:9', open: { thread: '9', chat: 'gus' } } } });
-  const made = await ask(mac, bento, 'Cash?', 'shop');
-  assert.deepEqual(calls[0].body, { text: 'Cash?', project: 'shop' });
+  const made = await ask(mac, bento, 'Cash?', 'acme/shop');
+  assert.deepEqual(calls[0].body, { text: 'Cash?', repo: 'acme/shop' });
   assert.deepEqual([made.id, made.kind, made.title, made.working, made.pinned, made.thread, made.chat, made.owner], ['ask:9', 'chat', 'Cash?', true, false, '9', 'gus', 'ann']);
   await ask(mac, bento, 'Churn?', null);
   assert.deepEqual(calls[1].body, { text: 'Churn?' });

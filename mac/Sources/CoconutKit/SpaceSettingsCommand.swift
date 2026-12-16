@@ -22,12 +22,6 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
         case remove(id: String)
         /// `layouts <ID>,<ID>...`: the order of the layouts.
         case order([String])
-        /// `project.<ID> <name>`: a new project of the space, or the new name of the project with this ID.
-        case project(id: String, name: String)
-        /// `project.<ID> remove`: the project goes from the list. Its folder stays.
-        case removeProject(id: String)
-        /// `project.<ID>.repo <owner/name>`: the GitHub repository of the project. `remove` (nil) clears it.
-        case projectRepo(id: String, repo: String?)
     }
 
     public static let usage = TeamFailure(lines: ["This is not a form of coconuts company settings. Run coconuts help company."],
@@ -70,10 +64,6 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
             return .defaultLayout(value)
         case ("layout", 2) where !parts[1].isEmpty:
             return value == "remove" ? .remove(id: parts[1]) : .layout(id: parts[1], json: value)
-        case ("project", 2) where !parts[1].isEmpty && !value.isEmpty:
-            return value == "remove" ? .removeProject(id: parts[1]) : .project(id: parts[1], name: value)
-        case ("project", 3) where !parts[1].isEmpty && parts[2] == "repo" && !value.isEmpty:
-            return .projectRepo(id: parts[1], repo: value == "remove" ? nil : value)
         case ("layouts", 1):
             return .order(value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         default:
@@ -81,13 +71,10 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
         }
     }
 
-    /// The body of the PUT for these changes, from the layouts and the projects that the space has now. The service
-    /// takes each list whole, so a change of one layout or project sends each. A later change of one thing wins.
-    static func body(_ changes: [Change], layouts current: [[String: Any]],
-                     projects currentProjects: [[String: Any]] = []) throws -> [String: Any] {
+    /// The body of the PUT for these changes, from the layouts that the space has now. The service takes the list
+    /// whole, so a change of one layout sends each. A later change of one thing wins.
+    static func body(_ changes: [Change], layouts current: [[String: Any]]) throws -> [String: Any] {
         var layouts = current, touched = false, features: [String: Bool] = [:], body: [String: Any] = [:]
-        var projects = currentProjects, projectsTouched = false
-        func project(_ id: String) -> Int? { projects.firstIndex { $0["id"] as? String == id } }
         func index(_ id: String) -> Int? { layouts.firstIndex { $0["id"] as? String == id } }
         for change in changes {
             switch change {
@@ -114,21 +101,9 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
                 }
                 layouts = ids.compactMap { id in index(id).map { layouts[$0] } }
                 touched = true
-            case .project(let id, let name):
-                if let at = project(id) { projects[at]["name"] = name } else { projects.append(["id": id, "name": name]) }
-                projectsTouched = true
-            case .removeProject(let id):
-                guard let at = project(id) else { throw TeamFailure("The company has no project \(id).") }
-                projects.remove(at: at)
-                projectsTouched = true
-            case .projectRepo(let id, let repo):
-                guard let at = project(id) else { throw TeamFailure("The company has no project \(id).") }
-                projects[at]["repo"] = repo
-                projectsTouched = true
             }
         }
         if touched { body["layouts"] = layouts }
-        if projectsTouched { body["projects"] = projects }
         if !features.isEmpty { body["features"] = features }
         return body
     }
@@ -152,8 +127,7 @@ extension TeamTool {
                 case .set(let changes, _, _):
                     let now = try Self.object(try await call("GET", route))["settings"] as? [String: Any]
                     data = try await call("PUT", route, try SpaceSettingsCommand.body(
-                        changes, layouts: now?["layouts"] as? [[String: Any]] ?? [],
-                        projects: now?["projects"] as? [[String: Any]] ?? []))
+                        changes, layouts: now?["layouts"] as? [[String: Any]] ?? []))
                 }
             } catch let failure as TeamFailure where failure == .oldService {
                 throw TeamFailure("The Coconuts service on this Mac has no settings of a company. Run coconuts update, "
@@ -173,8 +147,7 @@ extension TeamTool {
         }
     }
 
-    /// One line for the space, one for each layout with its tabs in their order, one for each project, and one for
-    /// each switch.
+    /// One line for the space, one for each layout with its tabs in their order, and one for each switch.
     static func settingsLines(_ settings: [String: Any], space: String) -> [String] {
         var lines = ["Company: \(space)"]
         let standard = settings["default"] as? String
@@ -186,11 +159,6 @@ extension TeamTool {
             }
             let shows = layout["oneBar"] as? Bool == true ? "the one bar" : tabs.joined(separator: ", ")
             lines.append("Layout \(id)\(id == standard ? ", the default" : ""): \(layout["name"] as? String ?? id): \(shows)")
-        }
-        for project in settings["projects"] as? [[String: Any]] ?? [] {
-            let id = project["id"] as? String ?? "?"
-            let repo = (project["repo"] as? String).map { ", the GitHub repository \($0)" } ?? ""
-            lines.append("Project \(id): \(project["name"] as? String ?? id)\(repo)")
         }
         let features = settings["features"] as? [String: Any] ?? [:]
         return lines + features.keys.sorted().map {

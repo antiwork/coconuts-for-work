@@ -1,4 +1,4 @@
-"""The folder of a project that names its GitHub repository is a checkout of it (backend/coconut/project_checkouts.py)."""
+"""The folder of a chat in a GitHub repository is a checkout of it (backend/coconut/repo_checkouts.py)."""
 import os
 import subprocess
 import sys
@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
-from coconut import project_checkouts  # noqa: E402
+from coconut import repo_checkouts  # noqa: E402
 
 IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'init.defaultBranch=main']
 
@@ -26,10 +26,10 @@ class Checkouts(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {'COCONUT_GIT_BASE': f'{self.base}/'})
         patch.start()
         self.addCleanup(patch.stop)
-        fresh = mock.patch.object(project_checkouts, 'FRESH', 0)
+        fresh = mock.patch.object(repo_checkouts, 'FRESH', 0)
         fresh.start()
         self.addCleanup(fresh.stop)
-        self.addCleanup(project_checkouts._folders.clear)
+        self.addCleanup(repo_checkouts._folders.clear)
         # acme/shop on "GitHub", with one commit pushed from a work clone.
         (self.base / 'acme').mkdir(parents=True)
         subprocess.run(['git', *IDENTITY, 'init', '--bare', '-q', str(self.base / 'acme' / 'shop.git')], check=True)
@@ -37,7 +37,7 @@ class Checkouts(unittest.TestCase):
         subprocess.run(['git', *IDENTITY, 'init', '-q', str(self.work)], check=True)
         self.push('README.md', 'Shop\n')
         git(self.base / 'acme' / 'shop.git', 'symbolic-ref', 'HEAD', 'refs/heads/main')
-        self.folder = self.root / 'projects' / 'shop'
+        self.folder = self.root / 'repos' / 'acme' / 'shop'
         self.folder.mkdir(parents=True)
 
     def push(self, name, text):
@@ -47,7 +47,7 @@ class Checkouts(unittest.TestCase):
         git(self.work, 'push', '-q', str(self.base / 'acme' / 'shop.git'), 'HEAD:main')
 
     def refresh(self, repo='acme/shop'):
-        return project_checkouts.refresh(self.folder, repo, wait=60)
+        return repo_checkouts.refresh(self.folder, repo, wait=60)
 
     def test_an_empty_folder_becomes_a_checkout_and_follows_the_default_branch(self):
         (self.folder / '.DS_Store').write_text('')

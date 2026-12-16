@@ -249,8 +249,11 @@ class Scratch:
             'HOME': str(self.home), 'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'PYTHONUNBUFFERED': '1',
             'PYTHONDONTWRITEBYTECODE': '1', 'COCONUT_TEAM_HELPER': str(helper), 'COCONUT_INSTALL_DIR': str(self.install),
             'COCONUT_AGENTS_HOME': str(self.home / 'agents'), 'TMPDIR': str(self.base), 'LC_ALL': 'C',
-            # The repository of a project clones from here, never from GitHub (project_checkouts.py).
+            # The repository of a chat clones from here, never from GitHub (repo_checkouts.py).
             'COCONUT_GIT_BASE': f'{self.base}/git/',
+            # The repositories of a company are listed from here, never from GitHub (org_repos.py): by default an
+            # address that refuses at once, so the list is empty and says why.
+            'COCONUT_GITHUB_API': os.environ.get('COCONUT_GITHUB_API', 'http://127.0.0.1:9'),
         }
         if self.deployment is not None:
             if self.deployment['relay']['url'] == self.STAND_IN:

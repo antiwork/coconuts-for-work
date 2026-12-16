@@ -88,7 +88,7 @@ Use one word for one thing: in code, guides, docs and the app.
 - **people**: the members of a company together, where a person reads or types a word for them: the People section
   of Settings, a page for the people of the company, `--audience people`. The owner, 2026-12-13: "rename team to
   people". Not: team, teammates. One of the people is a member.
-- **project**: a part of a company for one business or product of it, with its own agent folder inside the folder of the company. A chat may start in a project.
+- **repository**: a GitHub repository of the owner of the company on GitHub (the owner of the repository in `github.json` of its agent folder). A chat may start in one, and works in a checkout of it. A company has no projects.
 - **member**: a person in a company.
 - **agent**: the one agent of a company. Not: bot.
 - **chat**. Not: conversation.
@@ -121,9 +121,10 @@ Read these before you change how data is kept or shared. If a change breaks one,
 
 - A company owns its agent and its pages. Everything else is a chat, and a thing that waits for a person is a GitHub
   issue (docs/issues.md).
-- A company has projects (the owner, 2026-12-11: "There are projects now"). A project is a part of the company for one
-  business or product of it, with its own agent folder inside the folder of the company. A chat starts in a project, or in none: the choice is optional. The code holds no
-  fixed list of projects, companies, agents or chats: a project is a setting of the company.
+- A company has no projects (the owner, 2026-12-16: "maybe we just remove projects entirely", "It is GitHub first after
+  all"). A chat starts in one GitHub repository of the owner of the company on GitHub, or in none: the choice is
+  optional, and the select lists the repositories that GitHub gives that owner. The code holds no fixed list of
+  repositories, companies, agents or chats.
 - No name of a company, a repository or a product of one company is in the code. Such a name is a setting of that
   company.
 - A screen for one company is a page that its agent writes, pinned as a tab. It is never app code.

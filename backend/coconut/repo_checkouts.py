@@ -1,11 +1,12 @@
-"""The checkout of the GitHub repository of a project (space_settings.py, `repo` of a project).
+"""The checkout of the GitHub repository of a chat (org_repos.py, `repo` of the first message of a chat).
 
-The folder of a project that names its repository is a checkout of it (the owner, 2026-12-16, #801: "Should the folder
-of a project be a checkout of its repository?" "Yes"). The service makes it and keeps it fresh, so the agent of a chat
-in the project works in the code of the project:
+The folder of a chat in a repository, `repos/<owner>/<name>` in the folder of the company (space_settings.py), is a
+checkout of it (the owner, 2026-12-16, #801: "Should the folder of a project be a checkout of its repository?" "Yes",
+kept when projects went). The service makes it and keeps it fresh, so the agent of the chat works
+in the code of the repository:
 
-- When the project is kept with a `repo`, and before each turn of a chat in it, the service starts one refresh of the
-  folder in the background. A turn waits for it at most WAIT seconds, then goes on with the folder as it is.
+- Before each turn of a chat in the repository, the service starts one refresh of the folder in the background. A
+  turn waits for it at most WAIT seconds, then goes on with the folder as it is.
 - An empty folder: `git clone` of `https://github.com/<owner>/<name>.git` into it, with the git of this Mac and its
   credentials (the keychain or `gh auth`). Git never asks for a password here: a repository that the Mac cannot read
   fails, and the rules of the turn say so.
@@ -13,7 +14,7 @@ in the project works in the code of the project:
   default branch with no change of its own, the branch moves to the fetched one (`--ff-only`). Work of the agent, on a
   branch or not yet committed, stays as it is.
 - A folder with files of its own, or a checkout of another repository, is left as it is: the service never deletes or
-  moves a file of a project. The rules of the turn say that it is no checkout.
+  moves a file of a chat. The rules of the turn say that it is no checkout.
 
 `COCONUT_GIT_BASE` replaces `https://github.com/` for the tests. The state of each folder is in memory only.
 """
@@ -117,7 +118,7 @@ def _run(key: str, folder: Path, repo: str) -> None:
     except (OSError, subprocess.SubprocessError) as fault:
         state, error = 'failed', str(fault)[:200]
     if state != 'ready':
-        log.warning('project checkout %s: %s %s', folder.name, state, error or '')
+        log.warning('repository checkout %s: %s %s', folder.name, state, error or '')
     with _lock:
         entry = _folders.get(key)
         if entry and entry['repo'] == repo:
@@ -139,7 +140,7 @@ def refresh(folder: Path, repo: str, wait: float = 0) -> dict:
             if not (folder / '.git').exists() and entry['state'] != 'other':
                 entry['state'] = 'cloning'
             thread = entry['thread'] = threading.Thread(target=_run, args=(key, folder, repo),
-                                                        name='project-checkout', daemon=True)
+                                                        name='repo-checkout', daemon=True)
             thread.start()
     if thread is not None and wait > 0:
         thread.join(wait)

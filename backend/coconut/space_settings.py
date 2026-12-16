@@ -43,33 +43,25 @@ Two things are settings of a space:
      gates no route for it: the agent reads the switch (`coconuts company settings --json`) and, off, writes the page
      without the log (`skills/coconut/references/product-page.md`).
 
-3. Its projects, in the same file: each a part of the space for one business or product of it (the owner,
-   2026-12-11: "There are projects now"), with an ID and a name, in the order that the company gives:
-
-       {"projects": [{"id": "store", "name": "Store", "repo": "acme/store"}, {"id": "app", "name": "App"}]}
-
-   A project may name one GitHub repository, `repo`, as `owner/name` (the owner, 2026-12-16: projects map to
-   different GitHub repositories). The rules of each turn of a chat in the project name it, so the agent knows where
-   the issues, the pull requests and the top priority of the work are. The folder of the project is a checkout of the
-   repository, which the service clones and keeps fresh (project_checkouts.py, the owner, 2026-12-16, #801).
-
-   A project has its own folder, `projects/<ID>` in the folder of the space (the folder of its starter agent, as for
-   the layouts), which the service makes when it keeps the project and again before each turn of a chat in it. A new
-   chat of a phone may start in a project (`project` of its first message, team_phones.py), or in none: the choice is
-   optional. The agent gets the name and the folder of the project in the rules of each turn of that chat
-   (team_turns.py). A space without the field has no project, and the app offers no choice. A project that the list
-   no longer has leaves its folder and its chats as they are: the chats are in no project from then on.
+3. No projects (the owner, 2026-12-16: "maybe we just remove projects entirely", "select
+   project just lists repos in org"). A new chat of a phone may start in one GitHub repository of the company, or in
+   none (`repo` of its first message, team_phones.py): the select lists the repositories of the owner of the
+   repository of the company (org_repos.py, `GET /v1/team/rooms/<space>/repos`). The chat works in the folder of that
+   repository, `repos/<owner>/<name>` in the folder of the space (the folder of its starter agent, as for the
+   layouts), a checkout that the service clones and keeps fresh (repo_checkouts.py). The `projects` of a file of
+   before 2026-12-16 do nothing; their folders and their chats stay, the chats in no repository.
 
 No name of a company is here.
 
 Routes:
 - `GET /v1/team/rooms/<space>/settings` for a tool of this Mac (`coconuts company settings`, the token of the bridge file)
   and for the phone of a member of the space: `{"room", "settings": {"layouts", "default", "features"}, "defaults"}`.
+- `GET /v1/team/rooms/<space>/repos` for a tool of this Mac and for the phone of a member of the space: `{"room",
+  "owner", "repos", "error"}`, the repositories for the select of a new chat, each `{"repo", "private"}` (org_repos.py).
 - `PUT /v1/team/rooms/<space>/settings` for a tool of this Mac only, with one or more of `layouts` (the whole list, in
   its order: a layout that the list lacks goes), `default` (the ID of a layout), `features` (a switch that the body
-  does not name stays) and `projects` (the whole list, in its order). A value that is not valid answers 400 and changes nothing.
-- `DELETE /v1/team/rooms/<space>/settings` for a tool of this Mac only: the switches are on again, the space has no
-  project (the folders of the projects stay), and the space file loses `layouts` and `default`, so the space has the
+  does not name stays). A value that is not valid answers 400 and changes nothing.
+- `DELETE /v1/team/rooms/<space>/settings` for a tool of this Mac only: the switches are on again, and the space file loses `layouts` and `default`, so the space has the
   two layouts of a space without them: "One bar", and "Default" with the tabs that the space had before its first
   layouts. The first write of layouts keeps those tabs as `tabsBefore` of the space file, and the reset puts them
   back. A space whose layouts were set before 2026-12-14 has no such copy: its "Default" then has the page tabs of
@@ -95,12 +87,12 @@ import threading
 from pathlib import Path
 from secrets import token_hex
 
-from . import project_checkouts
+from . import org_repos
 from .service_base import ServiceError
 
 NAME = 'settings.json'
 LIMIT = 16 * 1024
-DEFAULTS = {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True}, 'projects': []}
+DEFAULTS = {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True}}
 SPACE_ID = re.compile(r'[a-f0-9]{64}')
 NO_SPACE = 'This Mac is in no company with this ID.'
 SPEND_OFF = 'The AI spend is off in this company.'
@@ -111,14 +103,12 @@ _LOCK = threading.Lock()
 
 
 MAX_LAYOUTS = 12
-MAX_PROJECTS = 20
-PROJECTS = 'projects'
+# The folder of the checkouts of the repositories of a space, in the folder of the space (org_repos.py).
+REPOS = 'repos'
 # A tab is a route of the app, and the app has this many (exact/app.contract, `routes nav`).
 MAX_TABS = 12
 MAX_NAME = 40
 LAYOUT_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,31}')
-# The GitHub repository of a project, `owner/name`, as GitHub names them.
-REPO = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}')
 PAGE_KEY = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 SYMBOL = re.compile(r'[A-Za-z0-9._-]{0,64}')
 CHAT = {'kind': 'chat', 'name': 'Chat', 'symbol': ''}
@@ -127,8 +117,6 @@ BEFORE = 'tabsBefore'
 ONE_BAR = {'id': 'one-bar', 'name': 'One bar', 'oneBar': True, 'tabs': []}
 TABS_FIXED = ('The company sets the tabs. Choose one of the layouts of the company in Settings. The operator of the Mac '
               'changes a layout with coconuts company settings.')
-NO_PROJECT_FOLDER = ('This company has no folder of its own for the folders of its projects: its agent is shared with '
-                     'another company. Give the company an agent of its own first (coconuts agent new).')
 NO_FOLDER = ('This company has no folder of its own for its layouts: its agent is shared with another company. Give the '
              'company an agent of its own first (coconuts agent new).')
 
@@ -242,49 +230,14 @@ def checked_layouts(value) -> list[dict]:
     return found
 
 
-def _project(value) -> dict | None:
-    """One project as the file keeps it, or None."""
-    if not isinstance(value, dict) or set(value) - {'id', 'name', 'repo'}:
-        return None
-    ident, name, repo = value.get('id'), _name(value.get('name')), value.get('repo')
-    if not isinstance(ident, str) or not LAYOUT_ID.fullmatch(ident) or not name:
-        return None
-    if repo is not None and (not isinstance(repo, str) or not REPO.fullmatch(repo)):
-        return None
-    return {'id': ident, 'name': name, **({'repo': repo} if repo else {})}
-
-
-def projects_of(value) -> list[dict]:
-    """The projects of a file: each valid one, the first of an ID, at most MAX_PROJECTS."""
-    found, seen = [], set()
-    for project in map(_project, value if isinstance(value, list) else []):
-        if project and project['id'] not in seen:
-            seen.add(project['id'])
-            found.append(project)
-    return found[:MAX_PROJECTS]
-
-
-def checked_projects(value) -> list[dict]:
-    """The `projects` of a PUT as the file keeps them, or 400. An empty list is a space with no project."""
-    if not isinstance(value, list) or len(value) > MAX_PROJECTS:
-        raise ServiceError(400, f'projects is a list of at most {MAX_PROJECTS} projects.')
-    found = projects_of(value)
-    if len(found) != len(value):
-        raise ServiceError(400, 'A project is {"id", "name"} and can have "repo": the id is 1 to 32 lower-case letters, '
-                                'digits and hyphens, no two projects share one, the name is 1 to '
-                                f'{MAX_NAME} characters, and repo is one GitHub repository as owner/name.')
-    return found
-
-
 def resolved(value) -> dict:
-    """The settings that a file with `value` gives: each valid switch and project of it, and the default of each
+    """The settings that a file with `value` gives: each valid switch of it, and the default of each
     other."""
     settings = copy.deepcopy(DEFAULTS)
     features = value.get('features') if isinstance(value, dict) else None
     for key in settings['features']:
         if isinstance(features, dict) and isinstance(features.get(key), bool):
             settings['features'][key] = features[key]
-    settings[PROJECTS] = projects_of(value.get(PROJECTS) if isinstance(value, dict) else None)
     return settings
 
 
@@ -408,40 +361,45 @@ class SpaceSettings:
         except ServiceError:
             return True
 
-    def space_projects(self, space: str) -> list[dict]:
-        """The projects of a space, in their order. A file that does not read has none."""
-        try:
-            return self._space_settings_read(space)[0][PROJECTS]
-        except ServiceError:
-            return []
-
-    def space_project_folder(self, space: str, project: str) -> Path | None:
-        """The folder of a project of the space, `projects/<ID>` in the folder of the space, made (0700) when it is
-        not there. None for a space with no folder of its own, or a folder that is a link or no folder."""
+    def space_owner(self, space: str) -> str | None:
+        """The GitHub owner of the space: the owner of the repository of its work, in the folder of the space."""
         with self.lock:
             row = self.team_store.room(space)
             found = self._space_layout_folder(space, row) if row else None
-        if found is None or not LAYOUT_ID.fullmatch(project):
+        return org_repos.owner_of(found[1]) if found else None
+
+    def space_repos(self, space: str) -> dict:
+        """The repositories of the space for the select of a new chat (org_repos.listed)."""
+        return {'room': space, **org_repos.listed(self.space_owner(space))}
+
+    def space_repo_folder(self, space: str, repo: str) -> Path | None:
+        """The folder of a chat in the repository `repo` of the space, `repos/<owner>/<name>` in the folder of the
+        space, in lower case, made (0700) when it is not there. None for a repository of another owner, a space with no
+        folder of its own, or a folder that is a link or no folder."""
+        if not org_repos.of_owner(repo, self.space_owner(space)):
             return None
-        folder = found[1] / PROJECTS / project
+        with self.lock:
+            row = self.team_store.room(space)
+            found = self._space_layout_folder(space, row) if row else None
+        if found is None:
+            return None
+        owner, name = repo.lower().split('/')
+        parts = [found[1] / REPOS, found[1] / REPOS / owner, found[1] / REPOS / owner / name]
         try:
-            for part in (found[1] / PROJECTS, folder):
-                part.mkdir(mode=0o700, parents=True, exist_ok=True)
+            for part in parts:
+                part.mkdir(mode=0o700, exist_ok=True)
                 if part.is_symlink() or not part.is_dir():
                     return None
         except OSError:
             return None
-        return folder
+        return parts[-1]
 
     def _space_settings_write(self, space: str, settings: dict | None) -> None:
-        """Write the file whole (0600) in its folders (0700), or remove it for None. A space with no project keeps no
-        `projects` in the file."""
+        """Write the file whole (0600) in its folders (0700), or remove it for None."""
         path = self._space_settings_path(space)
         if settings is None:
             path.unlink(missing_ok=True)
             return
-        if not settings.get(PROJECTS):
-            settings = {key: value for key, value in settings.items() if key != PROJECTS}
         for folder in (path.parent.parent, path.parent):
             folder.mkdir(mode=0o700, exist_ok=True)
             if folder.is_symlink() or not folder.is_dir():
@@ -458,6 +416,11 @@ class SpaceSettings:
 
     def _team_route(self, method: str, path: str, data: dict) -> dict:
         parts = path.strip('/').split('/')[2:]
+        if len(parts) == 3 and parts[0] == 'rooms' and parts[2] == 'repos' and method == 'GET':
+            with self.lock:
+                if self.team_store.room(parts[1]) is None:
+                    raise ServiceError(404, NO_SPACE)
+            return self.space_repos(parts[1])
         if len(parts) != 3 or parts[0] != 'rooms' or parts[2] != 'settings' or method not in ('GET', 'PUT', 'DELETE'):
             return super()._team_route(method, path, data)
         space = parts[1]
@@ -466,17 +429,10 @@ class SpaceSettings:
                 raise ServiceError(404, NO_SPACE)
         with _LOCK:
             if method == 'PUT':
-                if not isinstance(data, dict) or not data or set(data) - {'layouts', 'default', 'features', PROJECTS}:
-                    raise ServiceError(400, 'Send layouts, default, features or projects.')
+                if not isinstance(data, dict) or not data or set(data) - {'layouts', 'default', 'features'}:
+                    raise ServiceError(400, 'Send layouts, default or features.')
                 # Each part is checked before the first write, so a refusal changes nothing.
                 settings = changed(self._space_settings_read(space)[0], data['features']) if 'features' in data else None
-                if PROJECTS in data:
-                    projects = checked_projects(data[PROJECTS])
-                    with self.lock:
-                        row = self.team_store.room(space)
-                        if projects and (row is None or self._space_layout_folder(space, row) is None):
-                            raise ServiceError(409, NO_PROJECT_FOLDER)
-                    settings = dict(settings or self._space_settings_read(space)[0], projects=projects)
                 if 'layouts' in data or 'default' in data:
                     config = self.space_layouts(space)
                     layouts = checked_layouts(data['layouts']) if 'layouts' in data else config['layouts']
@@ -487,10 +443,6 @@ class SpaceSettings:
                     self._space_layouts_write(space, layouts, default)
                 if settings is not None:
                     self._space_settings_write(space, settings)
-                    for project in settings.get(PROJECTS, []):
-                        folder = self.space_project_folder(space, project['id'])
-                        if folder and project.get('repo'):
-                            project_checkouts.refresh(folder, project['repo'])
             elif method == 'DELETE':
                 self._space_layouts_write(space, None, None)
                 self._space_settings_write(space, None)
@@ -538,6 +490,8 @@ class SpaceSettings:
         if len(parts) >= 5 and parts[:3] == ['v1', 'team', 'rooms'] and parts[3] == space:
             if parts[4:] == ['settings'] and method == 'GET':
                 return self.space_settings(space)
+            if parts[4:] == ['repos'] and method == 'GET':
+                return self.space_repos(space)
             if parts[4:] == ['spend'] and method == 'GET' and not self.space_feature(space, 'ai_spend'):
                 raise ServiceError(404, SPEND_OFF)
             if parts[4:] == ['groups'] and method == 'POST' and not self.space_feature(space, 'group_chats'):

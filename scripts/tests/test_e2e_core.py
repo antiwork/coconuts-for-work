@@ -301,7 +301,7 @@ class Company(ScratchCase):
         add = {'add': widget['id']}
         look = self.asked(self.ben, self.ann.member)[0]
         opened = {'kind': 'chat', 'chat': ready['open']['chat'], 'thread': thread, 'member': self.ann.member}
-        self.assertEqual((look['id'], look['title'], look['state'], look['page'], look['open'], look['by']['name'], look['project']),
+        self.assertEqual((look['id'], look['title'], look['state'], look['page'], look['open'], look['by']['name'], look['repo']),
                          (widget['id'], 'Sales this week', 'ready', turn['key'], opened, 'Ann', None))
         self.assertEqual(look, self.asked(self.ann)[0], 'Each member of the company reads the same entry.')
         self.assertEqual(self.ben.status('GET', f'{chat}/messages?thread={thread}'), 404,
@@ -316,16 +316,15 @@ class Company(ScratchCase):
         self.assertEqual(self.asked(self.ben)[0], self.asked(self.ann)[0])
         self.assertEqual(self.ben.status('POST', f'{self.base}/widgets', {'add': 'ask:' + '0' * 32}), 404)
         # A turn that fails says so on the widget, in words for a person.
-        # A question can name a project of the company: the session is in it, and its turn works in its folder.
-        # A question without one names none, and nothing chooses one for the person.
-        self.scratch.mac('PUT', f'{self.base}/settings', {'projects': [{'id': 'shop', 'name': 'Shop'}]})
-        self.assertEqual(self.ann.get(f'{self.base}/settings')['settings']['projects'], [{'id': 'shop', 'name': 'Shop'}])
-        self.assertNotIn('the project', turn['team']['rules'])
-        for body in ({'text': 'And last week?', 'project': 'none'}, {'text': 'And last week?', 'agent': opened['chat']}):
+        # A question can name a GitHub repository of the company: the session is in it, and its turn works in its
+        # checkout. A question without one names none, and nothing chooses one for the person.
+        (Path(self.home) / 'github.json').write_text(json.dumps({'repository': 'acme/site'}))
+        self.assertNotIn('GitHub repository', turn['team']['rules'])
+        for body in ({'text': 'And last week?', 'repo': 'other/shop'}, {'text': 'And last week?', 'agent': opened['chat']}):
             self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', body), 400, body)
-        failed = self.ann.send('POST', f'{self.base}/widgets', {'text': 'And last week?', 'project': 'shop'})['widget']
-        self.assertEqual(failed['project'], {'id': 'shop', 'name': 'Shop'})
-        self.assertIn('This chat is in the project Shop of the company.', self.harness('', outcome='error')['team']['rules'])
+        failed = self.ann.send('POST', f'{self.base}/widgets', {'text': 'And last week?', 'repo': 'acme/shop'})['widget']
+        self.assertEqual(failed['repo'], 'acme/shop')
+        self.assertIn('This chat is in the GitHub repository acme/shop of the company', self.harness('', outcome='error')['team']['rules'])
         reason = wait_for(lambda: [item.get('reason') for item in self.asked(self.ann) if item['id'] == failed['id']
                                    and item['state'] == 'failed'], 'the session of the turn that failed')[0]
         self.assertIn('could not finish', reason)
