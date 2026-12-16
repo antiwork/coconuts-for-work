@@ -49,6 +49,8 @@ on:
 
 permissions:
   contents: read
+  # The notes of a build list what changed since the build before it: the last run of this workflow that passed.
+  actions: read
 
 # Two uploads to the app must not run at the same time: both would read the same highest build number. testflight.yml
 # uses the same group.
@@ -274,6 +276,28 @@ jobs:
           set -euo pipefail
           python3 scripts/appstore.py processed --key "$ASC_KEY" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --build "$BUILD"
           echo "Uploaded Coconuts (Exact) $VERSION ($BUILD) for internal TestFlight testing." >> "$GITHUB_STEP_SUMMARY"
+
+      # The "What to Test" text that testers read in TestFlight: what changed in the app since the build before this
+      # one (scripts/release_notes.py). The build before is the head of the last run of this workflow that passed.
+      # A failure here does not fail the build: the build is with the testers, only without its text.
+      - name: Write the notes of the build
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          before="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow exact-testflight.yml --branch main \
+            --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
+          if [ -n "$before" ]; then
+            # The checkout holds one commit: the list needs the history back to the build before.
+            git fetch --quiet --no-tags --unshallow origin || git fetch --quiet --no-tags origin
+            git cat-file -e "$before^{commit}" 2>/dev/null || before=""
+          fi
+          python3 scripts/release_notes.py --since "$before" --version "$VERSION" --build "$BUILD" --path exact \
+            > "$RUNNER_TEMP/what-to-test.txt"
+          python3 scripts/appstore.py what-to-test --key "$ASC_KEY" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" \
+            --build "$BUILD" --file "$RUNNER_TEMP/what-to-test.txt"
+          { echo; echo '### What to Test'; echo; cat "$RUNNER_TEMP/what-to-test.txt"; } >> "$GITHUB_STEP_SUMMARY"
 
       # Only the receipt of a build that testers get. push of exact-updates.yml starts the stream from the newest one.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

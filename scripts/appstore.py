@@ -569,6 +569,35 @@ def public_testflight(api: Api, number: int | None) -> None:
           f"{values.get('submittedDate')}. Testers of the public link get it after approval.")
 
 
+# The most characters of the "What to Test" text of a build.
+WHAT_TO_TEST_LIMIT = 4000
+
+
+def what_to_test(api: Api, number: int, text: str) -> None:
+    """Write the "What to Test" text of a build, which TestFlight shows to its testers. A build has one text for each
+    language: each one that it has gets the text, and a build with none gets it in English."""
+    text = text.strip()
+    if not text:
+        raise SystemExit('The "What to Test" text is empty. Nothing was written.')
+    if len(text) > WHAT_TO_TEST_LIMIT:
+        raise SystemExit(f'The "What to Test" text has {len(text)} characters. TestFlight takes '
+                         f'{WHAT_TO_TEST_LIMIT}.')
+    build = processed_build(api, number)
+    texts = api.all(f"/builds/{build['id']}/betaBuildLocalizations" + query(limit=50))
+    if not texts:
+        status, _ = api.call('POST', '/betaBuildLocalizations', {'data': {
+            'type': 'betaBuildLocalizations', 'attributes': {'locale': 'en-US', 'whatsNew': text},
+            'relationships': {'build': {'data': {'type': 'builds', 'id': build['id']}}}}})
+        if status != 201:
+            raise SystemExit(f'App Store Connect did not take the "What to Test" text of build {number}. Read the '
+                             'error above.')
+        print(f'Build {number}: wrote the "What to Test" text ({len(text)} characters, en-US).')
+        return
+    for item in texts:
+        change(api, f"What to Test of build {number} ({item['attributes'].get('locale')})", 'betaBuildLocalizations',
+               item, {'whatsNew': text})
+
+
 # The screenshots of the listing, by folder of app-store/screenshots, in the order of their file names. App Store
 # Connect makes the smaller sizes from these two.
 SCREENSHOTS = {'iphone': 'APP_IPHONE_67', 'ipad': 'APP_IPAD_PRO_3GEN_129'}
@@ -772,17 +801,20 @@ def listing(api: Api) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('action', choices=['status', 'screenshots', 'submit', 'submit-when-ready', 'public-testflight',
-                                           'processed', 'rename', 'listing'])
+                                           'processed', 'rename', 'listing', 'what-to-test'])
     parser.add_argument('--key', type=Path, required=True)
     parser.add_argument('--key-id', required=True)
     parser.add_argument('--issuer', required=True)
     parser.add_argument('--build', type=int, help='The build number. Without it: the newest build App Review takes.')
     parser.add_argument('--name', help='For rename: the new name of the app, at most 30 characters.')
+    parser.add_argument('--file', type=Path, help='For what-to-test: the file with the text, at most 4000 characters.')
     args = parser.parse_args()
     if args.action == 'rename' and not args.name:
         parser.error('rename needs --name.')
     if args.action == 'processed' and args.build is None:
         parser.error('processed needs --build.')
+    if args.action == 'what-to-test' and (args.build is None or args.file is None):
+        parser.error('what-to-test needs --build and --file.')
     try:
         # The example company has no app in App Store Connect.
         companies.refuse_example(companies.load(publisher=True), 'App Store Connect')
@@ -800,6 +832,8 @@ def main() -> None:
     elif args.action == 'processed':
         processed_build(api, args.build)
         print(f'App Store Connect processed build {args.build}.')
+    elif args.action == 'what-to-test':
+        what_to_test(api, args.build, args.file.read_text())
     elif args.action == 'rename':
         rename(api, args.name)
     elif args.action == 'listing':

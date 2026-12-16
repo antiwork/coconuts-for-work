@@ -1680,7 +1680,12 @@ not run yet.
   older head and run older code than it brought, until the next `push` publishes the current code.
 - The build keeps a cache of what depends only on Exact, so a run after the first one compiles little (Numbers).
 - `xcrun altool --upload-package` uploads the IPA with the App Store Connect API key. The job changes no TestFlight
-  group and writes no "What to Test" text.
+  group.
+- After Apple has processed the build, the job writes its "What to Test" text, which testers read in TestFlight:
+  the titles of the commits that changed `exact/` since the build before it, newest first
+  (`scripts/release_notes.py`, then `scripts/appstore.py what-to-test`). The build before is the head of the last run
+  of the workflow that passed. A build with no such change says so, and a failure of this step leaves the build with
+  the testers without a text.
 
 Before the first run, a person with the Admin role does these steps once. "Code" means that the code shows the need.
 "Assumption" means that I did not check it.
