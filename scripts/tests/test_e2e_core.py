@@ -202,8 +202,14 @@ class Company(ScratchCase):
         company come as displays, a board with its tiles. A session ends with its turn."""
         chat = self.agent_chat(self.ann)
         self.ann.send('POST', chat + '/messages', {'text': 'The words of Ann.'})
-        mine = wait_for(lambda: self.ann.get(f'{self.base}/widgets')['sessions'], 'the session of Ann')
-        self.assertEqual((mine['working'] + mine['waiting'], len(mine['items'])), (1, 1))
+        # When this test fails before the stand-in answers, its turn would be the next turn that another test takes.
+        answered = []
+        self.addCleanup(lambda: answered or self.scratch.answer(self.home, 'An answer.'))
+        # The session waits until the turn thread of the service starts its trigger, a moment after the message, and
+        # then works until the stand-in harness answers. Each read below is of the working session.
+        mine = wait_for(lambda: (read := self.ann.get(f'{self.base}/widgets')['sessions'])['working'] and read,
+                        'the working session of Ann')
+        self.assertEqual((mine['working'], mine['waiting'], len(mine['items'])), (1, 0, 1))
         own = mine['items'][0]
         self.assertEqual((own['kind'], own['private'], own['agent']), ('direct', False, self.AGENT))
         other = self.ben.get(f'{self.base}/widgets')
@@ -220,6 +226,7 @@ class Company(ScratchCase):
         # A service outside the coconuts command has no tool that draws a page, and says so.
         self.assertEqual(self.ben.status('GET', f'{self.base}/widgets/picture?page={finance["key"]}&size=small'), 503)
         self.scratch.answer(self.home, 'An answer.')
+        answered.append(True)
         wait_for(lambda: not self.ann.get(f'{self.base}/widgets')['sessions']['items'], 'the end of the session')
         self.assertEqual(self.ben.status('POST', f'{self.base}/widgets/picture', {}), 405)
 
