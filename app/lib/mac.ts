@@ -225,19 +225,22 @@ export const setupOfLink = (link: string): Setup | null => parseSetup(link);
 const address = /^(?:https:\/\/[a-z0-9.-]+|http:\/\/127\.0\.0\.1:\d{1,5})$/;
 
 export function inviteOf(url: string) {
-  const found = /^([^#]+)\/#invite\/([a-z2-7]+)\/([a-z2-7]+)$/.exec(url.trim());
+  const found = /^([^#]+)\/(?:setup)?#(invite|phone)\/([a-z2-7]+)(?:\/([a-z2-7]+))?$/.exec(url.trim());
   if (!found || !address.test(found[1])) return null;
-  const phone = `coconut://pair/${found[2]}`, link = `coconut://pair/${found[3]}`;
-  const setup = parseSetup(phone), other = parseSetup(link);
-  if (!setup || !other || setup.relay !== GIVEN || other.relay !== GIVEN || setup.route !== other.route
+  const phone = `coconut://pair/${found[3]}`, link = `coconut://pair/${found[4]}`;
+  const setup = parseSetup(phone);
+  if (!setup || setup.relay !== GIVEN) return null;
+  if (found[2] === 'phone') return found[4] ? null : { phone, setup, link: '', expires: setup.expires };
+  const other = parseSetup(link);
+  if (!other || other.relay !== GIVEN || setup.route !== other.route
       || setup.macKey.toString() !== other.macKey.toString() || setup.code === other.code) return null;
   return { phone, setup, link, expires: other.expires };
 }
 
-export function connectCommand(link: string) {
+export function computerLink(link: string) {
   const web = origin || process.env.EXPO_PUBLIC_COCONUTS_WEB;
   if (!web || !address.test(web) || !/^coconut:\/\/pair\/[a-z2-7]+$/.test(link) || parseSetup(link)?.relay !== GIVEN) return null;
-  return `curl -fsSL ${web}/connect | sh -s -- ${link}`;
+  return `${web}/setup#connect/${link.slice('coconut://pair/'.length)}`;
 }
 
 export const pairDevice = async (setup: Setup, device: string): Promise<Pairing> => {

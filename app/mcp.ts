@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { add, putOrder, remove } from './lib/data';
-import { Mac, pairDevice, RELAY, setupOfLink, type Pairing } from './lib/mac';
+import { computerLink, inviteOf, Mac, pairDevice, RELAY, setupOfLink, type Pairing } from './lib/mac';
 
 interface Tool { name: string; inputSchema: { required: string[]; properties: Record<string, { type?: string }> } }
 declare const MCP: { hello: object; tools: Tool[] };
@@ -28,6 +28,10 @@ function connection(): Mac {
 }
 
 async function install(link?: string) {
+  if (Number(process.versions.node.split('.')[0]) < 22 || !globalThis.WebSocket) throw new Error('Install Node.js 22 or newer.');
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (!lstatSync(folder).isDirectory()) throw new Error('~/.coconuts must be a directory, not a symbolic link.');
+  chmodSync(folder, 0o700);
   const clients = [];
   const run = (name: string, ...args: string[]) => spawnSync(name, ['mcp', ...args], {
     cwd: homedir(), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 15000,
@@ -51,12 +55,15 @@ async function install(link?: string) {
   }
   if (!clients.length) throw new Error('Set up Claude Code or Codex, then try again.');
   if (link !== undefined) {
-    const setup = setupOfLink(link);
+    const token = 'coconut://pair/' + link.split('/').pop();
+    const setup = setupOfLink(inviteOf(link)?.link ?? (computerLink(token) === link ? token : ''));
     if (!setup || setup.expires <= Date.now() / 1000) throw new Error('Get a new command from Coconuts. This link is invalid or expired.');
     const pairing = await pairDevice(setup, 'Coconuts MCP');
+    const bundle = join(folder, crypto.randomUUID());
+    writeFileSync(bundle, readFileSync(__filename), { mode: 0o600, flag: 'wx' });
     const temp = join(folder, crypto.randomUUID());
     writeFileSync(temp, JSON.stringify({ ...pairing, relay: RELAY }), { mode: 0o600, flag: 'wx' });
-    renameSync(__filename, server);
+    renameSync(bundle, server);
     renameSync(temp, file);
     console.log('Paired this computer with Coconuts.');
   } else {
@@ -71,7 +78,18 @@ async function install(link?: string) {
       process.exitCode = 1;
     }
   }
-  console.log('Open a new chat and ask to save a Coconuts widget.');
+  await check();
+  console.log('Restart Claude Code or Codex, then ask for a widget.');
+}
+
+async function check() {
+  const mac = connection();
+  try {
+    await call(mac, 'bento', {});
+    console.log('Coconuts bento answered.');
+  } finally {
+    mac.close();
+  }
 }
 
 async function call(mac: Mac, name: string, args: Record<string, unknown>) {
@@ -127,5 +145,5 @@ async function serve() {
 }
 
 const action = process.argv[2];
-(action === 'pair' ? install(readFileSync(0, 'utf8').trim()) : action === 'install' ? install() : serve())
+(action === 'pair' ? install(readFileSync(0, 'utf8').trim()) : action === 'install' ? install() : action === 'check' ? check() : serve())
   .catch((error) => { console.error(message(error)); process.exitCode = 1; });

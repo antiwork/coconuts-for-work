@@ -9,7 +9,20 @@ import { promisify } from 'node:util';
 type Call = (name: string, args?: object) => Promise<any>;
 
 export async function computer(command: string, use: (call: Call) => Promise<void>) {
-  assert.match(command, /^curl -fsSL http:\/\/127\.0\.0\.1:\d+\/connect \| sh -s -- coconut:\/\/pair\/[a-z2-7]+$/);
+  const sentence = /^Set up Coconuts for me: (http:\/\/127\.0\.0\.1:\d+\/setup#connect\/[a-z2-7]+)$/.exec(command);
+  let input = '';
+  if (sentence) {
+    input = sentence[1];
+    const response = await fetch(input);
+    assert.match(response.headers.get('content-type') ?? '', /^text\/plain/);
+    const guide = await response.text();
+    assert.ok(!guide.includes(input.split('/').pop()!));
+    assert.match(guide, /Never print.*keep it/);
+    assert.match(guide, /Restart me, then ask for a widget/);
+    command = guide.split('```sh\n')[1].split('```')[0];
+  }
+  assert.match(command, /curl -fsS http:\/\/127\.0\.0\.1:\d+\/mcp\.cjs -o mcp\.cjs/);
+  assert.match(command, /[0-9a-f]{64}  mcp\.cjs' \| shasum -a 256 -c -/);
   const home = mkdtempSync(join(tmpdir(), 'Coconuts computer '));
   const bin = join(home, 'bin');
   const folder = join(home, '.coconuts');
@@ -29,8 +42,18 @@ case "$1 $2" in
 esac
 `, { mode: 0o700 });
     }
-    const install = () => run('/bin/sh', ['-c', command]);
+    const install = (script = command) => {
+      const child = run('/bin/sh', ['-c', script]);
+      child.child.stdin!.end(input);
+      return child;
+    };
+    await assert.rejects(install(command.replace(/[a-f0-9]{64}  mcp.cjs/, '0'.repeat(64) + '  mcp.cjs')));
+    assert.throws(() => statSync(folder));
     const { stdout } = await install();
+    assert.match(stdout, /Coconuts bento answered/);
+    assert.equal(statSync(folder).mode & 0o777, 0o700);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.ok(!stdout.includes('#connect/'));
     assert.match(stdout, /Claude Code: connected/);
     assert.match(stdout, /Codex: connected/);
     assert.equal(statSync(join(folder, 'pairing.json')).mode & 0o777, 0o600);

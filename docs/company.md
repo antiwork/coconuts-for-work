@@ -39,6 +39,7 @@ The file describes two things, and a company fills in one or both.
 | `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, and where `/iphone` sends a person for the iPhone app. |
+| `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `cloudflare_account_id` | The account of the Workers. |
 
 

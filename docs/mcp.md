@@ -20,13 +20,30 @@ it needs. Only the company’s agent can take a request with `next_question` and
 
 ## On your computer
 
-Open your private invite. Pair the app, then run the command under **Connect Claude Code or Codex**
-in Terminal with Node.js 22 or newer. Already have the app? Hold the empty space below your widgets
-and choose the same option. The command works once and expires after ten minutes. Your pairing stays
-in `~/.coconuts/pairing.json` with mode `0600`. To register a client you install later, run
-`node ~/.coconuts/mcp.cjs install`.
+Two steps, once. No account to make.
 
-Start a new chat and ask “Make a Coconuts widget showing the open issues in this repository.”
+1. **Get the app**. Scan the QR code or open the private invite. Open Coconuts on
+   the phone or pair this browser.
+2. **Connect Claude Code or Codex**. Choose **Send to my computer** on the phone.
+   Paste “Set up Coconuts for me” with its private link into Claude Code or Codex.
+   On a computer use **Copy sentence** or **Copy command** for Terminal.
+
+Widgets you make show up on your phone by themselves.
+
+The link pairs one computer, once, within ten minutes. Keep it private. Your client can
+keep chat history. Use the command if you prefer to keep the link out of a chat, and
+keep it out of shell history too. Each code stays in the URL fragment. The server never
+receives that fragment when serving instructions. The agent needs the original link on
+standard input. Already paired? Hold the empty space below your widgets for a new link.
+
+Use Node.js 22 or newer. Both paths verify the SHA-256 of the download against the hash
+published with the web app over HTTPS before running it. This detects changed bytes.
+Both files come from the same host. The computer keeps the server and pairing in
+`~/.coconuts/mcp.cjs` and `~/.coconuts/pairing.json` (0600). It registers the server
+with each installed client for this user. Run `node ~/.coconuts/mcp.cjs check` to
+check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a later client.
+
+Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository.”
 Everyone in the company can see it. Use the app to arrange your bento or add someone else’s widget.
 
 - `save_widget` takes a title and `content` as tiles or self-contained HTML up to 1 MB. Fit the main

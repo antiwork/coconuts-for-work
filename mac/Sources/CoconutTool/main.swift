@@ -698,10 +698,8 @@ func pairLink(launch: Launch, json: Bool) -> Never {
         printJSON(PairLinkReport(link: link, png: png, expires: Int(expires)))
         exit(0)
     }
-    if let code {
-        print(code.terminal())
-        print(made.computer == nil ? "Scan to pair this phone." : "Scan or open the link to get the app and connect Claude Code or Codex.")
-    }
+    if let code { print(code.terminal()) }
+    print(made.computer == nil ? "Scan to pair this phone." : inviteSteps)
     print("Link: \(link)")
     if let png { print("PNG of the code: \(png)") }
     let minutes = max(1, Int(ceil((expires - Date().timeIntervalSince1970) / 60)))

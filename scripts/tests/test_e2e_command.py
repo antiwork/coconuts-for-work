@@ -292,7 +292,7 @@ esac
         (folder / 'route.json').write_text(json.dumps({'relay': scratch.relay.url, 'route': '1' * 64, 'mac_key': 'A' * 43}))
         invite = scratch.tool_json('member', 'invite', 'Ada')
         web = json.loads(Path(scratch.environment['COCONUTS_COMPANY']).read_text())['app_updates']['url']
-        self.assertTrue(invite['link'].startswith(web + '/#invite/'))
+        self.assertTrue(invite['link'].startswith(web + '/setup#invite/'))
         app, computer = [read_link('coconut://pair/' + token) for token in invite['link'].split('/')[-2:]]
         self.assertNotEqual(app['secret'], computer['secret'])
         self.assertEqual(len(list((folder / 'tickets').glob('*.json'))), 2)

@@ -43,7 +43,7 @@ def member_setup(data: Path, mac: str, member: str, team=None, of=None, web=None
     if web:
         computer = setup(data, mac, *codes[1])
         tokens = [link(item).split("/")[-1] for item in (payload, computer)]
-        result.update(link=f"{web}/#invite/{tokens[0]}/{tokens[1]}", computer=computer["secret"])
+        result.update(link=f"{web}/setup#invite/{tokens[0]}/{tokens[1]}", computer=computer["secret"])
     return result
 
 

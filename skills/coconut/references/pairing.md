@@ -11,7 +11,9 @@ or Codex** on their computer. Each step works once for ten minutes. The command 
 device unless you pass `--json`. The app and the computer each have their own encrypted connection.
 
 If they already have the app, they can hold the empty space below their widgets and choose **Connect
-Claude Code or Codex**. They copy the command to their own computer. Keep it private.
+Claude Code or Codex**. They choose **Send to my computer** on the phone. They paste the private sentence
+into Claude Code or Codex. On a computer they can also copy the Terminal command.
+Both paths check the download’s SHA-256 before running it. Never echo or keep a pairing link.
 
 The install command of the example company is `curl -fsSL https://coconuts-updates.acme.example/install | bash`. Use the company’s own address on its Mac.
 

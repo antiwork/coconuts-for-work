@@ -1,14 +1,15 @@
 import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
-import { connectCommand, inviteOf, type Mac } from './mac';
+import { toQR } from 'toqr';
+import { computerLink, inviteOf, setupOfLink, type Mac } from './mac';
 import { pair } from './store';
 import { useTheme } from './theme';
 
 export const CONNECT = 'Connect Claude Code or Codex';
-const iphone = process.env.EXPO_PUBLIC_COCONUTS_IPHONE;
 const web = Platform.OS === 'web';
-const here = () => web && location.hash.startsWith('#invite/') ? location.href : '';
+const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const here = () => web && /^#(invite|connect|phone)\//.test(location.hash) ? location.href : '';
 
 export function useInvite() {
   const [url, set] = useState(here);
@@ -18,7 +19,7 @@ export function useInvite() {
       const link = here();
       if (!link) return;
       set(link);
-      history.replaceState(history.state, '', location.pathname);
+      history.replaceState(history.state, '', '/');
     };
     read();
     window.addEventListener('hashchange', read);
@@ -31,7 +32,7 @@ function Button({ text, onPress, secondary, disabled }: { text: string; onPress:
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
-      flexGrow: 1, borderRadius: 16, paddingVertical: 13, paddingHorizontal: 12, alignItems: 'center',
+      borderRadius: 16, paddingVertical: 13, paddingHorizontal: 12, alignItems: 'center',
       backgroundColor: secondary ? t.ground : t.mine, opacity: pressed || disabled ? 0.65 : 1,
     })}>
       <Text style={{ color: secondary ? t.ink : t.onMine, fontWeight: '600', fontSize: secondary ? 15 : 16 }}>{text}</Text>
@@ -42,56 +43,90 @@ function Button({ text, onPress, secondary, disabled }: { text: string; onPress:
 function useExpired(expires: number) {
   const [expired, set] = useState(() => Date.now() >= expires * 1000);
   useEffect(() => {
+    set(Date.now() >= expires * 1000);
     const timer = setTimeout(() => set(true), Math.max(0, expires * 1000 - Date.now()));
     return () => clearTimeout(timer);
   }, [expires]);
   return expired;
 }
 
+function terminal(hash: string, link: string) {
+  return `(set -eu; umask 077; dir=$(mktemp -d); trap 'rm -f "$dir/mcp.cjs" && rmdir "$dir"' EXIT; cd "$dir"; curl -fsS ${location.origin}/mcp.cjs -o mcp.cjs; echo '${hash}  mcp.cjs' | shasum -a 256 -c - || exit 1; printf %s '${link}' | node mcp.cjs pair)`;
+}
+
+export function Copy({ value, what, expires, secondary }: { value: string; what: string; expires?: number; secondary?: boolean }) {
+  const t = useTheme();
+  const [expanded, expand] = useState(false);
+  const [copied, set] = useState('');
+  const copy = async () => {
+    const ok = await Clipboard.setStringAsync(value, expires ? { ios: { expiresAt: new Date(expires * 1000) } } : {}).catch(() => false);
+    set(ok ? 'Copied' : 'Select the text to copy it.');
+    if (!ok) expand(true);
+  };
+  return <View style={{ gap: 8 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={expanded ? `Collapse ${what}` : `Show full ${what}`}
+      style={{ backgroundColor: t.ground, borderRadius: 12, padding: 12 }} onPress={() => expand(!expanded)}>
+      <Text testID={`connect-${what}`} numberOfLines={expanded ? undefined : 2} selectable style={{
+        color: t.ink, fontFamily: what === 'command' ? 'monospace' : undefined, fontSize: 14, lineHeight: 20,
+        ...(web && { wordBreak: 'break-all' }),
+      }}>{value}</Text>
+    </Pressable>
+    <Button text={copied || `Copy ${what}`} onPress={copy} secondary={secondary} />
+  </View>;
+}
+
 export function Command({ link, expires, renew }: { link: string; expires: number; renew?: () => void }) {
   const t = useTheme();
-  const [copied, setCopied] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const [note, setNote] = useState('');
-  const command = connectCommand(link);
+  const [hash, setHash] = useState('');
+  const url = computerLink(link);
   const expired = useExpired(expires);
-  if (!command) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
-  if (expired) return renew ? <Button text="Get a new command" onPress={renew} /> :
-    <Text style={{ color: t.bad }}>This command expired. Get a new one from the app.</Text>;
-  const until = new Date(expires * 1000);
-  const copy = async () => {
-    const ok = await Clipboard.setStringAsync(command, { ios: { expiresAt: until } }).catch(() => false);
-    setCopied(ok);
-    setNote(ok ? '' : 'Select the command and copy it.');
+  useEffect(() => {
+    if (!mobile) fetch('/mcp.cjs.sha256', { cache: 'no-store' }).then((r) => r.text()).then((v) => {
+      setHash(/^[a-f0-9]{64}$/.test(v.trim()) ? v.trim() : 'error');
+    }).catch(() => setHash('error'));
+  }, []);
+  if (!url) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
+  if (expired) return renew ? <Button text="Get a new link" onPress={renew} /> :
+    <Text style={{ color: t.bad }}>This link expired. Get a new one from the app.</Text>;
+  const sentence = `Set up Coconuts for me: ${url}`;
+  const send = async () => {
+    try {
+      if (!web || typeof navigator.share === 'function') await Share.share({ message: sentence });
+      else setNote(await Clipboard.setStringAsync(sentence) ? 'Copied. Send it privately to your computer.' : 'This browser can’t share. Open the link in Safari or Chrome.');
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') setNote('This device could not share the link.');
+    }
   };
-  const share = () => Share.share({ message: command }).catch((error) => {
-    if (error.name !== 'AbortError') setNote('Copy the command to send it to your computer.');
-  });
-  return (
-    <View style={{ gap: 12 }}>
-      <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Run this in Terminal on your computer to create and refresh widgets. You’ll need Node.js 22 or newer.</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={expanded ? 'Collapse command' : 'Show full command'}
-        style={{ backgroundColor: t.ground, borderRadius: 14, padding: 14 }} onPress={() => setExpanded(!expanded)}>
-        <Text testID="connect-command" numberOfLines={expanded ? undefined : 3} selectable style={{
-          color: t.ink, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontSize: 13, lineHeight: 19,
-          ...(web && { wordBreak: 'break-all' }),
-        }}>{command}</Text>
-      </Pressable>
-      <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-        <Button text={copied ? 'Copied' : 'Copy command'} onPress={copy} />
-        {(!web || typeof navigator.share === 'function') && <Button text="Share" onPress={share} secondary />}
-      </View>
-      <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
-        {note || `One use · Expires at ${until.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
-      </Text>
-    </View>
-  );
+  const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
+  return <View style={{ gap: 12 }}>
+    <Text style={soft}>{mobile ? 'Send a private link, then paste the message into Claude Code or Codex on your computer.' : 'Paste this sentence into Claude Code or Codex.'}</Text>
+    {mobile ? <Button text="Send to my computer" onPress={send} /> : <>
+      <Copy what="sentence" value={sentence} expires={expires} />
+      <Text style={soft}>Or run this in Terminal with Node.js 22 or newer.</Text>
+      {hash === 'error' ? <Text style={{ color: t.bad }}>Couldn’t check the download. Try again.</Text> :
+        hash && <Copy what="command" value={terminal(hash, url)} expires={expires} secondary />}
+    </>}
+    <Text style={{ ...soft, fontSize: 14 }}>Setup checks the download’s SHA-256 before running it.</Text>
+    <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
+      {note || `One use · Expires at ${new Date(expires * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+    </Text>
+  </View>;
+}
+
+function PhoneCode({ phone }: { phone: string }) {
+  const data = toQR(`${location.origin}/setup#phone/${phone.split('/').pop()}`);
+  const n = Math.sqrt(data.length);
+  const path = Array.from(data, (on, i) => on ? `M${i % n + 4} ${Math.floor(i / n) + 4}h1v1h-1z` : '').join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path d="${path}"/></svg>`;
+  return <Image testID="phone-qr" accessibilityLabel="Scan with your phone" source={{ uri: `data:image/svg+xml,${encodeURIComponent(svg)}` }}
+    style={{ width: 204, height: 204, alignSelf: 'center' }} />;
 }
 
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   const t = useTheme();
   return (
-    <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 12 }}>
+    <View style={{ flexGrow: 1, flexBasis: 310, backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: t.ground }}>
           <Text style={{ color: t.ink, fontWeight: '600', fontSize: 16 }}>{number}</Text>
@@ -109,7 +144,13 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
   const [error, setError] = useState('');
   const invite = inviteOf(url);
   const expired = useExpired(invite?.setup.expires ?? 0);
-  const mobile = /iPhone|iPad|Android/.test(navigator.userAgent);
+  const android = /Android/.test(navigator.userAgent);
+  const store = android ? process.env.EXPO_PUBLIC_COCONUTS_ANDROID : process.env.EXPO_PUBLIC_COCONUTS_IPHONE;
+  const link = invite?.link || `coconut://pair/${url.split('#connect/')[1]}`;
+  const setup = computerLink(link) === url ? setupOfLink(link) : null;
+  useEffect(() => {
+    if (mobile && invite && !expired && !invite.link && !mac) location.assign(invite.phone);
+  }, [url]);
   const join = async () => {
     if (!invite || busy) return;
     setBusy(true);
@@ -123,28 +164,38 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
   };
   return (
     <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16 }}>
-      <View style={{ width: '100%', maxWidth: 488, alignSelf: 'center', gap: 14 }}>
+      <View style={{ width: '100%', maxWidth: invite?.link ? 800 : 438, alignSelf: 'center', gap: 16 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
           <Image source={require('../assets/icon.png')} style={{ width: 38, height: 38, borderRadius: 11 }} />
           <Text style={{ color: t.ink, fontSize: 20, fontWeight: '700' }}>Coconuts for Work</Text>
         </View>
-        {invite ? <>
-          <Step number={1} title="Get the app">
-            <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>{mac ? 'This browser is paired.' : 'View and arrange widgets on your bento.'}</Text>
-            {mac ? <Button text="Open my bento" onPress={onClose} /> : expired ? (
-              <Text style={{ color: t.bad }}>This invite expired. Ask for a new one.</Text>
-            ) : <>
-              {mobile && <Button text="Open in Coconuts" onPress={() => location.assign(invite.phone)} />}
-              <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                {iphone && /iPhone|iPad/.test(navigator.userAgent) && <Button text="Get for iPhone" onPress={() => Linking.openURL(iphone)} secondary />}
-                <Button text={busy ? 'Pairing…' : 'Pair this browser'} onPress={join} disabled={busy} secondary={mobile} />
-              </View>
-              {error !== '' && <Text style={{ color: t.bad }}>{error}</Text>}
-            </>}
-          </Step>
-          <Step number={2} title={CONNECT}>
-            <Command link={invite.link} expires={invite.expires} />
-          </Step>
+        {invite || setup ? <>
+          {invite?.link && <Text style={{ color: t.soft, fontSize: 16, textAlign: 'center' }}>Two steps, once. No account to make.</Text>}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+            {invite && <Step number={1} title="Get the app">
+              {mac ? <>
+                <Text style={{ color: t.soft }}>This browser is paired.</Text>
+                <Button text="Open my bento" onPress={onClose} />
+              </> : expired ? (
+                <Text style={{ color: t.bad }}>This invite expired. Ask for a new one.</Text>
+              ) : <>
+                {mobile ? <>
+                  <Button text="Open in Coconuts" onPress={() => location.assign(invite.phone)} />
+                  {store ? <Button text={android ? 'Get for Android' : 'Get for iPhone'} onPress={() => Linking.openURL(store)} secondary /> :
+                    <Text style={{ color: t.soft }}>Ask your company for the phone app or use this browser.</Text>}
+                </> : <>
+                  <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Scan with your phone to open or get Coconuts. Or use this browser.</Text>
+                  <View style={{ flexGrow: 1, justifyContent: 'center' }}><PhoneCode phone={invite.phone} /></View>
+                </>}
+                <Button text={busy ? 'Pairing…' : 'Pair this browser'} onPress={join} disabled={busy} secondary />
+                {error !== '' && <Text style={{ color: t.bad }}>{error}</Text>}
+              </>}
+            </Step>}
+            {(invite?.link || setup) && <Step number={2} title={CONNECT}>
+              <Command link={link} expires={invite?.expires ?? setup!.expires} />
+            </Step>}
+          </View>
+          <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22, textAlign: 'center' }}>Widgets you make show up on your phone by themselves.</Text>
         </> : <>
           <Text style={{ color: t.ink, textAlign: 'center' }}>This invite is invalid. Ask for a new one.</Text>
           <Button text="Open Coconuts" onPress={onClose} />

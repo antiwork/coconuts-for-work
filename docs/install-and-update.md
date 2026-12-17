@@ -26,12 +26,19 @@ Keep the Mac awake and use `coconuts status` to check it. See [MCP](mcp.md) for 
 Send Ben the link or QR code privately. The Mac waits for the first device to pair.
 Each step works once for ten minutes, in either order.
 
-1. Under **Get the app**, pair this browser or open [Coconuts on the phone](iphone-install.md).
-2. Under **Connect Claude Code or Codex**, copy the command and run it in Terminal on your
-   computer with Node.js 22 or newer and either client installed.
+Two steps, once. No account to make.
+
+1. **Get the app**. Scan the QR code with your phone. Open Coconuts, get the
+   [phone app](iphone-install.md) or pair this browser.
+2. **Connect Claude Code or Codex**. On your phone choose **Send to my computer**.
+   Paste the private sentence into Claude Code or Codex. On a computer you can copy
+   the sentence or run the Terminal command. Both need Node.js 22 or newer and
+   check the download’s SHA-256 before running it. Restart your client and ask for a widget.
+
+Widgets you make show up on your phone by themselves.
 
 Already paired? Hold the empty space below the widgets and choose **Connect Claude Code or Codex**.
-Copy the new command or share it privately with your computer.
+Use the fresh link only on your own computer. See [MCP](mcp.md#on-your-computer).
 
 Run `coconuts member` to see device IDs. Use `coconuts member remove <device ID>` to revoke one.
 A member ID removes all their devices. To invite the same member again, use their ID in place of Ben.

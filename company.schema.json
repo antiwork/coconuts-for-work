@@ -83,6 +83,7 @@
         "sparkle_public_key": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "The public half of the EdDSA key that signs each archive of the update feed (CoconutPublicEDKey of the coconuts command). An installed command takes only an update that this key signed." }
       }
     },
+    "android_url": { "type": "string", "pattern": "^https://[A-Za-z0-9./_?=&%-]+$", "description": "Where members get the Android app." },
     "site": {
       "type": "object",
       "additionalProperties": false,

@@ -53,6 +53,14 @@ WORKER = '''import manifests from './manifests.json';
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/setup') {
+      const html = request.headers.get('accept')?.includes('text/html') && !/curl/i.test(request.headers.get('user-agent'));
+      const file = await env.ASSETS.fetch(new URL(html ? '/setup.html' : '/setup.txt', url));
+      return new Response(file.body, { status: file.status, headers: {
+        'content-type': (html ? 'text/html' : 'text/plain') + '; charset=utf-8', vary: 'Accept, User-Agent',
+        'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff',
+      } });
+    }
     if (url.pathname.startsWith('/relay/')) return env.RELAY.fetch(new Request(`RELAY_URL${url.pathname.slice(6)}${url.search}`, request));
     if (url.pathname === '/') return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
     if (url.pathname !== '/manifest') return env.ASSETS.fetch(request);
@@ -91,6 +99,7 @@ def env(found: dict) -> None:
     (APP / '.env.local').write_text(f'EXPO_PUBLIC_COCONUTS_RELAY={found["relay"]["url"]}\n'
                                     f'EXPO_PUBLIC_COCONUTS_WEB={found.get("app_updates", {}).get("url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_ANDROID={found.get("android_url", "")}\n'
                                     f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'
                                     + (f'EXPO_PUBLIC_COCONUTS_DIRECT={direct}\n' if direct else ''))
 

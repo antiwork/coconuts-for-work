@@ -136,6 +136,13 @@ func answer(_ program: URL) -> Never {
     run(launch)
 }
 
+let inviteSteps = """
+Two steps, once. No account to make.
+1. Get the app
+2. Connect Claude Code or Codex
+Widgets you make show up on your phone by themselves.
+"""
+
 func finishSetup(_ status: SetupStatus) {
     func accepted(_ question: String) -> Bool {
         guard isatty(STDIN_FILENO) == 1 else { return false }
@@ -165,6 +172,7 @@ func finishSetup(_ status: SetupStatus) {
     } else {
         print("To answer requests, install Claude Code or Codex and run coconuts setup again.")
     }
+    print(inviteSteps)
     print("Next step: " + (phones ? "" : "coconuts settings phones on, then ") + "coconuts member invite <name>")
     if !result.ok { exit(1) }
 }

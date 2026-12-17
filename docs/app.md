@@ -127,7 +127,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30
 ```
 
 After Expo exports the app, `scripts/connect.py` bundles the member’s server with the app’s existing
-esbuild. The same Worker serves `/connect` and `/mcp.cjs` at `app_updates.url`. The server connects
+esbuild. At `app_updates.url`, `/setup` serves a page to a browser and plain instructions to curl
+or any client that does not request HTML. The Worker serves `/mcp.cjs` and `/mcp.cjs.sha256`
+together. Both setup paths check that digest before running the server. The server connects
 to `relay.url` through the same encrypted tunnel as the phone.
 
 An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside

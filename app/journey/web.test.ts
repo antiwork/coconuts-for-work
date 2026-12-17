@@ -23,7 +23,7 @@ const RELAY_PORT = Number(process.env.JOURNEY_RELAY_PORT ?? 8797);
 const CONTROL_PORT = Number(process.env.JOURNEY_CONTROL_PORT ?? 8798);
 const CONTROL = `http://127.0.0.1:${CONTROL_PORT}`;
 const OUT = process.env.JOURNEY_OUT ?? mkdtempSync(join(tmpdir(), 'coconuts-journey-'));
-const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.ttf': 'font/ttf' };
+const TYPES: Record<string, string> = { '.html': 'text/html', '.txt': 'text/plain', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.ttf': 'font/ttf' };
 
 let scratch: ChildProcess | undefined;
 let server: Server | undefined;
@@ -63,7 +63,9 @@ function serveBuild(): Promise<string> {
       request.pipe(onward);
       return;
     }
-    const path = join(folder, decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname));
+    const name = new URL(request.url ?? '/', 'http://x').pathname;
+    const html = request.headers.accept?.includes('text/html') && !/curl/i.test(request.headers['user-agent'] ?? '');
+    const path = join(folder, name === '/setup' ? (html ? 'setup.html' : 'setup.txt') : decodeURIComponent(name));
     const file = path.startsWith(folder) && existsSync(path) && statSync(path).isFile() ? path : join(folder, 'index.html');
     answer.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
     answer.end(readFileSync(file));
@@ -184,7 +186,9 @@ test('one invite pairs the app and a member MCP server, and another member can s
   await page.getByRole('button', { name: 'Pair this browser' }).click();
   await page.getByText('This browser is paired.').waitFor();
   assert.equal(page.url(), site + '/');
-  const command = await copyCommand(page);
+  const command = await copyCommand(page, 'sentence');
+  assert.ok(!command.includes(invite.split('/').at(-2)!));
+  assert.ok(command.endsWith('/setup#connect/' + invite.split('/').pop()));
   await page.getByRole('button', { name: 'Open my bento' }).click();
   await page.getByTestId('ask').waitFor();
   const other = await newPage();
@@ -221,17 +225,44 @@ test('one invite pairs the app and a member MCP server, and another member can s
   }
 }));
 
-async function copyCommand(page: Page) {
+async function copyCommand(page: Page, what = 'command') {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.bringToFront();
-  await page.getByRole('button', { name: 'Copy command' }).click();
+  await page.getByRole('button', { name: 'Copy ' + what }).click();
   await page.getByRole('button', { name: 'Copied' }).waitFor();
   const command = await page.evaluate(() => navigator.clipboard.readText());
-  assert.equal(command, await page.getByTestId('connect-command').textContent());
+  assert.equal(command, await page.getByTestId('connect-' + what).textContent());
   return command;
 }
 
-test('a paired phone connects one more device of the same member', { timeout: 180_000 }, () => journey('connect', async (page) => {
+test('a phone shares only the computer step and the invite can be read without scripts', async () => {
+  const invite = await control(`/invite?member=Mo&web=${encodeURIComponent(site)}`);
+  const plain = await browser!.newPage({ javaScriptEnabled: false });
+  const phone = await browser!.newPage({ userAgent: 'iPhone Mobile Safari' });
+  try {
+    await plain.goto(invite);
+    assert.deepEqual(await plain.locator('h2').allInnerTexts(), ['1. Get the app', '2. Connect Claude Code or Codex']);
+    await phone.addInitScript("Object.defineProperty(navigator, 'share', {value: async data => { window.sent = data.text; }})");
+    const shared = () => phone.evaluate<string>('window.sent');
+    await phone.goto(invite);
+    await phone.getByRole('button', { name: 'Send to my computer' }).click();
+    assert.equal(await phone.getByTestId('connect-command').count(), 0);
+    assert.ok(await shared() === `Set up Coconuts for me: ${site}/setup#connect/${invite.split('/').pop()}`);
+    await phone.getByText('Pair this browser').click();
+    await phone.getByText('Open my bento').click();
+    await phone.getByTestId('space').click({ delay: 850 });
+    await phone.getByTestId('menu-Connect Claude Code or Codex').click();
+    await phone.getByRole('button', { name: 'Send to my computer' }).click();
+    assert.ok((await shared()).startsWith(`Set up Coconuts for me: ${site}/setup#connect/`));
+    assert.ok(!(await shared()).includes(invite.split('/').pop()!));
+    assert.equal(await phone.getByTestId('connect-command').count(), 0);
+  } finally {
+    await phone.close();
+    await plain.close();
+  }
+});
+
+test('a paired browser connects one more device of the same member', { timeout: 180_000 }, () => journey('connect', async (page) => {
   const invite = await control(`/invite?member=Kim&web=${encodeURIComponent(site)}`);
   await page.getByPlaceholder('Or paste a pairing link').fill(invite);
   await page.getByTestId('ask').waitFor();
@@ -240,7 +271,7 @@ test('a paired phone connects one more device of the same member', { timeout: 18
   await page.getByTestId('menu-Connect Claude Code or Codex').click();
   await page.getByRole('button', { name: 'Show full command' }).click();
   const command = await copyCommand(page);
-  assert.ok(!invite.includes(command.split('/').pop()!));
+  assert.ok(!command.includes(invite.split('/').pop()!));
   await page.getByRole('button', { name: 'Done' }).click();
   await computer(command, async (call) => {
     assert.equal((await call('bento')).me.name, 'Kim');
