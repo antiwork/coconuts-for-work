@@ -68,11 +68,14 @@ let commands = [
                     --json prints left as JSON, with space (the company) after a leave, and with effects and commands
                     without --confirm.
           company settings [--company <name or ID>] [--json]
-                    Print the feature switches for the company.
+                    Print the vision, values and features of the company.
+          company settings set vision <text> [values <text>] [--company <name or ID>] [--json]
+          company settings set values <text> [--company <name or ID>] [--json]
+                    Set either or both for everyone in the company. Give up to 1,000 characters each or "" to clear.
           company settings set feature.<name> on|off [--company <name or ID>] [--json]
                     Change a feature listed by company settings.
           company settings reset [--company <name or ID>] [--json]
-                    Restore the defaults for this company.
+                    Clear the vision and values and restore the default features for this company.
         """, example: "printf '%s\\n' '<the invite link>' | coconuts company join", flags: nil),
     Command(name: "member", text: """
           member [--json]

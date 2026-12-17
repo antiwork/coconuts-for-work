@@ -10,7 +10,9 @@ from secrets import token_hex
 
 from . import org_repos
 from .service_base import ServiceError
+from .team_store import unicode_text
 
+TEXT_FIELDS = ('vision', 'values')
 NAME = 'settings.json'
 LIMIT = 16 * 1024
 DEFAULTS = {'features': {'ai_spend': True, 'release_log': True}}
@@ -21,26 +23,47 @@ SPEND_OFF = 'The AI spend is off in this company.'
 _LOCK = threading.Lock()
 
 
+def company_text(value) -> str | None:
+    if not unicode_text(value) or len(value) > 1000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]', value):
+        return None
+    return value.replace('\r\n', '\n').replace('\r', '\n').strip()
+
+
 def resolved(value) -> dict:
-    """The settings that a file with `value` gives: each valid switch of it, and the default of each
-    other."""
     settings = copy.deepcopy(DEFAULTS)
-    features = value.get('features') if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        return settings
+    features = value.get('features')
     for key in settings['features']:
         if isinstance(features, dict) and isinstance(features.get(key), bool):
             settings['features'][key] = features[key]
+    for key in TEXT_FIELDS:
+        if text := company_text(value.get(key)):
+            settings[key] = text
     return settings
 
 
-def changed(settings: dict, features) -> dict:
-    """`settings` with the `features` of a PUT, or 400 for a change that is not valid."""
-    if not isinstance(features, dict) or not features:
-        raise ServiceError(400, 'features is an object of switches.')
+def changed(settings: dict, data) -> dict:
+    if not isinstance(data, dict) or not data or set(data) - {'features', *TEXT_FIELDS}:
+        raise ServiceError(400, 'Send features, vision or values.')
     settings = copy.deepcopy(settings)
-    for key, value in features.items():
-        if key not in settings['features'] or not isinstance(value, bool):
-            raise ServiceError(400, f'A feature is one of {", ".join(settings["features"])}, and it is true or false.')
-        settings['features'][key] = value
+    if 'features' in data:
+        features = data['features']
+        if not isinstance(features, dict) or not features:
+            raise ServiceError(400, 'features is an object of switches.')
+        for key, value in features.items():
+            if key not in settings['features'] or not isinstance(value, bool):
+                raise ServiceError(400, f'A feature is one of {", ".join(settings["features"])}, and it is true or false.')
+            settings['features'][key] = value
+    for key in TEXT_FIELDS:
+        if key in data:
+            text = company_text(data[key])
+            if text is None:
+                raise ServiceError(400, f'{key} must be plain text of at most 1,000 characters.')
+            if text:
+                settings[key] = text
+            else:
+                settings.pop(key, None)
     return settings
 
 
@@ -94,6 +117,18 @@ class SpaceSettings:
     def company_repos(self, company: str) -> dict:
         return {'room': company, **org_repos.listed(self.github_owner(company))}
 
+    def agent_company_settings(self, data):
+        with self.lock:
+            _, company = self._agent_company(data)
+        if set(data) - {'home', 'company', *TEXT_FIELDS}:
+            raise ServiceError(400, 'Send only vision and values.')
+        fields = {key: data[key] for key in TEXT_FIELDS if key in data}
+        return self.team_request('PUT' if fields else 'GET', f'/v1/team/rooms/{company}/settings', fields)
+
+    def company_words(self, company):
+        settings, _ = self._space_settings_read(company)
+        return {key: settings[key] for key in TEXT_FIELDS if key in settings}
+
     def _space_settings_write(self, space: str, settings: dict | None) -> None:
         """Write the file whole (0600) in its folders (0700), or remove it for None."""
         path = self._space_settings_path(space)
@@ -127,9 +162,10 @@ class SpaceSettings:
             return self.company_repos(space)
         with _LOCK:
             if method == 'PUT':
-                if not isinstance(data, dict) or set(data) != {'features'}:
-                    raise ServiceError(400, 'Send features.')
-                self._space_settings_write(space, changed(self._space_settings_read(space)[0], data['features']))
+                settings, error = self._space_settings_read(space)
+                if error:
+                    raise ServiceError(409, error)
+                self._space_settings_write(space, changed(settings, data))
             elif method == 'DELETE':
                 self._space_settings_write(space, None)
             answer = self.space_settings(space)

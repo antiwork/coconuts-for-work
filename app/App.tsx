@@ -588,6 +588,12 @@ function Expanded({ mac, bento, session: opened, onChange, onAdd, onClose }: {
             <Text style={{ color: t.soft, fontSize: 14 }}>{time ? `Updated ${time}` : 'No update yet'}</Text>
             <Text style={{ color: t.soft, fontSize: 14 }}>{by ? `Asked by ${by.name}` : bento.company}{by || price ? ` · ${price || 'Cost unavailable'}` : ''}</Text>
           </View>
+          {session.pinned && [['Vision', bento.vision], ['Values', bento.values]].map(([label, words]) => words ? (
+            <View key={label} style={{ gap: 5 }}>
+              <Text accessibilityRole="header" style={{ color: t.soft, fontSize: 14, fontWeight: '600' }}>{label}</Text>
+              <Text selectable style={{ color: t.ink, fontSize: 16, lineHeight: 23 }}>{words}</Text>
+            </View>
+          ) : null)}
         </View>
         {by?.member === bento.me.id && (
           <Ask draft={id} placeholder="Reply" bottom={0} onSend={async (words) => onChange(await changeSession(mac, id, words))} />

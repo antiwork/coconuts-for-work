@@ -52,11 +52,12 @@ test('a single read gives the bento in order, with the time, cost and display of
   ];
   const mac = { get: async (path: string) => {
     assert.equal(path, '/v1/bento?member=ben');
-    return { name: 'Acme', me, member: 'ben', member_name: 'Ben', people: [other], widgets };
+    return { name: 'Acme', vision: 'Faster delivery', values: 'Keep promises', me, member: 'ben', member_name: 'Ben', people: [other], widgets };
   } } as unknown as Mac;
   const bento = await loadBento(mac, 'ben');
   assert.deepEqual([bento.of, bento.me, bento.idle], [other, me, widgets[0]]);
   assert.deepEqual(bento.sessions, widgets.slice(1));
+  assert.deepEqual([bento.vision, bento.values], ['Faster delivery', 'Keep promises']);
   assert.equal(dollars(bento.sessions[3].cost), '$0.08');
   assert.equal(dollars(bento.sessions[4].cost), '');
 });
