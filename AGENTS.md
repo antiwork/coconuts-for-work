@@ -98,7 +98,7 @@ Use the current words for new work.
   The company's vision and values are its configuration. The app shows them.
 - Build each view as a session. The app is one bento. A tap opens a widget at full size.
   Manage the company in a session or with the command. Add no Settings screen.
-- The company starts with Finance, Product and Support. A member can move a session the company gives
+- The company starts with Finance, Product, Support and Marketing. A member can move a session the company gives
   them and it stays on every bento. The service keeps each member's order.
 - Any member can see another member's bento, requests and answers, and add the same widget to their own.
   Keep one session when it appears on several bentos. Removing a widget from one leaves the others intact.
