@@ -83,6 +83,18 @@ class Command(ScratchCase):
                       ('member', 'widgets', 'picture', 'Ann', 'grow')):
             self.assertEqual(self.scratch.tool(*words, check=False).returncode, 64, words)
 
+    def test_save_widget_reads_json_for_one_member(self):
+        def save(member, **fields):
+            return self.scratch.tool_json('member', 'widgets', 'save', member, stdin=json.dumps(fields))
+
+        key = save('Ann', title='Review', content='<p>2</p>')['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        self.assertEqual(save('Ann', key=key, line='Two open')['member'], self.ann.member)
+        for name, change in [('Ben', {'key': key, 'title': 'Ben'}), ('Ann', {'key': key, 'member': 'Ben'})]:
+            result = self.scratch.tool('member', 'widgets', 'save', name, stdin=json.dumps(change), check=False)
+            self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['line'], 'Two open')
+
     def test_the_operator_reads_and_arranges_the_bento_of_a_member(self):
         """The bento through the command: a member asks on the phone, `coconuts member widgets`
         show the session, `member widgets add`, `order` and `remove` arrange a bento. No form of the command asks."""
@@ -257,7 +269,8 @@ esac
         resize = {**read, 'params': {'name': 'resize_widget', 'arguments': {'key': 'product', 'size': 'large'}}}
         result = tool('mcp', '--member', 'Ann', stdin=json.dumps(resize) + '\n')
         self.assertFalse(json.loads(result.stdout)['result']['isError'])
-        self.assertEqual(self.scratch.tool_json('member', 'widgets', 'Ann')['widgets'][-2]['size'], 'large')
+        widgets = self.scratch.tool_json('member', 'widgets', 'Ann')['widgets']
+        self.assertEqual(next(w['size'] for w in widgets if w['id'] == 'product'), 'large')
         self.ann.send('POST', '/v1/bento', {'text': 'Anything due?'})
         self.assertTrue(self.scratch.tool_json('status')['waiting'])
         self.assertIn('coconuts agent on', tool('status').stdout)

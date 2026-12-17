@@ -9,7 +9,7 @@ import urllib.request
 
 PROTOCOL = '2025-06-18'
 INSTRUCTIONS = ('Coconuts for Work keeps your company’s GitHub, finance and support widgets on your bento. Everyone in your company can see it.\n'
-                'Use save_widget with a title and tiles or HTML. Refresh with the returned key. Report only measured usage.\n'
+                'For new widgets call save_widget(title, question, working=true) before gathering data. Finish with key and content. Report only measured usage.\n'
                 'Fit the main number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382.')
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -30,6 +30,7 @@ def tool(name, description, properties, required=(), *, company=True):
 
 
 DISPLAY = {'title': STRING, 'question': STRING, 'key': STRING, 'line': STRING, 'usage': USAGE,
+          'working': {'type': 'boolean', 'description': 'True starts a visible widget before you have data. Finish with key and content.'},
           'refresh_minutes': {'type': 'integer', 'minimum': 0, 'maximum': 525600,
                               'description': 'Set only when requested. Zero stops scheduled refreshes.'},
           'content': {'oneOf': [STRING, {'type': 'object', 'required': ['tiles'],
@@ -51,10 +52,10 @@ def widget_tools(*, paired):
 
     key = {'key': STRING}
     return [
-        widget('save_widget', 'Make a widget with title and content or update your own with key and content. '
+        widget('save_widget', 'Make a widget with title and content or working=true. Use your key to change only content, title, line or refresh_minutes. '
                'Use self-contained HTML up to 1 MB or {"tiles":[{"kind":"hero","label":"Open","value":"12"}]}. '
                'Report only measured usage.' + ('' if paired else ' For next_question give line and usage to answer.'),
-               DISPLAY, ['content']),
+               DISPLAY),
         widget('bento', 'Read your widgets in order with sizes and costs. Give member to view another bento.', {'member': MEMBER}),
         widget('add_widget', 'Add a shared widget by ID to your bento. It stays in sync with its author.', key, ['key']),
         widget('remove_widget', 'Remove a widget from your bento only. Company widgets stay.', key, ['key']),

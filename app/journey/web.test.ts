@@ -196,7 +196,9 @@ test('one invite pairs the app and a member MCP server, and another member can s
     await other.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Jay'));
     await other.getByTestId('ask').waitFor();
     await computer(command, async (call) => {
-      const saved = await call('save_widget', { title: 'Open issues', line: 'Across all repositories.',
+      const started = await call('save_widget', { title: 'Open issues', question: 'Count open issues', working: true });
+      await page.getByTestId(`widget-${started.key}`).getByText('Working…').waitFor();
+      const saved = await call('save_widget', { key: started.key, line: 'Across all repositories.',
         content: { tiles: [{ kind: 'hero', label: 'Open', value: '18' }] }, usage: { cost_usd: 0.03 }, refresh_minutes: 30 });
       const { key } = saved;
       assert.equal(saved.cost.cost_usd, 0.03);
@@ -220,6 +222,9 @@ test('one invite pairs the app and a member MCP server, and another member can s
       await assert.rejects(call('remove_widget', { key: [shared] }));
       await call('remove_widget', { key: shared });
       assert.deepEqual(await serviceOrder('Ivy'), [key]);
+      await call('save_widget', { key, title: 'Open issues today', line: 'All repositories', refresh_minutes: 0 });
+      const updated = (await call('bento')).widgets.find((item: { id: string }) => item.id === key);
+      assert.deepEqual([updated.title, updated.line, updated.refresh_minutes, updated.cost.turns], ['Open issues today', 'All repositories', 0, 1]);
       const changed = await call('save_widget', { key, content: '<h1>17</h1>', usage: { cost_usd: 0.01 } });
       assert.equal(changed.cost.cost_usd, 0.04);
       assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);

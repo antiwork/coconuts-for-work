@@ -135,6 +135,23 @@ class Mcp(ScratchCase):
         self.assertEqual(self.ann.status('POST', path, change), 409)
         self.assertEqual(self.scratch.answer(self.home, 'One closed.')['key'], key)
 
+    def test_a_widget_appears_before_the_data_and_edits_keep_the_display_and_cost(self):
+        failed, saved = self.tool('save_widget', title='Reviews', question='Track open reviews', working=True)
+        self.assertFalse(failed, saved)
+        key = json.loads(saved)['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        self.assertEqual(self.ann.get('/v1/bento')['widgets'][0]['state'], 'working')
+        self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
+        self.assertTrue(self.tool('save_widget', key=key, content='')[0])
+        self.assertFalse(self.tool('save_widget', key=key, content='<p>2</p>', usage={'cost_usd': 0.03})[0])
+        self.assertFalse(self.tool('save_widget', key=key, line='Open', refresh_minutes=60)[0])
+        self.assertFalse(self.tool('save_widget', key=key, title='Open reviews')[0])
+        item = self.ben.get('/v1/sessions/' + key)
+        self.assertEqual((item['title'], item['line'], item['refresh_minutes']), ('Open reviews', 'Open', 60))
+        self.assertEqual((item['picture'], item['cost']['cost_usd'], item['cost']['turns']), (True, 0.03, 1))
+        self.assertFalse(self.tool('save_widget', key=key, line='', refresh_minutes=0)[0])
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['line'], '')
+
     def test_shared_layout_is_personal_and_every_write_stays_with_the_server_member(self):
         tools = self.rpc('tools/list')['result']['tools']
         self.assertTrue(all(tool['description'].startswith('For Ann.') for tool in tools[2:]))

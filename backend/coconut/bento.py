@@ -4,7 +4,7 @@ import json
 from urllib.parse import unquote
 
 from .service_base import ServiceError, now, require_text
-from .sessions import NO_ANSWER, NO_SESSION, Sessions
+from .sessions import NO_ANSWER, NO_SESSION, SAVE_FIELDS, Sessions
 from .view_as import OTHER_SPACE
 from .widgets import SIZES
 
@@ -146,6 +146,15 @@ class Bento(Sessions):
             raise ServiceError(400, 'Send member: the member whose bento changes. No tool asks a question for a member.')
         data = dict(data)
         member = self._widget_member(parts[1], data.pop('member'))
+        if method == 'POST' and len(parts) == 3 and set(data) == {'save'}:
+            given = data['save']
+            if not isinstance(given, dict) or set(given) - SAVE_FIELDS:
+                raise ServiceError(400, 'Give the fields of save_widget without a member.')
+            with self.lock:
+                agent = next(iter(self._team_live_agents(parts[1]).values()), None)
+                if not agent:
+                    raise ServiceError(409, 'Add the agent to the company first.')
+            return self.save_display(dict(given, home=agent[1]['home'], company=parts[1], member=member))
         return self._bento_write(method, parts[1], member, parts[3:], data)
 
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = ''):

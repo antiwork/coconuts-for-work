@@ -30,6 +30,7 @@ CREATE INDEX IF NOT EXISTS history ON questions(company, session);
 NO_SESSION = 'This company has no such session.'
 NO_ANSWER = 'The agent could not finish. Ask for a change to try again.'
 NO_QUESTION = 'This question is no longer waiting for an answer.'
+SAVE_FIELDS = {'key', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'working'}
 LIMIT = 5
 TIMEOUT = 30 * 60
 
@@ -206,7 +207,7 @@ class Sessions:
             else:
                 self._active_device(place)
                 company, member = place
-                if set(data) - {'key', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes'}:
+                if set(data) - SAVE_FIELDS:
                     raise ServiceError(400, 'Save a widget only as the paired member.')
                 agent = next(iter(self._team_live_agents(company)), None)
                 if not agent:
@@ -225,27 +226,53 @@ class Sessions:
             item = self._session(company, ident)
             if member is not None and item['member'] != member:
                 raise ServiceError(403, 'Only the member who made this widget can refresh it.')
-            minutes = data.get('refresh_minutes', item['refresh_minutes'])
-            if type(minutes) is not int or not 0 <= minutes <= 525600:
-                raise ServiceError(400, 'Give refresh_minutes from 1 to 525600, or 0 to stop.')
-            fields = {'title': text(data, 'title', 120) if 'title' in data else item['title'],
-                      'display': display(data), 'refresh_minutes': minutes}
-            active = self._working(company, ident)
-            if active or 'id' in data:
-                if not active or not active[1] or data.get('id') != active[0]:
-                    raise ServiceError(409, NO_QUESTION)
-                if 'usage' in data or 'line' in data:
-                    raise ServiceError(400, 'Give the line and usage to answer for this question.')
-                self.db.execute('UPDATE questions SET pending=? WHERE id=?',
-                                (json.dumps(fields, allow_nan=False), active[0]))
-                return {'id': ident, 'key': ident, 'state': 'working'}
-            line = text(data, 'line', 500) if 'line' in data else ''
-            self._show(company, ident, fields, line)
-            self.record_session_usage(agent, company, ident, uid(), time.time(), item['member'], data.get('usage'))
+            state = self._save(company, ident, agent, item, data)
             shown = self._session(company, ident)['shown_at']
             cost = self.session_cost(company, ident)
         self._phones_tell(room=company)
-        return {'id': ident, 'key': ident, 'member': item['member'], 'shown_at': shown, 'state': 'ready', 'cost': cost}
+        return {'id': ident, 'key': ident, 'member': item['member'], 'shown_at': shown, 'state': state, 'cost': cost}
+
+    def _save(self, company, ident, agent, item, data):
+        minutes = data.get('refresh_minutes', item['refresh_minutes'])
+        if type(minutes) is not int or not 0 <= minutes <= 525600:
+            raise ServiceError(400, 'Give refresh_minutes from 1 to 525600, or 0 to stop.')
+        title = text(data, 'title', 120) if 'title' in data else item['title']
+        active = self._working(company, ident)
+        working = data.get('working', False)
+        if type(working) is not bool:
+            raise ServiceError(400, 'Give working as true or false.')
+        if working:
+            if active or data.keys() & {'content', 'line', 'usage', 'refresh_minutes', 'id'}:
+                raise ServiceError(409, 'Start once with a title or key. Send content when ready.')
+            self.db.execute('UPDATE sessions SET title=? WHERE company=? AND id=?', (title, company, ident))
+            self.db.execute('INSERT INTO questions(id, company, session, question, started_at) VALUES (?,?,?,?,?)',
+                            ('making:' + uid(), company, ident, item['question'], time.time()))
+            return 'working'
+        if active and active[0].startswith('making:') and 'content' in data:
+            self.db.execute('DELETE FROM questions WHERE id=?', (active[0],))
+            active = None
+        if active or 'id' in data:
+            if not active or not active[1] or data.get('id') != active[0]:
+                raise ServiceError(409, NO_QUESTION)
+            if 'usage' in data or 'line' in data:
+                raise ServiceError(400, 'Give the line and usage to answer for this refresh.')
+            fields = {'title': title, 'display': display(data), 'refresh_minutes': minutes}
+            self.db.execute('UPDATE questions SET pending=? WHERE id=?', (json.dumps(fields, allow_nan=False), active[0]))
+            return 'working'
+        line = item['line'] if 'line' not in data else '' if data['line'] == '' else text(data, 'line', 500)
+        if 'content' in data:
+            self._show(company, ident, {'title': title, 'display': display(data), 'refresh_minutes': minutes}, line)
+        else:
+            if not item['display'] or not data.keys() & {'title', 'line', 'refresh_minutes'}:
+                raise ServiceError(400, 'Give content for a new widget or the fields to change with a key.')
+            due = item['next_refresh']
+            if 'refresh_minutes' in data:
+                due = time.time() + minutes * 60 if minutes else None
+            self.db.execute('''UPDATE sessions SET title=?, line=?, refresh_minutes=?, next_refresh=?
+                WHERE company=? AND id=?''', (title, line, minutes, due, company, ident))
+        if 'content' in data or 'usage' in data:
+            self.record_session_usage(agent, company, ident, uid(), time.time(), item['member'], data.get('usage'))
+        return 'ready' if 'content' in data or not item['reason'] else 'failed'
 
     def answer_question(self, data):
         request, line = text(data, 'id', 100), text(data, 'text', 500)

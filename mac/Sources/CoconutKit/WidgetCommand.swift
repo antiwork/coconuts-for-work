@@ -36,6 +36,10 @@ public struct WidgetCommand: Equatable, Sendable {
                 positional.append(argument)
             }
         }
+        if positional.first == "save", positional.count == 2, Set(options.keys).isSubset(of: ["--company"]) {
+            return WidgetCommand(member: positional[1], pictureID: nil, change: "save", out: nil, size: "medium",
+                                 appearance: "light", space: options["--company"], json: json)
+        }
         if let verb = positional.first, ["add", "order", "remove", "resize"].contains(verb) {
             let size = options.removeValue(forKey: "--size")
             guard positional.count == 3, Set(options.keys).isSubset(of: ["--company"]),
@@ -64,6 +68,15 @@ extension TeamTool {
             allowed.remove(charactersIn: "&=+?#")
             func value(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
             var route = "/v1/team/rooms/\(path(room.room))/widgets"
+            if command.change == "save" {
+                guard isatty(STDIN_FILENO) == 0,
+                      let fields = try? JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile()) as? [String: Any]
+                else { throw TeamFailure("Pipe the JSON fields of save_widget into this command.") }
+                let data = try await call("POST", route, ["member": command.member, "save": fields])
+                let result = try Self.object(data)
+                return TeamOutput(lines: [command.json ? try AgentTool.text(data) :
+                    "Widget \(result["key"] ?? "") of \(command.member) is \(result["state"] ?? "")."])
+            }
             if let change = command.change, let session = command.sessions.first {
                 let data: Data, line: String
                 switch change {

@@ -83,6 +83,9 @@ let commands = [
                     of it. --json prints the answer of the service as JSON: room and views.
           member widgets <member> [--company <name or ID>] [--json]
                     List the sessions on a member's bento in order, with their displays, costs and last updates.
+          member widgets save <member> [--company <name or ID>] [--json]
+                    Read the JSON fields of save_widget on standard input. Give a title and content
+                    to create, or a key and the fields to change. Only the author can edit a widget.
           member widgets add <member> <session ID> [--company <name or ID>] [--json]
           member widgets resize <member> <session ID> --size small|medium|large [--company <name or ID>] [--json]
           member widgets order <member> <session ID>,<session ID>... [--company <name or ID>] [--json]

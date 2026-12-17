@@ -47,8 +47,11 @@ Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open 
 Everyone in the company can see it. Use the app to arrange your bento or add someone else’s widget.
 
 - `save_widget` takes a title and `content` as tiles or self-contained HTML up to 1 MB. Fit the main
-  number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382. Refresh with the returned
-  `key` and new content. Include a short `line` and measured `usage` when known.
+  number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382. Start with
+  `title`, the original `question` and `working: true` before gathering data so people can see progress.
+  Finish with the returned `key`, content, a short `line` and measured `usage` when known.
+  To change the title, line, display or schedule, send the key and just the fields to change.
+  An empty line clears it. A layout change adds no cost.
 - Set `refresh_minutes` only on request. The company’s Mac handles scheduled refreshes. Zero stops them.
   Each run can cost money. The widget and `spend` show recorded costs.
 - `bento` reads yours or another member’s by name or ID. `add_widget` shares a live widget
@@ -70,3 +73,5 @@ coconuts member widgets order Ann finance
 coconuts member widgets resize Ann finance --size large
 coconuts member widgets Ann
 ```
+
+`coconuts member widgets save Ann` reads the same JSON fields as `save_widget` from standard input.
