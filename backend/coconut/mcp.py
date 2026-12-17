@@ -40,7 +40,7 @@ TOOLS = [
           'refresh_minutes': {'type': 'integer', 'minimum': 0, 'maximum': 525600,
                               'description': 'Set only when requested. Zero stops scheduled refreshes.'},
           'content': {'oneOf': [STRING, {'type': 'object', 'required': ['tiles'],
-                                         'properties': {'tiles': {'type': 'array', 'items': {'type': 'object'}}}}]}},
+                                         'properties': {'tiles': {'type': 'array', 'minItems': 1, 'items': {'type': 'object'}}}}]}},
          ('content',)),
     tool('bento', 'Read the widgets on a member’s bento in order.', {'member': MEMBER}, ('member',)),
     tool('spend', 'Read what this company spent, in dollars, by session.',

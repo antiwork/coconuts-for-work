@@ -43,8 +43,11 @@ def display(data: dict) -> dict:
         if unicode_text(content) and content.strip() and len(content.encode()) <= 1024 * 1024:
             return {'html': content}
     elif isinstance(content, dict):
-        result = display_of(content)
-        if result and result['tiles']:
+        try:
+            json.dumps(content, ensure_ascii=False, allow_nan=False).encode()
+        except ValueError:
+            raise ServiceError(400, 'Give the tiles valid text and finite numbers.') from None
+        if result := display_of(content):
             return result
     raise ServiceError(400, 'Give self-contained HTML up to 1 MB or an object with tiles.')
 
@@ -191,7 +194,8 @@ class Sessions:
             else:
                 member = self._widget_member(company, text(data, 'member', 120))
                 ident = 'ask:' + token_hex(16)
-                question = text(data, 'question', 16000) if 'question' in data else text(data, 'title', 120)
+                title = text(data, 'title', 120)
+                question = text(data, 'question', 16000) if 'question' in data else title
                 self._create_session(company, member, ident, question)
             item = self._session(company, ident)
             minutes = data.get('refresh_minutes', item['refresh_minutes'])

@@ -24,7 +24,7 @@ Call `save_widget` with a member name or ID, a title and a display.
 {"member":"Ann","title":"Open issues","question":"Watch the issues waiting on us","content":{"tiles":[{"kind":"hero","label":"Open issues","value":"12"}]},"line":"Two fewer than yesterday."}
 ```
 
-Keep the returned `key`. To refresh, call `save_widget` with that key and new `content`. The title stays unless you supply a new one. Use tiles (`hero`, `stat` or `list`) or a self-contained HTML string up to 1 MB. The Mac draws HTML into pictures in light and dark. Put the most important number first.
+Keep the returned `key`. To refresh, call `save_widget` with that key and new `content`. The title stays unless you supply a new one. Use tiles (`hero`, `stat` or `list`) or a self-contained HTML string up to 1 MB. The Mac draws the top of the HTML in light and dark. Fit the key number in 170 × 170 points. Medium and large pictures show 364 × 170 and 364 × 382 points. Use a media query to fit the width.
 
 Set `refresh_minutes` on either save when the member asks for a schedule. Omit it to keep the schedule. Zero stops it. Refreshes can spend money. Only widgets still on a bento refresh. A connected client picks up due work when it asks for the next question. Missed intervals make one refresh.
 

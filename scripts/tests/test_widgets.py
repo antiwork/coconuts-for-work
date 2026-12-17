@@ -16,7 +16,7 @@ from coconut.service_base import ServiceError  # noqa: E402
 ROOM, MAC, ANN, BEN = 'a' * 64, 'b' * 64, '1' * 64, '2' * 64
 BASE = f'/v1/team/rooms/{ROOM}'
 PNG = b'\x89PNG\r\n\x1a\n' + b'picture'
-BOARD = {'accent': 'green', 'tiles': [
+DISPLAY = {'accent': 'green', 'tiles': [
     {'kind': 'hero', 'label': 'Sales · 30 days', 'value': '$38.2K', 'tone': 'good', 'wash': True,
      'delta': {'text': '+4.1%', 'up': True, 'label': 'vs the 30 days before'},
      'series': [[f'2026-11-{day:02d}', 1000 + day] for day in range(1, 41)]},
@@ -25,13 +25,9 @@ BOARD = {'accent': 'green', 'tiles': [
                                                   for number in range(6)], 'empty': {'title': 'Nothing waits'}}]}
 
 
-def page(data) -> str:
-    return '<main></main>\n<script type="application/json" id="display-state">' + json.dumps(data) + '</script>\n'
-
-
 class Display(unittest.TestCase):
-    def test_a_board_gives_its_tiles_cut_to_what_a_widget_shows(self):
-        got = widgets.display_of(page(BOARD))
+    def test_a_display_gives_its_tiles_cut_to_what_a_widget_shows(self):
+        got = widgets.display_of(DISPLAY)
         self.assertEqual(got['accent'], 'green')
         hero, stat, rows = got['tiles']
         self.assertEqual((hero['id'], hero['kind'], hero['label'], hero['value'], hero['tone']),
@@ -45,21 +41,14 @@ class Display(unittest.TestCase):
         self.assertLessEqual(len(rows['rows'][0]['title']), widgets.TEXT)
         self.assertTrue(rows['rows'][0]['title'].endswith('…'))
 
-    def test_the_display_of_a_session_follows_its_order_its_edits_and_what_it_hides(self):
-        session = {'tiles': {'a': {'kind': 'stat', 'label': 'A', 'value': '1', 'note': 'old'},
-                             'b': {'kind': 'stat', 'label': 'B', 'value': '2'},
-                             'c': {'kind': 'stat', 'label': 'C', 'value': '3'}},
-                   'order': ['c', 'a', 'b', 'gone'], 'edits': {'a': {'label': 'Orders', 'note': None}}, 'hide': {'b': True}}
-        tiles = widgets.display_of(page(session))['tiles']
-        self.assertEqual([(tile['id'], tile['label']) for tile in tiles], [('c', 'C'), ('a', 'Orders')])
-        self.assertNotIn('note', tiles[1])
-        # A plain dashboard has its tiles by key, in the order of the keys.
-        plain = widgets.display_of(page({'tiles': {'2-b': {'label': 'B', 'value': '2'}, '1-a': {'label': 'A', 'value': '1'}}}))
-        self.assertEqual([tile['id'] for tile in plain['tiles']], ['1-a', '2-b'])
+    def test_tiles_from_a_widget_can_be_used_for_its_next_display(self):
+        first = widgets.display_of(DISPLAY)
+        again = widgets.display_of(first)
+        self.assertEqual(again['tiles'][0]['bars'], first['tiles'][0]['bars'])
+        self.assertEqual(again['tiles'][2]['empty'], 'Nothing waits')
 
-    def test_a_page_with_no_display_has_none(self):
-        for content in ('# Hiring\n\nTwo open roles.', '<p>Any HTML</p>', page('no object'), page({'tiles': 3}),
-                        '<script type="application/json" id="display-state">{not json</script>', None):
+    def test_no_tiles_means_no_structured_display(self):
+        for content in (None, '<p>Any HTML</p>', {'tiles': 3}, {'tiles': []}, {'tiles': [None]}, {'tiles': [{}]}):
             self.assertIsNone(widgets.display_of(content), content)
 
 
@@ -160,7 +149,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(widgets.money(1234.5), '$1,235')
 
     def test_a_member_reads_what_the_own_widgets_show_and_a_tool_reads_it_for_a_member(self):
-        self.show(page(BOARD))
+        self.show(DISPLAY)
         got = self.phone('GET', BASE + '/widgets')
         self.assertEqual((got['room'], got['name'], got['member'], got['member_name']), (ROOM, 'Acme', ANN, 'Ann'))
         self.assertEqual(got['sessions'], {'working': 0, 'waiting': 0, 'items': []})

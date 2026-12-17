@@ -105,8 +105,10 @@ class Mcp(ScratchCase):
     def test_bad_arguments_and_a_different_company_change_nothing(self):
         before = self.ann.get('/v1/bento')['widgets']
         values = {'member': 'Ann', 'title': 'Issues', 'content': '<h1>0</h1>'}
+        self.assertTrue(self.tool('save_widget', member='Ann', question='Watch issues', content='<h1>0</h1>')[0])
         for change in ({'company': 'Other'}, {'member': 'Unknown'}, {'key': 'finance'}, {'home': '/wrong'},
                        {'content': {}}, {'content': {'tiles': []}}, {'refresh_minutes': True},
+                       {'content': {'tiles': [{}]}}, {'content': {'tiles': [{'value': '\ud800'}]}},
                        {'refresh_minutes': -1}, {'usage': {'input_tokens': -1}}):
             self.assertTrue(self.tool('save_widget', **(values | change))[0], change)
         self.assertTrue(self.tool('next_question', wait='bad')[0])

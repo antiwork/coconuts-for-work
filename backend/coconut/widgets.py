@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import subprocess
 import tempfile
 import threading
@@ -25,7 +24,6 @@ DRAW_SECONDS = 20
 NO_DRAWING = 'This Mac cannot draw a display. Run coconuts install on the Mac.'
 NOT_DRAWN = 'The display could not be drawn. Try again.'
 NOT_ONE = '{!r} is not one phone member of this company. Give a member ID of coconuts member.'
-STATE = re.compile(r'<script\b[^>]*\bid="display-state"[^>]*>(.*?)</script>', re.DOTALL | re.IGNORECASE)
 PNG = b'\x89PNG\r\n\x1a\n'
 
 
@@ -81,29 +79,18 @@ def spend_tiles(day: dict, week: dict) -> list[dict]:
     return [_tile(ident, tile) for ident, tile in zip(('today', 'week', 'sessions'), tiles)]
 
 
-def _patched(tile, edit):
-    """A tile with the edits of its session over it (board.html, `patched`): a null takes a field away."""
-    if not isinstance(edit, dict):
-        return edit
-    out = dict(tile) if isinstance(tile, dict) else {}
-    for key, value in edit.items():
-        if value is None:
-            out.pop(key, None)
-        else:
-            out[key] = _patched(out.get(key), value)
-    return out
-
-
 def _numbers(tile: dict) -> list[float]:
-    """The bars of a tile for a widget, BARS at most, the newest last: its `bars`, else the values of its `series`."""
-    values = [bar.get('v') for bar in tile.get('bars') or [] if isinstance(bar, dict)] if isinstance(tile.get('bars'), list) \
-        else [point[1] for point in tile.get('series') or [] if isinstance(point, list) and len(point) == 2] \
-        if isinstance(tile.get('series'), list) else []
-    return [value for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)][-BARS:]
+    bars = tile.get('bars')
+    if isinstance(bars, list):
+        values = [bar.get('v') if isinstance(bar, dict) else bar for bar in bars]
+    elif isinstance(tile.get('series'), list):
+        values = [point[1] for point in tile['series'] if isinstance(point, list) and len(point) == 2]
+    else:
+        return []
+    return [v for v in values if type(v) in (int, float) and -1e308 <= v <= 1e308][-BARS:]
 
 
 def _tile(ident: str, tile: dict) -> dict:
-    """One tile as a widget gets it: the fields of board-page.md that a widget draws, and no other."""
     out = {'id': ident, 'kind': tile.get('kind') if tile.get('kind') in ('hero', 'stat', 'list') else 'stat',
            'label': _text(tile.get('label'))}
     for name in ('aside', 'value', 'unit', 'note'):
@@ -125,35 +112,20 @@ def _tile(ident: str, tile: dict) -> dict:
         out['rows'] = [{'title': _text(row.get('title')), 'detail': _text(row.get('detail')),
                         'urgent': bool(row.get('urgent') or row.get('late'))} for row in rows[:ROWS]]
         empty = tile.get('empty')
-        if isinstance(empty, dict) and _text(empty.get('title')):
-            out['empty'] = _text(empty.get('title'))
+        if message := _text(empty.get('title') if isinstance(empty, dict) else empty):
+            out['empty'] = message
     return out
 
 
 def display_of(content) -> dict | None:
-    """The display that HTML holds as its script `display-state`, as a widget gets it: `{"accent", "tiles"}`, or
-    None for a display with no such script or with one that does not read. `tiles` is a list (a board that an agent
-    saved) or an object by ID with `order`, `edits` and `hide` (the display of a session): board.html reads both the
-    same way. The object of a plain dashboard (dashboard-page.md) is read in the order of its keys."""
-    found = STATE.search(content) if isinstance(content, str) else None
-    try:
-        data = json.loads(found.group(1)) if found else content
-    except ValueError:
+    tiles = content.get('tiles') if isinstance(content, dict) else None
+    if not isinstance(tiles, list) or not tiles or not all(isinstance(tile, dict) for tile in tiles):
         return None
-    tiles = data.get('tiles') if isinstance(data, dict) else None
-    if isinstance(tiles, list):
-        listed = [(str(number + 1), tile) for number, tile in enumerate(tiles)]
-    elif isinstance(tiles, dict):
-        edits = data.get('edits') if isinstance(data.get('edits'), dict) else {}
-        hide = data.get('hide') if isinstance(data.get('hide'), dict) else {}
-        order = data['order'] if isinstance(data.get('order'), list) else sorted(tiles)
-        listed = [(ident, _patched(tiles[ident], edits[ident]) if isinstance(edits.get(ident), dict) else tiles[ident])
-                  for ident in dict.fromkeys(ident for ident in order if isinstance(ident, str))
-                  if isinstance(tiles.get(ident), dict) and not hide.get(ident)]
-    else:
+    result = [_tile(str(i), tile) for i, tile in enumerate(tiles[:TILES], 1)]
+    if any(not (tile['label'] or tile.get('value') or tile.get('rows') or tile.get('empty')) for tile in result):
         return None
-    accent = data.get('accent') if data.get('accent') in ('green', 'blue', 'violet') else ''
-    return {'accent': accent, 'tiles': [_tile(ident, tile) for ident, tile in listed if isinstance(tile, dict)][:TILES]}
+    accent = content.get('accent') if content.get('accent') in ('green', 'blue', 'violet') else ''
+    return {'accent': accent, 'tiles': result}
 
 
 def drawing_tool(environment=None) -> Path | None:
