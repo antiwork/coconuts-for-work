@@ -234,7 +234,7 @@ let commands = [
         """, example: "coconuts member pair <the code on the phone> <name>", flags: ["--json"], arguments: 2...3,
             earlier: true),
     Command(name: "pair-link", text: """
-          pair-link The earlier name of member invite, with the same words:
+          pair-link The earlier form of member invite. It gives a direct link for one phone.
                     pair-link <name> [<company>] [--of <member ID>] [--json]
         """, example: "coconuts member invite <name>", flags: ["--json"], arguments: 1...2, earlier: true),
 ]
@@ -1038,7 +1038,7 @@ case "pair-link":
     let environment = commandEnvironment(loginPath: nil)
     guard let python = PythonLocator(environment: environment).locate() else { fail(noPython) }
     pairLink(launch: .pairingSetup(install: install, python: python, environment: environment,
-                                   member: linkedTo + arguments, link: true),
+                                   member: linkedTo + arguments, form: typed == "member" ? .invite : .phoneLink),
              json: flags.contains("--json"))
 case "install-source":
     let result = installSource(ifNeeded: flags.contains("--if-needed"))

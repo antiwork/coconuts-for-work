@@ -10,6 +10,8 @@ public struct Launch: Equatable {
     public var standardOutput: URL?
     public var standardError: URL?
 
+    public enum PairingForm { case code, phoneLink, invite }
+
     public static func mcp(install: Install, python: String, home: String, wait: Bool, environment: [String: String]) -> Launch {
         Launch(executable: URL(fileURLWithPath: python),
                arguments: [python, "-m", "coconut.mcp", "--data-dir", install.data.path, "--home", home] + (wait ? ["--wait"] : []),
@@ -45,7 +47,7 @@ public struct Launch: Equatable {
     /// optionally, the space (backend/coconut/team_phones.py). The backend's refusal of a member is the line that the
     /// tool prints.
     public static func pairingSetup(install: Install, python: URL, environment: [String: String],
-                                    member: [String] = [], link: Bool = false) -> Launch {
+                                    member: [String] = [], form: PairingForm = .code) -> Launch {
         let script = """
             import json, sys
             sys.path.insert(0, sys.argv[1])
@@ -54,10 +56,10 @@ public struct Launch: Equatable {
             try:
                 words = sys.argv[2:]
                 of, words = (words[1], words[2:]) if words[:1] == ['--of'] else (None, words)
-                payload = pairing.local_payload(*words[:2], of=of, invite=\(link ? "True" : "False"))
+                payload = pairing.local_payload(*words[:2], of=of, invite=\(form == .invite ? "True" : "False"))
             except (ValueError, KeyError, OSError):
                 sys.exit(failed)
-            print(json.dumps(payload))
+            print(json.dumps(\(form == .phoneLink ? "dict(setup=payload, link=pairing.link(payload))" : "payload")))
             """
         return Launch(executable: python,
                       arguments: [python.path, "-c", script, install.root.appendingPathComponent("scripts").path]

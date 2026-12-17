@@ -298,6 +298,11 @@ esac
         self.assertEqual(len(list((folder / 'tickets').glob('*.json'))), 2)
         self.assertEqual(Path(invite['png']).stat().st_mode & 0o777, 0o600)
         self.addCleanup(Path(invite['png']).unlink)
+        earlier = scratch.tool_json('pair-link', 'Lee', self.COMPANY)
+        self.assertNotEqual(earlier['png'], invite['png'])
+        self.addCleanup(Path(earlier['png']).unlink)
+        self.assertRegex(earlier['link'], r'^coconut://pair/[a-z2-7]+$')
+        self.assertEqual(len(list((folder / 'tickets').glob('*.json'))), 3)
 
         def pair(setup, device, peer):
             reply = request(scratch.tunnel_port, 'POST', '/v1/pair', {'code': setup['secret'], 'device_name': device},
@@ -306,6 +311,7 @@ esac
 
         mcp = pair(computer, 'Coconuts MCP', 'a')
         phone = pair(app, 'Phone', 'b')
+        self.assertEqual(pair(read_link(earlier['link']), 'Phone', 'f').get('/v1/bento')['me']['name'], 'Lee')
         own = phone.get('/v1/bento')['me']
         self.assertEqual(mcp.get('/v1/bento')['me'], own)
         self.assertEqual(phone.status('POST', '/v1/device/invite', {'member': self.ann.member}), 400)

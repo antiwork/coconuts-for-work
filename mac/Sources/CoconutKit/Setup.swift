@@ -322,8 +322,6 @@ public struct PairLink: Equatable, Sendable {
         case refused(String?)
     }
 
-    /// Run `Launch.pairingSetup(link: true)` and read the link. Without `keepErrors`, the error text of Python goes to
-    /// the terminal, as `coconuts member invite` shows it.
     public static func make(launch: Launch, keepErrors: Bool = false) throws -> PairLink {
         let process = Process()
         process.executableURL = launch.executable
@@ -358,7 +356,7 @@ public struct PairLink: Equatable, Sendable {
     /// the link in it pairs a phone.
     public func savePNG(_ code: PairingQR?) -> String? {
         guard let data = code?.png() else { return nil }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("coconut-pair-\(Int(expires)).png")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("coconut-pair-\(UUID().uuidString).png")
         guard FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
             return nil
         }
