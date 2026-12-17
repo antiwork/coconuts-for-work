@@ -7,12 +7,14 @@ without it skips them, and test_e2e_core.py covers the same routes there. No tes
 starts Python from the install or talks to the relay of a deployment (member, member invite, member pair,
 settings phones, status, update).
 """
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -159,6 +161,60 @@ class Command(ScratchCase):
         self.assertEqual(self.scratch.answer(self.home, 'Two issues.')['repository'], 'acme/shop')
         self.assertIn('asked by Ann, in the repository acme/shop, ready', self.scratch.tool('member', 'widgets', 'Ann').stdout)
         self.ann.send('DELETE', f'{self.base}/widgets/{asked["id"]}')
+
+    def test_github_reviews_reads_the_agent_account_once_without_a_model(self):
+        """Decision 7. An operator can read the widget's sources with gh, including reassignments and drafts."""
+        home = self.scratch.home
+        shell, gh = home / 'login', home / 'gh'
+        shell.write_text('#!/bin/sh\nPATH="$HOME:$PATH" /bin/sh -c "$3"\n')
+        gh.write_text("""#!/bin/sh
+case "$*" in
+  'api user --jq .login') echo juno ;;
+  'api graphql --paginate --slurp '*"q=is:open is:pr user-review-requested:@me") cat "$HOME/reviews" ;;
+  'api graphql --paginate --slurp '*"q=is:open is:issue assignee:@me") cat "$HOME/issues" ;;
+  *) exit 1 ;;
+esac
+""")
+        for file in shell, gh:
+            file.chmod(0o700)
+
+        def event(hours, who, target='juno'):
+            at = datetime.now(timezone.utc) - timedelta(hours=hours, minutes=5)
+            return dict(createdAt=at.strftime('%Y-%m-%dT%H:%M:%SZ'), actor=dict(login=who), target=dict(login=target))
+
+        def page(repo, number, title, *events, count=1, draft=None):
+            item = dict(repository=dict(nameWithOwner=repo), number=number, title=title, isDraft=draft,
+                        events=dict(nodes=events))
+            return dict(data=dict(viewer=dict(login='juno'), search=dict(issueCount=count, nodes=[item])))
+
+        first = page('acme/shop', 18, 'Fix receipts', event(48, 'lee'), count=2, draft=True)
+        more = page('acme/books', 18, 'Close books', event(1, 'sam'), count=2, draft=False)
+        issue = page('acme/site', 7, 'Update pricing', event(72, 'sam'), event(3, 'kim'), event(1, 'lee', 'other'))
+        (home / 'reviews').write_text(json.dumps([more, first]))
+        (home / 'issues').write_text(json.dumps([issue]))
+        with patch.dict(self.scratch.environment, SHELL=str(shell)):
+            report = self.scratch.tool_json('github', 'reviews')
+            self.assertEqual(report['account'], 'juno')
+            self.assertEqual([(row['repository'], row['number'], row['kind'], row['askedBy'], row['age'])
+                              for row in report['requests']], [('acme/shop', 18, 'Review', 'lee', '2d'),
+                              ('acme/site', 7, 'Issue', 'kim', '3h'), ('acme/books', 18, 'Review', 'sam', '1h')])
+            text = self.scratch.tool('github', 'reviews').stdout
+            self.assertIn('Review (draft)  acme/shop#18  Fix receipts  · @lee', text)
+            self.assertIn('Issue  acme/site#7  Update pricing  · @kim', text)
+            (home / 'reviews').write_text(json.dumps([first]))
+            self.assertNotEqual(self.scratch.tool('github', 'reviews', check=False).returncode, 0)
+            (home / 'reviews').write_text(json.dumps([first, more]))
+            issue['data']['viewer']['login'] = 'other'
+            (home / 'issues').write_text(json.dumps([issue]))
+            failed = self.scratch.tool('github', 'reviews', '--json', check=False)
+            self.assertEqual((failed.returncode, failed.stdout), (1, ''))
+            empty = dict(data=dict(viewer=dict(login='juno'), search=dict(issueCount=0, nodes=[])))
+            for name in ('reviews', 'issues'):
+                (home / name).write_text(json.dumps([empty]))
+            self.assertEqual(self.scratch.tool_json('github', 'reviews')['requests'], [])
+            (home / 'issues').unlink()
+            failed = self.scratch.tool('github', 'reviews', '--json', check=False)
+            self.assertEqual((failed.returncode, failed.stdout), (1, ''))
 
     def test_the_spend_of_the_command_agrees_with_the_phone(self):
         """Decision 6 through the command: after a turn, `coconuts spend --by turn --json` gives the same total of

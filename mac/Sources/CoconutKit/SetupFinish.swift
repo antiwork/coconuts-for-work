@@ -216,9 +216,17 @@ public struct GitHubFacts: Equatable, Sendable, Encodable {
         var none = GitHubFacts()
         none.asked = true
         guard let gh = CommandFinder.locate("gh", loginPath: loginPath) else { return none }
+        none.gh = gh.path
+        guard let data = api(gh, ["user", "--jq", ".login"], environment: environment, timeout: 15) else { return none }
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.range(of: #"^[A-Za-z0-9_-]{1,60}$"#, options: .regularExpression) != nil { none.login = text }
+        return none
+    }
+
+    static func api(_ gh: URL, _ arguments: [String], environment: [String: String], timeout: Int) -> Data? {
         let process = Process(), output = Pipe()
         process.executableURL = gh
-        process.arguments = ["api", "user", "--jq", ".login"]
+        process.arguments = ["api"] + arguments
         var environment = environment
         environment["GH_PROMPT_DISABLED"] = "1"
         environment["GH_NO_UPDATE_NOTIFIER"] = "1"
@@ -226,19 +234,13 @@ public struct GitHubFacts: Equatable, Sendable, Encodable {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        let finished = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in finished.signal() }
-        none.gh = gh.path
-        guard (try? process.run()) != nil else { return none }
-        if finished.wait(timeout: .now() + .seconds(15)) == .timedOut {
-            process.terminate()
-            return none
+        guard (try? process.run()) != nil else { return nil }
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(timeout)) {
+            if process.isRunning { process.terminate() }
         }
-        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let known = process.terminationStatus == 0 && text.range(of: #"^[A-Za-z0-9-]{1,60}$"#, options: .regularExpression) != nil
-        none.login = known ? text : nil
-        return none
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? data : nil
     }
 
     public func lines() -> [String] {
