@@ -103,8 +103,8 @@ Use the current words for new work.
 - Any member can see another member's bento, requests and answers, and add the same widget to their own.
   Keep one session when it appears on several bentos. Removing a widget from one leaves the others intact.
   Keep access within the company.
-- Show each session's cost in dollars and the agents' total in AI spend. Record usage once for each run,
-  including refreshes. Keep unpriced work visible and never invent a price.
+- Record usage once for each run, including refreshes. The app shows no cost. An agent reads the usage
+  with `spend` through MCP and reports it. Keep unpriced work visible and never invent a price.
 - A new kind of widget is a guide in `skills/`. Describe the sources, display and refresh there.
   Use `save_widget`. A widget stands alone with its title and state on the bento and the Home Screen.
 - A tool reads or changes a record and does the sums. Add one only if the client cannot reach the

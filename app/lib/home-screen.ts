@@ -1,5 +1,5 @@
 import type { Choice, Shelf } from '../modules/coconut-widgets';
-import { dollars, pictureOf, type Bento, type Session, type Tile } from './data';
+import { pictureOf, type Bento, type Session, type Tile } from './data';
 import type { Mac } from './mac';
 
 export const SIZES = ['small', 'medium', 'large'] as const;
@@ -68,8 +68,7 @@ export const itemsOf = (bento: Bento): Item[] => widgetSessions(bento).map((s) =
   title: s.id === 'top-priority' ? s.line || s.title : s.title,
   line: s.id === 'top-priority' ? 'Top priority' : lineOf(s),
   at: s.shown_at === undefined ? s.as_of : s.shown_at ?? '',
-  caption: [s.shown_at && (s.state === 'working' ? 'Refreshing…' : s.state === 'failed' ? 'Update failed' : ''),
-    dollars(s.cost) || (s.cost ? 'Cost unavailable' : '')].filter(Boolean).join(' · '),
+  caption: (s.shown_at && (s.state === 'working' ? 'Refreshing…' : s.state === 'failed' ? 'Update failed' : '')) || '',
   url: linkOf(s.id),
   pictures: !s.picture ? {} : Object.fromEntries(SIZES.flatMap((size) => APPEARANCES.map((appearance) => [`${size}-${appearance}`, pictureName(s, size, appearance)]))),
 }));

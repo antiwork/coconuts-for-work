@@ -133,7 +133,7 @@ class Sessions:
     def agent_spend(self, data):
         with self.lock:
             _, company = self._agent_company(data)
-        return self._phone_spend(company, None, {'range': data.get('range', 'week')})
+        return self._phone_spend(company, None, {'range': data.get('range', 'week'), 'tz': data.get('tz')})
 
     def next_question(self, data):
         wait = data.get('wait', 25)

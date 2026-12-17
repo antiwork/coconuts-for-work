@@ -19,7 +19,6 @@ export interface Session {
   state: 'working' | 'ready' | 'failed';
   reason?: string;
   pinned: boolean;
-  cost?: { cost_usd: number; turns: number; cost_known?: boolean; cost_estimated?: boolean; no_price_turns?: number } | null;
   as_of: string;
   shown_at?: string | null;
   by?: { member: string; name: string };
@@ -85,14 +84,6 @@ export const putOrder = (mac: Mac, order: string[]): Promise<unknown> => mac.sen
 
 export const toTop = (mac: Mac, bento: Bento, id: string): Promise<unknown> =>
   putOrder(mac, [id, ...bento.sessions.map((s) => s.id).filter((other) => other !== id)]);
-
-export const dollars = (cost: Session['cost']): string => {
-  if (!cost?.turns || cost.cost_known === false) return '';
-  const value = cost.cost_usd;
-  const amount = value === 0 ? '$0.00' : value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`;
-  const shown = cost.cost_estimated ? `≈${amount}` : amount;
-  return cost.no_price_turns ? `${shown} (partial)` : shown;
-};
 
 export const ago = (at: string): string => {
   const then = Date.parse(at);
