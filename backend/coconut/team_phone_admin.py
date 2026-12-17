@@ -69,8 +69,8 @@ def remove(db, target: str) -> dict:
         member = next((item for item in listed if item['member'] == target), None)
         if member is not None:
             forget_push(db, 'member', target)
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bentos'").fetchone():
-                db.execute('DELETE FROM bentos WHERE member=?', (target,))
+            for (table,) in db.execute("SELECT name FROM sqlite_master WHERE name IN ('bentos', 'bento_sizes')"):
+                db.execute(f'DELETE FROM {table} WHERE member=?', (target,))
             deleted = {'devices': db.execute('DELETE FROM devices WHERE member=?', (target,)).rowcount,
                        'pairing': db.execute('DELETE FROM pairing WHERE member=?', (target,)).rowcount,
                        'team_phones': db.execute('DELETE FROM team_phones WHERE member=?', (target,)).rowcount}
@@ -78,8 +78,6 @@ def remove(db, target: str) -> dict:
         elif any(phone['id'] == target for item in listed for phone in item['phones']):
             owner = next(item for item in listed if any(phone['id'] == target for phone in item['phones']))
             forget_push(db, 'id', target)
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bentos'").fetchone():
-                db.execute('DELETE FROM bentos WHERE member=?', (target,))
             deleted = {'devices': db.execute('DELETE FROM devices WHERE id=?', (target,)).rowcount}
             result = {'removed': 'phone', 'device': target, 'member': owner['member'], 'name': owner['name'],
                       'deleted': deleted}
@@ -155,8 +153,8 @@ def main(arguments: list[str]) -> int:
             for item in [] if args.json else listed:
                 print(f"{item['name']} ({item['team'] or 'a company that this Mac left'}), member ID {item['member']}")
                 for phone in item['phones'] or [{'id': None}]:
-                    print(f"  phone {phone['id']}: {phone['name']}, paired {phone['paired_at']}" if phone['id']
-                          else '  no phone')
+                    print(f"  device {phone['id']}: {phone['name']}, paired {phone['paired_at']}" if phone['id']
+                          else '  no device')
             if not listed and not args.json:
                 print('This Mac has no phone member.')
             return 0
@@ -169,7 +167,7 @@ def main(arguments: list[str]) -> int:
     if args.json:
         print(json.dumps(result))
     else:
-        what = 'the member' if result['removed'] == 'member' else 'a phone of'
+        what = 'the member' if result['removed'] == 'member' else 'a device of'
         print(f"Removed {what} {result['name']}. Deleted rows: "
               + ', '.join(f'{table} {count}' for table, count in result['deleted'].items()) + '.')
         if result['removed'] == 'member':

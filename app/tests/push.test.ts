@@ -20,7 +20,19 @@ test('an Android data message from the Mac opens with the phone key and names it
   const alert = await openNotification(data(), kept, 'android', now, noPause);
   assert.deepEqual(alert, { title: 'Gus', body: 'Cash is up 4% — see the board', tag: envelope.id,
     navigate: '/chat/dm-t-s1-sh2-9?from=push&device=android' });
-  assert.equal(sessionOf(alert!.navigate), 'ask:9');
+  assert.ok(alert && typeof alert === 'object');
+  assert.equal(sessionOf(alert.navigate), 'ask:9');
+});
+
+test('a widget push from the paired Mac opens only as a refresh on this device', async () => {
+  const pair = JSON.stringify({ ...JSON.parse(kept), sender: 'GBFtlDgI301ni+OsiLN4QWQsfdSx2J6rUQWGRIbnw3E=' });
+  const message = data({ version: 1, id: '96af15af-39c3-4d25-9d10-2de2eab8f196', expires: 4102444800, keyId: envelope.keyId,
+    encapsulatedKey: '9Exaz5RrCbHWJ5WP+VbK3ZCiwxqRihLZHE0RC0D6+ik=',
+    ciphertext: 'auKGG7cAXVhQwAjFGGiNTCdlzXeuNY2FNiZPVCKu6YcTWQ55sSCK1gUOqjgfI5DOY51j6vloQC0FzZrcQFSMxP+gDRN72AgnZLIZ9BfnaUYNaZ0ifqc=' });
+  assert.equal(await openNotification(message, pair, 'android', now, noPause), 'widgets');
+  assert.equal(await openNotification(message, pair, 'android', envelope.expires * 1000, noPause), null);
+  assert.equal(await openNotification(message, pair, 'other', now, noPause), null);
+  assert.equal(await openNotification(message, kept, 'android', now, noPause), null);
 });
 
 test('a data message shows nothing when it is changed, expired, or for another pairing', async () => {
@@ -113,7 +125,7 @@ test('the Mac gets the token, the environment and the route', async () => {
   const writes: unknown[] = [];
   const write = async (method: string, path: string, body: unknown) => { writes.push([method, path, body]); return { registered: true, configured: true }; };
   const route = { route_id: hex('a'), send_token: hex('b'), public_key: 'pk' };
-  await registerPush(write, { android: { token: 'F'.repeat(40), appId: 'x' } }, config, 'fcm', route);
-  assert.deepEqual(writes[0], ['PUT', '/v1/device/push', { token: 'F'.repeat(40), environment: 'fcm', enabled: true, relay: route }]);
+  await registerPush(write, { android: { token: 'F'.repeat(40), appId: 'x' } }, config, 'fcm', route, true);
+  assert.deepEqual(writes[0], ['PUT', '/v1/device/push', { token: 'F'.repeat(40), environment: 'fcm', enabled: true, relay: route, widgets: true }]);
   await assert.rejects(registerPush(write, { android: { token: 'F'.repeat(40), appId: 'x' } }, config, 'fcm'), /no notification route/);
 });

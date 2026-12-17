@@ -70,6 +70,17 @@
       "properties": {
         "url": { "type": "string", "pattern": "^https?://[A-Za-z0-9.:-]+$", "description": "The address of the Worker of the updates. The app asks `<url>/manifest`." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of the Worker of the updates, in the Cloudflare account of the company." },
+        "connector": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["claude", "chatgpt", "rate_limit"],
+          "properties": {
+            "claude": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
+            "chatgpt": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
+            "codex": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
+            "rate_limit": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" }
+          }
+        },
         "certificate": { "type": "string", "description": "The PEM certificate of the key that signs each update. An app takes no update that the key did not sign." }
       }
     },
@@ -83,6 +94,7 @@
         "sparkle_public_key": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "The public half of the EdDSA key that signs each archive of the update feed (CoconutPublicEDKey of the coconuts command). An installed command takes only an update that this key signed." }
       }
     },
+    "android_url": { "type": "string", "pattern": "^https://[A-Za-z0-9./_?=&%-]+$", "description": "Where members get the Android app." },
     "site": {
       "type": "object",
       "additionalProperties": false,

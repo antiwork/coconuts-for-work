@@ -2,15 +2,18 @@
 """The store video and the store screenshots of the app, made by one command (docs/app.md, "Store media").
 
 It starts a scratch Mac (scripts/app_scratch.py) with the made-up company Acme, fills the bento of the member Ann with
-made-up numbers, builds the release app for a simulator against that Mac, pairs it, and then plays one story while the
-simulator records its screen: Ann asks a question, the agent works, the answer lands as a widget, Ann opens it and asks
-for a change. The same run takes the screenshots. Nothing here reads a real company, and nothing is sent to a store.
+made-up numbers, builds the release app for a simulator against that Mac, pairs it, and records a story. Ann sees a widget
+arrive through MCP and opens it as the figures change. The same run takes the screenshots. Nothing here reads a
+real company, and nothing is sent to a store.
 
     python3 scripts/store_media.py --out out/store                       # iPhone 6.9"
     python3 scripts/store_media.py --out out/store --device 'iPad Pro 13-inch (M5)' --kind ipad
+    python3 scripts/store_media.py --out out/store --kind android        # Google Play, on a running emulator
     python3 scripts/store_media.py --out out/store --skip-build          # the app of the last run is on the simulator
 
-It needs a Mac with Xcode, Node 22, `npm ci` in `relay/` and `app/`, Maestro and ffmpeg.
+It needs a Mac with Xcode, Node 22, `npm ci` in `relay/` and `app/`, Maestro and ffmpeg. `--kind android` needs the
+Android SDK and Java 17 in place of Xcode, and an emulator that runs (`--device` takes its serial). Google Play takes
+a phone screenshot of 9:16, so a higher one gets its own background on both sides.
 """
 from __future__ import annotations
 
@@ -31,13 +34,14 @@ from coconut.mcp import Server
 
 APP = ROOT / 'app'
 MEMBER = 'Ann'
-QUESTION, CHANGE = 'How many sales came in today?', 'Leave out refunds'
-THINKS = 2.5    # seconds that the agent of the story works on a question
+QUESTION = 'How many sales came in today?'
 BEAT = 1.2      # seconds that the story rests on a screen (the flow calls /beat)
 LONGEST = 30    # seconds: the longest App Preview that Apple takes
 # The size of an App Preview and the least size of a screenshot, by the kind of device.
 KINDS = {'iphone': {'video': (886, 1920), 'device': 'iPhone 18 Pro Max'},
-         'ipad': {'video': (1200, 1600), 'device': 'iPad Pro 13-inch (M5)'}}
+         'ipad': {'video': (1200, 1600), 'device': 'iPad Pro 13-inch (M5)'},
+         'android': {'video': (1080, 1920), 'device': ''}}
+ANDROID_PACKAGE = 'com.acme.coconuts.media'   # its own package: the run clears the data of the app it drives
 
 BARS = [38, 41, 36, 44, 47, 43, 52, 49, 55, 58, 54, 61, 66, 63]
 SEED = [
@@ -86,11 +90,13 @@ def device_id(name: str) -> str:
     raise SystemExit(f'No simulator is named {name}. `xcrun simctl list devices available` lists them.')
 
 
-def company_file(folder: Path, relay: str) -> Path:
+def company_file(folder: Path, relay: str, android: bool = False) -> Path:
     """The example company with the relay of the scratch Mac, and no updates: the build keeps to this Mac."""
     company = json.loads((ROOT / 'company.example.json').read_text())
     company['relay']['url'] = relay
     company.pop('app_updates', None)
+    if android:
+        company['bundle_ids']['exact'] = ANDROID_PACKAGE
     path = folder / 'company.json'
     path.write_text(json.dumps(company))
     return path
@@ -105,10 +111,73 @@ def build(udid: str, company: Path, relay: str, log: Path) -> None:
                 raise SystemExit(f'The build failed: {log}')
 
 
+def adb_tool() -> str:
+    return shutil.which('adb') or str(Path(os.environ.get('ANDROID_HOME') or Path.home() / 'Library/Android/sdk') / 'platform-tools/adb')
+
+
+def adb(serial: str, *command: str, **more) -> subprocess.CompletedProcess:
+    return run([adb_tool(), '-s', serial, *command], **more)
+
+
+def emulator(name: str | None) -> str:
+    listed = [line.split() for line in run([adb_tool(), 'devices'], capture_output=True, text=True).stdout.splitlines()[1:]]
+    ready = [fields[0] for fields in listed if len(fields) == 2 and fields[1] == 'device']
+    if name:
+        if name not in ready:
+            raise SystemExit(f'No Android device {name} is ready. `adb devices` lists them.')
+        return name
+    emulators = [serial for serial in ready if serial.startswith('emulator-')]
+    if not emulators:
+        raise SystemExit('No Android emulator runs. Start one, or name a device with --device.')
+    return emulators[0]
+
+
+def build_android(serial: str, company: Path, log: Path) -> None:
+    """The release app of scripts/app.py for this device: it also forwards the port of the scratch relay."""
+    env = dict(os.environ, COCONUTS_COMPANY=str(company), ANDROID_SERIAL=serial, CI='1')
+    with open(log, 'wb') as output:
+        if subprocess.run(['python3', str(ROOT / 'scripts/app.py'), 'android'], env=env, stdin=subprocess.DEVNULL,
+                          stdout=output, stderr=output).returncode:
+            raise SystemExit(f'The build failed: {log}')
+
+
+def demo_bar(serial: str, on: bool) -> None:
+    """The status bar of a store picture: 9:41, full signal, full battery, no notification."""
+    send = ['shell', 'am', 'broadcast', '-a', 'com.android.systemui.demo', '-e', 'command']
+    if not on:
+        adb(serial, *send, 'exit', capture_output=True)
+        return
+    adb(serial, 'shell', 'settings', 'put', 'global', 'sysui_demo_allowed', '1')
+    for words in (['enter'], ['clock', '-e', 'hhmm', '0941'], ['notifications', '-e', 'visible', 'false'],
+                  ['battery', '-e', 'level', '100', '-e', 'plugged', 'false'],
+                  ['network', '-e', 'wifi', 'show', '-e', 'level', '4'],
+                  ['network', '-e', 'mobile', 'show', '-e', 'datatype', 'none', '-e', 'level', '4']):
+        adb(serial, *send, *words, capture_output=True)
+
+
+def fit_play(shot: Path) -> None:
+    """Google Play takes a phone screenshot of 9:16: a higher one gets the color of its own edge on both sides."""
+    size = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0',
+                str(shot)], capture_output=True, text=True).stdout.strip().split(',')
+    width, height = int(size[0]), int(size[1])
+    wide = (height * 9 // 16 + 1) // 2 * 2
+    if wide <= width:
+        return
+    color = run(['ffmpeg', '-v', 'error', '-i', str(shot), '-vf', f'crop=1:1:2:{height // 2}', '-f', 'rawvideo', '-pix_fmt',
+                 'rgb24', '-'], capture_output=True).stdout[:3].hex()
+    padded = shot.with_suffix('.fit.png')
+    run(['ffmpeg', '-y', '-v', 'error', '-i', str(shot), '-vf', f'pad={wide}:{height}:(ow-iw)/2:0:color=0x{color}', str(padded)])
+    padded.replace(shot)
+
+
 def seed(stack: Stack) -> None:
-    agent = Server(stack.scratch.data, stack.home)
+    agent = Server(stack.scratch.data, stack.home, MEMBER)
     for where, line, tiles in SEED:
-        agent.run('save_widget', {**where, 'content': {'tiles': tiles}, 'line': line, 'usage': {'cost_usd': 0.04}})
+        args = {**where, 'content': {'tiles': tiles}, 'line': line, 'usage': {'cost_usd': 0.04}}
+        if 'key' in where:
+            agent.call('display', args)
+        else:
+            agent.run('save_widget', args)
 
 
 class Story:
@@ -116,7 +185,8 @@ class Story:
     and /beat to rest on a screen."""
 
     def __init__(self, stack: Stack):
-        self.stack, self.marks, self.failure = stack, [], None
+        self.agent = Server(stack.scratch.data, stack.home, MEMBER)
+        self.key, self.marks = None, []
         story = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -126,6 +196,14 @@ class Story:
             def do_GET(self):
                 if self.path == '/beat':
                     time.sleep(BEAT)
+                elif self.path == '/start':
+                    story.key = story.agent.run('save_widget', {'title': 'Sales today', 'question': QUESTION,
+                                                                  'working': True})['key']
+                elif self.path in ('/first', '/change'):
+                    line, value, bars = ANSWERS[int(self.path == '/change')]
+                    story.agent.run('save_widget', {
+                        'key': story.key, 'line': line, 'usage': {'cost_usd': 0.03},
+                        'content': {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': value, 'bars': bars}]}})
                 else:
                     story.marks.append(time.monotonic())
                 self.send_response(200)
@@ -136,21 +214,6 @@ class Story:
         self.server.daemon_threads = True
         self.url = f'http://127.0.0.1:{self.server.server_address[1]}/mark'
         threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': .1}, daemon=True).start()
-
-    def answer(self) -> None:
-        scratch, home = self.stack.scratch, self.stack.home
-        try:
-            for line, value, bars in ANSWERS:
-                request = scratch.take(home, 120)
-                time.sleep(THINKS)
-                scratch.mac('POST', '/v1/sessions/display', {
-                    'home': home, 'id': request['id'], 'key': request['key'], 'title': 'Sales today',
-                    'content': {'tiles': [{'kind': 'hero', 'label': 'Sales today', 'value': value, 'bars': bars}]}})
-                scratch.mac('POST', '/v1/sessions/answer', {
-                    'home': home, 'id': request['id'], 'text': line,
-                    'usage': {'model': 'test', 'harness': 'test', 'input_tokens': 900, 'cost_usd': 0.03}})
-        except Exception as error:  # noqa: BLE001 - the main thread says what failed
-            self.failure = error
 
 
 def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[Path, Path]:
@@ -164,13 +227,15 @@ def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[P
 - tapOn: "Or paste a pairing link"
 - inputText: "{link}"
 - extendedWaitUntil:
-    visible:
-      id: "ask"
+    visible: "(?s).*Pull requests to review.*"
     timeout: 60000
 - waitForAnimationToEnd
 ''')
     story = folder / 'story.yaml'
-    beat = f"- evalScript: ${{http.get('{mark.replace('/mark', '/beat')}').status}}\n"
+    def step(name):
+        return f"- evalScript: ${{http.get('{mark.replace('/mark', '/' + name)}').status}}\n"
+
+    beat = step('beat')
     wait = '''- extendedWaitUntil:
     visible: "(?s).*%s.*"
     timeout: 30000
@@ -182,34 +247,24 @@ def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[P
     end: "50%, 22%"
     duration: 500
 - waitForAnimationToEnd
-- takeScreenshot: {kind}-2-pages
+- takeScreenshot: {kind}-2-company
 {beat}- swipe:
     start: "50%, 30%"
     end: "50%, 80%"
     duration: 400
-- tapOn:
-    id: "ask"
-- inputText: "{QUESTION}"
-- takeScreenshot: {kind}-3-ask
-- tapOn:
-    id: "ask-send"
-{wait % 'Sales today'}{beat}- tapOn: "(?s).*Sales today.*"
+{step('start')}{wait % 'Sales today'}- takeScreenshot: {kind}-3-working
+{beat}{step('first')}{wait % ANSWERS[0][1]}{beat}- tapOn: "(?s).*Sales today.*"
 - extendedWaitUntil:
     visible:
       id: "full-widget"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: {kind}-4-widget
-- tapOn:
-    id: "ask"
-- inputText: "{CHANGE}"
-- tapOn:
-    id: "ask-send"
-{wait % ANSWERS[1][1]}{beat}- takeScreenshot: {kind}-5-change
+{step('change')}{wait % ANSWERS[1][1]}{beat}- takeScreenshot: {kind}-5-change
 - tapOn:
     id: "session-close"
 - waitForAnimationToEnd
-- takeScreenshot: {kind}-6-answer
+- takeScreenshot: {kind}-6-bento
 {beat}- evalScript: ${{http.get('{mark}').status}}
 ''')
     return pair, story
@@ -223,19 +278,19 @@ def maestro(udid: str, flow: Path, log: Path) -> None:
             raise SystemExit(f'The flow {flow.name} failed: {log}')
 
 
-def cut(raw: Path, video: Path, start: float, length: float, size: tuple[int, int]) -> float:
+def cut(raw: Path, video: Path, start: float, length: float, size: tuple[int, int], longest: float = LONGEST) -> float:
     """The story out of the recording, at the size of an App Preview, with the silent sound that Apple asks for.
     A story longer than the longest preview plays faster by what it takes, and never by more than half."""
-    speed = max(1.0, length / (LONGEST - .5))
+    speed = max(1.0, length / (longest - .5))
     if speed > 1.5:
-        raise SystemExit(f'The story took {length:.0f} seconds: too long for a preview of {LONGEST} seconds.')
+        raise SystemExit(f'The story took {length:.0f} seconds: too long for a preview of {longest:.0f} seconds.')
     width, height = size
     run(['ffmpeg', '-y', '-loglevel', 'error', '-ss', f'{start:.2f}', '-t', f'{length:.2f}', '-i', str(raw),
          '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo',
          '-vf', f'setpts=PTS/{speed:.4f},scale={width}:{height}:force_original_aspect_ratio=increase,'
                 f'crop={width}:{height},fps=30',
          '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.0', '-pix_fmt', 'yuv420p', '-b:v', '10M',
-         '-c:a', 'aac', '-b:a', '256k', '-t', f'{min(length / speed, LONGEST - .5):.2f}', '-shortest', '-movflags', '+faststart', str(video)])
+         '-c:a', 'aac', '-b:a', '256k', '-t', f'{min(length / speed, longest - .5):.2f}', '-shortest', '-movflags', '+faststart', str(video)])
     return speed
 
 
@@ -243,16 +298,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, required=True, help='the folder for the video and the screenshots')
     parser.add_argument('--kind', choices=sorted(KINDS), default='iphone')
-    parser.add_argument('--device', help='the name or the ID of the simulator')
+    parser.add_argument('--device', help='the name or the ID of the simulator, or the serial of the Android device')
     parser.add_argument('--skip-build', action='store_true', help='the simulator has the app of a run on these ports')
     parser.add_argument('--relay-port', type=int, default=8837)
     parser.add_argument('--control-port', type=int, default=8838)
     args = parser.parse_args()
-    for tool in ('xcrun', 'npx', 'swiftc', 'ffmpeg', 'ffprobe'):
+    android = args.kind == 'android'
+    for tool in ('npx', 'ffmpeg', 'ffprobe', *(() if android else ('xcrun', 'swiftc'))):
         if shutil.which(tool) is None:
             raise SystemExit(f'This needs {tool}.')
     kind = KINDS[args.kind]
-    udid = device_id(args.device or kind['device'])
+    udid = emulator(args.device) if android else device_id(args.device or kind['device'])
     out = args.out.resolve()
     work = out / 'work'
     work.mkdir(parents=True, exist_ok=True)
@@ -262,55 +318,78 @@ def main() -> None:
     threading.Thread(target=control.serve_forever, kwargs={'poll_interval': .2}, daemon=True).start()
     recorder = None
     try:
-        company = company_file(work, stack.relay_url)
+        company = company_file(work, stack.relay_url, android)
         bundle = json.loads(company.read_text())['bundle_ids']['exact']
-        subprocess.run(['xcrun', 'simctl', 'boot', udid], capture_output=True)
-        run(['xcrun', 'simctl', 'bootstatus', udid], capture_output=True)
-        run(['xcrun', 'simctl', 'ui', udid, 'appearance', 'light'])
-        run(['xcrun', 'simctl', 'status_bar', udid, 'override', '--time', '9:41', '--batteryState', 'charged',
-             '--batteryLevel', '100', '--cellularBars', '4', '--wifiBars', '3'])
-        if not args.skip_build:
-            build(udid, company, stack.relay_url, work / 'build.log')
+        if android:
+            adb(udid, 'shell', 'cmd', 'uimode', 'night', 'no', capture_output=True)
+            if not args.skip_build:
+                build_android(udid, company, work / 'build.log')
+            adb(udid, 'reverse', f'tcp:{args.relay_port}', f'tcp:{args.relay_port}', capture_output=True)
+            demo_bar(udid, True)
+        else:
+            subprocess.run(['xcrun', 'simctl', 'boot', udid], capture_output=True)
+            run(['xcrun', 'simctl', 'bootstatus', udid], capture_output=True)
+            run(['xcrun', 'simctl', 'ui', udid, 'appearance', 'light'])
+            run(['xcrun', 'simctl', 'status_bar', udid, 'override', '--time', '9:41', '--batteryState', 'charged',
+                 '--batteryLevel', '100', '--cellularBars', '4', '--wifiBars', '3'])
+            if not args.skip_build:
+                build(udid, company, stack.relay_url, work / 'build.log')
         link = app_scratch.pairing.link(stack.setup(MEMBER))
         seed(stack)
         story = Story(stack)
         pair, flow = flows(work, bundle, link, story.url, args.kind)
         maestro(udid, pair, work / 'pair.log')
         shutil.rmtree(work / 'shots', ignore_errors=True)
-        raw = work / f'{args.kind}.mov'
+        raw = work / f'{args.kind}.{"mp4" if android else "mov"}'
         raw.unlink(missing_ok=True)
-        recorder = subprocess.Popen(['xcrun', 'simctl', 'io', udid, 'recordVideo', '--codec=h264', str(raw)],
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        for line in recorder.stderr:
-            if 'Recording started' in line:
-                break
+        if android:
+            recorder = subprocess.Popen([adb_tool(), '-s', udid, 'shell', 'screenrecord', '--time-limit', '170', '/sdcard/store-media.mp4'],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(1.5)   # screenrecord says nothing when it starts
+        else:
+            recorder = subprocess.Popen(['xcrun', 'simctl', 'io', udid, 'recordVideo', '--codec=h264', str(raw)],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            for line in recorder.stderr:
+                if 'Recording started' in line:
+                    break
         began = time.monotonic()
-        agent = threading.Thread(target=story.answer, daemon=True)
-        agent.start()
         maestro(udid, flow, work / 'story.log')
         time.sleep(1)
         ended = time.monotonic()
-        recorder.send_signal(signal.SIGINT)
-        recorder.wait(30)
+        if android:
+            # The file is whole only after screenrecord ends by itself on the device.
+            adb(udid, 'shell', 'pkill', '-INT', 'screenrecord', capture_output=True)
+            recorder.wait(30)
+            time.sleep(2)
+            adb(udid, 'pull', '/sdcard/store-media.mp4', str(raw), capture_output=True)
+        else:
+            recorder.send_signal(signal.SIGINT)
+            recorder.wait(30)
         recorder = None
-        if story.failure or len(story.marks) != 2:
-            raise SystemExit(f'The story did not end: {story.failure or "a mark is missing"}')
+        if len(story.marks) != 2:
+            raise SystemExit('The story did not finish recording.')
         first, last = story.marks
         video = out / f'{args.kind}-preview.mp4'
         # The clock of the recording is not the clock of this script: a simulator that draws slowly stretches it.
         took = float(run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(raw)],
                          capture_output=True, text=True).stdout)
         scale = took / (ended - began)
-        speed = cut(raw, video, (first - began) * scale, (last - first + 1) * scale, kind['video'])
+        # Only Apple limits the length of the video. A video of Google Play is a link, and an emulator is slower.
+        speed = cut(raw, video, (first - began) * scale, (last - first + 1) * scale, kind['video'], 120 if android else LONGEST)
         shots = sorted((work / 'shots').rglob(f'{args.kind}-*.png'))
         for shot in shots:
             shutil.copy(shot, out / shot.name)
+            if android:
+                fit_play(out / shot.name)
         print(json.dumps({'video': str(video), 'seconds': round((last - first + 1) * scale / speed, 1), 'speed': round(speed, 2),
                           'screenshots': [str(out / shot.name) for shot in shots]}))
     finally:
         if recorder is not None:
             recorder.send_signal(signal.SIGINT)
-        subprocess.run(['xcrun', 'simctl', 'status_bar', udid, 'clear'], capture_output=True)
+        if android:
+            demo_bar(udid, False)
+        else:
+            subprocess.run(['xcrun', 'simctl', 'status_bar', udid, 'clear'], capture_output=True)
         control.shutdown()
         control.server_close()
         stack.stop()

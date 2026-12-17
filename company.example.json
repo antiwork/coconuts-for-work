@@ -24,6 +24,11 @@
   "app_updates": {
     "url": "https://coconuts-app-updates.acme.example",
     "worker": "acme-coconuts-app-updates",
+    "connector": {
+      "claude": "https://claude.ai/api/mcp/auth_callback",
+      "chatgpt": "https://chatgpt.com/connector_platform_oauth_redirect",
+      "rate_limit": "12001"
+    },
     "certificate": "-----BEGIN CERTIFICATE-----\nAcme\n-----END CERTIFICATE-----\n"
   },
   "mac": {

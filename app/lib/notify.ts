@@ -11,7 +11,9 @@ import { Platform } from 'react-native';
 import { attest, resetAttestation } from '../modules/coconut-attest';
 import { publicKeyOf, random, noPause } from './crypto';
 import type { Mac } from './mac';
-import { forget, RELAY } from './mac';
+import { RELAY } from './mac';
+import { forget } from './store';
+import { checkWidgetAccess, refreshWidgets } from './widget-refresh';
 import { openNotification } from './push-envelope';
 import { sessionOf, navigateOf } from './push';
 import { dropRoute, pushFault, registerPush, relayOrDirect, unregisterPush, type PushConfig, type PushEnvironment, type RelayDeps } from './push';
@@ -46,10 +48,10 @@ const deps = (mac?: Mac): RelayDeps => ({
   },
 });
 
-// Android: a data message, opened and shown. It shows nothing for a message that does not open with this phone's key.
 const show = async (data: string): Promise<void> => {
   const alert = await openNotification(data, getItem(), deviceOf(), Date.now(), noPause);
-  if (!alert) return;
+  if (alert === 'widgets') return refreshWidgets();
+  if (!alert || Platform.OS !== 'android') return;
   await Notifications.scheduleNotificationAsync({
     identifier: alert.tag,
     content: { title: alert.title, body: alert.body, data: { navigate: alert.navigate } },
@@ -72,16 +74,13 @@ const dataOf = (value: unknown): string | null => {
   return typeof map?.coconut_encrypted === 'string' ? JSON.stringify(map) : null;
 };
 
-if (Platform.OS === 'android') {
+if (native) {
   TaskManager.defineTask<unknown>(TASK, async ({ data, error }) => {
     if (error) return;
     const found = dataOf(data);
     if (found) await show(found);
   });
   Notifications.registerTaskAsync(TASK).catch(() => undefined);
-}
-
-if (native) {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
   });
@@ -89,12 +88,15 @@ if (native) {
 
 // Registers this phone with the relay and the Mac, once at each start of the bento and at each new token. A phone
 // that refuses notifications, or a Mac before `device_id`, gets none, and the app works as before.
-export const register = async (mac: Mac, changed?: Notifications.DevicePushToken): Promise<string> => {
+const subscriptions = new WeakMap<Mac, boolean>();
+export const register = async (mac: Mac, changed?: Notifications.DevicePushToken, resume = false): Promise<string> => {
   if (!native) return '';
+  const widgets = await checkWidgetAccess().catch(() => false);
+  if (revoked.has(mac) || (resume && subscriptions.get(mac) === widgets)) return '';
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Messages', importance: Notifications.AndroidImportance.HIGH });
   }
-  const permission = await Notifications.requestPermissionsAsync();
+  const permission = resume || changed ? await Notifications.getPermissionsAsync() : await Notifications.requestPermissionsAsync();
   if (!permission.granted) return 'Notifications are off for Coconuts in Settings.';
   const device = changed ?? await Notifications.getDevicePushTokenAsync();
   if (revoked.has(mac)) return '';
@@ -107,9 +109,9 @@ export const register = async (mac: Mac, changed?: Notifications.DevicePushToken
   if (revoked.has(mac)) return '';
   if (!route) return pushFault() || 'The relay gave no route.';
   const subscription = env === 'fcm' ? { android: { token, appId: appId() } } : { apple: { deviceToken: token, appId: appId() } };
-  const write = registerPush((method, path, body) => mac.send(method, path, body), subscription, config, env, route);
+  const write = registerPush((method, path, body) => mac.send(method, path, body), subscription, config, env, route, widgets);
   writes.add(write);
-  try { await write; } finally { writes.delete(write); }
+  try { await write; subscriptions.set(mac, widgets); } finally { writes.delete(write); }
   return '';
 };
 

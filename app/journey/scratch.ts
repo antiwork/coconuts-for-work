@@ -1,0 +1,82 @@
+import { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright-core';
+
+const APP = resolve(import.meta.dirname, '..');
+const RELAY_PORT = Number(process.env.JOURNEY_RELAY_PORT ?? 8797);
+const CONTROL_PORT = Number(process.env.JOURNEY_CONTROL_PORT ?? 8798);
+export const CONTROL = `http://127.0.0.1:${CONTROL_PORT}`;
+const OUT = process.env.JOURNEY_OUT ?? mkdtempSync(join(tmpdir(), 'coconuts-journey-'));
+
+let scratch: ChildProcess | undefined;
+export let browser: Browser | undefined;
+export const site = `http://127.0.0.1:${RELAY_PORT}`;
+
+function startScratch(): Promise<ChildProcess> {
+  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT)], {
+    cwd: APP, stdio: ['ignore', 'pipe', 'inherit'], detached: true,
+  });
+  return new Promise((done, failed) => {
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      failed(new Error('The scratch Mac did not start in 240 seconds.'));
+    }, 240_000);
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      failed(new Error(`The scratch Mac stopped with ${code}.`));
+    });
+    createInterface({ input: child.stdout! }).once('line', () => {
+      clearTimeout(timer);
+      done(child);
+    });
+  });
+}
+
+export async function control(path: string): Promise<string> {
+  const answer = await fetch(CONTROL + path);
+  const body = await answer.text();
+  assert.equal(answer.status, 200, `${path}: ${body}`);
+  return body.trim();
+}
+
+export async function newPage(): Promise<Page> {
+  const video = process.env.JOURNEY_VIDEO ? { recordVideo: { dir: process.env.JOURNEY_VIDEO, size: { width: 430, height: 932 } } } : {};
+  const page = await (await browser!.newContext({ viewport: { width: 430, height: 932 }, ...video })).newPage();
+  page.on('pageerror', (error) => console.error(`page: ${error.message}`));
+  await page.goto(site);
+  await page.getByPlaceholder('Or paste a pairing link').waitFor({ timeout: 60_000 });
+  return page;
+}
+
+export async function journey(name: string, steps: (page: Page) => Promise<void>): Promise<void> {
+  const page = await newPage();
+  try {
+    await steps(page);
+  } catch (error) {
+    mkdirSync(OUT, { recursive: true });
+    await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true }).catch(() => undefined);
+    console.error(`The screen of ${name}: ${join(OUT, `${name}.png`)}`);
+    throw error;
+  } finally {
+    await page.context().close();
+  }
+}
+
+before(async () => {
+  scratch = await startScratch();
+  browser = await chromium.launch({ channel: 'chrome', headless: true });
+}, { timeout: 420_000 });
+
+after(async () => {
+  await browser?.close();
+  if (scratch?.pid && scratch.exitCode === null) {
+    scratch.kill('SIGTERM');
+    await once(scratch, 'exit');
+  }
+});

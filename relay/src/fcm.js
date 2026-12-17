@@ -60,14 +60,15 @@ export async function verifyAndroid(env, token, payload) {
 
 // Data-only delivery wakes the phone to open the envelope. Neither the message nor its tap location
 // is in the clear. Only an explicit per-token failure retires the route on the Mac.
-export async function sendFCM(env, registration, envelope) {
+export async function sendFCM(env, registration, envelope, widgets = false) {
   if (!androidEnabled(env) || registration.topic !== env.ANDROID_PACKAGE) return { status: 503, reason: 'PushNotConfigured' };
   try {
     const project = JSON.parse(env.FCM_SERVICE_ACCOUNT).project_id;
     const url = 'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(project) + '/messages:send';
     const ttl = Math.max(0, envelope.expires - Math.floor(Date.now() / 1000));
     const message = { token: registration.token, data: { coconut_encrypted: JSON.stringify(envelope) },
-      android: { priority: 'high', ttl: ttl + 's', restricted_package_name: registration.topic } };
+      android: { ...(widgets ? { priority: 'normal', collapse_key: 'widgets' } : { priority: 'high' }),
+        ttl: ttl + 's', restricted_package_name: registration.topic } };
     const response = await google(env, 'firebase.messaging', url, { message });
     if (response.ok) return { status: 200, reason: 'Accepted' };
     if (response.status === 404) {

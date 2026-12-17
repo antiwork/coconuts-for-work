@@ -5,8 +5,6 @@ import WebKit
 public struct WidgetCommand: Equatable, Sendable {
     public let member: String
     public let pictureID: String?
-    /// A change of the bento of the member: `add`, `order` or `remove`, with the IDs of its sessions. Nil for the
-    /// forms that read.
     public var change: String? = nil
     public var sessions: [String] = []
     public let out: String?
@@ -38,10 +36,15 @@ public struct WidgetCommand: Equatable, Sendable {
                 positional.append(argument)
             }
         }
-        if let verb = positional.first, ["add", "order", "remove"].contains(verb) {
-            // `add <member> <session ID>`, `order <member> <ID>,<ID>...`, `remove <member> <ID>`.
-            guard positional.count == 3, Set(options.keys).isSubset(of: ["--company"]) else { throw usage }
-            var command = WidgetCommand(member: positional[1], pictureID: nil, out: nil, size: "medium", appearance: "light",
+        if positional.first == "save", positional.count == 2, Set(options.keys).isSubset(of: ["--company"]) {
+            return WidgetCommand(member: positional[1], pictureID: nil, change: "save", out: nil, size: "medium",
+                                 appearance: "light", space: options["--company"], json: json)
+        }
+        if let verb = positional.first, ["add", "order", "remove", "resize"].contains(verb) {
+            let size = options.removeValue(forKey: "--size")
+            guard positional.count == 3, Set(options.keys).isSubset(of: ["--company"]),
+                  verb == "resize" ? sizes.contains(size ?? "") : size == nil else { throw usage }
+            var command = WidgetCommand(member: positional[1], pictureID: nil, out: nil, size: size ?? "medium", appearance: "light",
                                         space: options["--company"], json: json)
             command.change = verb
             command.sessions = verb == "order" ? positional[2].split(separator: ",").map(String.init) : [positional[2]]
@@ -58,6 +61,45 @@ public struct WidgetCommand: Equatable, Sendable {
 }
 
 extension TeamTool {
+    public func updateWidget(_ words: FinishWords) async -> TeamOutput {
+        do {
+            let usage = TeamFailure(lines: ["Run coconuts help widget."], status: 64)
+            guard words.positional.count == 2 else { throw usage }
+            let verb = words.positional[0], file = words.options["--json"]
+            var body: [String: Any] = ["key": words.positional[1]]
+            if verb == "webhook", file == nil, words.flags.count <= 1 {
+                if let flag = words.flags.first { body[String(flag.dropFirst(2))] = true }
+            } else if verb == "data", let file, words.flags.isEmpty {
+                body["data"] = try Self.values(file)
+            } else { throw usage }
+            let room = try choose(words.options["--company"], in: try decode(try await call("GET", "/v1/team/rooms")).rooms)
+            let data = try await call("POST", "/v1/team/rooms/\(path(room.room))/widgets/\(verb)", body)
+            if verb == "webhook" {
+                return TeamOutput(lines: [try Self.object(data)["url"] as? String ?? "Webhook off."])
+            }
+            return TeamOutput(lines: [try AgentTool.text(data)])
+        } catch let failure as TeamFailure {
+            return TeamOutput(lines: failure.lines, status: failure.status)
+        } catch {
+            return TeamOutput(lines: ["Could not update this widget."], status: 1)
+        }
+    }
+
+    private static func values(_ file: String) throws -> [String: Any] {
+        guard let input = file == "-" ? FileHandle.standardInput : FileHandle(forReadingAtPath: file),
+              isatty(input.fileDescriptor) == 0 else { throw TeamFailure("Give a JSON file or pipe data with --json -.") }
+        defer { if file != "-" { try? input.close() } }
+        var bytes = Data()
+        while let part = try input.read(upToCount: 16385 - bytes.count), !part.isEmpty {
+            bytes.append(part)
+            guard bytes.count <= 16384 else { throw TeamFailure("Send at most 16 KiB of widget data.") }
+        }
+        guard let values = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+            throw TeamFailure("Send one JSON object with the named values.")
+        }
+        return values
+    }
+
     public func widget(_ command: WidgetCommand) async -> TeamOutput {
         do {
             let room = try choose(command.space, in: try decode(try await call("GET", "/v1/team/rooms")).rooms)
@@ -65,9 +107,22 @@ extension TeamTool {
             allowed.remove(charactersIn: "&=+?#")
             func value(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
             var route = "/v1/team/rooms/\(path(room.room))/widgets"
+            if command.change == "save" {
+                guard isatty(STDIN_FILENO) == 0,
+                      let fields = try? JSONSerialization.jsonObject(with: FileHandle.standardInput.readDataToEndOfFile()) as? [String: Any]
+                else { throw TeamFailure("Pipe the JSON fields of save_widget into this command.") }
+                let data = try await call("POST", route, ["member": command.member, "save": fields])
+                let result = try Self.object(data)
+                if command.json { return TeamOutput(lines: [try AgentTool.text(data)]) }
+                return TeamOutput(lines: ["Widget \(result["key"] ?? "") of \(command.member) is \(result["state"] ?? "").",
+                                          result["warning"] as? String].compactMap { $0 })
+            }
             if let change = command.change, let session = command.sessions.first {
                 let data: Data, line: String
                 switch change {
+                case "resize":
+                    data = try await call("PUT", route + "/\(path(session))", ["member": command.member, "size": command.size])
+                    line = "The widget \(session) is \(command.size) on the bento of \(command.member)."
                 case "add":
                     data = try await call("POST", route, ["member": command.member, "add": session])
                     line = "The session \(session) is on the bento of \(command.member)."
@@ -126,7 +181,14 @@ extension TeamTool {
                 return ", " + estimate + SpendCommand.amount(cost) + partial
             } ?? ""
             let title = widget["title"] as? String ?? id
-            lines.append("\(title) (\(id))\(by)\(repo), \(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
+            let refresh: String
+            switch widget["refresh"] as? String {
+            case "ai": refresh = "AI every \(widget["refresh_minutes"] ?? "?") min"
+            case "data": refresh = "Data · Free"
+            default: refresh = "By hand"
+            }
+            let due = widget["overdue"] as? Bool == true ? " · Overdue" : ""
+            lines.append("\(title) (\(id))\(by)\(repo), \(widget["state"] as? String ?? "?")\(spent), \(refresh)\(due), \(widget["size"] as? String ?? "medium"), as of \(widget["as_of"] as? String ?? "?")")
             let display = widget["display"] as? [String: Any]
             for tile in display?["tiles"] as? [[String: Any]] ?? [] {
                 let value = [tile["value"], tile["unit"], tile["note"]].compactMap { $0 as? String }.joined(separator: " ")
@@ -144,7 +206,6 @@ extension TeamTool {
 
 @MainActor
 public final class WidgetDrawing: NSObject, WKNavigationDelegate {
-    static let settle = 0.8
     static let still = """
         const still = document.createElement("style");
         still.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; }";
@@ -197,10 +258,11 @@ public final class WidgetDrawing: NSObject, WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle) { [self] in
+        webView.callAsyncJavaScript("await document.fonts.ready", arguments: [:], in: nil, in: .defaultClient) { [self] _ in
             let configuration = WKSnapshotConfiguration()
             configuration.rect = NSRect(x: 0, y: 0, width: width, height: height)
             configuration.snapshotWidth = NSNumber(value: width)
+            configuration.afterScreenUpdates = true
             webView.takeSnapshot(with: configuration) { [self] image, _ in
                 end(image.map(write) ?? false)
             }

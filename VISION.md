@@ -2,7 +2,7 @@
 
 **Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.**
 
-Ask Coconuts a question. The answer stays as a widget on your bento and your Home Screen. It keeps itself fresh and shows what it cost. It runs on the company’s Mac with the company’s access.
+Make a widget in Claude Code or Codex. It stays on your bento and your Home Screen and updates by itself. It runs on the company’s Mac with the company’s access.
 
 - **Now** the work of a business is in GitHub. Watch it from a phone or a Mac. The agent is Claude Code or Codex, through MCP.
 - **Next, in 2027,** a GitHub alternative for businesses. Code, accounting and support in one place.
@@ -14,16 +14,17 @@ The name is Coconuts, with an s. As a title it is Coconuts for Work.
 
 1. **For any company.** Nothing of one company is in the repository. It is in the company file.
 2. **The company gives the bentos, and each member makes one their own.** A bento is an ordered list of sessions. A member can move a session the company gives them. It stays on every bento.
-3. **A session with an agent is the one thing.** Its widget is how it shows. Ask here or save one from Claude Code or Codex. The app is one bento, an offset grid of widgets. Your answer stays there. Tap it to see it full size and ask for a change. Manage the company in a session or with the command. No Settings screen.
+3. **A session is the one thing, and its widget is how it shows.** Make and change it with Claude Code or Codex, through MCP. The app is one bento, an offset grid of widgets. It shows them live and takes by hand what needs no AI: move, resize, add, remove, add to the Home Screen. Nothing in the app calls a model. Tap a widget to see it full size. Manage the company with MCP or the command. No Settings screen.
 4. **What each person chose is known and kept.** The service saves each bento.
-5. **Anyone can see what anyone else sees.** Open any member’s bento, see what they asked and what the agent answered and add the same widget to yours. Nothing is private inside a company.
-6. **Money is in view.** Each session shows what it cost in dollars, and one session shows what the agents spend.
+5. **Anyone can see what anyone else sees.** Open any member’s bento, see what each widget shows and add the same widget to yours. Nothing is private inside a company.
+6. **Money is in view.** One widget shows what the agents spend, and MCP reports what each session cost. Nothing else in the app shows dollars.
 7. **MCP first, the app second.** Each feature is built and tested through MCP and the command first: a person makes and changes widgets with Claude Code or Codex, and the app shows them. No feature is in the app alone.
-8. **A company starts with Finance, Product and Support.** Three sessions on the first bento.
+8. **A company starts with Finance, Product, Support and Marketing.** Four sessions on the first bento.
 9. **A change that a person can see comes with pictures.** Before and after.
 10. **Each company has its own vision and values.** They are its configuration, and the app shows them.
 11. **The app is built with Expo.** iPhone, Android and the web.
-12. **A company has one agent.** A request can name a project, which is a GitHub repository. With none, it goes to the agent as it is.
+12. **A company has one agent.** It is Claude Code or Codex, connected through MCP. A widget can name a project, which is a GitHub repository.
+13. **Data first, AI when it needs judgment.** AI makes a widget once. After that its numbers come from structured data, through a webhook, the command or MCP, with no model. A refresh by AI on a schedule is the exception, and it says what it costs.
 
 What this list does not answer is open. Ask the owner.
 

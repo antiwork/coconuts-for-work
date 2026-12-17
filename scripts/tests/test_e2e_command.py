@@ -3,14 +3,14 @@ and the phone of a member reads the result (VISION.md, "What is decided", 7: the
 then the app).
 
 These tests need the command of `cd mac && swift build --product CoconutTool`, so they run on a Mac. A machine
-without it skips them, and test_e2e_core.py covers the same routes there. No test runs a form of the command that
-starts Python from the install or talks to the relay of a deployment (member, member invite, member pair,
-settings phones, status, update).
+without it skips them, and test_e2e_core.py covers the same routes there.
 """
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import time
 import unittest
@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import ScratchCase, need_tool, wait_for  # noqa: E402
+from e2e_support import BACKEND, Phone, Refused, ScratchCase, need_tool, request, wait_for  # noqa: E402
 
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
@@ -71,7 +71,7 @@ class Command(ScratchCase):
         self.assertEqual((read['member_name'], read['sessions']), ('Ann', phone['sessions']))
         text = self.scratch.tool('member', 'widgets', 'Ann', '--company', 'Acme').stdout
         self.assertEqual([widget['id'] for widget in read['widgets']], [widget['id'] for widget in phone['widgets']])
-        for words in ('Widgets of Ann in Acme', 'Active sessions', 'Top priority',
+        for words in ('Widgets of Ann in Acme', 'Active sessions', 'Top priority', 'AI spend', 'AI spend today',
                       'Finance', 'Product', 'Support', 'Marketing'):
             self.assertIn(words, text)
         out = self.scratch.base / 'widget.png'
@@ -86,19 +86,61 @@ class Command(ScratchCase):
                       ('member', 'widgets', 'picture', 'Ann', 'grow')):
             self.assertEqual(self.scratch.tool(*words, check=False).returncode, 64, words)
 
+    def test_save_widget_reads_json_for_one_member(self):
+        def save(member, **fields):
+            return self.scratch.tool_json('member', 'widgets', 'save', member, stdin=json.dumps(fields))
+
+        key = save('Ann', title='Review', content='<p>2</p>')['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        self.assertEqual(save('Ann', key=key, line='Two open')['member'], self.ann.member)
+        for name, change in [('Ben', {'key': key, 'title': 'Ben'}), ('Ann', {'key': key, 'member': 'Ben'})]:
+            result = self.scratch.tool('member', 'widgets', 'save', name, stdin=json.dumps(change), check=False)
+            self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['line'], 'Two open')
+
+    def test_widget_data_accepts_a_pipe_or_file_and_preserves_the_last_good_value(self):
+        key = self.scratch.tool_json('member', 'widgets', 'save', 'Ann', stdin=json.dumps({
+            'title': 'Reviews', 'content': {'tiles': [{'value': '{{reviews}}'}]}, 'data': {'reviews': 4}}))['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        args = ('widget', 'data', key, '--json')
+        reply = self.scratch.tool(*args, '-', stdin='{"reviews":2}')
+        self.assertEqual(json.loads(reply.stdout)['cost_usd'], 0)
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['data'], {'reviews': 2})
+        file = self.scratch.base / 'two words.json'
+        file.write_text('{"reviews":0}')
+        self.scratch.tool(*args, str(file), '--company', 'Acme')
+        for body in ('x', '[]', '{"other":8}', '{"reviews":true}', '{"reviews":"' + 'x' * 16384 + '"}'):
+            self.assertNotEqual(self.scratch.tool(*args, '-', stdin=body, check=False).returncode, 0)
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['display']['tiles'][0]['value'], '0')
+        route = self.scratch.data / 'tunnel/route.json'
+        route.parent.mkdir(exist_ok=True)
+        relay = json.loads(Path(self.scratch.environment['COCONUTS_COMPANY']).read_text())['relay']['url']
+        route.write_text(json.dumps({'relay': relay, 'route': '2' * 64, 'mac_key': 'A' * 43}))
+        self.addCleanup(route.unlink)
+        def webhook(*flags):
+            return self.scratch.tool('widget', 'webhook', key, *flags).stdout.strip()
+        first = webhook()
+        self.assertEqual(webhook('--company', 'Acme'), first)
+        second = webhook('--rotate')
+        self.assertNotEqual(first, second)
+        self.assertEqual(webhook('--off'), 'Webhook off.')
+        self.assertNotIn(webhook(), (first, second))
+        for flags in [('--rotate', '--off'), ('--json', '-')]:
+            self.assertEqual(self.scratch.tool('widget', 'webhook', key, *flags, check=False).returncode, 64)
+
     def test_the_operator_reads_and_arranges_the_bento_of_a_member(self):
-        """The bento through the command: a member asks on the phone, `coconuts member widgets`
-        show the session, `member widgets add`, `order` and `remove` arrange a bento. No form of the command asks."""
-        asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What sold this week?'})['widget']
-        self.scratch.answer(self.home, 'It is in the widget.')
-        wait_for(lambda: [item for item in self.ann.get(f'{self.base}/widgets')['widgets']
-                          if item['id'] == asked['id'] and item['state'] == 'ready'], 'the answer')
+        asked = self.ann.send('POST', '/v1/sessions/display', {'title': 'What sold this week?',
+                               'content': {'tiles': [{'label': 'Books', 'value': '16'}]}})
         text = self.scratch.tool('member', 'widgets', 'Ann').stdout
         self.assertIn(f'What sold this week? ({asked["id"]}), asked by Ann, ready', text)
         # The operator adds the session of Ann to the bento of Ben and moves it to the front. Sessions is pinned:
         # the command removes it from no bento.
         self.assertIn('is on the bento of Ben', self.scratch.tool('member', 'widgets', 'add', 'Ben', asked['id']).stdout)
         self.scratch.tool('member', 'widgets', 'order', 'Ben', f'{asked["id"]},top-priority')
+        changed = self.scratch.tool_json('member', 'widgets', 'resize', 'Ben', asked['id'], '--size', 'large')
+        self.assertEqual((changed['member'], changed['size']), (self.ben.member, 'large'))
+        self.assertEqual(self.ben.get('/v1/bento')['widgets'][0]['size'], 'large')
+        self.assertNotEqual(self.ann.get('/v1/bento')['widgets'][0]['size'], 'large')
         pinned = self.scratch.tool('member', 'widgets', 'remove', 'Ben', 'sessions', check=False)
         self.assertNotEqual(pinned.returncode, 0)
         self.assertIn('The company keeps this one on every bento. You can move it.', pinned.stdout + pinned.stderr)
@@ -150,17 +192,16 @@ class Command(ScratchCase):
         for old in ['feature.chat_costs', 'feature.group_chats']:
             self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', old, 'on', check=False).returncode, 0)
 
-    def test_a_session_asked_in_a_repository_of_the_company_names_it(self):
+    def test_an_existing_scheduled_session_keeps_its_company_repository(self):
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'project.shop', 'Shop', check=False).returncode, 0)
         self.assertNotIn('projects', self.ann.get(f'{self.base}/settings')['settings'])
         self.scratch.tool('github', 'use', 'acme/site', '--folder', self.home)
         self.addCleanup((Path(self.home) / 'github.json').unlink)
         self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'other/shop'}), 400)
-        asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'acme/shop'})['widget']
-        self.assertEqual(asked['repo'], 'acme/shop')
+        _, asked = self.save(self.ann, 'What is open?', 'One issue.', refresh_minutes=30)
+        self.due(asked['id'], 'acme/shop')
         self.assertEqual(self.scratch.answer(self.home, 'Two issues.')['repository'], 'acme/shop')
         self.assertIn('asked by Ann, in the repository acme/shop, ready', self.scratch.tool('member', 'widgets', 'Ann').stdout)
-        self.ann.send('DELETE', f'{self.base}/widgets/{asked["id"]}')
 
     def test_github_reviews_reads_the_agent_account_once_without_a_model(self):
         """Decision 7. An operator can read the widget's sources with gh, including reassignments and drafts."""
@@ -220,7 +261,7 @@ esac
         """Decision 6 through the command: after a turn, `coconuts spend --by turn --json` gives the same total of
         the day as the spend route of the phone, and `coconuts spend --json` counts the turn under its agent."""
         before = self.ann.get(f'{self.base}/spend?range=day&tz=0')['total']
-        path, widget = self.ask(self.ann, 'What did the day cost?', 'One cent.', PRICED)
+        path, widget = self.save(self.ann, 'What did the day cost?', 'One cent.', PRICED)
         self.assertEqual(self.ann.get(path)['cost']['cost_usd'], 0.0123)
         phone = self.ann.get(f'{self.base}/spend?range=day&tz=0')['total']
         command = self.scratch.tool_json('spend', '--by', 'turn', '--range', 'day', '--tz', '0')['total']
@@ -289,6 +330,191 @@ esac
             self.assertTrue(re.search(rf'(?m)^  {noun}\b', text), f'The help lists {noun}.')
         self.assertFalse(re.search(r'(?m)^  (space|team|phones|pair|pair-link)\b', text),
                          'The help lists no earlier name.')
+
+
+@need_tool
+class McpCommand(ScratchCase):
+    @classmethod
+    def make_company(cls):
+        super().make_company()
+        (cls.scratch.install / 'backend').symlink_to(BACKEND)
+        cls.bin = cls.scratch.home / 'bin'
+        cls.bin.mkdir()
+        cls.scratch.environment.update(PATH=f'{cls.bin}:/usr/bin:/bin:/usr/sbin:/sbin', SHELL='/bin/sh')
+        for name in ('claude', 'codex'):
+            client = cls.bin / name
+            client.write_text('''#!/bin/sh
+set -e
+if [ "$1" != mcp ]; then
+    echo "$PWD"
+    echo "$*"
+    exit 0
+fi
+file="$0.server"
+case "$2" in
+    get) cat "$file" ;;
+    add) test ! -e "$file"; echo "$*" >> "$0.log"; printf "Scope: User config\nCommand: coconuts\nArgs: mcp\n" > "$file" ;;
+    remove) echo "$*" >> "$0.log"; rm "$file" ;;
+    *) exit 1 ;;
+esac
+''')
+            client.chmod(0o700)
+
+    def test_connect_both_clients_once_and_remove_only_our_server(self):
+        tool = self.scratch.tool
+        self.assertIn('Claude Code: connected', tool('mcp', 'install').stdout)
+        self.assertIn('Codex: already connected', tool('mcp', 'install').stdout)
+        self.assertEqual(self.scratch.tool_json('status')['registered'], ['Claude Code', 'Codex'])
+        for _ in range(2):
+            tool('mcp', 'remove')
+        self.assertEqual(self.scratch.tool_json('status')['registered'], [])
+        for client, scope in [('claude', ' --scope user'), ('codex', '')]:
+            self.assertEqual((self.bin / f'{client}.log').read_text().splitlines(),
+                             [f'mcp add{scope} coconuts -- coconuts mcp', f'mcp remove{scope} coconuts'])
+        other = self.bin / 'codex.server'
+        other.write_text('command: another')
+        self.addCleanup(other.unlink)
+        self.assertEqual(tool('mcp', 'remove', check=False).returncode, 1)
+        self.assertEqual(other.read_text(), 'command: another')
+
+    def test_mcp_finds_the_company_and_wait_leaves_the_refresh_due(self):
+        tool = self.scratch.tool
+        init = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'}
+        read = {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'bento', 'arguments': {'member': 'Ann'}}}
+        result = tool('mcp', stdin=''.join(json.dumps(item) + '\n' for item in (init, read)))
+        hello, bento = [json.loads(line)['result'] for line in result.stdout.splitlines()]
+        self.assertEqual(len(hello['instructions'].splitlines()), 3)
+        self.assertIn('save_widget', hello['instructions'])
+        self.assertEqual(json.loads(bento['content'][0]['text'])['member'], self.ann.member)
+        resize = {**read, 'params': {'name': 'resize_widget', 'arguments': {'key': 'product', 'size': 'large'}}}
+        result = tool('mcp', '--member', 'Ann', stdin=json.dumps(resize) + '\n')
+        self.assertFalse(json.loads(result.stdout)['result']['isError'])
+        widgets = self.scratch.tool_json('member', 'widgets', 'Ann')['widgets']
+        self.assertEqual(next(w['size'] for w in widgets if w['id'] == 'product'), 'large')
+        _, widget = self.save(self.ann, 'Anything due?', 'Nothing.', refresh_minutes=15)
+        status = self.scratch.tool_json('status')
+        self.assertFalse(status['waiting'])
+        self.assertTrue(status['scheduled'])
+        self.assertIn('coconuts agent on', status['warning'])
+        self.assertIn('coconuts agent on', tool('status').stdout)
+        self.assertIn('coconuts agent on', tool('setup').stdout)
+        self.assertIn('AI every 15 min', tool('member', 'widgets', 'Ann').stdout)
+        with open(self.scratch.data / 'answer.lock', 'a') as job:
+            os.lockf(job.fileno(), os.F_TLOCK, 0)
+            running = self.scratch.tool_json('status')
+            self.assertTrue(running['answering'])
+            self.assertNotIn('warning', running)
+            self.assertNotIn('warning', self.ann.send('POST', '/v1/sessions/display', {'key': widget['id'], 'refresh_minutes': 15}))
+        self.due(widget['id'])
+        self.assertTrue(self.scratch.tool_json('status')['waiting'])
+        self.assertIn('overdue', tool('status').stdout)
+        self.assertIn('AI every 15 min · Overdue', tool('member', 'widgets', 'Ann').stdout)
+        tool('mcp', '--wait')
+        self.assertEqual(self.scratch.answer(self.home, 'Two.')['question'], 'Anything due?')
+        self.assertFalse(self.scratch.tool_json('status')['waiting'])
+        self.ann.send('POST', '/v1/sessions/display', {'key': widget['id'], 'refresh_minutes': 0})
+        self.assertFalse(self.scratch.tool_json('status')['scheduled'])
+
+    def test_setup_preserves_a_disabled_or_unreadable_client_and_other_scopes(self):
+        for name, config in [('claude', 'Scope: Project config\nCommand: coconuts\nArgs: mcp\n'),
+                             ('codex', 'enabled: false\ncommand: coconuts\nargs: mcp\n')]:
+            server = self.bin / f'{name}.server'
+            server.write_text(config)
+            self.addCleanup(server.unlink, missing_ok=True)
+        tool = self.scratch.tool
+        self.assertEqual(self.scratch.tool_json('status')['registered'], [])
+        output = tool('mcp', 'install', check=False)
+        self.assertEqual(output.returncode, 1)
+        self.assertIn('disabled', output.stdout)
+        self.assertIn('another server', output.stdout)
+        self.assertEqual(tool('agent', 'on', check=False).returncode, 1)
+        client = self.bin / 'codex'
+        original = client.read_text()
+        self.addCleanup(client.write_text, original)
+        client.write_text(original.replace('get) cat', 'get) exit 2; cat'))
+        self.assertIn('could not read', tool('mcp', 'remove', check=False).stdout)
+        self.assertTrue((self.bin / 'claude.server').exists())
+        self.assertTrue((self.bin / 'codex.server').exists())
+
+    def test_one_invite_pairs_two_devices_and_only_the_same_member_can_pair_another(self):
+        sys.path.insert(0, str(BACKEND))
+        from coconut.pairing_link import read_link
+        scratch = self.scratch
+        for script in ['host.py', 'pairing.py']:
+            shutil.copy(BACKEND.parent / 'scripts' / script, scratch.install / 'scripts')
+        name = self.bin / 'scutil'
+        name.write_text('#!/bin/sh\necho "Mac of Acme"\n')
+        name.chmod(0o700)
+        folder = scratch.data / 'tunnel'
+        folder.mkdir(exist_ok=True)
+        (folder / 'route.json').write_text(json.dumps({'relay': scratch.relay.url, 'route': '1' * 64, 'mac_key': 'A' * 43}))
+        invite = scratch.tool_json('member', 'invite', 'Ada')
+        web = json.loads(Path(scratch.environment['COCONUTS_COMPANY']).read_text())['app_updates']['url']
+        self.assertTrue(invite['link'].startswith(web + '/setup#invite/'))
+        app, computer = [read_link('coconut://pair/' + token) for token in invite['link'].split('/')[-2:]]
+        self.assertNotEqual(app['secret'], computer['secret'])
+        self.assertEqual(len(list((folder / 'tickets').glob('*.json'))), 2)
+        self.assertEqual(Path(invite['png']).stat().st_mode & 0o777, 0o600)
+        self.addCleanup(Path(invite['png']).unlink)
+        earlier = scratch.tool_json('pair-link', 'Lee', self.COMPANY)
+        self.assertNotEqual(earlier['png'], invite['png'])
+        self.addCleanup(Path(earlier['png']).unlink)
+        self.assertRegex(earlier['link'], r'^coconut://pair/[a-z2-7]+$')
+        self.assertEqual(len(list((folder / 'tickets').glob('*.json'))), 3)
+
+        def pair(setup, device, peer):
+            reply = request(scratch.tunnel_port, 'POST', '/v1/pair', {'code': setup['secret'], 'device_name': device},
+                            {'X-Coconut-Peer': peer * 64})
+            return Phone(scratch, 'Ada', peer * 64, reply['token'])
+
+        mcp = pair(computer, 'Coconuts MCP', 'a')
+        phone = pair(app, 'Phone', 'b')
+        self.assertEqual(pair(read_link(earlier['link']), 'Phone', 'f').get('/v1/bento')['me']['name'], 'Lee')
+        own = phone.get('/v1/bento')['me']
+        self.assertEqual(mcp.get('/v1/bento')['me'], own)
+        self.assertEqual(phone.status('POST', '/v1/device/invite', {'member': self.ann.member}), 400)
+        before = int(time.time())
+        fresh = phone.send('POST', '/v1/device/invite', {})
+        self.assertTrue(before + 600 <= fresh['expires'] <= time.time() + 600)
+        setup = read_link(fresh['link'])
+        self.assertEqual(setup['expires'], fresh['expires'])
+        self.assertEqual(pair(setup, 'Computer', 'c').get('/v1/bento')['me'], own)
+        with self.assertRaises(Refused) as used:
+            pair(setup, 'Replay', 'd')
+        self.assertEqual(used.exception.status, 401)
+        row = next(r for r in scratch.tool_json('member')['members'] if r['member'] == own['id'])
+        device = next(d for d in row['phones'] if d['name'] == 'Coconuts MCP')
+        self.assertIn(device['id'], scratch.tool('member').stdout)
+        scratch.tool('member', 'remove', device['id'])
+        self.assertEqual(mcp.status('POST', '/v1/device/invite', {}), 401)
+        unused = read_link(phone.send('POST', '/v1/device/invite', {})['link'])
+        scratch.tool('member', 'remove', own['id'])
+        self.assertEqual(phone.status('POST', '/v1/device/invite', {}), 401)
+        with self.assertRaises(Refused) as revoked:
+            pair(unused, 'Revoked', 'e')
+        self.assertEqual(revoked.exception.status, 401)
+
+    def test_setup_registers_the_client_and_the_job_runs_in_the_agent_folder(self):
+        tool = self.scratch.tool
+        self.save(self.ann, 'Reviews', '', content='<b>{{n}}</b>', data={'n': 2}, data_minutes=60)
+        setup = tool('setup').stdout
+        self.assertNotIn('coconuts agent on', setup)
+        self.assertIn('Data · Free', tool('member', 'widgets', 'Ann').stdout)
+        self.assertIn('Claude Code: connected', setup)
+        self.assertIn('Codex: connected', setup)
+        self.assertIn('coconuts member invite <name>', setup.splitlines()[-1])
+        self.assertIn('already connected', tool('setup').stdout)
+        self.assertFalse(self.scratch.tool_json('status')['answering'])
+        for name, flag in [('claude', '--permission-mode dontAsk'), ('codex', '--sandbox read-only')]:
+            _, widget = self.save(self.ann, 'What is open?', 'One issue.', refresh_minutes=5)
+            self.due(widget['id'])
+            lines = tool('answer', str(self.bin / name)).stdout.splitlines()
+            self.assertEqual(Path(lines[0]).resolve(), Path(self.home).resolve())
+            self.assertIn(flag, lines[1])
+            self.assertIn('scheduled widget refresh', lines[1])
+            self.assertIn('next_question', lines[1])
+            self.scratch.answer(self.home, 'Two issues.')
+        tool('mcp', 'remove')
 
 
 if __name__ == '__main__':

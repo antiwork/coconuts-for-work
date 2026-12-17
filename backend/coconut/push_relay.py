@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import base64
-import html
 import http.client
 import json
 from pathlib import Path
@@ -16,6 +15,8 @@ MAX_CONTENT_BYTES = 2200
 
 
 def notification_content(payload):
+    if payload.get('coconut', {}).get('kind') == 'widgets':
+        return json.dumps({'coconut': {'version': 1, 'device_id': payload['coconut']['device_id'], 'kind': 'widgets'}}).encode()
     # Preserve routing fields while fitting the bytes that PushEnvelope encrypts.
     alert = dict(payload['aps']['alert'])
     payload = dict(payload, aps=dict(payload['aps'], alert=alert))
@@ -64,7 +65,7 @@ class RelayTransport:
                                 input=json.dumps(request).encode(), capture_output=True, timeout=5, check=True)
         return json.loads(result.stdout)
 
-    def send(self, route, envelope, notification_id, collapse_id, expires):
+    def send(self, route, envelope, notification_id, collapse_id, expires, *, widgets=False):
         if not self.configured:
             return 0, 'PushNotConfigured'
         url = urlsplit(self.relay_url)
@@ -72,6 +73,8 @@ class RelayTransport:
             return 0, 'InvalidRelay'
         connection = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=15)
         request = dict(envelope=envelope, id=notification_id, collapse_id=collapse_id, expires=int(expires))
+        if widgets:
+            request['widgets'] = True
         try:
             connection.request('POST', f'/v1/routes/{route["route_id"]}/send',
                                json.dumps(request, separators=(',', ':')).encode(),
@@ -102,82 +105,14 @@ def validate_route(route):
         return False
 
 
-# The body of one notification: the message itself, as much as the sealed content holds. An expanded notification
-# shows all of it, with its lines and its list items.
-BODY_LIMIT, BODY_BYTES = 1200, 1800
-
-
-def notification_text(value, limit=240, byte_limit=960, lines=False):
-    """Plain text of Markdown for a notification. With `lines`, the text keeps its paragraphs and list items (a bullet
-    becomes "•")."""
+def notification_text(value, limit=240, byte_limit=960):
     text = str(value or '')
     text = re.sub(r'^\s*(`{3,}|~{3,})[^\n]*$', '', text, flags=re.MULTILINE)
     text = re.sub(r'!?\[([^\]\n]+)\]\([^\n]*?\)', r'\1', text)
-    if lines:
-        text = re.sub(r'^[ \t]{0,3}[-*+][ \t]+', '• ', text, flags=re.MULTILINE)
-        text = re.sub(r'^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]*)', '', text, flags=re.MULTILINE)
-    else:
-        text = re.sub(r'^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)', '', text, flags=re.MULTILINE)
+    text = re.sub(r'^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)', '', text, flags=re.MULTILINE)
     for marker in ('**', '__', '~~', '`'):
         text = re.sub(re.escape(marker) + r'(?=\S)(.+?)' + re.escape(marker), r'\1', text)
-    if lines:
-        rows = [' '.join(row.split()) for row in text.split('\n')]
-        text = re.sub(r'\n{3,}', '\n\n', '\n'.join(rows)).strip()
-    else:
-        text = ' '.join(text.split())
+    text = ' '.join(text.split())
     if len(text) > limit or len(text.encode()) > byte_limit:
         text = text[:limit - 1].encode()[:byte_limit - 3].decode(errors='ignore').rstrip() + '…'
     return text
-
-
-def body_text(value):
-    return notification_text(value, limit=BODY_LIMIT, byte_limit=BODY_BYTES, lines=True)
-
-
-HTML_FENCE = re.compile(r'^```html[ \t]*\n([\s\S]*?)\n```$', re.IGNORECASE)
-HTML_START = re.compile(r'^(<!doctype\s+html|<html[\s>])', re.IGNORECASE)
-HTML_BLOCK = re.compile(r'^<(body|div|section|article|main|header|table|style|svg|h[1-6])[\s>][\s\S]*</[a-z0-9]+>$',
-                        re.IGNORECASE)
-HTML_TITLE = re.compile(r'<title[^>]*>([^<]{1,120})</title>', re.IGNORECASE)
-
-
-def html_title(text):
-    """The title of a message that is one HTML document (its `<title>`, else "HTML"), or None for any other text."""
-    t = str(text or '').strip()
-    fenced = HTML_FENCE.match(t)
-    doc = fenced.group(1).strip() if fenced else t
-    if not (HTML_START.match(doc) or HTML_BLOCK.match(doc)) or not doc.endswith('>'):
-        return None
-    found = HTML_TITLE.search(doc)
-    title = ' '.join(found.group(1).split()) if found else ''
-    for code, char in (('&lt;', '<'), ('&gt;', '>'), ('&quot;', '"'), ('&#39;', "'"), ('&amp;', '&')):
-        title = title.replace(code, char)
-    return title or 'HTML'
-
-
-HTML_MARK = re.compile(r'</?(p|br|b|strong|i|em|u|s|del|strike|code|pre|a|h[1-6]|ul|ol|li|blockquote|hr|div|span|font|'
-                       r'small|sup|sub|mark|table|thead|tbody|tr|td|th|img)\b[^<>]*>', re.IGNORECASE)
-
-
-def html_marks_text(text):
-    """The text of a message with HTML marks, as plain lines: a block ends a line, a list item is a bullet."""
-    t = re.sub(r'<!--[\s\S]*?-->', '', text)
-    t = re.sub(r'<(script|style|head|title)\b[^>]*>[\s\S]*?</\1\s*>', '', t, flags=re.IGNORECASE)
-    t = re.sub(r'<br\s*/?>', '\n', t, flags=re.IGNORECASE)
-    t = re.sub(r'<li\b[^>]*>', '\n- ', t, flags=re.IGNORECASE)
-    t = re.sub(r'</?(p|div|ul|ol|h[1-6]|blockquote|pre|table|tr|hr|section|article|header|footer|main)\b[^>]*>',
-               '\n\n', t, flags=re.IGNORECASE)
-    t = re.sub(r'</t[dh]\s*>', ' ', t, flags=re.IGNORECASE)
-    t = html.unescape(re.sub(r'</?[a-z][a-z0-9-]*\b[^<>]*>', '', t, flags=re.IGNORECASE))
-    t = re.sub(r'[ \t]+\n', '\n', t)
-    t = re.sub(r'\n[ \t]*\n(?=- )', '\n', t)
-    return re.sub(r'\n{3,}', '\n\n', t).strip()
-
-
-def agent_text(text):
-    """What a notification says of an agent's message: the title of an HTML document, else the text, with any HTML
-    marks taken out of it."""
-    title = html_title(text)
-    if title:
-        return title
-    return html_marks_text(text) if HTML_MARK.search(str(text or '')) else text

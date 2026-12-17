@@ -175,7 +175,10 @@ export class Tunnel {
     if (!hostHash) return new Response(null, { status: 404 });
     let scheme, digest;
     const socketTicket = path === '/client' ? new URL(request.url).searchParams.get('ticket') : null;
-    if (socketTicket) {
+    if (path === '/webhook') {
+      if (!this.host()) return new Response(null, { status: 503 });
+      digest = 'webhook';
+    } else if (socketTicket) {
       // A socket ticket works once: it is gone before the checks below, which run again for its authorization.
       this.sql.exec('DELETE FROM socket_tickets WHERE expires <= ?', now);
       const row = this.sql.exec('DELETE FROM socket_tickets WHERE hash = ? RETURNING scheme, digest', hash(socketTicket)).toArray()[0];
@@ -201,7 +204,7 @@ export class Tunnel {
       this.adopt(server, generation);
       return new Response(null, { status: 101, webSocket: client });
     }
-    let auth;
+    let auth = path === '/webhook' ? 'webhook' : undefined;
     if (scheme === 'Bearer' && this.sql.exec('SELECT 1 FROM clients WHERE hash = ?', digest).toArray().length) auth = 'token';
     if (scheme === 'Ticket') {
       this.sql.exec('DELETE FROM tickets WHERE expires <= ?', now);

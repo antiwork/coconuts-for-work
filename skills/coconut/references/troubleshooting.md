@@ -42,10 +42,14 @@ Read `tunnel.log` and `tunnel-error.log` for more details.
 
 ## A widget stays working
 
-Read `coconuts setup` for the company and agent folder. Check that the MCP client is connected in that
-folder. A waiting request needs a client to claim it. A client that claimed one must save the widget
-and call `answer` on the same connection. Check `coconuts member widgets <member>` before asking again.
-A failed change leaves the last good display in place.
+If you started the widget with `working: true`, finish it with `save_widget` and the returned key.
+For overdue data, check the source and the last delivery. A webhook gets 503 if the Mac is disconnected.
+Retry the latest data. Keep the secret address out of logs. The answering job can stay off.
+
+For a scheduled AI refresh, check `coconuts status` on the company’s Mac. Use `coconuts mcp install`
+to connect installed clients. With the operator’s approval, `coconuts agent on` enables scheduled
+refreshes, which can spend money. A client that claimed a refresh must save the widget
+and call `answer` on the same connection. A failed refresh keeps the last good display.
 
 ## An update failed
 

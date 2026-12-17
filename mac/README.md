@@ -25,7 +25,9 @@ places at `~/Library/Coconuts`:
 - `com.acme.coconuts.login.update` runs `coconuts update --automatic` at load and then every hour.
 
 Each plist runs `Contents/Helpers/coconut`, which an update replaces in place, so the path in a plist stays right. To
-stop Coconuts, run `coconuts uninstall`: it unloads and removes both LaunchAgents and keeps the data.
+opt in to scheduled widget refreshes, run `coconuts agent on`. A third LaunchAgent waits for a widget to come due and starts the
+chosen client. `coconuts agent off` removes just that job. `coconuts uninstall` removes all three jobs and
+the service data.
 
 The install folder is `~/Coconut`. The LaunchAgents read another folder from the preferences of the command:
 
@@ -45,7 +47,7 @@ The command carries the Coconuts source: `Contents/Resources/coconut-source.tar.
 
 - `coconuts install` loads the two LaunchAgents, then installs the source. The service tool waits until the source
   exists. A second run is safe.
-- An update waits for claimed questions, for up to ten minutes (`host.drain_for_update`). Then `host.py` writes `.runtime/host/update-hold` and stops the service. The service gets two minutes to exit. Then it gets SIGKILL, and `host.py` stops the child processes that remain. `deploy.py` uses the `host.py` of the new source for this stop, so a fix to the stop also stops the service of an older source. launchd starts the tool again, and the tool waits while the hold lasts. After the source changes, the hold goes away, the service starts, and `deploy.py` checks its health on the main listener. A failed check restores the earlier source. `deploy.py` adds the output of each run, with the traceback of a failure, to `.runtime/host/logs/install-source.log`.
+- An update waits for active widget updates, for up to ten minutes (`host.drain_for_update`). Then `host.py` writes `.runtime/host/update-hold` and stops the service. The service gets two minutes to exit. Then it gets SIGKILL, and `host.py` stops the child processes that remain. `deploy.py` uses the `host.py` of the new source for this stop, so a fix to the stop also stops the service of an older source. launchd starts the tool again, and the tool waits while the hold lasts. After the source changes, the hold goes away, the service starts, and `deploy.py` checks its health on the main listener. A failed check restores the earlier source. `deploy.py` adds the output of each run, with the traceback of a failure, to `.runtime/host/logs/install-source.log`.
 - The hold ends after 30 minutes, also when an update stops halfway.
 - `coconuts settings phones on` runs `scripts/tunnel.py route` with the sidecar of the command (`COCONUT_SIDECAR`). It registers a relay route once. It compiles nothing.
 - The service uses the team helper of the command (`Contents/Helpers/team-helper`), which `coconuts service` and `coconuts update` name in `COCONUT_TEAM_HELPER`. So `scripts/team.py build` in an update compiles nothing. See [team log](../docs/team-log.md#mac).
@@ -54,19 +56,18 @@ An update builds the notification helper only while the phones are on. That buil
 
 ## Set up a Mac
 
-Run `coconuts setup company` to make a company, declare the agent for its folder and add it to that
-company. A repeat reuses the same folder. `coconuts setup` reads the current state, including the paths of
-Claude Code and Codex if installed. Follow [the MCP guide](../docs/mcp.md) in that folder. The client
-runs the agent. The service keeps the sessions and tells the client when work is waiting.
+Use the names of your company and agent. Setup registers [MCP](../docs/mcp.md) with Claude Code and
+Codex when installed, asks about pairing and offers scheduled widget refreshes. Run `coconuts setup --json`
+to read the current state without changing anything.
 
 ```sh
-coconuts status
-coconuts settings phones on
-coconuts member pair <code> <name>
-coconuts member
-coconuts member widgets Ann
-coconuts spend --by session --range week
+coconuts setup company --you Ann --company Acme --agent Juno
+coconuts setup
+coconuts member invite Ben
 ```
+
+The private invite pairs the app and the member’s computer. Check the refresh job with
+`coconuts status`, list devices with `coconuts member` and read a bento with `coconuts member widgets Ben`.
 
 Use `coconuts help member` for bento order, pictures and pairing another device. Use `coconuts help usage`
 for runs reported by other clients. `coconuts github status` checks the Mac’s GitHub CLI login.

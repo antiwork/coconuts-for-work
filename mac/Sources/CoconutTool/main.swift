@@ -79,14 +79,18 @@ let commands = [
         """, example: "printf '%s\\n' '<the invite link>' | coconuts company join", flags: nil),
     Command(name: "member", text: """
           member [--json]
-                    Print each phone member of the companies of this Mac, with the member ID and the ID of each phone.
+                    Print each member with the member ID and the ID of each paired phone, browser or MCP client.
           member views [--company <name or ID>] [--json]
                     Print who looked at the app as which member of the company, and when, the newest first. Each
                     member of a company can see what another member sees, and the log has one line for each hour
                     of it. --json prints the answer of the service as JSON: room and views.
           member widgets <member> [--company <name or ID>] [--json]
                     List the sessions on a member's bento in order, with their displays, costs and last updates.
+          member widgets save <member> [--company <name or ID>] [--json]
+                    Read the JSON fields of save_widget on standard input. Give a title and content
+                    to create, or a key and the fields to change. Only the author can edit a widget.
           member widgets add <member> <session ID> [--company <name or ID>] [--json]
+          member widgets resize <member> <session ID> --size small|medium|large [--company <name or ID>] [--json]
           member widgets order <member> <session ID>,<session ID>... [--company <name or ID>] [--json]
           member widgets remove <member> <session ID> [--company <name or ID>] [--json]
                     Add a shared widget, move sessions to the front or remove a session from this bento.
@@ -95,11 +99,10 @@ let commands = [
                                  [--appearance light|dark] [--company <name or ID>]
                     Save a picture of an HTML display. The default size is medium in light mode.
           member invite <name> [<company>] [--of <member ID>] [--json]
-                    With the phones on: make a one-time pairing link for a phone of this member, and show it as a QR
-                    code. The camera of the phone reads the code and opens Coconuts, which pairs. Prints the link,
-                    the code, the path of a PNG of the code and the expiry, then waits until the phone pairs. The
-                    link works once, for ten minutes: give it only to that member. A new name makes a new member.
-                    For one more phone of a member, give its member ID as <name>. <company> names the company when
+                    Invite one person to get the app and connect Claude Code or Codex. The link and QR code
+                    pair one device per step for ten minutes. Share them only with that person.
+                    A new name makes a new member. For another device, give the member ID as <name>.
+                    The command waits for the first device to pair. <company> names the company when
                     the Mac has more than one. --of with the member ID of a member of the company with a Mac links a
                     new member to that person: the phone is that person in the member list, in place of a second
                     member. --json prints the link, the PNG path and the expiry as JSON and does not wait.
@@ -107,11 +110,24 @@ let commands = [
                     Pair the phone showing this code. The member can add and change widgets.
                     <name>, <company> and --of are as in member invite.
                     --json prints no progress: it waits, then prints paired and member as JSON.
-          member remove <phone ID or member ID> [--json]
-                    Remove one phone, or a member with all of its phones. The phone says at once that it is no
+          member remove <device ID or member ID> [--json]
+                    Remove one device, or a member with all of their devices. The phone says at once that it is no
                     longer paired, also after the phones go off and on.
         """, example: "coconuts member invite <name>", flags: nil),
+    Command(name: "mcp", text: """
+          mcp [--member <name or ID>]
+                    Serve Claude Code or Codex on standard input and output. Changes use the member
+                    named at startup, by default the name given to setup company --you.
+          mcp --wait
+                    Wait locally for a scheduled refresh without taking it.
+          mcp install|remove
+                    Connect or disconnect the server in each installed client for this user.
+        """, example: "coconuts mcp install", flags: ["--wait"], arguments: 0...1),
     Command(name: "agent", text: """
+          agent on [claude|codex]
+                    Start a registered client only when a scheduled widget refresh is due. This can spend money.
+          agent off
+                    Stop the scheduled refresh job and remove its LaunchAgent.
           agent new <name> [--home <path>] [--json]
                     Declare an agent for the agent folder that it stands for. Without --home, the service takes its
                     own agent folder. --json prints the answer of the service as JSON: the new agent in bot.
@@ -146,12 +162,9 @@ let commands = [
             flags: nil),
     Command(name: "setup", text: """
           setup [--json] [--github]
-                    Print where the set-up of this Mac stands, one fact on each line: Python, the install, the
-                    service, the company, the agent, the phones and installed MCP clients. On a
-                    Mac with an agent, it also shows skills, GitHub
-                    and how to connect Claude Code or Codex. The last line
-                    names the next step: install, company, joining, phone or none. --json prints the same facts as
-                    JSON, with the company in space. --github also asks gh who is signed in.
+                    Check the Mac, company and agent. Connect Claude Code and Codex and show how to invite
+                    a person. Offer the paid refresh job only for widgets with an AI schedule. --json only reads.
+                    --github also asks gh who is signed in.
                     When the service does not answer, the company and the agent are "unknown", the next step is
                     unknown, and the command exits with 1.
           setup company [--you <your name>] [--company <name>] [--agent <name>] [--folder <path>] [--json]
@@ -196,15 +209,23 @@ let commands = [
                     Install the Coconuts source that this command carries. --if-needed skips an install that is
                     current. The update agent runs this after each update.
         """, example: "coconuts install-source --if-needed", flags: ["--if-needed"], appOnly: true),
+    Command(name: "answer", text: """
+          answer <client path>
+                    Wait for a due refresh and start the client once. The refresh LaunchAgent runs this command.
+        """, example: "coconuts agent on", arguments: 1...1, appOnly: true),
     Command(name: "service", text: """
           service   Run the Coconuts service. Its LaunchAgent uses this command.
         """, example: "coconuts service", appOnly: true),
     Command(name: "widget", text: """
+          widget data <key> --json <file or -> [--company <name or ID>]
+                    Replace the named values for this widget. Use - for standard input. Free, no AI.
+          widget webhook <key> [--rotate | --off] [--company <name or ID>]
+                    Print the private URL that accepts data for this widget, replace it or turn it off.
           widget draw --file <display.html> --out <file.png> --width <points> --height <points> --scale <1 to 3>
                       --appearance light|dark
                     Draw an HTML display as the picture that a Home Screen widget shows. The service runs this
                     for member widgets picture and for a phone.
-        """, example: "coconuts member widgets picture Ann spend --out spend.png", flags: nil, appOnly: true),
+        """, example: "coconuts widget data <key> --json values.json", flags: nil),
     // The earlier names. Each does what it did. The words after them are the words of before.
     Command(name: "space", text: """
           space     The earlier name of company, with the same words: space [--json], space create, space join,
@@ -229,7 +250,7 @@ let commands = [
         """, example: "coconuts member pair <the code on the phone> <name>", flags: ["--json"], arguments: 2...3,
             earlier: true),
     Command(name: "pair-link", text: """
-          pair-link The earlier name of member invite, with the same words:
+          pair-link The earlier form of member invite. It gives a direct link for one phone.
                     pair-link <name> [<company>] [--of <member ID>] [--json]
         """, example: "coconuts member invite <name>", flags: ["--json"], arguments: 1...2, earlier: true),
 ]
@@ -582,7 +603,7 @@ func installCommand() -> Never {
     }
     UpdatePreferences().record(UpdateResult(time: Date(), outcome: .installed, version: appVersion()))
     print("Coconuts \(appVersion()) is installed in \(install.root.path), and launchd runs its service.")
-    print("Next: coconuts setup company, then coconuts member invite <name> to pair a phone or open the web app.")
+    print("Next: coconuts setup company, then coconuts setup.")
     exit(0)
 }
 
@@ -590,10 +611,13 @@ func installCommand() -> Never {
 /// Trash and remove the preferences, in the order of UninstallRequest.run: a refusal changes nothing.
 func uninstallCommand() -> Never {
     let install = agentInstall("uninstall")
+    var previous = launchAgents
+    let arguments = NSDictionary(contentsOf: previous.plist(.answer))?["ProgramArguments"] as? [String]
+    if let arguments, arguments.count == 3 { previous.client = URL(fileURLWithPath: arguments[2]) }
     let failure = UninstallRequest.run(install: install, unregister: { launchAgents.uninstall() },
                                        unloaded: UninstallRequest.serviceUnloaded,
                                        uninstall: { removeInstallFolder(install) },
-                                       register: { launchAgents.install() })
+                                       register: { previous.install(previous.client == nil ? [.service, .update] : Agent.allCases) })
     if let failure { fail(failure) }
     let preferences = AppPreferences()
     UninstallRequest.preferenceKeys.forEach { preferences.set(nil, forKey: $0) }
@@ -690,23 +714,22 @@ func pairLink(launch: Launch, json: Bool) -> Never {
         printJSON(PairLinkReport(link: link, png: png, expires: Int(expires)))
         exit(0)
     }
-    if let code {
-        print(code.terminal())
-        print("Point the camera of the phone at the code. It opens Coconuts, which pairs.")
-    }
+    if let code { print(code.terminal()) }
+    print(made.computer == nil ? "Scan to pair this phone." : inviteSteps)
     print("Link: \(link)")
     if let png { print("PNG of the code: \(png)") }
-    let minutes = max(1, Int((expires - Date().timeIntervalSince1970) / 60))
-    print("The link works once, for \(minutes) minutes. Waiting for the phone to pair.")
+    let minutes = max(1, Int(ceil((expires - Date().timeIntervalSince1970) / 60)))
+    let uses = made.computer == nil ? "The link works once" : "Each step works once"
+    print("\(uses) for \(minutes) minutes. Waiting for a device to pair.")
     fflush(stdout)
     while !made.isOver() {
         if made.isUsed(install: install) {
-            print("The phone is paired with this Mac.")
+            print("A device is paired with this Mac.")
             exit(0)
         }
         sleep(1)
     }
-    fail("No phone paired before the link expired. Run coconuts member invite again.")
+    fail("No device paired before the link expired. Run coconuts member invite again.")
 }
 
 /// Send a new setup to the rendezvous box of the iPhone's code, then wait until that iPhone pairs. The lines are plain
@@ -839,9 +862,8 @@ func commandEnvironment(loginPath: String?) -> [String: String] {
 let noPython = PythonLocator.missingLine
 
 /// Read the set-up of this Mac. `account` asks gh who is signed in, which asks GitHub.
-func readSetup(account: Bool) -> SetupStatus {
+func readSetup(account: Bool, loginPath: String? = LoginEnvironment.loginPath()) -> SetupStatus {
     let python = PythonLocator(environment: commandEnvironment(loginPath: nil)).locate()
-    let loginPath = LoginEnvironment.loginPath()
     let environment = commandEnvironment(loginPath: loginPath)
     let github = account ? GitHubFacts.account(loginPath: loginPath, environment: environment) : GitHubFacts()
     let semaphore = DispatchSemaphore(value: 0)
@@ -902,6 +924,10 @@ if rest.prefix(while: { $0 != "--" }).contains(where: { $0 == "--help" || $0 == 
 /// The verbs of `agent` that are forms of the earlier `team`.
 let spaceAgentVerbs = ["new": "new-agent", "add": "add-agent", "remove": "remove-agent"]
 switch typed {
+case "mcp" where rest.count == 2 && rest[0] == "--member" && !rest[1].isEmpty:
+    var launch = mcp(wait: false)
+    launch.arguments += rest
+    run(launch)
 case "company", "space":
     // `company` has only the forms of a company. The forms of an agent are under `agent`. `space` is its earlier name.
     if let verb = rest.first, !verb.hasPrefix("-"), !["create", "join", "leave", "settings"].contains(verb) {
@@ -920,6 +946,19 @@ case "company", "space":
     }
     name = "team"
 case "agent":
+    if rest == ["off"] {
+        setAnswering(nil)
+        exit(0)
+    }
+    if rest.first == "on" {
+        let clients = rest.count == 1 ? MCPClient.allCases : rest.dropFirst().compactMap(MCPClient.init(rawValue:))
+        guard rest.count <= 2, !clients.isEmpty else { fail("Run coconuts help agent.", code: 64) }
+        guard let client = clients.first(where: { $0.registration == .registered }) else {
+            fail("Connect Claude Code or Codex first. Run coconuts mcp install.")
+        }
+        setAnswering(client)
+        exit(0)
+    }
     guard let verb = rest.first, let earlier = spaceAgentVerbs[verb] else {
         fail("This is not a form of coconuts agent. Run coconuts help agent.", code: 64)
     }
@@ -978,6 +1017,12 @@ case "help":
     }
     guard let command = commands.first(where: { $0.name == wanted }) else { unknownCommand(wanted) }
     print("Usage:\n\(command.text)\n\nExample: \(command.example)")
+case "answer":
+    answer(URL(fileURLWithPath: arguments[0]))
+case "mcp":
+    if arguments.isEmpty { run(mcp(wait: flags.contains("--wait"))) }
+    guard flags.isEmpty, ["install", "remove"].contains(arguments[0]) else { fail("Run coconuts help mcp.", code: 64) }
+    exit(MCPClient.configure(install: arguments[0] == "install").ok ? 0 : 1)
 case "service":
     // An update replaces the source now. launchd started this tool again after the update stopped the service.
     while install.isHeld() {
@@ -1011,7 +1056,7 @@ case "pair-link":
     let environment = commandEnvironment(loginPath: nil)
     guard let python = PythonLocator(environment: environment).locate() else { fail(noPython) }
     pairLink(launch: .pairingSetup(install: install, python: python, environment: environment,
-                                   member: linkedTo + arguments, link: true),
+                                   member: linkedTo + arguments, form: typed == "member" ? .invite : .phoneLink),
              json: flags.contains("--json"))
 case "install-source":
     let result = installSource(ifNeeded: flags.contains("--if-needed"))
@@ -1025,15 +1070,20 @@ case "status":
     let status = readStatus()
     // A stopped service has no listener to ask.
     let team = status.service == .stopped || status.service == .notInstalled ? .failure(.noAnswer) : readTeamStatus()
+    let registered = MCPClient.allCases.filter { $0.registration == .registered }.map(\.name)
+    let report = StatusReport(status: status, team: team, registered: registered, answering: ProcessFiles.job(.answer) != nil)
     if flags.contains("--json") {
         do {
-            print(try StatusReport(status: status, team: team).json())
+            print(try report.json())
         } catch {
             fail("Coconuts could not write the answer as JSON: \(error.localizedDescription)")
         }
     } else {
         StatusText.lines(version: appVersion(), preferences: UpdatePreferences(), status: status, team: team)
             .forEach { print($0) }
+        print("MCP: " + (registered.isEmpty ? "not registered. Run coconuts mcp install." : registered.joined(separator: ", ")))
+        print("Scheduled AI refreshes are " + (report.answering ? "running." : "off."))
+        if let warning = report.warning { print(warning) }
     }
 case "setup":
     let command: SetupCommand
@@ -1051,6 +1101,7 @@ case "setup":
             printJSON(status)
         } else {
             status.lines().forEach { print($0) }
+            finishSetup(status)
         }
         if let unread = status.unread {
             // Not "no company": the service did not say. An agent must not start a set-up on this answer.
@@ -1175,7 +1226,9 @@ case "widget":
         RunLoop.main.run()
         exit(1)
     }
-    fail(WidgetCommand.usage.lines.joined(separator: "\n"), code: 64)
+    let words = finishWords(command, rest, options: ["--json", "--company"], flags: ["--rotate", "--off"])
+    let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
+    serve { await tool.updateWidget(words) }
 case "usage", "spend":
     // `spend` is `usage read`, the earlier name, which still works.
     if typed == "spend" && SpendCommand.isAsked(rest) {

@@ -12,6 +12,7 @@ from pathlib import Path
 from secrets import token_hex
 from uuid import UUID
 
+from .pairing_link import link, setup
 from .pairing import SCHEMA as PAIRING_SCHEMA, device_for_token, issue_pairing_code, migrate_device_peers, pair_device
 from .service_base import TEAM_MODE, ServiceError, digest, folder_mode, now
 from .team_phone_admin import relay_full
@@ -64,8 +65,14 @@ def migrate(db) -> None:
         raise
 
 
+def member_code(db, member, lifetime=600):
+    code, expires = issue_pairing_code(db, lifetime, tunnel=True)
+    db.execute('UPDATE pairing SET member=? WHERE hash=?', (member, digest(code)))
+    return code, expires
+
+
 def phone_pairing(data_dir, name: str, team: str | None = None, lifetime: int = 600,
-                  of: str | None = None) -> tuple[str, int, str | None]:
+                  of: str | None = None, computer=False) -> tuple[list[tuple[str, int]], str | None]:
     from .team import checked_name
     given = name.strip().lower() if isinstance(name, str) and MEMBER_ID.fullmatch(name.strip().lower()) else None
     name = name if given else checked_name(name, 'the name of the member', person=True)
@@ -121,13 +128,12 @@ def phone_pairing(data_dir, name: str, team: str | None = None, lifetime: int = 
             full = relay_full(db, path.parent)
             if full:
                 raise ServiceError(409, full)
-            code, expires = issue_pairing_code(db, lifetime, tunnel=True)
-            db.execute('UPDATE pairing SET member=? WHERE hash=?', (member, digest(code)))
+            codes = [member_code(db, member, lifetime) for _ in range(2 if computer else 1)]
             db.execute('COMMIT')
         except BaseException:
             db.execute('ROLLBACK')
             raise
-    return code, expires, note
+    return codes, note
 
 
 class TeamPhones:
@@ -179,10 +185,34 @@ class TeamPhones:
             raise ServiceError(401, 'Pair this phone with the Mac to continue.')
         return row[0], row[1]
 
+    def _active_device(self, place):
+        company, member = place
+        row = self.db.execute("""SELECT r.name FROM devices d JOIN team_phones p ON p.member=d.member
+            JOIN team_rooms r ON r.room=p.room WHERE d.id=? AND p.member=? AND p.room=? AND r.state=?""",
+                              (place.device, member, company, ACTIVE)).fetchone()
+        if not row:
+            raise ServiceError(401, 'This device is no longer paired.')
+        return row[0]
+
+    def device_invite(self, place):
+        with self.transaction():
+            name = self._active_device(place)
+            if relay_full(self.db, self.root):
+                raise ServiceError(409, 'Ask the owner of the Mac to remove a device first.')
+            try:
+                payload = setup(self.root, name, *member_code(self.db, place[1]))
+            except (OSError, ValueError, KeyError, TypeError):
+                raise ServiceError(503, 'The Mac could not make a pairing link. Check the relay.') from None
+            return {'link': link(payload), 'expires': payload['expires']}
+
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = '') -> dict:
         """One route of the phone of a member. `place` is the space and the member of the device (phone_member)."""
         space, member = place
         parts = path.strip('/').split('/')
+        if (method, path) == ('POST', '/v1/device/invite'):
+            if data:
+                raise ServiceError(400, 'This device can pair only another device of the same member.')
+            return self._phone_replay(place.device, repeat, method, path, data, lambda: self.device_invite(place))
         if (method, path) == ('GET', '/v1/state'):
             with self._phones_changes:
                 cursor = self._phones_cursor(space, member)

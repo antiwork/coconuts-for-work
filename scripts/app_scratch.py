@@ -7,8 +7,7 @@ It starts, in one temporary folder and on this machine only:
   agent Juno and its starter sessions;
 - the real relay Worker of `relay/`, with `wrangler dev`, on 127.0.0.1;
 - the real tunnel sidecar of the Mac (scripts/tunnel-sidecar.swift), registered with that relay;
-- a small control server, which gives a pairing link of a member and answers a pairing code of the phone, and
-  stands in for GitHub with three repositories of acme, the owner of the repository of the company.
+- a local control server for pairing a member and saving widgets as their MCP client.
 
 So the app pairs through the same relay code, the same Noise handshake and the same service as a person's phone
 does. Nothing here reads or writes outside the temporary folder, and nothing reaches a relay of a deployment.
@@ -27,6 +26,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import secrets
 import signal
 import subprocess
 import sys
@@ -43,16 +43,13 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'backend'))
 
 from coconut.mcp import Server
-from e2e_support import Scratch  # noqa: E402
+from e2e_support import Scratch, tool_path  # noqa: E402
 import pairing  # noqa: E402
 
 SIDECAR_SOURCES = [ROOT / 'scripts/tunnel-sidecar.swift', ROOT / 'tunnel/Noise.swift',
                    ROOT / 'tunnel/TunnelFrames.swift', ROOT / 'scripts/tunnel-events.swift']
 MAC_NAME = 'Mac of Acme'
 COMPANY, AGENT = 'Acme', 'Juno'
-REPOS = [{'full_name': 'acme/shop', 'private': True, 'archived': False, 'pushed_at': '2026-12-15T10:00:00Z'},
-         {'full_name': 'acme/site', 'private': False, 'archived': False, 'pushed_at': '2026-12-14T10:00:00Z'},
-         {'full_name': 'acme/books', 'private': True, 'archived': False, 'pushed_at': '2026-12-01T10:00:00Z'}]
 
 
 def sidecar_binary() -> Path:
@@ -79,21 +76,54 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
 
 
 class Stack:
-    def __init__(self, relay_port: int):
+    def __init__(self, relay_port: int, web=False):
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
-        self.scratch = Scratch().start()
+        self.web = web
+        if web and tool_path() is None:
+            subprocess.run(['swift', 'build', '--product', 'CoconutTool'], cwd=ROOT / 'mac', check=True, stdout=sys.stderr)
+        self.company = json.loads((ROOT / 'company.example.json').read_text())
+        self.company['app_updates']['url'] = self.company['relay']['url'] = self.relay_url
+        self.scratch = Scratch(self.company).start(pictures=True)
         try:
             self.start()
         except BaseException:
             self.stop()
             raise
 
+    def build(self):
+        import app
+        import connect
+
+        folder = self.scratch.base / 'worker'
+        public = folder / 'public'
+        folder.mkdir(mode=0o700)
+        (self.scratch.install / 'backend').symlink_to(ROOT / 'backend')
+        subprocess.run(['npx', '--no-install', 'expo', 'export', '--platform', 'web', '--output-dir', str(public)],
+                       cwd=ROOT / 'app', check=True, stdout=sys.stderr, env=dict(os.environ, CI='1', EXPO_NO_DOTENV='1',
+                           EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
+                           EXPO_PUBLIC_COCONUTS_DIRECT=''))
+        connect.build(public, self.relay_url, self.relay_url)
+        app.worker(folder, self.company, {})
+        (folder / 'local.js').write_text("""import worker from './worker.js';
+export { ConnectorGrant } from './worker.js';
+export default {fetch(request, env) {
+  const path = new URL(request.url).pathname;
+  if (path === '/health' || path.startsWith('/v1/')) return env.RELAY.fetch(request);
+  return worker.fetch(request, env);
+}};
+""")
+        config = folder / 'wrangler.toml'
+        config.write_text(config.read_text().replace('"worker.js"', '"local.js"'))
+        (folder / '.dev.vars').write_text('MCP_KEY=' + secrets.token_hex(32) + '\n')
+        return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
+
     def start(self) -> None:
         scratch = self.scratch
         # The relay keeps its Durable Objects inside the scratch folder.
-        self.spawn(['npx', 'wrangler', 'dev', '--ip', '127.0.0.1', '--port', str(self.relay_port),
+        configs = self.build() if self.web else []
+        self.spawn(['npx', '--no-install', 'wrangler', 'dev', '--local', *configs, '--ip', '127.0.0.1', '--port', str(self.relay_port),
                     '--persist-to', str(scratch.base / 'relay')], cwd=ROOT / 'relay', log='relay.log',
                    env=dict(os.environ, WRANGLER_SEND_METRICS='false', CI='1'))
         wait_for_health(self.relay_url + '/health')
@@ -108,33 +138,23 @@ class Stack:
         self.home = home
         agent = scratch.mac('POST', '/v1/team/bots', {'name': AGENT, 'home': home})['bot']['id']
         scratch.mac('POST', f'/v1/team/rooms/{self.room}/bots', {'bot_id': agent})
-        (Path(home) / 'github.json').write_text(json.dumps({'repository': REPOS[1]['full_name']}))
 
     def spawn(self, command: list[str], cwd: Path, log: str, env: dict) -> None:
         output = open(self.scratch.base / log, 'wb')
         self.children.append(subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=output,
                                               stderr=subprocess.STDOUT, start_new_session=True))
 
-    def setup(self, member: str) -> dict:
-        """A version 2 setup for the phone of a member: what scripts/pairing.py makes on a Mac, with a made-up name
-        of the Mac in place of the name of this one."""
-        scratch = self.scratch
-        route = json.loads((scratch.data / 'tunnel/route.json').read_text())
-        def ask(who: str) -> subprocess.CompletedProcess:
-            return subprocess.run([sys.executable, '-m', 'coconut', '--data-dir', str(scratch.data), '--pair',
-                                   '--tunnel', '--member', who, '--team', self.room], cwd=ROOT / 'backend',
-                                  env=scratch.environment, capture_output=True, text=True)
-        result = ask(member)
-        # One more phone of a member that has one: the service wants the ID of the member in place of the name.
-        known = re.search(r'member ID ([^\s.]+)', result.stderr)
-        if result.returncode and known:
-            result = ask(known.group(1))
-        if result.returncode:
-            raise RuntimeError(f'No pairing for {member}: {(result.stderr.strip() or result.stdout.strip())[-160:]}')
-        secret, expires = result.stdout.split()
-        pairing.save_ticket(scratch.data, secret, int(expires))
-        return pairing.validate(dict(version=2, relay=route['relay'], route=route['route'], mac_key=route['mac_key'],
-                                     secret=secret, expires=int(expires), name=MAC_NAME))
+    def setup(self, member: str, web=None) -> dict:
+        def make(who):
+            return pairing.member_setup(self.scratch.data, MAC_NAME, who, self.room, web=web, invite=bool(web))
+
+        try:
+            return make(member)
+        except pairing.ServiceError as error:
+            known = re.search(r'member ID ([a-f0-9]{64})', str(error))
+            if not known:
+                raise
+            return make(known.group(1))
 
     def answer_code(self, code: str, member: str) -> None:
         """Seal a setup into the box of a pairing code of the phone, as `coconuts member pair <code> <name>` does.
@@ -160,6 +180,20 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
         def log_message(self, format, *args):
             pass
 
+        def do_POST(self):
+            if not stack.web or 'Origin' in self.headers or self.headers.get('Content-Type') != 'application/json':
+                return self.send_error(404)
+            body = json.loads(self.rfile.read(min(1024, int(self.headers['Content-Length']))))
+            if self.path == '/widget-data' and re.fullmatch('ask:[a-f0-9]{32}', body['key']):
+                stack.scratch.tool('widget', 'data', body['key'], '--json', '-', stdin=json.dumps(body['data']))
+            elif self.path == '/remove' and body['device'] in {
+                    d['id'] for member in stack.scratch.tool_json('member')['members'] for d in member['phones']}:
+                stack.scratch.tool('member', 'remove', body['device'])
+            else:
+                return self.send_error(404)
+            self.send_response(204)
+            self.end_headers()
+
         def do_GET(self):
             parts = urlsplit(self.path)
             query = {key: values[0] for key, values in parse_qs(parts.query).items()}
@@ -167,22 +201,20 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
             try:
                 if parts.path == '/link':
                     body = pairing.link(stack.setup(member)) + '\n'
+                elif parts.path == '/invite':
+                    body = stack.setup(member, query['web'])['link']
                 elif parts.path == '/code':
                     stack.answer_code(query['code'], member)
                     body = 'sent\n'
-                elif parts.path == '/answer':
-                    result = stack.scratch.answer(stack.home, 'From all stores.',
-                        {'model': 'test', 'harness': 'test', 'input_tokens': 50, 'cost_usd': 0.02}, 'Sales today',
-                        {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': query['value']}]})
-                    body = result['key']
                 elif parts.path == '/save':
-                    where = {'key': query['key']} if 'key' in query else {'member': member, 'title': 'Open issues'}
-                    result = Server(stack.scratch.data, stack.home).run('save_widget', {
-                        **where, 'content': {'tiles': [{'label': 'Open', 'value': query['value']}]},
-                        'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}})
-                    body = result['key']
-                elif parts.path.startswith(('/github/user/repos', '/github/orgs/acme/repos')):
-                    body = json.dumps(REPOS)
+                    where = {'key': query['key']} if 'key' in query else {
+                        'title': query.get('title', 'Open issues'), 'question': query.get('question', 'Count open issues')}
+                    change = {'working': True} if 'working' in query else {
+                        'content': {'tiles': [{'kind': query.get('kind', 'stat'), 'label': 'Open', 'value': query['value']}]},
+                        'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}}
+                    body = Server(stack.scratch.data, stack.home, member).run('save_widget', {**where, **change})['key']
+                elif stack.web and parts.path == '/members':
+                    body = json.dumps(stack.scratch.tool_json('member'))
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms
                     body = json.dumps(stack.scratch.mac('GET', query['path'])) + '\n'
@@ -208,21 +240,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--relay-port', type=int, default=8797)
     parser.add_argument('--control-port', type=int, default=8798)
+    parser.add_argument('--web', action='store_true')
     args = parser.parse_args()
     if shutil.which('swiftc') is None or shutil.which('npx') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
-    os.environ['COCONUT_GITHUB_API'] = f'http://127.0.0.1:{args.control_port}/github'
-    stack = Stack(args.relay_port)
-    server = serve(stack, args.control_port)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    print(json.dumps({'relay': stack.relay_url, 'control': f'http://127.0.0.1:{args.control_port}',
-                      'company': COMPANY, 'folder': str(stack.scratch.base)}), flush=True)
+    stack = Stack(args.relay_port, args.web)
     try:
-        server.serve_forever(poll_interval=.2)
+        with serve(stack, args.control_port) as server:
+            print(json.dumps({'relay': stack.relay_url, 'control': f'http://127.0.0.1:{args.control_port}',
+                              'company': COMPANY, 'folder': str(stack.scratch.base)}), flush=True)
+            server.serve_forever(poll_interval=.2)
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
         stack.stop()
 
 

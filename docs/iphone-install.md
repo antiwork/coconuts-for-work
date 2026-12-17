@@ -13,7 +13,7 @@ Without `app_updates`, the build disables updates. Adding the settings later req
   next time it is open. Only a change of native code needs the cable again.
 - **The web**: the same update puts the app online at the address of its Worker (`app_updates.url`).
 
-After the install, pair the phone with the Mac. See [Pair the iPhone](install-and-update.md#pair-the-iphone).
+After the install, pair the phone with the Mac. See [One invite per member](install-and-update.md#one-invite-per-member).
 An app update does not update the backend. `coconuts update` on the Mac updates the backend.
 
 The app that phones have from TestFlight (built with Exact, gone from this repository) keeps working and gets no new

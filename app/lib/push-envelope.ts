@@ -20,7 +20,7 @@ const expand = (prefix: Uint8Array, key: Uint8Array, label: string, info: Uint8A
 // A data message is untrusted until it opens with this phone's key and the paired Mac's sender key.
 // A stale pairing, expired message or failed authentication shows nothing, even on the lock screen.
 export async function openNotification(data: string, kept: string | null | undefined, device: string,
-  now: number, pause: Pause): Promise<Alert | null> {
+  now: number, pause: Pause): Promise<Alert | 'widgets' | null> {
   if (!device || !kept || !Number.isFinite(now) || now <= 0 || data.length > 8192) return null;
   try {
     const keys = JSON.parse(kept);
@@ -44,9 +44,11 @@ export async function openNotification(data: string, kept: string | null | undef
     const clear = await open(key, nonce, ciphertext, info, pause);
     if (!clear) return null;
     const payload = JSON.parse(text(clear));
+    if (payload.coconut?.device_id !== device) return null;
+    if (payload.coconut.version === 1 && payload.coconut.kind === 'widgets') return 'widgets';
     const alert = payload.aps?.alert;
     const navigate = payload.navigate;
-    if (payload.coconut?.device_id !== device || typeof alert?.title !== 'string' || typeof alert.body !== 'string'
+    if (typeof alert?.title !== 'string' || typeof alert.body !== 'string'
         || typeof navigate !== 'string' || !(navigate.startsWith('/session/') || navigate.startsWith('/chat/') || navigate.startsWith('/issue/')) || !navigate.endsWith('&device=' + encodeURIComponent(device))) return null;
     return { title: alert.title, body: alert.body, tag: packet.id, navigate };
   } catch {

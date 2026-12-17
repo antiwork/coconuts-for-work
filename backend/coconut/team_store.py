@@ -301,7 +301,7 @@ class TeamStore:
                                 (room,))
             self.db.execute('DELETE FROM team_phones WHERE room=?', (room,))
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        for table in ('sessions', 'questions', 'bentos'):
+        for table in ('sessions', 'questions', 'bentos', 'bento_sizes'):
             self.db.execute(f'DELETE FROM {table} WHERE company=?', (room,))
         for table in (*TABLES, 'team_file_pieces', 'team_message_files', 'team_file_drafts',
                       'team_groups', 'team_group_members', 'team_group_messages'):

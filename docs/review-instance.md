@@ -7,9 +7,7 @@ Mac.
 The owner decided this on 2026-12-10:
 
 - The review Mac is a second Coconuts service on a Mac that we run, under its own macOS user.
-- No model runs on it. Its desk answers each question of a reviewer with a sample widget, and the line under the
-  widget says that it is a sample. (Until 2026-12-16 a real model with no tools answered in a chat. The app has no chat
-  now, and the agent of a company is Claude Code or Codex on the Mac of that company.)
+- No model runs on it. Its desk saves widgets with sample figures and labels each one as a sample.
 - Only App Review uses it. The password is in the sign-in information of the submission in App Store Connect. It is
   in no file of this repository.
 - One exception to the rule that the relay sees no secret: the pairing link of the review company passes the relay in
@@ -21,7 +19,7 @@ The owner decided this on 2026-12-10:
 | --- | --- | --- |
 | The page | `links/src/worker.js`, `https://coconuts.acme.example/review` | Asks for the password. Shows the link as a button "Open Coconuts" and as text. |
 | The desk of the relay | `relay/src/review.js`, routes `/v1/review/*` | Checks the password. Holds the request until the review Mac answers. Keeps the limits. |
-| The desk of the Mac | `scripts/review_desk.py` | Asks the relay for requests. Makes a direct phone link with `coconuts pair-link`. Saves the sample widgets, answers each question with a sample, removes old members. |
+| The desk of the Mac | `scripts/review_desk.py` | Asks the relay for requests. Makes each link with `coconuts pair-link`. Saves the sample widgets and removes old members. |
 
 The pairing itself did not change. Each reviewer iPhone gets an ordinary one-time link (`coconut://pair/<token>`,
 one use, ten minutes) and becomes a new member of the review company, with a bento of its own.
@@ -37,7 +35,7 @@ The review Mac has no open port. Its desk asks the relay with a long poll, as th
 | Open requests | 8 | `MAX_QUEUE` in `relay/src/review.js` |
 | Wait for the review Mac | 20 seconds | `ANSWER_SECONDS` |
 | Members at one time | 20 | `max_members` in `desk.json` |
-| A member without a question | removed after 48 hours | `expire_hours` |
+| An inactive member | removed after 48 hours | `expire_hours` |
 | A member that never paired | removed after 60 minutes | `unpaired_minutes` |
 
 The relay sidecar of one Mac keeps 31 phones (`team_phone_admin.RELAY_PHONES`). Keep `max_members` well under it.
@@ -187,7 +185,7 @@ as_review_user "$HELPERS/coconuts" setup company --company "$COMPANY" --you "Rev
 as_review_user "$HELPERS/coconuts" company
 ```
 
-Check that the company is active with one agent called Demo. The desk supplies the sample answers.
+Check that the company is active with one agent called Demo. The desk supplies the sample widgets.
 Leave the agent disconnected from models, MCP clients and skills.
 
 ### 6. The secrets of the relay
@@ -235,7 +233,7 @@ and `coconut` keys override the relay and command.
 sudo -u $REVIEW_USER -H $PYTHON "$INSTALL/scripts/review_desk.py" once --data "$DESK"
 ```
 
-`once` saves the starter widgets, removes old members, answers one question if one waits and asks
+Edit `$DESK/desk.json` first if you chose other names. `once` saves the four sample widgets, removes old members and asks
 the relay one time. It prints one line for each thing that it did, and one line for each thing that failed.
 
 To keep it running, `/Library/LaunchDaemons/com.acme.coconuts.review-desk.plist` (owner `root:wheel`, mode 644):
@@ -278,11 +276,8 @@ What the desk does:
   of the link that the tool writes. It prints no link.
 - Once a day it saves the sample widgets of Finance, Product, Support and Marketing again (`WIDGETS` in the script). The figures
   are made up, and the line under each widget says so.
-- It takes each question of a reviewer as the MCP server of an agent does (`/v1/sessions/next`) and answers it with
-  one sample widget. The line under it says that it is a sample and that the agent of a company answers with the data
-  of the company.
-- Each minute it removes the members that never paired. At `quiet_hour` (UTC) it removes the members without a
-  question for `expire_hours`, in one batch: each removal of a paired member restarts the relay sidecar, and the other
+- Each minute it removes the members that never paired. At `quiet_hour` (UTC) it removes the members without a new
+  widget for `expire_hours`, in one batch: each removal of a paired member restarts the relay sidecar, and the other
   phones connect again a few seconds later. At `max_members` it removes the member that was unused the longest.
 - It removes only members whose name starts with `member_prefix`.
 
@@ -301,10 +296,9 @@ sudo -u $REVIEW_USER -H tail "$DESK/desk.log"
 3. Tap "Open Coconuts". The phone pairs. If the app does not open, copy the link and paste it under "Or paste a
    pairing link".
 4. The bento shows Finance, Product, Support and Marketing with the sample figures.
-5. Ask a question. "Working…" shows, then the sample widget, in a few seconds. Open it and ask for a change: the
-   sample comes again.
+5. Open a sample widget, check its full display and the line under it, then drag it to a new position.
 6. Hold the empty space under the widgets, then unpair. Do the steps again: the phone gets a new bento.
-7. `as_review_user $HELPERS/coconuts member` lists the members. `desk.log` has one line for each link and each answer.
+7. `as_review_user $HELPERS/coconuts member` lists the members. `desk.log` has one line for each link.
 
 Do this check before each submission, and read the health of step 8: a review Mac that is offline fails the review.
 

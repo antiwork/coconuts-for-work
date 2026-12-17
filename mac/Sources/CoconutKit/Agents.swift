@@ -9,12 +9,14 @@ import Foundation
 public enum Agent: CaseIterable, Sendable {
     case service
     case update
+    case answer
 
     /// The launchd label: `<mac.label_prefix>.service` or `.update` of the company of this command (Company.swift).
     public var rawValue: String {
         switch self {
         case .service: return "\(Company.current.labelPrefix).service"
         case .update: return "\(Company.current.labelPrefix).update"
+        case .answer: return "\(Company.current.labelPrefix).answer"
         }
     }
 
@@ -25,6 +27,7 @@ public enum Agent: CaseIterable, Sendable {
         switch self {
         case .service: return ["service"]
         case .update: return ["update", "--automatic"]
+        case .answer: return ["answer"]
         }
     }
 }

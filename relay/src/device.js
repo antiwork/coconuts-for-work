@@ -159,7 +159,8 @@ export class PushDevice {
     if (!input || typeof input !== 'object') return reply({ error: 'Invalid envelope' }, 400);
     const envelope = input.envelope;
     if (!uuid(input.id) || !envelope || envelope.version !== 1 || envelope.id !== input.id
-        || Object.keys(input).some(key => !['id', 'expires', 'collapse_id', 'envelope'].includes(key))
+        || (input.widgets !== undefined && input.widgets !== true)
+        || Object.keys(input).some(key => !['id', 'expires', 'collapse_id', 'envelope', 'widgets'].includes(key))
         || envelope.keyId !== registration.keyId || !Number.isSafeInteger(input.expires)
         || input.expires !== envelope.expires || input.expires * 1000 <= now || input.expires * 1000 > now + 86400000
         || !/^[a-f0-9]{64}$/.test(input.collapse_id)
@@ -184,8 +185,8 @@ export class PushDevice {
     await store.put({ quota, [receiptKey]: { fingerprint, retryAt: now + 30000, expires: now + 172800000 } });
     await store.setAlarm(Math.min(now + 3600000, (await store.getAlarm()) ?? Infinity));
     const result = registration.environment === 'fcm'
-      ? await sendFCM(this.env, registration, envelope)
-      : await this.send(this.env, registration, envelope, input.collapse_id, input.id, input.expires);
+      ? await sendFCM(this.env, registration, envelope, input.widgets)
+      : await this.send(this.env, registration, envelope, input.collapse_id, input.id, input.expires, input.widgets);
     await store.put(receiptKey, { fingerprint, result, retryAt: now + 30000, expires: now + 172800000 });
     if (result.status === 410 || (result.status === 400 && ['BadDeviceToken', 'DeviceTokenNotForTopic'].includes(result.reason))) {
       await this.erase(registration);

@@ -61,12 +61,32 @@ APP = ROOT / 'app'
 OUT = APP / 'dist' / 'updates'
 KEY = Path(os.environ.get('COCONUTS_APP_UPDATES_KEY') or Path.home() / '.config/coconuts/app-updates/private-key.pem')
 WORKER = '''import manifests from './manifests.json';
+import { connector } from './connector.js';
+export { ConnectorGrant } from './connector.js';
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const result = await connector(request, env);
+    if (result) return result;
+    if (url.pathname === '/setup') {
+      const html = request.headers.get('accept')?.includes('text/html') && !/curl/i.test(request.headers.get('user-agent'));
+      const file = await env.ASSETS.fetch(new URL(html ? '/setup.html' : '/setup.txt', url));
+      return new Response(file.body, { status: file.status, headers: {
+        'content-type': (html ? 'text/html' : 'text/plain') + '; charset=utf-8', vary: 'Accept, User-Agent',
+        'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff',
+        'content-security-policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'", 'x-frame-options': 'DENY',
+      } });
+    }
     if (url.pathname.startsWith('/relay/')) return env.RELAY.fetch(new Request(`RELAY_URL${url.pathname.slice(6)}${url.search}`, request));
-    if (url.pathname === '/') return env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
+    if (url.pathname === '/' || url.pathname === '/index.html') {
+      const file = await env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
+      const result = new Response(file.body, file);
+      result.headers.set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+      result.headers.set('Referrer-Policy', 'no-referrer');
+      result.headers.set('X-Frame-Options', 'DENY');
+      return result;
+    }
     if (url.pathname !== '/manifest') return env.ASSETS.fetch(request);
     const found = manifests[`${request.headers.get('expo-platform')}-${request.headers.get('expo-runtime-version')}`];
     if (!found) return new Response('No update for this app.', { status: 404 });
@@ -89,7 +109,10 @@ def run(*command: str, cwd: Path = APP, **more) -> subprocess.CompletedProcess:
 
 def company() -> dict:
     path = company_file.source()
-    found = json.loads(path.read_text())
+    try:
+        found = company_file.read(path)
+    except company_file.CompanyError as error:
+        sys.exit(str(error))
     if company_file.made_up(found):
         sys.exit('No company is set: write company.json or set COCONUTS_COMPANY (docs/company.md).')
     os.environ[company_file.ENVIRONMENT] = str(path.resolve())
@@ -101,6 +124,9 @@ def env(found: dict) -> None:
     path = os.environ[company_file.ENVIRONMENT].replace('$', r'\$')
     quote = next((mark for mark in ("'", '"', '`') if mark not in path), '')
     (APP / '.env.local').write_text(f'EXPO_PUBLIC_COCONUTS_RELAY={found["relay"]["url"]}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_WEB={found.get("app_updates", {}).get("url", "")}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_ANDROID={found.get("android_url", "")}\n'
                                     f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'
                                     + (f'EXPO_PUBLIC_COCONUTS_DIRECT={direct}\n' if direct else ''))
 
@@ -117,6 +143,27 @@ def asset(export: Path, path: str, kind: str, extension: str | None) -> dict:
     return out
 
 
+def worker(folder: Path, found: dict, manifests: dict) -> None:
+    from connect import bundle
+    updates = found['app_updates']
+    (folder / 'manifests.json').write_text(json.dumps(manifests))
+    config = updates.get('connector', {})
+    callbacks = {name: config[name.lower()] for name in ('Claude', 'ChatGPT', 'Codex') if config.get(name.lower())}
+    bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks)
+    (folder / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
+    limits = (f'\n[[ratelimits]]\nname = "MCP_LIMIT"\nnamespace_id = "{config["rate_limit"]}"\n'
+              'simple = { limit = 120, period = 60 }\n') if config else ''
+    (folder / 'wrangler.toml').write_text(
+        f'name = "{updates["worker"]}"\naccount_id = "{found["cloudflare_account_id"]}"\nmain = "worker.js"\n'
+        'compatibility_date = "2026-09-10"\nworkers_dev = true\npreview_urls = false\n\n'
+        '[observability]\nenabled = false\n\n'
+        '[[durable_objects.bindings]]\nname = "GRANTS"\nclass_name = "ConnectorGrant"\n\n'
+        '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["ConnectorGrant"]\n\n'
+        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
+        f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits)
+
+
 def update(found: dict) -> None:
     updates = found.get('app_updates')
     if not updates:
@@ -127,6 +174,7 @@ def update(found: dict) -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     public = OUT / 'public'
     run('npx', 'expo', 'export', '--platform', 'ios', '--platform', 'android', '--platform', 'web', '--output-dir', str(public))
+    run(sys.executable, str(ROOT / 'scripts/connect.py'), str(public), updates['url'], found['relay']['url'])
     config = json.loads(run('npx', 'expo', 'config', '--type', 'public', '--json', capture_output=True, text=True).stdout)
     metadata = json.loads((public / 'metadata.json').read_text())['fileMetadata']
     manifests = {}
@@ -146,13 +194,7 @@ def update(found: dict) -> None:
                                    capture_output=True, check=True).stdout
         manifests[f'{platform}-{runtime}'] = {'body': body, 'signature': base64.b64encode(signature).decode()}
         print(f'{platform}: update {manifest["id"]} of runtime version {runtime}')
-    (OUT / 'manifests.json').write_text(json.dumps(manifests))
-    (OUT / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
-    (OUT / 'wrangler.toml').write_text(
-        f'name = "{updates["worker"]}"\naccount_id = "{found["cloudflare_account_id"]}"\nmain = "worker.js"\n'
-        'compatibility_date = "2026-09-10"\nworkers_dev = true\npreview_urls = false\n\n'
-        '[assets]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
-        f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n')
+    worker(OUT, found, manifests)
     local = urlsplit(updates['url'])
     if local.hostname == '127.0.0.1':
         print(f'Serving the update at {updates["url"]} until Ctrl-C.')

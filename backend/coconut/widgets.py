@@ -39,6 +39,46 @@ def _text(value, most: int = TEXT) -> str:
     return text if len(text) <= most else text[:most - 1].rstrip() + '…'
 
 
+def money(cost: float) -> str:
+    """An amount of dollars as a tile shows it."""
+    return '$0' if cost <= 0 else '<$0.01' if cost < 0.005 else f'${cost:,.2f}' if cost < 1000 else f'${int(cost + 0.5):,}'
+
+
+def spend_tiles(day: dict, week: dict) -> list[dict]:
+    """The tiles of the AI spend from the answers of spend.py for today and for the last 7 days."""
+    def amount(total):
+        if total['turns'] and total['no_price_turns'] == total['turns']:
+            return 'no price'
+        return ('≈' if total.get('estimated') or total.get('estimated_usd') else '') + money(total['cost_usd'])
+
+    def turns(total):
+        free = total['no_price_turns']
+        return f'{total["turns"]} turn{"" if total["turns"] == 1 else "s"}' + (f', {free} with no price' if 0 < free < total['turns'] else '')
+
+    def change(total, label):
+        # More spend is not good, and the arrow points where the spend went.
+        percent = total['change']
+        return None if percent is None or percent == 0 else {'text': f'{min(abs(percent), 999)}%', 'up': percent < 0,
+                                                             'rise': percent > 0, 'label': label}
+
+    def name(session):
+        if session['kind'] == 'work':
+            return f'{session["agent"]}: work outside a session'
+        if session['kind'] == 'coconuts':
+            return 'Earlier model calls'
+        return session.get('title') or (session.get('member_name') and f'{session["agent"]} with {session["member_name"]}') or session['agent']
+    today, seven = day['total'], week['total']
+    tiles = [{'kind': 'hero', 'label': 'AI spend today', 'value': amount(today), 'note': turns(today),
+              'delta': change(today, 'vs yesterday at this hour'),
+              'bars': [{'v': bucket['cost_usd']} for bucket in week['buckets']]},
+             {'kind': 'stat', 'label': 'Last 7 days', 'value': amount(seven), 'note': turns(seven),
+              'delta': change(seven, 'vs the 7 days before')},
+             {'kind': 'list', 'label': 'Where it went, 7 days', 'empty': {'title': 'No turn yet'},
+              'rows': [{'title': name(session), 'detail': amount(session) + ' · ' + turns(session)}
+                       for session in week['sessions'] if session['turns']]}]
+    return [_tile(ident, tile) for ident, tile in zip(('today', 'week', 'sessions'), tiles)]
+
+
 def _numbers(tile: dict) -> list[float]:
     bars = tile.get('bars')
     if isinstance(bars, list):
@@ -119,16 +159,26 @@ class Widgets:
 
     # What draws a display: `(html, width, height, scale, dark) -> PNG`. A test puts its own in its place.
     widget_draw = staticmethod(draw_with_tool)
-    _widget_drawing = threading.Lock()
+    _widget_drawing = threading.Condition()
+    _drawing: set[Path] = set()
 
     def _widget_sessions(self, company: str, member: str) -> dict:
-        rows = self.db.execute('''SELECT s.id, s.title, s.member, q.started_at FROM questions q
+        rows = self.db.execute('''SELECT s.id, s.title, s.member FROM questions q
             JOIN sessions s ON s.company=q.company AND s.id=q.session
             WHERE s.company=? AND q.answer IS NULL ORDER BY q.rowid''', (company,))
-        items = [{'id': ident, 'title': title, 'state': 'working' if started else 'waiting',
-                  **({'member': owner} if owner != member else {})} for ident, title, owner, started in rows]
-        working = sum(item['state'] == 'working' for item in items)
-        return {'working': working, 'waiting': len(items) - working, 'items': items}
+        items = [{'id': ident, 'title': title, 'state': 'working',
+                  **({'member': owner} if owner != member else {})} for ident, title, owner in rows]
+        return {'working': len(items), 'waiting': 0, 'items': items}
+
+    def _widget_spend(self, space: str, member: str, offset=None) -> dict | None:
+        """The AI spend of the company for a widget: the sums of today and of the last 7 days, and their tiles. None
+        while the company has `ai_spend` off. Each member of a company sees each sum (spend.py)."""
+        if not self.space_feature(space, 'ai_spend'):
+            return None
+        day, week = (self._phone_spend(space, member, {'range': name, 'tz': offset}) for name in ('day', 'week'))
+        fields = ('cost_usd', 'turns', 'no_price_turns', 'change')
+        return {'today': {name: day['total'][name] for name in fields},
+                'week': {name: week['total'][name] for name in fields}, 'tiles': spend_tiles(day, week)}
 
     def widget_glance(self, space: str, member: str, viewer: str | None = None, offset=None) -> dict:
         """What the widgets of a phone member of the company show now. With `viewer`, another member of the company
@@ -143,17 +193,25 @@ class Widgets:
             sessions = self._widget_sessions(space, member)
         view.update(self.company_words(space))
         at, top = now(), self.github_top(viewer or member)
+        spend = self._widget_spend(space, member, offset)
         active = sessions['items']
         fixed = {'sessions': {'kind': 'sessions', 'title': 'Active sessions', 'active': active,
                               'line': '\n'.join(item['title'] for item in active) or 'No active sessions'},
                  'top-priority': {'kind': 'top_priority', 'title': 'Top priority',
                                   'line': top.get('title', ''), 'url': top.get('url')}}
+        if spend:
+            fixed['spend'] = {'kind': 'spend', 'title': 'AI spend', 'display': {'tiles': spend['tiles']}}
         with self.lock:
-            widgets = [dict(fixed[ident], id=ident, pinned=True, size='medium', state='ready', as_of=at)
+            widgets = [dict(fixed[ident], id=ident, pinned=True, size='medium', state='ready', as_of=at,
+                            refresh='data', overdue=False, update_cost_usd=0)
                        if ident in fixed else self._bento_session(space, ident)
-                       for ident in self.bento_of(space, member) if ident != 'spend']
+                       for ident in self.bento_of(space, member) if ident != 'spend' or spend]
+            sizes = self._sizes(space, member)
+            for widget in widgets:
+                widget['size'] = sizes.get(widget['id'], widget['size'])
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,
                 **view, 'widgets': widgets, 'sessions': sessions, 'top_priority': top,
+                'spend': spend and {name: spend[name] for name in ('today', 'week')},
                 'sizes': {size: {'width': width, 'height': height} for size, (width, height) in SIZES.items()}}
 
     def widget_picture(self, space: str, member: str, data: dict, viewer: str | None = None) -> Picture:
@@ -162,30 +220,43 @@ class Widgets:
             self._view_seen(space, viewer, member)
         key, size = data.get('session'), data.get('size', 'medium')
         appearance, scale = data.get('appearance', 'light'), str(data.get('scale', '2'))
-        if not isinstance(key, str) or size not in SIZES or appearance not in APPEARANCES or scale not in ('1', '2', '3'):
+        if (not isinstance(key, str) or not isinstance(size, str) or size not in SIZES
+                or not isinstance(appearance, str) or appearance not in APPEARANCES or scale not in ('1', '2', '3')):
             raise ServiceError(400, 'Give a session ID, size (small, medium or large), appearance (light or '
                                     'dark) and scale (1, 2 or 3).')
         with self.lock:
             if self.db.execute('SELECT 1 FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone() is None:
                 raise ServiceError(404, NOT_ONE.format(member))
             item = self._session(space, key)
+            if 'size' not in data:
+                size = self._sizes(space, member).get(key, size)
             html = json.loads(item['display']).get('html') if item['display'] else None
         if not html:
             raise ServiceError(404, 'This session has no HTML display.')
         name = hashlib.sha256('\n'.join((space, key, item['shown_at'], size, appearance, scale, html)).encode()).hexdigest()
         folder = Path(self.root) / FOLDER
         path = folder / f'{name}.png'
-        # One drawing at a time: a WebKit view for each request of each widget would be many at once.
         with self._widget_drawing:
-            if not folder.is_symlink() and not path.is_symlink() and path.is_file():
-                os.utime(path)
-                return Picture(path.read_bytes(), f'{key}.png')
+            while True:
+                if not folder.is_symlink() and not path.is_symlink() and path.is_file():
+                    os.utime(path)
+                    return Picture(path.read_bytes(), f'{key}.png')
+                if path not in self._drawing and len(self._drawing) < 2:
+                    self._drawing.add(path)
+                    break
+                self._widget_drawing.wait()
+        try:
             width, height = SIZES[size]
             picture = self.widget_draw(html, width, height, int(scale), appearance == 'dark')
             if not isinstance(picture, bytes) or not picture.startswith(PNG):
                 raise ServiceError(503, NOT_DRAWN)
-            self._widget_keep(folder, path, picture)
-        return Picture(picture, f'{key}.png')
+            with self._widget_drawing:
+                self._widget_keep(folder, path, picture)
+            return Picture(picture, f'{key}.png')
+        finally:
+            with self._widget_drawing:
+                self._drawing.remove(path)
+                self._widget_drawing.notify_all()
 
     def _widget_keep(self, folder: Path, path: Path, picture: bytes) -> None:
         """Keep a picture, readable only by this user, and drop the pictures that were asked for the longest ago over

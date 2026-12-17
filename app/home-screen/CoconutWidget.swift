@@ -25,8 +25,9 @@ struct Provider: AppIntentTimelineProvider {
   private func entry(_ configuration: Choose) -> Entry {
     guard let stock = Shelf.stock() else { return Entry(date: .now, item: nil, empty: "Open Coconuts once to fill this widget.") }
     guard !stock.company.isEmpty else { return Entry(date: .now, item: nil, empty: "Pair Coconuts to see your widgets.") }
-    let chosen = configuration.thing.flatMap { thing in stock.items.first { $0.id == thing.id } }
-    if configuration.thing != nil && chosen == nil {
+    let id = configuration.thing?.session
+    let chosen = stock.items.first { $0.id == id }
+    if id != nil && chosen == nil {
       return Entry(date: .now, item: nil, empty: "This is no longer on your bento. Edit the widget to choose another.")
     }
     guard let item = chosen ?? stock.items.first else { return Entry(date: .now, item: nil, empty: "Your bento is empty.") }

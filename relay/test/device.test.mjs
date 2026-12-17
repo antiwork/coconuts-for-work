@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID, verify } from 'node:crypto';
 import { test } from 'node:test';
+import { sendAPNs } from '../src/apns.js';
 import { PushDevice, RETENTION } from '../src/device.js';
 
 const TOKEN = 'ab'.repeat(32);
@@ -37,12 +38,12 @@ function device({ apns = { status: 200 } } = {}) {
       encryption_key: KEY, environment: 'production', token: TOKEN })).toString('base64');
     return call('POST', '/v1/register', { payload, attestation: 'x' });
   };
-  const send = (token) => {
+  const send = (token, widgets) => {
     const id = randomUUID();
     const expires = Math.floor(Date.now() / 1000) + 3600;
     const envelope = { version: 1, id, keyId: stored.get('registration').keyId ?? '0'.repeat(64), expires,
       encapsulatedKey: Buffer.alloc(32).toString('base64'), ciphertext: Buffer.alloc(32).toString('base64') };
-    return call('POST', '/v1/routes/x/send', { id, expires, collapse_id: 'e'.repeat(64), envelope }, token);
+    return call('POST', '/v1/routes/x/send', { id, expires, collapse_id: 'e'.repeat(64), envelope, widgets }, token);
   };
   return { stored, call, register, send, sent, object, alarm: () => alarm };
 }
@@ -56,6 +57,28 @@ test('a registration sends and holds the token', async () => {
   assert.equal((await relay.send(route.send_token)).status, 200);
   assert.deepEqual(relay.sent, [TOKEN]);
   assert.ok(relay.stored.get('registration').active <= Date.now());
+});
+
+test('an iPhone receives a background widget update without alert, sound or badge', async t => {
+  const relay = device();
+  const route = await relay.register();
+  assert.equal((await relay.send(route.send_token, 'true')).error, 'Invalid envelope');
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const calls = [];
+  relay.object.send = (env, ...args) => sendAPNs({ ...env, APNS_PRODUCTION_KEY: privateKey,
+    APNS_PRODUCTION_KEY_ID: 'test', APPLE_TEAM_ID: 'test' }, ...args);
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    calls.push(init);
+    return Response.json({});
+  });
+  assert.equal((await relay.send(route.send_token, true)).status, 200);
+  const { headers, body } = calls[0];
+  assert.equal(headers['apns-push-type'], 'background');
+  assert.equal(headers['apns-priority'], '5');
+  assert.deepEqual(JSON.parse(body).aps, { 'content-available': 1 });
+  assert.equal(JSON.parse(JSON.parse(body).coconut_encrypted).id, headers['apns-id']);
+  assert.equal((await relay.send(route.send_token)).status, 200);
+  assert.equal(calls[1].headers['apns-push-type'], 'alert');
 });
 
 // Exercise the same Durable Object and envelope checks as an iPhone. Only the provider is simulated.
@@ -159,6 +182,11 @@ test('FCM carries the sealed envelope and rotated token, with no plaintext or Ap
   const ttl = Number(calls[0].android.ttl.match(/^(\d+)s$/)[1]);
   assert.ok(ttl > 0 && ttl <= 3600);
   assert.deepEqual(relay.sent, []);
+  assert.equal((await relay.send(route.send_token, true)).status, 200);
+  assert.equal(calls[1].notification, undefined);
+  assert.equal(calls[1].android.priority, 'normal');
+  assert.equal(calls[1].android.collapse_key, 'widgets');
+  assert.deepEqual(Object.keys(calls[1].data), ['coconut_encrypted']);
   for (const status of [401, 404, 429, 500]) {
     provider.response = () => Response.json({}, { status });
     assert.equal((await relay.send(route.send_token)).status, status === 429 ? 429 : 503);

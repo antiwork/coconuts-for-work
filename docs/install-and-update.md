@@ -1,79 +1,54 @@
-# Install Coconuts and update it
+# Install and update Coconuts
 
-## Install
+## The company’s Mac
 
-Use the install command from your company on a Mac running macOS 15 or later. The example address here
-comes from [company.example.json](../company.example.json). A deployment supplies its own [company file](company.md).
+On macOS 15 or later, install and sign in to Claude Code or Codex. Use the install command from your
+company. This example uses the [example company’s](company.md) address.
 
 ```sh
 curl -fsSL https://coconuts-updates.acme.example/install | bash
 ```
 
-The installer puts the signed command in `~/Library/Coconuts` and the service in `~/Coconut`.
-Run `coconuts status` to check the service and relay. The command starts the service at login.
-
-## Set up a Mac for a company
+Then run these three commands with your own names.
 
 ```sh
 coconuts setup company --you Ann --company Acme --agent Juno
 coconuts setup
-coconuts settings phones on
+coconuts member invite Ben
 ```
 
-Use your own names. With no options the command suggests names and a folder under `~/coconuts`.
-A second run reuses the active company this Mac made and the agent with the same folder.
-To join an existing company, pipe its invite link to `coconuts company join`.
-Use `coconuts company` to check membership.
+Setup connects each installed client. Allow pairing when asked. Data updates are free and work
+with the answering job off. Setup offers that job only when a widget has a paid AI schedule.
+Keep the Mac awake and use `coconuts status` to check it. See [MCP](mcp.md) for the controls.
 
-## Connect the agent
+## One invite per member
 
-Run [Claude Code or Codex with MCP](mcp.md) in the agent folder that `coconuts setup` prints.
-Give the client the company’s approved access to GitHub and any other sources it watches.
-The company’s Mac must be awake and a client must be listening to answer requests and scheduled refreshes.
-The example loop waits locally and starts Claude Code only when there is work.
+Send Ben the link or QR code privately. The Mac waits for the first device to pair.
+Each step works once for ten minutes, in either order.
 
-`coconuts github status` checks the GitHub CLI account. `coconuts skills install` copies the
-bundled guides to the agent folder and leaves local edits in place. The MCP client owns the model login.
+Two steps, once. No account to make.
 
-## Pair the iPhone
+1. **Get the app**. Scan the QR code with your phone. Open Coconuts, get the
+   [phone app](iphone-install.md) or pair this browser.
+2. **Connect Claude Code or Codex**. On your phone choose **Send to my computer**.
+   Paste the private sentence into Claude Code or Codex. On a computer you can copy
+   the sentence or run the Terminal command. Both need Node.js 22 or newer and
+   check the download’s SHA-256 before running it. Restart your client and ask for a widget.
 
-Open [the app](app.md) on the phone or in the browser. For an iPhone build, see
-[install on an iPhone](iphone-install.md). Run the command it shows on the company’s Mac.
+Widgets you make show up on your phone by themselves.
 
-```sh
-coconuts member pair <code> <name>
-```
+Already paired? Hold the empty space below the widgets and choose **Connect Claude Code or Codex**.
+Use the fresh link only on your own computer. See [MCP](mcp.md#on-your-computer).
 
-The code works once for ten minutes. Alternatively, run `coconuts member invite <name>` and scan
-the QR code or paste the link in the app. Use `coconuts member` to find an existing member’s ID and
-use that ID instead of the name to pair another device. Include the company if the Mac has several.
-Give pairing links only to the intended member. Pairing gives access to the company’s bentos.
+Run `coconuts member` to see device IDs. Use `coconuts member remove <device ID>` to revoke one.
+A member ID removes all their devices. To invite the same member again, use their ID in place of Ben.
 
-To disconnect, hold the empty space below the widgets and choose **Unpair this phone**. On the Mac,
-`coconuts member remove <phone ID>` revokes one device. A member ID revokes all of that member’s devices.
+## Updates and removal
 
-## Check the first widget
+The [Mac command](../mac/README.md#updates) checks hourly. Run `coconuts update` to check now.
+The [app](app.md#build-and-update) takes signed updates. To replace the member’s server,
+revoke its device ID and run a fresh command from the app.
 
-Ask for something the client can read, such as “Watch what our agent spent this week.”
-The working widget appears at the top of the bento. Open it when ready and ask for a change.
-Check its time and cost. Inspect the same result with `coconuts member widgets Ann` and
-`coconuts spend --by session`. Another member can add it from Ann’s bento.
-
-If the widget stays working, check the company and agent folder with `coconuts setup`, then check the
-MCP client. If it fails, the widget shows why. The previous good display stays visible.
-
-## Update
-
-`coconuts update` checks the feed. `coconuts status` shows the last result. The release agent starts the Mac
-release twice a day. The command checks the archive length and its EdDSA signature against the key in its
-Info.plist. The source installer checks each file hash, asks the service to drain for up to ten minutes,
-then replaces the source and restores the previous service mode. It keeps the data folder. See the
-[command and update protocol](../mac/README.md#updates) and [signed app updates](app.md#build-and-update).
-
-## Remove Coconuts
-
-Stop the MCP client. To leave a company, run `coconuts company leave --confirm "Acme"` with its name.
-Check the list with `coconuts company`. Back up data you intend to keep before running
-`coconuts uninstall`. It removes the LaunchAgents, settings and local service data, and moves the install
-folder to the Trash. The agent’s own folder stays. Remove the command folder and its link separately
-if you also want to remove the command.
+Before removing the service, back up the data and run `coconuts agent off` and `coconuts mcp remove`.
+Then `coconuts uninstall` removes the jobs and service data and moves the install folder to the Trash.
+The agent folder stays.

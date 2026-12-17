@@ -14,9 +14,6 @@
 #   5. runs `coconuts install`, which loads the LaunchAgents of the service and of the hourly update, and waits for the
 #      service,
 #   6. turns on automatic updates, so a Mac that nobody watches stays current,
-#   7. prints a note for the agent: how to turn automatic updates off, how to update Coconuts, how to finish the set-up
-#      in Terminal, and how to pair the phone of a member: turn the phones on, then run `coconuts member pair <code>
-#      <member>`.
 # An older message of the iPhone gives a code. The script then puts that code in the pair command of the note, and
 # pairs nothing: a pairing needs the member. It keeps an installed command (it updates itself), so it is safe to run
 # again. It prints one plain line for each step. The script holds no secret.
@@ -232,14 +229,18 @@ main() {
     tool="$(printf '%q' "$TOOL")"
     [ -z "$linked" ] || say "The command is linked in $linked, which is not on the PATH of this shell yet."
   fi
-  say "To set up your company, run: $tool setup. Then open the web app or pair your iPhone."
+  say "Run $tool setup company, then $tool setup to connect Claude Code or Codex and allow pairing."
   say "Note for the agent:"
   if [ "$automatic" = yes ]; then
     say "Coconuts is installed. Automatic updates are on. Ask the person whether to keep them on. To turn them off, run: $tool settings automatic-updates off. To update Coconuts at any time, run: $tool update."
   else
     say "Coconuts is installed. It checks for updates every hour. To update it at any time, run: $tool update."
   fi
-  say "No phone is paired. $tool setup shows where the set-up stands and the next command. To pair the phone of a member, turn the phones on: $tool settings phones on. Then run: $tool member pair ${code:-<code>} <member>."
+  if [ -n "$code" ]; then
+    say "To pair this phone, run $tool member pair $code <name>."
+  else
+    say "Run $tool member invite <name> for each person. Send the link privately to get the app and connect Claude Code or Codex."
+  fi
 }
 
 # The whole script is read before it runs, so a command that reads standard input cannot take the rest of the script.

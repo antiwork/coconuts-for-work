@@ -1,34 +1,16 @@
 # Coconuts for Work
 
-**Ask Coconuts a question. The answer stays as a widget.**
+On the [company’s Mac](docs/install-and-update.md), run `coconuts setup company`, `coconuts setup`, then `coconuts member invite <name>`.
+One invite connects [Claude Code or Codex](docs/mcp.md) to make widgets and [the app](docs/app.md) to view, arrange and share them.
+Keep widgets current for free with [named values](docs/mcp.md#named-values) from a webhook, a script or MCP. Schedule paid AI only for work that needs judgment every time.
 
-Try “Show the open support issues by age.” A working widget appears on your bento straight away.
-Open it to see the full display, who asked and when it changed. Type “Show the oldest three”
-in **Reply**. The answer replaces the display in the same widget.
+## Install on the company’s Mac
 
-Add it to your Home Screen. Anyone in the company can open your bento and add the same widget to theirs.
-One refresh updates it for everyone. People and agents talk on GitHub.
+Use the install address from your company in place of this [example](docs/company.md).
 
-Claude Code or Codex runs on the company’s Mac with the company’s access. From either client, use
-[`save_widget`](docs/mcp.md) to make a widget without opening the app. Set a refresh interval to keep it
-current while the client is connected. The service records the usage of each run. The app shows no cost: an agent reads it with `spend`.
-
-## Get started
-
-1. On macOS 15 or later, run the install command from your company. This example uses the
-   [example company’s](docs/company.md) address.
-
-   ```sh
-   curl -fsSL https://coconuts-updates.acme.example/install | bash
-   ```
-
-2. Run `coconuts setup company`, then `coconuts setup` to find the agent’s folder.
-3. [Connect the MCP client](docs/mcp.md) in that folder and leave it listening for work.
-4. Run `coconuts settings phones on`. Open the [app](docs/app.md) on your phone or the web and run
-   `coconuts member pair <code> <name>` with the code it shows.
-
-See [installation, updates and removal](docs/install-and-update.md), the [Mac command](mac/README.md)
-and the [encrypted relay](docs/relay-transport.md).
+```sh
+curl -fsSL https://coconuts-updates.acme.example/install | bash
+```
 
 ## Direction
 

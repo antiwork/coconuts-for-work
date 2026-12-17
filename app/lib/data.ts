@@ -8,7 +8,10 @@ export interface Tile {
 
 export interface Person { id: string; name: string }
 
+export type Size = 'small' | 'medium' | 'large';
+
 export interface Session {
+  size?: Size;
   id: string;
   title: string;
   question?: string;
@@ -62,19 +65,10 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
 
 export const loadSession = (mac: Mac, id: string): Promise<Session> => mac.get(pathOf(id));
 
-export const loadRepos = async (mac: Mac, companyId: string): Promise<string[]> => {
-  const listed = await mac.get<{ repos: { repo: string }[] }>(`/v1/team/rooms/${enc(companyId)}/repos`);
-  return listed.repos.map((item) => item.repo);
-};
-
-export const ask = async (mac: Mac, words: string, repo: string | null = null): Promise<Session> =>
-  (await mac.send<{ widget: Session }>('POST', '/v1/bento', { text: words, ...(repo ? { repo } : {}) })).widget;
-
-export const changeSession = (mac: Mac, id: string, words: string): Promise<Session> =>
-  mac.send('POST', pathOf(id), { text: words });
-
 export const add = (mac: Mac, id: string): Promise<unknown> => mac.send('POST', '/v1/bento', { add: id });
 export const remove = (mac: Mac, id: string): Promise<unknown> => mac.send('DELETE', `/v1/bento/${enc(id)}`, {});
+
+export const resize = (mac: Mac, id: string, size: Size): Promise<unknown> => mac.send('PUT', `/v1/bento/${enc(id)}`, { size });
 
 export const moved = (order: string[], id: string, to: string): string[] => {
   const at = order.indexOf(to);
@@ -99,5 +93,16 @@ export const ago = (at: string): string => {
   return `${Math.round(minutes / 1440)}d`;
 };
 
-export const pictureOf = (mac: Mac, id: string, size: 'small' | 'medium' | 'large', dark: boolean, scale = 2): Promise<string> =>
-  mac.picture(`${pathOf(id)}/picture?size=${size}&appearance=${dark ? 'dark' : 'light'}&scale=${scale}`);
+const drawing = new WeakMap<Mac, Map<string, Promise<string>>>();
+
+export const pictureOf = (mac: Mac, session: Session, size: Size, dark: boolean, scale = 2): Promise<string> => {
+  const path = `${pathOf(session.id)}/picture?size=${size}&appearance=${dark ? 'dark' : 'light'}&scale=${scale}`;
+  const key = path + session.as_of;
+  const pending = drawing.get(mac) ?? new Map<string, Promise<string>>();
+  drawing.set(mac, pending);
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const image = mac.picture(path).finally(() => pending.delete(key));
+  pending.set(key, image);
+  return image;
+};

@@ -1,5 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { direct, Mac, pairDevice, type Pairing } from './mac';
+import type { Setup } from './tunnel';
 
 const web = Platform.OS === 'web';
 
@@ -19,4 +21,27 @@ export const setBackgroundAccess = (key: string, enabled: boolean): void => {
   if (value) SecureStore.setItem(key, value, {
     keychainAccessible: enabled ? SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY : SecureStore.WHEN_UNLOCKED,
   });
+};
+
+const SAVED = 'coconuts.pairing';
+
+export const savedMac = async (): Promise<Mac | null> => {
+  if (direct) return new Mac(null);
+  const saved = await kept(SAVED);
+  if (!saved) return null;
+  try {
+    return new Mac(JSON.parse(saved) as Pairing);
+  } catch {
+    return null;
+  }
+};
+
+export const allowWidgetRefresh = (enabled: boolean) => setBackgroundAccess(SAVED, enabled);
+
+export const forget = (): Promise<void> => keep(SAVED, null);
+
+export const pair = async (setup: Setup, device: string): Promise<Mac> => {
+  const pairing = await pairDevice(setup, device);
+  await keep(SAVED, JSON.stringify(pairing));
+  return new Mac(pairing);
 };

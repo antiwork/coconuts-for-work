@@ -1,26 +1,21 @@
+import json
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
-from coconut.push_relay import agent_text, body_text  # noqa: E402
+from coconut.push_relay import notification_content, notification_text
 
 
-class AgentText(unittest.TestCase):
-    def test_a_whole_document_says_its_title(self):
-        self.assertEqual(agent_text('<!doctype html><html><head><title>Refunds</title></head><body></body></html>'),
-                         'Refunds')
+class Push(unittest.TestCase):
+    def test_a_widget_refresh_has_no_alert_or_content(self):
+        widget = {'version': 1, 'kind': 'widgets', 'device_id': 'phone'}
+        payload = {'coconut': widget, 'aps': {'alert': {'body': 'Private'}}, 'navigate': 'do not forward'}
+        self.assertEqual(json.loads(notification_content(payload)), {'coconut': widget})
 
-    def test_html_marks_become_plain_lines(self):
-        text = ('<p>Refunds are <b>down</b> this week.</p><ul><li>Charged twice: <i>fixed</i></li>'
-                '<li>See <a href="https://example.com">the report</a> &amp; more</li></ul>')
-        self.assertEqual(body_text(agent_text(text)),
-                         'Refunds are down this week.\n\n• Charged twice: fixed\n• See the report & more')
-
-    def test_markdown_stays_as_written(self):
-        self.assertEqual(agent_text('Two: **Studio A** and 3 < 4'), 'Two: **Studio A** and 3 < 4')
-
-
-if __name__ == '__main__':
-    unittest.main()
+    def test_an_issue_alert_keeps_its_words(self):
+        title = notification_text('Fix **checkout**')
+        self.assertEqual(title, 'Fix checkout')
+        alert = {'aps': {'alert': {'title': title, 'body': 'Issue assigned'}}}
+        self.assertEqual(json.loads(notification_content(alert)), alert)

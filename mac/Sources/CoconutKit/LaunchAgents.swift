@@ -11,6 +11,7 @@ public struct LaunchAgents {
     public let folder: URL
     public let tool: URL
     public let logs: URL
+    public var client: URL?
     let launchctl: ([String]) -> Int32
 
     public init(tool: URL, logs: URL, home: URL = Install.homeFolder(),
@@ -36,6 +37,17 @@ public struct LaunchAgents {
             value["KeepAlive"] = true
             value["ThrottleInterval"] = 5
             value["ProcessType"] = "Interactive"
+        case .answer:
+            if let client {
+                value["ProgramArguments"] = [tool.path] + agent.arguments + [client.path]
+                let path = [tool.deletingLastPathComponent().path, client.deletingLastPathComponent().path,
+                            LoginEnvironment.fallbackPath].joined(separator: ":")
+                value["EnvironmentVariables"] = ["PATH": path]
+            }
+            value["KeepAlive"] = true
+            value["ThrottleInterval"] = 30
+            value["ProcessType"] = "Background"
+            value["StandardErrorPath"] = logs.appendingPathComponent("answer.log").path
         case .update:
             value["StartInterval"] = Self.updateInterval
             value["ProcessType"] = "Background"
@@ -56,11 +68,12 @@ public struct LaunchAgents {
 
     /// Write and load each agent. An agent that runs with the current plist stays as it is, so a second install does not
     /// stop the service. Return a message for the last agent that failed, or nil.
-    public func install(_ agents: [Agent] = Agent.allCases) -> String? {
+    public func install(_ agents: [Agent] = [.service, .update]) -> String? {
         // A build of the example company never adds a LaunchAgent to a Mac.
         if Company.current.isExample { return Company.exampleRefusal }
         var failure: String?
         for agent in agents {
+            if agent == .answer && client == nil { return "Choose Claude Code or Codex with coconuts agent on." }
             if isCurrent(agent) && isLoaded(agent) { continue }
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -75,7 +88,8 @@ public struct LaunchAgents {
             // A loaded agent with an older plist goes out first: bootstrap refuses a label that launchd has.
             if isLoaded(agent) { _ = launchctl(["bootout", "gui/\(getuid())/\(agent.rawValue)"]) }
             if launchctl(["bootstrap", "gui/\(getuid())", plist(agent).path]) != 0 && !isLoaded(agent) {
-                failure = "launchctl could not load \(agent.rawValue). Run coconuts install again."
+                let command = agent == .answer ? "agent on" : "install"
+                failure = "launchctl could not load \(agent.rawValue). Run coconuts \(command) again."
             }
         }
         return failure
@@ -85,7 +99,10 @@ public struct LaunchAgents {
     public func uninstall(_ agents: [Agent] = Agent.allCases) -> String? {
         var failure: String?
         for agent in agents {
-            if isLoaded(agent) { _ = launchctl(["bootout", "gui/\(getuid())/\(agent.rawValue)"]) }
+            if isLoaded(agent), launchctl(["bootout", "gui/\(getuid())/\(agent.rawValue)"]) != 0, isLoaded(agent) {
+                failure = "launchctl could not stop \(agent.rawValue)."
+                continue
+            }
             do {
                 if FileManager.default.fileExists(atPath: plist(agent).path) {
                     try FileManager.default.removeItem(at: plist(agent))

@@ -89,9 +89,6 @@ class Fake(BaseHTTPRequestHandler):
             if world.get('service_status'):
                 return self.answer(world['service_status'])
             world['sessions'].append((self.path.rsplit('/', 1)[1], body))
-            if self.path.endswith('/next'):
-                waiting, world['questions'] = world['questions'][:1], world['questions'][1:]
-                return self.answer(200, waiting[0] if waiting else {'id': None})
             return self.answer(200, {})
         self.answer(404)
 
@@ -101,7 +98,7 @@ class Fake(BaseHTTPRequestHandler):
 class DeskTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.world = Fake.world = {'seen': [], 'requests': [], 'answers': {}, 'sessions': [], 'questions': []}
+        self.world = Fake.world = {'seen': [], 'requests': [], 'answers': {}, 'sessions': []}
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Fake)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -233,26 +230,10 @@ class DeskTest(unittest.TestCase):
         clock.sleep = sleep
         original, review_desk.time = review_desk.time, clock
         self.addCleanup(setattr, review_desk, 'time', original)
-        desk.answers = lambda: None
         with self.assertRaises(KeyboardInterrupt):
             desk.run()
         self.assertEqual(pauses, [5, 10, 20, 40, 60, 60])
         self.assertIn('The review desk of the relay is off.', output.getvalue())
-
-    def test_a_question_gets_the_sample_widget(self):
-        desk, output = self.desk()
-        self.assertFalse(desk.answer(wait=0))
-        self.world['questions'] = [{'id': 'q1', 'key': 's1', 'session': 'How many sales?', 'question': 'How many sales?'}]
-        self.world['sessions'].clear()
-        self.assertTrue(desk.answer(wait=0))
-        (_, taken), (_, shown), (_, done) = self.world['sessions']
-        self.assertEqual(taken, {'wait': 0, 'home': str(self.home)})
-        self.assertEqual((shown['id'], shown['key'], shown['title'], shown['home']), ('q1', 's1', 'How many sales?', str(self.home)))
-        self.assertEqual(shown['content'], {'tiles': review_desk.SAMPLE_TILES})
-        self.assertEqual(done, {'id': 'q1', 'text': review_desk.SAMPLE_LINE, 'home': str(self.home)})
-        self.assertIn('sample', review_desk.SAMPLE_LINE)
-        self.assertIn(('POST', '/v1/sessions/answer', 'Bearer bridge'), [seen[:3] for seen in self.world['seen']])
-        self.assertNotIn('How many sales?', output.getvalue())
 
     def test_removals(self):
         self.write_tool(members=[
@@ -270,7 +251,7 @@ class DeskTest(unittest.TestCase):
         self.assertEqual([m['name'] for m in self.tool()['members']],
                          ['Reviewer 2026-12-08 2', 'Reviewer 2026-12-10 2', 'Ada'])
 
-    def test_a_question_keeps_a_member(self):
+    def test_a_member_with_a_recent_widget_stays(self):
         import sqlite3
         with contextlib.closing(sqlite3.connect(self.install / '.runtime' / 'host' / 'coconut.sqlite3')) as db, db:
             db.execute('CREATE TABLE sessions (company TEXT, id TEXT, member TEXT, asked_at TEXT)')
@@ -355,20 +336,14 @@ class DeskOnTheService(ScratchCase):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         return review_desk.Desk(folder)
 
-    def test_the_bento_has_the_sample_widgets_and_a_question_gets_the_sample_answer(self):
+    def test_the_bento_has_the_sample_widgets(self):
         desk = self.desk()
         desk.widgets()
         bento = {session['id']: session for session in self.ann.get('/v1/bento')['widgets']}
         self.assertEqual(bento['finance']['display']['tiles'][0]['value'], '$184,200')
         self.assertEqual([len(bento[key]['display']['tiles']) for key in ('finance', 'product', 'support', 'marketing')], [4, 3, 4, 4])
         self.assertIn('made-up', bento['support']['line'])
-        self.assertFalse(desk.answer(wait=0))
-        widget = self.ann.send('POST', '/v1/bento', {'text': 'How many sales came in today?'})['widget']
-        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + widget['id'])
-        self.assertTrue(desk.answer(wait=5))
-        saved = self.ann.get('/v1/sessions/' + widget['id'])
-        self.assertEqual((saved['state'], saved['line']), ('ready', review_desk.SAMPLE_LINE))
-        self.assertEqual(saved['display']['tiles'][0]['label'], 'Sample answer')
+        self.save(self.ann, 'Sales', 'Today')
         self.assertGreater(desk.last_used({'member': self.ann.member, 'phones': []}), 0)
 
 

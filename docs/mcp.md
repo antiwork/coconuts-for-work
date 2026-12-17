@@ -1,71 +1,213 @@
-# Save a widget from Claude Code or Codex
+# Make widgets in Claude Code, Codex or a connected app
 
-A session is the widget you keep. An MCP client can put one on a member’s bento without opening the app. Everyone in the company can see it and add the same widget. The company’s Mac serves it.
+## On the company’s Mac
 
-## Connect on the company’s Mac
-
-Run `coconuts setup` to find the install and the agent’s home. Set these two paths for your company. Use the same account that runs the service.
+After [installation](install-and-update.md), use your own names.
 
 ```sh
-source_dir="${COCONUT_INSTALL_DIR:-$HOME/Coconut}"
-agent="$HOME/coconuts/acme"
-cd "$agent" || exit
-export PYTHONPATH="$source_dir/backend"
-python3.14 -m coconut.mcp --data-dir "$source_dir/.runtime/host" --home "$agent"
+coconuts setup company --you Ann --company Acme --agent Juno
+coconuts setup
+coconuts member invite Ben
 ```
 
-The last line is the stdio server. Configure that command, its arguments and `PYTHONPATH` in the MCP client. The server reads the address and token of the local service from the data folder. Keep that folder private. Each tool is scoped to the company of this agent. If the agent serves several companies, give the name or ID in `company`.
+Setup registers `coconuts mcp` with each installed client for this user and offers pairing.
+It leaves the answering job off by default. To reconnect or disconnect, run `coconuts mcp install` or `coconuts mcp remove`.
 
-## Make one
+If a widget needs an AI schedule, its save reply and `coconuts status` tell you when the job is off.
+Run `coconuts agent on`, or run setup again to be asked. Each AI refresh can cost money.
+The job waits locally without calling a model. It starts a client only for a scheduled
+refresh. It uses Claude Code by default if connected, or Codex otherwise. To choose Codex explicitly,
+run `coconuts agent on codex`.
+Use `coconuts status` to check and `coconuts agent off` to stop. Give the client only the read access
+it needs. Only the company’s agent can take a scheduled refresh with `next_question`. It stages
+the display with `save_widget`, then finishes with `answer` and measured usage. Neither the app nor a
+direct save queues a question for this job. Making a widget in your client works with the job off.
 
-Call `save_widget` with a member name or ID, a title and a display.
+## On your computer
+
+Two steps, once. No account to make.
+
+1. **Get the app**. Scan the QR code or open the private invite. Open Coconuts on
+   the phone or pair this browser.
+2. **Connect Claude Code or Codex**. Choose **Send to my computer** on the phone.
+   Paste “Set up Coconuts for me” with its private link into Claude Code or Codex.
+   On a computer use **Copy sentence** or **Copy command** for Terminal.
+
+Widgets you make show up on your phone by themselves.
+
+The link pairs one computer, once, within ten minutes. Keep it private. Your client can
+keep chat history. Use the command if you prefer to keep the link out of a chat, and
+keep it out of shell history too. Each code stays in the URL fragment. The server never
+receives that fragment when serving instructions. The agent needs the original link on
+standard input. Already paired? Hold the empty space below your widgets for a new link.
+
+Use Node.js 22 or newer. Both paths verify the SHA-256 of the download against the hash
+published with the web app over HTTPS before running it. This detects changed bytes.
+Both files come from the same host. The computer keeps the server and pairing in
+`~/.coconuts/mcp.cjs` and `~/.coconuts/pairing.json` (0600). It registers the server
+with each installed client for this user. Run `node ~/.coconuts/mcp.cjs check` to
+check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a later client.
+
+Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository.”
+Everyone in the company can see it. Use the app to arrange your bento or add someone else’s widget.
+
+## In Claude or ChatGPT
+
+Start with a paired phone or browser. Choose **Connect Claude Code or Codex** on an
+empty bento, or hold the empty space below your widgets. Under the app heading,
+choose **Copy address**. Only use the public HTTPS address ending in `/mcp` here.
+Keep the private setup sentence for your own computer.
+
+- **Claude app**. Add a custom web connector in [Claude’s connector settings](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+  Name it Coconuts, paste the address, choose OAuth with automatic registration (DCR)
+  and connect. If the mobile app has no Add action, use Claude on the web with the
+  same account. An organization may need an admin to add the connector first.
+- **ChatGPT on the web**. Use **Apps → Create** where your workspace allows
+  [custom MCP servers](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+  Use the same address, OAuth and dynamic registration. Mobile setup is unavailable.
+- **Codex**. The same address works as a Streamable HTTP server for a client
+  that uses OAuth with a local callback. Check the loopback address before approving
+  a request from a local app. Use one Coconuts connection per client.
+
+Check the member and company in Coconuts. On a phone choose **Open in Coconuts**.
+On another computer scan the QR code with the paired phone. Check the code on both
+screens and approve only a sign-in you started. A paired browser can approve directly.
+Go back to the original sign-in screen to finish. In the connected app ask
+“Make a Coconuts widget showing the number of open issues in this repository.”
+Your client needs access to the source you ask it to read. Coconuts shows the result
+on your bento automatically.
+
+## Member tools
+
+- `save_widget` takes a title and `content` as tiles or self-contained HTML up to 1 MB. Fit the main
+  number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382. Start with
+  `title`, the original `question` and `working: true` before gathering data so people can see progress.
+  Finish with the returned `key`, content, a short `line` and measured `usage` when known.
+  To change the title, line, display or schedule, send the key and just the fields to change.
+  An empty line clears it. A layout change adds no cost.
+- Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.
+  Zero stops it. Each `answer` reports the cost of that refresh. Read session totals with `bento` or `spend`.
+  Only AI spend shows dollars in the app.
+- `bento` reads yours or another member’s by name or ID. `add_widget` shares a live widget
+  by key. Only its author can edit it. `remove_widget` removes it from your bento only.
+- `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
+  `order` puts the given IDs first. The first visible widget is the Home Screen default.
+  Your phone controls placement, frame size and any specific choice.
+
+A paired server changes only its member’s bento. On the company’s Mac, the server uses
+the member with the name from `setup company --you`. Invite that member before making widgets.
+An operator can start `coconuts mcp --member <ID>` for a specific member. A tool call cannot
+switch that identity. A scheduled refresh can update only the widget it took.
+
+The operator can also use `coconuts member widgets`. For example, to put Finance
+first and change its size for Ann, run
+
+```sh
+coconuts member widgets order Ann finance
+coconuts member widgets resize Ann finance --size large
+coconuts member widgets Ann
+```
+
+## Named values
+
+Make the display once with `save_widget`. Supply the initial values in `data`.
 
 ```json
-{"member":"Ann","title":"Open issues","question":"Watch the issues waiting on us","content":{"tiles":[{"kind":"hero","label":"Open issues","value":"12"}]},"line":"Two fewer than yesterday."}
+{"title":"Open issues","content":{"tiles":[{"kind":"stat","label":"Open","value":"{{open}}"}]},"data":{"open":17}}
 ```
 
-Keep the returned `key`. To refresh, call `save_widget` with that key and new `content`. The title stays unless you supply a new one. Use tiles (`hero`, `stat` or `list`) or a self-contained HTML string up to 1 MB. The Mac draws the top of the HTML in light and dark. Fit the key number in 170 × 170 points. Medium and large pictures show 364 × 170 and 364 × 382 points. Use a media query to fit the width.
+- A name is 1–64 ASCII letters, digits or underscores, starting with a letter or underscore.
+  Put `{{name}}` in place of the entire tile field. A name can be used more than once.
+- `value` and `label` take text or a finite number, including zero.
+- `delta` takes an object like `{"text":"5%","up":true,"rise":false,"label":"since Monday"}`.
+  Only `text` is required. The flags say whether the change is good and whether the number rose.
+- A list’s `rows` takes an array like `[{"title":"Fix receipts","detail":"#18","urgent":true}]`.
+  Only `title` is required. Use `[]` to empty it. A list counts every row and shows the first four.
+- HTML accepts up to 128 placeholders in text, as in `<strong>{{open}}</strong> open`.
+  Values are escaped. Keep names outside tags, attributes, scripts and styles.
 
-Set `refresh_minutes` on either save when the member asks for a schedule. Omit it to keep the schedule. Zero stops it. Refreshes can spend money. Only widgets still on a bento refresh. A connected client picks up due work when it asks for the next question. Missed intervals make one refresh.
+Read the current values in `bento`. Replace the entire object, up to 16 KiB of UTF-8 JSON,
+matching exactly the names and types in the display. Errors leave the previous values and time
+intact. Each successful update stamps the time, wakes the same devices as a save, costs zero
+and leaves the session’s recorded spending alone. No model runs.
 
-## Answer the company
+`bento` reports `refresh` as `data`, `ai` or `manual`, with `due_at` and `overdue`.
+For a feed on a timer, set `data_minutes` to the longest acceptable gap between updates.
+It only marks late data. Zero clears the deadline. An event-driven feed needs no deadline.
+The first switch to named values stops an old AI schedule unless you explicitly keep it with
+`refresh_minutes`. Use one interval at a time. Data updates never start a paid refresh.
 
-1. Call `next_question` with `wait` from 0 to 25 seconds. Stop if `question` is null. A request has a unique `id`, the widget’s `key`, who asked, the original request, recent changes and the current display. A scheduled request has `refresh` set to true.
-2. When `repository` names a GitHub repository such as `acme/shop`, work in that repository for the initial request, changes and refreshes. Use the client’s approved GitHub tools or manage a checkout in the client if you need local files. The service supplies the name only. When `repository` is null, take the request as written.
-3. Read the company’s sources again. Call `save_widget` with the key and content in the same MCP client.
-4. Call `answer` with the request ID and a short `text`. This publishes the display and the line together. On failure, send `failed` as true and explain why in `text`. The last good display stays. A claimed request fails after 30 minutes or a service restart. A waiting request survives a restart.
-
-Pass measured `usage` to `answer`, or to `save_widget` for a standalone save. For example, `{"model":"example","input_tokens":500,"output_tokens":80,"cost_usd":0.01}`. When only tokens and a known model are available, the price file supplies an estimate. Unpriced work is counted separately. Never invent a price. Read a member’s widgets with `bento` and the company’s totals with `spend` for `day`, `week` or `month`.
-
-## Run Claude Code while work is waiting
-
-With the paths above and Claude Code configured for noninteractive use, run this in the agent’s folder. The local wait makes no model calls and takes no request. The loop starts one client per request. Stop it with Control-C.
+Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`. The operator can also
+update a widget on the company’s Mac with the key returned by `save_widget`.
 
 ```sh
-config=$(python3.14 - "$source_dir" "$agent" <<'PY'
-import json, sys
-root, home = sys.argv[1:]
-print(json.dumps({"mcpServers": {"coconuts": {
-    "command": sys.executable, "env": {"PYTHONPATH": root + "/backend"},
-    "args": ["-m", "coconut.mcp", "--data-dir", root + "/.runtime/host", "--home", home]
-}}}))
-PY
-)
-while python3.14 -m coconut.mcp --data-dir "$source_dir/.runtime/host" --home "$agent" --wait
-do
-  ENABLE_TOOL_SEARCH=false claude --bare --strict-mcp-config --mcp-config "$config" \
-    --permission-mode dontAsk --tools '' \
-    --allowedTools 'mcp__coconuts__next_question,mcp__coconuts__save_widget,mcp__coconuts__answer,mcp__coconuts__spend,mcp__coconuts__bento' \
-    -p 'Take one next_question with wait 0. If empty, stop. Update its widget from current data. Follow its rules. Report missing access as a failed answer. Never guess data or cost.' || break
-done
+printf '%s\n' '{"open":12}' | coconuts widget data "$key" --json -
+coconuts widget data "$key" --json values.json
 ```
 
-This example grants the five Coconuts tools. It can watch agent spend. For other sources, give the client the company’s approved read tools and credentials for those sources. Keep secrets out of displays and answers. Each member can read them. `--bare` uses explicit authentication such as an API key in the environment.
+## A webhook for one widget
+
+Only when asked, call `webhook` with `{"key":"<key>"}` as the author, or on the company’s Mac run
+
+```sh
+url=$(coconuts widget webhook "$key")
+curl --fail-with-body --json '{"open":12}' "$url"
+```
+
+The address stays the same until you replace it. Anyone with it can replace that one
+widget’s named values. It grants no read, display, pairing or scheduling access.
+Keep it in the source’s secret settings. Keep URLs and bodies out of logs and chats.
+Send a POST with `Content-Type: application/json` and just the values, up to 16 KiB.
+The Mac checks the secret and display together. A 200 receipt includes `shown_at` and zero cost.
+
+To replace a leaked address, use `coconuts widget webhook "$key" --rotate` or add
+`"rotate":true` to the tool call. To disable it, use `coconuts widget webhook "$key" --off`
+or `"off":true`. The old URL stops working immediately. Saving a static display disables it too.
+
+The hosted connector Worker sees the secret URL and this widget’s data in passing.
+It stores and logs neither. It encrypts the request to the Mac through the relay.
+Only the Mac keeps the secret and the latest values. The Worker limits requests by
+IP and address, and the relay limits connections to the Mac. On 429 wait a minute.
+If the Mac is disconnected, the POST gets 503. There is no queue. Retry the latest
+values after reconnecting. A lost reply can mean the write already succeeded.
 
 ## Usage for a report
 
-The app shows no cost. `spend` gives an agent the usage of the company, to build into a report of its own with what
+`spend` gives an agent the usage of the company, to build into a report of its own with what
 other sources charge. Give it `range` (`day`, `week` or `month`) and `tz`, the minutes east of UTC where a day starts.
 The answer has `total` (dollars, tokens, runs, runs with no price), `buckets` by hour or day, and the same sums by
 `sessions`, `models`, `kinds` of token and `agents`. `turns` lists the costliest runs with their model, seconds and
 token counts. A run with no price stays in the counts and is never given a price.
+
+`coconuts member widgets save Ann` reads the same JSON fields as `save_widget` from standard input.
+
+## What the hosted connector can see
+
+The optional connector runs at `/mcp` on the company’s app updates Worker.
+It uses [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+with JSON responses and [OAuth](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+It speaks the 2026-07-28 protocol and accepts the earlier 2025 handshakes.
+The computer’s stdio server and the hosted server use the same member tools.
+
+A local server opens its own encrypted tunnel. The relay sees routing, timing and sizes.
+The hosted Worker is itself a paired device. It sees the client registration and callback,
+the OAuth request and tokens, the one-use pairing link on approval, the device keys,
+and each tool name, argument and reply in the clear. That can include people’s names,
+questions, displays, company spending and anything a client puts in a widget. The client
+also receives tool replies. Sharing a connector never grants another person your approval.
+
+The Worker does not log or store tool inputs or results. Its Durable Object keeps only
+the state of sign-in and then the device pairing, client, callback, token generation and
+expiry. It encrypts each record with ChaCha20-Poly1305 under a key derived from the
+Worker secret `MCP_KEY`, bound to this deployment and the individual record. Anyone
+with that secret and access to the store could act as a connected member. Keep Worker
+logs, traces and request capture off. The Mac keeps its usual records.
+
+Sign-in expires in ten minutes. A code lasts one minute and requires the registering
+client and S256 PKCE. The authorization server advertises `offline_access` for clients
+that request it. The tools require only `widgets`. Access lasts one hour.
+A refresh rotates both tokens and renews the 30-day lifetime.
+Reusing a spent refresh token invalidates the grant. The Worker
+checks the device with the Mac on each call, including on an open tunnel. Run
+`coconuts member` to find the connector device and `coconuts member remove <device-ID>`
+to revoke it. The next call fails. The Worker deletes the grant on that refusal or at expiry.

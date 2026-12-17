@@ -19,6 +19,7 @@ service never starts on a folder outside the temporary folder of the system (`sa
 from __future__ import annotations
 
 import atexit
+from contextlib import closing
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -28,6 +29,7 @@ import shlex
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -226,7 +228,7 @@ class Scratch:
         """Start the stand-in relay before the service, for a test that writes its address into the data folder."""
         self.relay = Relay()
 
-    def start(self) -> 'Scratch':
+    def start(self, *, pictures=False) -> 'Scratch':
         self.data.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.home.mkdir()
         # The command asks only whether this file is there (Install.isInstalled). No test runs it: a command that
@@ -235,6 +237,10 @@ class Scratch:
         (self.install / 'scripts/host.py').write_text('# A scratch install of the end to end tests.\n')
         (self.data / 'team-phones').write_text('')
         helper = self.base / 'team-helper'
+        if pictures and (tool := tool_path()):
+            helper = self.base / 'Helpers' / 'team-helper'
+            helper.parent.mkdir()
+            helper.with_name('coconut').symlink_to(tool.resolve())
         named = os.environ.get(HELPER_VARIABLE)
         if named:
             shutil.copy(named, helper)
@@ -459,16 +465,22 @@ class ScratchCase(unittest.TestCase):
         self.assertEqual(len(rooms), 1, 'A phone reads the one company of its member.')
         return rooms[0]
 
-    def ask(self, phone, text: str, reply: str, usage: dict | None = None):
-        widget = phone.send('POST', '/v1/bento', {'text': text})['widget']
-        self.addCleanup(phone.send, 'DELETE', '/v1/bento/' + widget['id'])
-        self.assertEqual((widget['question'], widget['state']), (text, 'working'))
-        turn = self.scratch.answer(self.home, reply, usage)
-        self.assertEqual((turn['question'], turn['asked_by'], turn['key']), (text, phone.name, widget['id']))
-        path = '/v1/sessions/' + widget['id']
-        saved = phone.get(path)
-        self.assertEqual((saved['state'], saved['line']), ('ready', reply))
-        return path, saved
+    def save(self, phone, title: str, line: str, usage: dict | None = None, **fields):
+        data = {'title': title, 'line': line, 'content': {'tiles': [{'label': title, 'value': '1'}]}, **fields}
+        if usage:
+            data['usage'] = usage
+        saved = phone.send('POST', '/v1/sessions/display', data)
+        self.addCleanup(phone.send, 'DELETE', '/v1/bento/' + saved['key'])
+        path = '/v1/sessions/' + saved['key']
+        widget = phone.get(path)
+        self.assertEqual((widget['state'], widget['line']), ('ready', line))
+        return path, widget
+
+    def due(self, key, repo=None):
+        with closing(sqlite3.connect(self.scratch.data / 'coconut.sqlite3', isolation_level=None)) as db:
+            changed = db.execute('UPDATE sessions SET next_refresh=0, repo=? WHERE company=? AND id=? AND refresh_minutes>0',
+                                 (repo, self.room, key))
+            self.assertEqual(changed.rowcount, 1)
 
     def reset_settings(self):
         self.scratch.mac('DELETE', f'{self.base}/settings')
