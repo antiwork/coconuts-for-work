@@ -32,7 +32,7 @@ export interface Person { id: string; name: string }
 export interface Bento {
   viewUntil?: number;
   idle?: Session;
-  room: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[]; kept: boolean;
+  room: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[]; repos: string[]; kept: boolean;
 }
 
 export interface Message { id: string; mine: boolean; text: string; at: string; cost: number | null }
@@ -97,7 +97,7 @@ const missing = (error: unknown): boolean => {
   return status === 404 || status === 405 || (status === 503 && code === 'team_only');
 };
 
-type Company = Pick<Bento, 'room' | 'company' | 'me' | 'people' | 'agent'>;
+type Company = Pick<Bento, 'room' | 'company' | 'me' | 'people' | 'agent' | 'repos'>;
 
 const loadCompany = async (mac: Mac): Promise<Company> => {
   const rooms = (await mac.get<{ rooms: Room[] }>('/v1/team/rooms', { 'X-Coconut-Team': 'direct' })).rooms;
@@ -113,14 +113,16 @@ const loadCompany = async (mac: Mac): Promise<Company> => {
   const people = members.filter((m) => m.member !== me.id).map((m) => ({ id: m.member, name: m.name }));
   const bot = room.bots.find((b) => b.direct) ?? null;
   const agent = bot && { id: bot.id, name: bot.name };
-  return { room: room.room, company: room.name, agent, me, people };
+  // The GitHub repositories of the company that a new question may start in (`owner/name`), none on an older Mac.
+  const listed = await mac.get<{ repos?: { repo: string }[] }>(`${base}/repos`).catch(() => null);
+  return { room: room.room, company: room.name, agent, me, people, repos: (listed?.repos ?? []).map((item) => item.repo) };
 };
 
 export const loadBento = async (mac: Mac, member: string | null, known?: Company): Promise<Bento> => {
-  const { room, company, agent, me, people } = known ?? await loadCompany(mac);
+  const { room, company, agent, me, people, repos } = known ?? await loadCompany(mac);
   const base = `/v1/team/rooms/${enc(room)}`;
   const of = people.find((p) => p.id === member) ?? me;
-  const bento = { room, company, agent, me, people, of };
+  const bento = { room, company, agent, me, people, of, repos };
   // Count the round trip against the time left in the view that the Mac recorded.
   const start = Date.now();
   const found = await mac.get<Widgets>(`${base}/widgets${of === me ? '' : `?member=${enc(of.id)}`}`).catch((error) => {
@@ -159,12 +161,12 @@ export const loadMessages = async (mac: Mac, bento: Bento, s: Session): Promise<
     .sort((a, b) => a.at.localeCompare(b.at));
 };
 
-export const ask = async (mac: Mac, bento: Bento, words: string): Promise<Session> => {
+export const ask = async (mac: Mac, bento: Bento, words: string, repo: string | null): Promise<Session> => {
   if (!bento.agent) throw new Error('This company has no agent yet.');
   const base = `/v1/team/rooms/${enc(bento.room)}`;
   const fresh = { kind: 'chat' as const, title: words, working: true, pinned: false, at: new Date().toISOString(), chat: bento.agent.id, owner: bento.me.id };
   try {
-    const made = (await mac.send<{ widget: Widget }>('POST', `${base}/widgets`, { text: words })).widget;
+    const made = (await mac.send<{ widget: Widget }>('POST', `${base}/widgets`, { text: words, ...(repo ? { repo } : {}) })).widget;
     return session({ ...fresh, id: made.id, thread: made.open?.thread ?? null, chat: made.open?.chat ?? bento.agent.id });
   } catch (error) {
     if (!missing(error)) throw error;

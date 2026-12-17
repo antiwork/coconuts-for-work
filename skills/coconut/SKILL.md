@@ -33,6 +33,7 @@ Before you answer a detail question, read the matching reference:
 | The Product page of a company and its log of releases | `references/product-page.md` |
 | A Status page: the alarms that are open and the states you watch | `references/status-page.md` |
 | The layout of a member: the size of the text, the pins (`layout.json`) | `references/layout.md` |
+| The GitHub repositories of a company: the select of a new chat, a chat that started in one, its checkout | `references/repos.md` |
 | The memory of the company: a note from the person, where it goes, how to find it, an undo, the care pass | `references/memory.md` |
 | The private folder of a member, the record of decisions and actions (`record/`) | `references/record.md` |
 | A change to the Coconuts app or service code | `references/app-changes.md` |

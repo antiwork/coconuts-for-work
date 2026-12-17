@@ -194,12 +194,17 @@ class Command(ScratchCase):
         self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=week&tz=0'), 200)
         self.assertEqual(self.ann.status('GET', chat + '/usage'), 200)
 
-    def test_a_company_has_no_projects_and_an_ask_names_no_repository(self):
-        """A company has no projects and a question names no repository (the owner, 2026-12-16): `coconuts company
-        settings set project.<ID>` fails, the settings have no `projects`, and an ask with `repo` is refused."""
+    def test_a_session_asked_in_a_repository_of_the_company_names_it(self):
+        """A company has no projects (the owner, 2026-12-16): `coconuts company settings set project.<ID>` fails, and a
+        session asked in a GitHub repository of the owner of the company (github.json) has it, and its turn names it."""
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'project.shop', 'Shop', check=False).returncode, 0)
         self.assertNotIn('projects', self.ann.get(f'{self.base}/settings')['settings'])
-        self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'acme/shop'}), 400)
+        (Path(self.home) / 'github.json').write_text(json.dumps({'repository': 'acme/site'}))
+        self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'other/shop'}), 400)
+        asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'acme/shop'})['widget']
+        self.assertEqual(asked['repo'], 'acme/shop')
+        self.assertIn('in the GitHub repository acme/shop', self.scratch.answer(self.home, 'Two issues.')['team']['rules'])
+        self.ann.send('DELETE', f'{self.base}/widgets/{asked["id"]}')
 
     def test_the_agent_saves_a_page_with_the_command(self):
         """Core flow, pages through the command: an agent saves a page with `coconuts page save`, the phone of a

@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActionSheetIOS, ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   useColorScheme, useWindowDimensions, type HostInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -459,7 +459,42 @@ function DraftProvider({ children, idle }: { children: React.ReactNode; idle: Be
   );
 }
 
-function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number }) {
+// The select of the repository, in the ask box: its placeholder with an up and down chevron, and the select of the
+// platform (the menu of a <select> in a browser, the action sheet on an iPhone, the menu of the app on Android).
+function RepoSelect({ repos, value, onChange, onMenu }: { repos: string[]; value: string | null; onChange: (repo: string | null) => void; onMenu: (menu: MenuOf) => void }) {
+  const t = useTheme();
+  const none = 'No repository';
+  const choose = (): void => {
+    const names = value === null ? repos : [...repos, none];
+    const pick = (name: string): void => onChange(name === none ? null : name);
+    if (Platform.OS === 'web') return;
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { title: 'Select repository', options: [...names, 'Cancel'], cancelButtonIndex: names.length },
+        (index) => { if (index < names.length) pick(names[index]); },
+      );
+    } else {
+      onMenu({ title: 'Select repository', choices: names.map((name) => ({ text: name, onPress: () => pick(name) })) });
+    }
+  };
+  const chevron = (turn: string) => <View style={{ width: 6, height: 6, borderColor: t.soft, borderTopWidth: 1.5, borderLeftWidth: 1.5, transform: [{ rotate: turn }] }} />;
+  return (
+    <Pressable testID="repo" onPress={choose} accessibilityRole="button" accessibilityLabel={`Repository: ${value ?? 'none'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingHorizontal: 12, borderRadius: 18, flexShrink: 1 }}>
+      <Text testID="repo-name" numberOfLines={1} style={{ color: value === null ? t.soft : t.ink, fontSize: 15, fontWeight: '500', flexShrink: 1 }}>{value === null ? 'Select repository' : value.split('/')[1]}</Text>
+      <View style={{ gap: 3, alignItems: 'center' }}>{chevron('45deg')}{chevron('225deg')}</View>
+      {Platform.OS === 'web' && React.createElement('select', {
+        'data-testid': 'repo-select', 'aria-label': 'Select repository', value: value ?? '',
+        onChange: (event: { target: { value: string } }) => onChange(event.target.value === '' ? null : event.target.value),
+        style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', fontSize: 16 },
+      }, [
+        <option key="" value="">{value === null ? 'Select repository' : none}</option>,
+        ...repos.map((name) => <option key={name} value={name}>{name}</option>),
+      ])}
+    </Pressable>
+  );
+}
+
+function Ask({ draft, placeholder, onSend, bottom, select }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number; select?: React.ReactNode }) {
   const t = useTheme();
   const [drafts, setDrafts] = React.useContext(Drafts)!;
   const { words, busy, failure } = drafts[draft] ?? emptyDraft;
@@ -482,15 +517,30 @@ function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholde
   return (
     <View style={{ paddingBottom: bottom + 8, backgroundColor: t.ground, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       {failure !== '' && <Text testID="ask-failure" style={{ color: t.bad, fontSize: 13, paddingHorizontal: 22, paddingTop: 8 }}>{failure}</Text>}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 }}>
-        <TextInput
-          testID="ask" value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
-          style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
-        />
-        <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
-          {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 22, fontWeight: '700', marginTop: -2 }}>↑</Text>}
-        </Pressable>
-      </View>
+      {select === undefined ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 }}>
+          <TextInput
+            testID="ask" value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+            style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
+          />
+          <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
+            {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 22, fontWeight: '700', marginTop: -2 }}>↑</Text>}
+          </Pressable>
+        </View>
+      ) : (
+        <View style={{ marginHorizontal: 12, marginTop: 8, backgroundColor: t.card, borderRadius: 24 }}>
+          <TextInput
+            testID="ask" value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+            style={[{ maxHeight: 140, color: t.ink, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 6, fontSize: 17 }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingLeft: 6, paddingRight: 8, paddingBottom: 8 }}>
+            {select}
+            <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
+              {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 19, fontWeight: '700', marginTop: -2 }}>↑</Text>}
+            </Pressable>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -587,6 +637,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const [member, setMember] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
   const [open, setOpen] = useState<Session | null>(null);
+  const [repo, setRepo] = useState<string | null>(null);
   const [change, setChange] = useState(0);
   const [pulling, setPulling] = useState(false);
   const [menu, setMenu] = useState<MenuOf | null>(null);
@@ -818,8 +869,9 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       {bento !== null && mine && bento.agent && (
         <Ask
           draft="ask" placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
+          select={bento.repos.length > 0 ? <RepoSelect repos={bento.repos} value={repo} onChange={setRepo} onMenu={setMenu} /> : undefined}
           onSend={async (words) => {
-            setOpen(await ask(mac, bento, words));
+            setOpen(await ask(mac, bento, words, repo));
             changed();
           }}
         />
