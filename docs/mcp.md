@@ -61,3 +61,11 @@ done
 ```
 
 This example grants the five Coconuts tools. It can watch agent spend. For other sources, give the client the company’s approved read tools and credentials for those sources. Keep secrets out of displays and answers. Each member can read them. `--bare` uses explicit authentication such as an API key in the environment.
+
+## Usage for a report
+
+The app shows no cost. `spend` gives an agent the usage of the company, to build into a report of its own with what
+other sources charge. Give it `range` (`day`, `week` or `month`) and `tz`, the minutes east of UTC where a day starts.
+The answer has `total` (dollars, tokens, runs, runs with no price), `buckets` by hour or day, and the same sums by
+`sessions`, `models`, `kinds` of token and `agents`. `turns` lists the costliest runs with their model, seconds and
+token counts. A run with no price stays in the counts and is never given a price.

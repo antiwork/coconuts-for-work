@@ -1,8 +1,7 @@
 # The app
 
 Ask a question and the answer stays as a widget. **Ask** creates a working
-widget on the bento at once. Open it to see the display at full size, its last update, who asked and
-what the session cost. **Reply** updates the same widget. The agent can leave a line below the
+widget on the bento at once. Open it to see the display at full size, its last update and who asked. **Reply** updates the same widget. The agent can leave a line below the
 display. Earlier requests sit below it.
 
 The [MCP server](mcp.md) also lets Claude Code or Codex save a widget directly on a member’s bento.
@@ -29,7 +28,8 @@ a schedule. Everyone who added it gets the same update.
 ## What it shows
 
 - `GET /v1/bento` reads the member’s ordered sessions. Finance, Product, Support and Marketing are company
-  sessions. Active sessions shows work in progress. AI spend shows recent costs. The top band links
+  sessions. Active sessions shows work in progress. The app shows no cost: an agent reads the usage with
+  `spend` through MCP ([mcp.md](mcp.md)). The top band links
   to the top priority when there is one, or lets you retry a lost connection.
 - Under the question, tap **Select repository** to choose a GitHub repository.
   Choose **No repository** to clear it. If the Mac lists none, only the field and send button appear.
@@ -202,7 +202,7 @@ Add a small, medium or large Coconuts widget. Pick a session from your bento usi
 iPhone or the list on Android. A tap opens the session in the app (`coconut://widget/<id>`).
 
 The app owns the tunnel and pairing keys. Whenever the app reads your bento, `lib/home-screen.ts` passes a
-snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the cost, the last successful update and
+snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the last successful update and
 the pictures the Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a session prompts the member to choose another. Unpairing clears the snapshot and images.

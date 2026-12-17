@@ -52,8 +52,11 @@ TOOLS = [
                                          'properties': {'tiles': {'type': 'array', 'minItems': 1, 'items': {'type': 'object'}}}}]}},
          ('content',)),
     tool('bento', 'Read the widgets on a member’s bento in order.', {'member': MEMBER}, ('member',)),
-    tool('spend', 'Read what this company spent, in dollars, by session.',
-         {'range': {'type': 'string', 'enum': ['day', 'week', 'month']}}),
+    tool('spend', 'Read the usage of this company for a report: dollars and tokens in total, by session, by model, by kind '
+         'of token and by run, with the start of each bucket. The app shows no cost: this is where it is read.',
+         {'range': {'type': 'string', 'enum': ['day', 'week', 'month']},
+          'tz': {'type': 'integer', 'minimum': -840, 'maximum': 840,
+                 'description': 'Minutes east of UTC where a day starts. Without it, the clock of the Mac.'}}),
 ]
 
 
