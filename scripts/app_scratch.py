@@ -127,12 +127,7 @@ class Stack:
         if result.returncode:
             raise RuntimeError(f'No pairing for {member}: {(result.stderr.strip() or result.stdout.strip())[-160:]}')
         secret, expires = result.stdout.split()
-        ticket_hash, psk = pairing.tunnel_ticket(secret)
-        tickets = scratch.data / 'tunnel/tickets'
-        tickets.mkdir(mode=0o700, exist_ok=True)
-        path = tickets / f'{ticket_hash}.json'
-        path.write_text(json.dumps({'psk': psk, 'expires': int(expires)}))
-        path.chmod(0o600)
+        pairing.save_ticket(scratch.data, secret, int(expires))
         return pairing.validate(dict(version=2, relay=route['relay'], route=route['route'], mac_key=route['mac_key'],
                                      secret=secret, expires=int(expires), name=MAC_NAME))
 
