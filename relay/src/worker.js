@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { WorkerEntrypoint } from 'cloudflare:workers';
 export { PushDevice } from './device.js';
-import { handleTunnel } from './tunnel.js';
+import { handleTunnel, HEX64 } from './tunnel.js';
 export { Tunnel } from './tunnel.js';
 import { handleRendezvous } from './rendezvous.js';
 export { Rendezvous } from './rendezvous.js';
@@ -11,6 +12,16 @@ export { ReviewDesk } from './review.js';
 
 export class PublishedSite {
   fetch() { return new Response(null, { status: 410 }); }
+}
+
+export class WidgetData extends WorkerEntrypoint {
+  async fetch(request) {
+    const route = new URL(request.url).pathname.slice(1);
+    if (!HEX64.test(route) || request.headers.get('upgrade') !== 'websocket') return new Response(null, { status: 400 });
+    if (!(await this.env.TUNNEL_CONNECT.limit({ key: 'webhook:' + route })).success) return new Response(null, { status: 429 });
+    const tunnels = this.env.TUNNELS;
+    return tunnels.get(tunnels.idFromName(route)).fetch(new Request('https://tunnel/webhook', request));
+  }
 }
 
 export default {

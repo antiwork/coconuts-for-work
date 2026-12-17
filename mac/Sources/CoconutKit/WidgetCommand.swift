@@ -63,31 +63,42 @@ public struct WidgetCommand: Equatable, Sendable {
 extension TeamTool {
     public func updateWidget(_ words: FinishWords) async -> TeamOutput {
         do {
-            guard words.positional.count == 2, words.positional[0] == "data", let file = words.options["--json"] else {
-                throw TeamFailure(lines: ["Run coconuts widget data <key> --json <file or ->."], status: 64)
-            }
-            guard let input = file == "-" ? FileHandle.standardInput : FileHandle(forReadingAtPath: file),
-                  isatty(input.fileDescriptor) == 0 else { throw TeamFailure("Give a JSON file or pipe data with --json -.") }
-            defer { if file != "-" { try? input.close() } }
-            var bytes = Data()
-            while let part = try input.read(upToCount: 16385 - bytes.count), !part.isEmpty {
-                bytes.append(part)
-                guard bytes.count <= 16384 else { throw TeamFailure("Send at most 16 KiB of widget data.") }
-            }
-            guard let values = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
-                throw TeamFailure("Send one JSON object with the named values.")
-            }
+            let usage = TeamFailure(lines: ["Run coconuts help widget."], status: 64)
+            guard words.positional.count == 2 else { throw usage }
+            let verb = words.positional[0], file = words.options["--json"]
+            var body: [String: Any] = ["key": words.positional[1]]
+            if verb == "webhook", file == nil, words.flags.count <= 1 {
+                if let flag = words.flags.first { body[String(flag.dropFirst(2))] = true }
+            } else if verb == "data", let file, words.flags.isEmpty {
+                body["data"] = try Self.values(file)
+            } else { throw usage }
             let room = try choose(words.options["--company"], in: try decode(try await call("GET", "/v1/team/rooms")).rooms)
-            let data = try await call("POST", "/v1/team/rooms/\(path(room.room))/widgets/data",
-                                      ["key": words.positional[1], "data": values])
+            let data = try await call("POST", "/v1/team/rooms/\(path(room.room))/widgets/\(verb)", body)
+            if verb == "webhook" {
+                return TeamOutput(lines: [try Self.object(data)["url"] as? String ?? "Webhook off."])
+            }
             return TeamOutput(lines: [try AgentTool.text(data)])
         } catch let failure as TeamFailure {
             return TeamOutput(lines: failure.lines, status: failure.status)
         } catch {
-            return TeamOutput(lines: ["Could not read the widget data."], status: 1)
+            return TeamOutput(lines: ["Could not update this widget."], status: 1)
         }
     }
 
+    private static func values(_ file: String) throws -> [String: Any] {
+        guard let input = file == "-" ? FileHandle.standardInput : FileHandle(forReadingAtPath: file),
+              isatty(input.fileDescriptor) == 0 else { throw TeamFailure("Give a JSON file or pipe data with --json -.") }
+        defer { if file != "-" { try? input.close() } }
+        var bytes = Data()
+        while let part = try input.read(upToCount: 16385 - bytes.count), !part.isEmpty {
+            bytes.append(part)
+            guard bytes.count <= 16384 else { throw TeamFailure("Send at most 16 KiB of widget data.") }
+        }
+        guard let values = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
+            throw TeamFailure("Send one JSON object with the named values.")
+        }
+        return values
+    }
 
     public func widget(_ command: WidgetCommand) async -> TeamOutput {
         do {

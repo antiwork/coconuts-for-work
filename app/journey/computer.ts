@@ -89,7 +89,7 @@ esac
       assert.deepEqual((await rpc('tools/list', { _meta })).result.tools, tools);
       assert.ok(tools.every((tool: { description: string }) => tool.description.startsWith(`For ${me.name}.`)));
       assert.deepEqual(tools.map((tool: { name: string }) => tool.name),
-        ['save_widget', 'set_data', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend']);
+        ['save_widget', 'set_data', 'webhook', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend']);
       for (const name of ['next_question', 'answer']) assert.equal((await rpc('tools/call', { name })).error.code, -32602);
       await use(async (name, args = {}) => {
         const { result } = await rpc('tools/call', { name, arguments: args });

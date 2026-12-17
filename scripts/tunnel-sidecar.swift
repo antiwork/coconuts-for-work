@@ -250,7 +250,10 @@ final class Stream {
 
 final class Channel {
     let id: UInt32
-    let ticket: Bool
+    let auth: String
+    var ticket: Bool { auth == "ticket" }
+    var webhook: Bool { auth == "webhook" }
+    var posted = false
     let tokenHash: String
     var session: TunnelSession?
     // A ticket channel serves only pairing until the backend accepts the pairing.
@@ -259,11 +262,11 @@ final class Channel {
     var psk: Data?
     var streams: [UInt32: Stream] = [:]
 
-    init(id: UInt32, ticket: Bool, tokenHash: String) {
+    init(id: UInt32, auth: String, tokenHash: String) {
         self.id = id
-        self.ticket = ticket
+        self.auth = auth
         self.tokenHash = tokenHash
-        paired = !ticket
+        paired = auth == "token"
     }
 }
 
@@ -560,7 +563,8 @@ final class Sidecar {
         case "open":
             guard let id = (value["id"] as? NSNumber)?.uint32Value, id != 0, let auth = value["auth"] as? String,
                   let hash = value["hash"] as? String else { return }
-            let channel = Channel(id: id, ticket: auth == "ticket", tokenHash: hash)
+            guard ["ticket", "token", "webhook"].contains(auth) else { return }
+            let channel = Channel(id: id, auth: auth, tokenHash: hash)
             if channel.ticket {
                 // The relay removed the ticket at this connection, so the link is spent and its slot is free.
                 channel.psk = store.ticket(hash).flatMap { Data(hex: $0.psk) }
@@ -573,7 +577,7 @@ final class Sidecar {
                 return control(["type": "close_channel", "id": Int(id)])
             }
             channels[id] = channel
-            events.record("channel_open", ["channel": Int(id), "auth": channel.ticket ? "ticket" : "token",
+            events.record("channel_open", ["channel": Int(id), "auth": auth,
                                            "channels": channels.count])
             writeStatus()
         case "closed":
@@ -596,7 +600,7 @@ final class Sidecar {
         var handshake = try NoiseHandshake(pattern: channel.ticket ? .ikpsk2 : .ik, initiator: false, localStatic: identity,
                                            psk: channel.psk)
         guard try handshake.readMessage(message).isEmpty, let peer = handshake.remoteStatic else { throw NoiseError.invalidMessage }
-        if !channel.ticket {
+        if channel.paired {
             guard peers.contains(where: { $0.key == peer.hex && $0.token_hash == channel.tokenHash }) else {
                 throw NoiseError.invalidKey
             }
@@ -652,12 +656,20 @@ final class Sidecar {
             let stream = Stream(id: frame.stream)
             stream.method = method
             stream.path = path
-            stream.headers = headers
+            if channel.webhook {
+                guard !channel.posted, method == "POST", path == "/v1/widget-data",
+                      let auth = headers["Authorization"], auth.range(of: "^Webhook [a-f0-9]{64}$", options: .regularExpression) != nil
+                else { throw TunnelFrameError.truncated }
+                stream.headers = ["Authorization": auth, "Content-Type": "application/json"]
+                channel.posted = true
+            } else {
+                stream.headers = headers
+            }
             channel.streams[frame.stream] = stream
         case .body:
             guard let stream = channel.streams[frame.stream], stream.backend == nil else { throw TunnelFrameError.truncated }
             if stream.refused { return }
-            if stream.body.count + frame.payload.count > maxRequestBody
+            if stream.body.count + frame.payload.count > (channel.webhook ? 16384 : maxRequestBody)
                 || bufferedBodies() + frame.payload.count > maxBufferedBodies {
                 return refuse(stream, on: channel, code: "too_large")
             }
@@ -708,7 +720,7 @@ final class Sidecar {
     func forward(_ stream: Stream, on channel: Channel) {
         guard let peer = channel.session?.remoteStatic.hex else { return }
         let pairing = stream.method == "POST" && stream.path == "/v1/pair"
-        if !channel.paired && !pairing && stream.path != "/health" {
+        if channel.ticket && !channel.paired && !pairing && stream.path != "/health" {
             // A ticket session exists to pair. Other requests wait for a session with the client token.
             return respond(stream, on: channel, status: 401, json: ["error": "Pair this phone with the Mac to continue."])
         }
@@ -717,7 +729,8 @@ final class Sidecar {
         for (name, value) in stream.headers where !Self.dropped.contains(name.lowercased()) {
             head += "\(name): \(value)\r\n"
         }
-        head += "X-Coconut-Peer: \(peer)\r\nContent-Length: \(stream.body.count)\r\nConnection: close\r\n\r\n"
+        if !channel.webhook { head += "X-Coconut-Peer: \(peer)\r\n" }
+        head += "Content-Length: \(stream.body.count)\r\nConnection: close\r\n\r\n"
         let connection = NWConnection(host: backendHost, port: backendPort, using: .tcp)
         stream.backend = connection
         connection.stateUpdateHandler = { [weak self, weak channel, weak stream, weak connection] update in

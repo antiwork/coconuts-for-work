@@ -219,6 +219,8 @@ let commands = [
     Command(name: "widget", text: """
           widget data <key> --json <file or -> [--company <name or ID>]
                     Replace the named values for this widget. Use - for standard input. Free, no AI.
+          widget webhook <key> [--rotate | --off] [--company <name or ID>]
+                    Print the private URL that accepts data for this widget, replace it or turn it off.
           widget draw --file <display.html> --out <file.png> --width <points> --height <points> --scale <1 to 3>
                       --appearance light|dark
                     Draw an HTML display as the picture that a Home Screen widget shows. The service runs this
@@ -1226,7 +1228,7 @@ case "widget":
         RunLoop.main.run()
         exit(1)
     }
-    let words = finishWords(command, rest, options: ["--json", "--company"])
+    let words = finishWords(command, rest, options: ["--json", "--company"], flags: ["--rotate", "--off"])
     let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
     serve { await tool.updateWidget(words) }
 case "usage", "spend":

@@ -201,7 +201,7 @@ export async function hosted(page: Page, site: string, control: string) {
   assert.equal((await rpc(access, 'unknown', {}, 404)).error.code, -32601);
   const tools = (await rpc(access, 'tools/list')).result.tools;
   assert.deepEqual(tools.map((t: { name: string }) => t.name),
-    ['save_widget', 'set_data', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend']);
+    ['save_widget', 'set_data', 'webhook', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend']);
   assert.ok(tools.every((t: { description: string }) => t.description.startsWith('For Rey.')));
   const call = async (name: string, args = {}) => {
     const { result } = await rpc(access, 'tools/call', { name, arguments: args });
@@ -216,6 +216,10 @@ export async function hosted(page: Page, site: string, control: string) {
   assert.ok(image.length > 100 && elapsed < 2000);
   assert.equal((await rpc(access, 'tools/call', { name: 'save_widget', arguments: { member: 'Ann', key, title: 'No' } })).result.isError, true);
   assert.equal((await call('set_data', { key, data: { open: 35 } })).cost_usd, 0);
+  const { url } = await call('webhook', { key });
+  assert.ok(url.startsWith(site + '/webhook/'));
+  assert.equal((await call('webhook', { key, off: true })).url, null);
+  assert.equal((await post(url, { open: 34 })).status, 404);
   await page.getByTestId(`widget-${key}`).getByText('35', { exact: true }).waitFor();
   await call('resize_widget', { key, size: 'large' });
   await call('order', { order: [key] });

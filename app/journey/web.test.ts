@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import { computer } from './computer';
-import { browser, control, journey, newPage, site } from './scratch';
+import { browser, control, CONTROL, journey, newPage, site } from './scratch';
 
 async function useBento(page: Page, member: string) {
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
@@ -221,6 +221,7 @@ test('a paired browser connects one more device of the same member', { timeout: 
   assert.equal(await page.getByTestId('connect-address').textContent(), site + '/mcp');
   assert.ok(!command.includes(invite.split('/').pop()!));
   await page.getByRole('button', { name: 'Done' }).click();
+  let address = '', old = '', id = '';
   await computer(command, async (call) => {
     assert.equal((await call('bento')).me.name, 'Kim');
     const { key } = await call('save_widget', { title: 'Waiting for review', content: { tiles: [{ label: 'Pull requests', value: '{{open}}' }] }, data: { open: 8 } });
@@ -229,7 +230,35 @@ test('a paired browser connects one more device of the same member', { timeout: 
     assert.equal((await call('set_data', { key, data: { open: 5 } })).cost_usd, 0);
     await page.getByTestId(`widget-${key}`).getByText('5', { exact: true }).waitFor();
     assert.deepEqual(await serviceOrder('Kim'), [key]);
+    id = key;
+    old = (await call('webhook', { key })).url;
+    address = (await call('webhook', { key, rotate: true })).url;
+    assert.ok(address.startsWith(site + '/webhook/') && address !== old);
+    assert.ok(!JSON.stringify(await call('bento')).includes(address.split('/').pop()!));
   });
+  const post = (url: string, body: string, type = 'application/json') =>
+    fetch(url, { method: 'POST', headers: { 'Content-Type': type }, body });
+  const tile = page.getByTestId(`widget-${id}`);
+  const wrong = address.slice(0, -1) + (address.endsWith('0') ? '1' : '0');
+  for (const url of [wrong, old]) assert.equal((await post(url, '{"open":3}')).status, 404);
+  assert.equal((await post(address, '[]')).status, 400);
+  assert.equal((await post(address, '{')).status, 400);
+  assert.equal((await post(address, '{}', 'text/plain')).status, 415);
+  assert.equal((await post(address, JSON.stringify({ open: 'x'.repeat(16384) }))).status, 413);
+  const invalid = await post(address, '{"other":3}');
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /Expected open/);
+  assert.ok(await tile.getByText('5', { exact: true }).isVisible());
+  const start = performance.now();
+  const updated = await post(address, '{"open":13}');
+  assert.equal(updated.status, 200);
+  assert.equal((await updated.json()).cost_usd, 0);
+  const pixels = await tile.getByText('13', { exact: true }).screenshot({ timeout: 5000 });
+  const elapsed = Math.round(performance.now() - start);
+  console.log(`Webhook to phone pixels with MCP stopped: ${elapsed} ms`);
+  assert.ok(pixels.length > 100 && elapsed < 2000);
+  assert.equal((await post(CONTROL + '/widget-data', JSON.stringify({ key: id, data: { open: 21 } }))).status, 204);
+  await tile.getByText('21', { exact: true }).waitFor();
 }));
 
 test('pair by code and watch a widget update in place', { timeout: 180_000 }, () => journey('code', async (page) => {

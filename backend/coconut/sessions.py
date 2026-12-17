@@ -9,7 +9,7 @@ from . import org_repos
 from .service_base import ServiceError, now, require_text, uid
 from .team_store import unicode_text
 from .widgets import display_of
-from .widget_data import SLOT, fill
+from .widget_data import SLOT, fill, webhook_base
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS sessions (
@@ -74,9 +74,10 @@ class Sessions:
         self.db.executescript(SCHEMA)
         columns = {row[1] for row in self.db.execute('PRAGMA table_info(sessions)')}
         for field, kind in [('reason', 'TEXT'), ('refresh_minutes', 'INTEGER NOT NULL DEFAULT 0'),
-                            ('next_refresh', 'REAL'), ('repo', 'TEXT'), ('template', 'TEXT'), ('data', 'TEXT')]:
+                            ('next_refresh', 'REAL'), ('repo', 'TEXT'), ('template', 'TEXT'), ('data', 'TEXT'), ('webhook', 'TEXT')]:
             if field not in columns:
                 self.db.execute(f'ALTER TABLE sessions ADD COLUMN {field} {kind}')
+        self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS one_webhook ON sessions(webhook) WHERE webhook IS NOT NULL')
         self._expire_questions(time.time())
 
     def _session(self, company: str, ident: str) -> dict:
@@ -164,10 +165,10 @@ class Sessions:
     def _show(self, company, ident, fields, line):
         minutes = fields['refresh_minutes']
         self.db.execute('''UPDATE sessions SET title=?, display=?, shown_at=?, line=?, reason=NULL,
-            refresh_minutes=?, next_refresh=?, template=?, data=? WHERE company=? AND id=?''',
+            refresh_minutes=?, next_refresh=?, template=?, data=?, webhook=CASE WHEN ? THEN webhook END WHERE company=? AND id=?''',
                         (fields['title'], json.dumps(fields['display'], allow_nan=False), now(), line,
                          minutes, time.time() + minutes * 60 if minutes else None,
-                         fields.get('template'), fields.get('data'), company, ident))
+                         fields.get('template'), fields.get('data'), 'template' in fields, company, ident))
 
     def _editable_widget(self, data, place, company, fields):
         if place is None and company is None:
@@ -205,6 +206,30 @@ class Sessions:
             item = self._editable_widget(data, place, company, {'data'})
             result = self._set_data(item, data.get('data'))
         self._widgets_changed(item['company'], session=item['id'])
+        return result
+
+    def webhook(self, data, place=None, company=None):
+        rotate, off = data.get('rotate', False), data.get('off', False)
+        if type(rotate) is not bool or type(off) is not bool or rotate and off:
+            raise ServiceError(400, 'Choose rotate or off, each true or false.')
+        with self.transaction():
+            item = self._editable_widget(data, place, company, {'rotate', 'off'})
+            if not off and not item['template']:
+                raise ServiceError(400, 'Save a display with {{name}} and initial data first.')
+            secret = None if off else token_hex(32) if rotate or not item['webhook'] else item['webhook']
+            url = f'{webhook_base(self.root)}/{secret}' if secret else None
+            self.db.execute('UPDATE sessions SET webhook=? WHERE company=? AND id=?', (secret, item['company'], item['id']))
+        return {'key': item['id'], 'url': url}
+
+    def post_data(self, secret, values):
+        with self.transaction():
+            row = self.db.execute('''SELECT company, id FROM sessions WHERE webhook=? AND (member IS NULL OR EXISTS
+                (SELECT 1 FROM team_phones WHERE room=sessions.company AND member=sessions.member))''', (secret,)).fetchone()
+            if not row or not (room := self.team_store.room(row[0])) or room['state'] != 'active':
+                raise ServiceError(404, 'This webhook is not active.')
+            result = self._set_data(self._session(*row), values)
+        self._widgets_changed(row[0], session=row[1])
+        del result['key']
         return result
 
     def save_display(self, data, place=None):

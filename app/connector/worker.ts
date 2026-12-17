@@ -1,5 +1,6 @@
 import { Mac, pairDevice, RELAY, setupOfLink, socketLink, Unpaired, type Pairing, type Socket } from '../lib/mac';
 import { respond } from '../lib/member';
+import { connect, fromBase64Url, newKeys, text, utf8 } from '../lib/tunnel';
 import { authenticate, client, clientName, cookie, digest, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
 
@@ -7,6 +8,7 @@ interface Env {
   MCP_KEY: string;
   MCP_LIMIT: { limit(input: { key: string }): Promise<{ success: boolean }> };
   RELAY: { fetch(request: Request): Promise<Response & { webSocket?: WebSocket & { accept(): void } }> };
+  WIDGETS: Env['RELAY'];
   GRANTS: { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
 }
 interface Context {
@@ -100,8 +102,36 @@ async function approval(request: Request, env: Env, vault: Vault, op: 'prompt' |
   return run(env, key, { op, phone, approve: data.approve, link: data.approve ? String(data.link) : undefined });
 }
 
+async function webhook(request: Request, env: Env, url: URL) {
+  const found = /^\/webhook\/([a-f0-9]{64})\/([\w-]{43})\/([a-f0-9]{64})$/.exec(url.pathname);
+  if (!found || url.origin !== issuer || url.search) return reply(null, 404);
+  if (request.method !== 'POST') return reply(null, 405, { Allow: 'POST' });
+  const [, route, key, secret] = found;
+  for (const name of ['ip:' + (request.headers.get('cf-connecting-ip') ?? 'unknown'), 'url:' + digest(secret)]) {
+    if (!(await env.MCP_LIMIT.limit({ key: 'webhook:' + name })).success) return reply({ error: 'slow_down' }, 429, { 'Retry-After': '60' });
+  }
+  const body = await read(request, 'application/json');
+  try {
+    const values = JSON.parse(body);
+    if (!values || Array.isArray(values) || typeof values !== 'object') throw new Refused('invalid_request');
+  } catch { return reply({ error: 'Send a JSON object with the named values.' }, 400); }
+  const result = await env.WIDGETS.fetch(new Request(RELAY + '/' + route, { headers: { Upgrade: 'websocket' } }));
+  if (result.status === 429) return reply({ error: 'slow_down' }, 429, { 'Retry-After': '60' });
+  const ws = result.webSocket;
+  if (!ws) return reply({ error: 'Mac unavailable. Try again later.' }, 503);
+  ws.binaryType = 'arraybuffer';
+  const { link, close } = socketLink(ws);
+  ws.accept();
+  try {
+    const tunnel = await connect(link, await newKeys(), fromBase64Url(key)!, null);
+    const response = await tunnel.request('POST', '/v1/widget-data', { Authorization: 'Webhook ' + secret }, utf8(body), 5000);
+    return reply(JSON.parse(text(response.body)), response.status);
+  } finally { close(); }
+}
+
 export async function connector(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url), path = url.pathname;
+  if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path !== '/mcp' && !path.startsWith('/.well-known/oauth-') && !path.startsWith('/oauth/')) return null;
   try {
     const origin = request.headers.get('origin');

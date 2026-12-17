@@ -2,6 +2,12 @@
 
 The iPhone and the Mac talk only through the Cloudflare relay. The relay forwards ciphertext. It sees route IDs, timing, and sizes, never content. The backend listens only on `127.0.0.1`, so the Mac needs no VPN and no open port.
 
+For a [widget webhook](mcp.md#a-webhook-for-one-widget) the hosted connector Worker uses
+the private `WidgetData` service binding. Each POST opens one encrypted channel with fresh keys
+over the Mac’s existing connection. The sidecar accepts only one `POST /v1/widget-data`
+on that channel. The service verifies its secret on every write. The channel cannot pair
+or use a member’s credentials. A disconnected Mac refuses the request immediately.
+
 ## Encryption
 
 The Mac tunnel sidecar compiles `tunnel/Noise.swift` and `tunnel/TunnelFrames.swift`, with CryptoKit only. The iPhone app has the same protocol in TypeScript (`exact/tunnel.ts`).
@@ -89,7 +95,7 @@ The sidecar writes its connection events to `tunnel/events.log` as JSON lines. E
 | `connected` | `attempt`, `took_ms`, `reconnects` |
 | `disconnected` | `cause`, `code`, `domain`, `reason`, `phase` (`connecting` or `connected`), `uptime_s` or `after_ms`, `channels` |
 | `backoff` | `delay_ms` before the next attempt. A network change or a wake during a wait also adds its `cause`. |
-| `channel_open` | `channel`, `auth` (`token` or `ticket`), `channels` |
+| `channel_open` | `channel`, `auth` (`token`, `ticket` or `webhook`), `channels` |
 | `channel_close` | `channel`, `by` (`relay` or `mac`), and for `mac` the `reason` (`handshake_failed`, `session_error`, or `seal_failed`) and the session `error`, for example `invalidRekey` or `decryptionFailed` |
 | `channel_refused` | `channel`, `reason`: `limit` |
 | `backend_unreachable` | `domain`, `code`, `reason`, `failures` since the last line. At most one line a minute. |

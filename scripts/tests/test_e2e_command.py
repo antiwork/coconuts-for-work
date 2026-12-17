@@ -111,6 +111,21 @@ class Command(ScratchCase):
         for body in ('x', '[]', '{"other":8}', '{"reviews":true}', '{"reviews":"' + 'x' * 16384 + '"}'):
             self.assertNotEqual(self.scratch.tool(*args, '-', stdin=body, check=False).returncode, 0)
         self.assertEqual(self.ann.get('/v1/sessions/' + key)['display']['tiles'][0]['value'], '0')
+        route = self.scratch.data / 'tunnel/route.json'
+        route.parent.mkdir(exist_ok=True)
+        relay = json.loads(Path(self.scratch.environment['COCONUTS_COMPANY']).read_text())['relay']['url']
+        route.write_text(json.dumps({'relay': relay, 'route': '2' * 64, 'mac_key': 'A' * 43}))
+        self.addCleanup(route.unlink)
+        def webhook(*flags):
+            return self.scratch.tool('widget', 'webhook', key, *flags).stdout.strip()
+        first = webhook()
+        self.assertEqual(webhook('--company', 'Acme'), first)
+        second = webhook('--rotate')
+        self.assertNotEqual(first, second)
+        self.assertEqual(webhook('--off'), 'Webhook off.')
+        self.assertNotIn(webhook(), (first, second))
+        for flags in [('--rotate', '--off'), ('--json', '-')]:
+            self.assertEqual(self.scratch.tool('widget', 'webhook', key, *flags, check=False).returncode, 64)
 
     def test_the_operator_reads_and_arranges_the_bento_of_a_member(self):
         asked = self.ann.send('POST', '/v1/sessions/display', {'title': 'What sold this week?',

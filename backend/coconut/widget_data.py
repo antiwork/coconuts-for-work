@@ -3,13 +3,30 @@ from __future__ import annotations
 import html
 from html.parser import HTMLParser
 import json
+from pathlib import Path
 import re
 
+from . import company
+from .pairing_link import unpadded
 from .service_base import ServiceError
 from .widgets import TILES
 
 SLOT = re.compile(r'\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}')
 LIMIT = 16 * 1024
+
+
+def webhook_base(root):
+    try:
+        config = json.loads(company.source().read_text())
+        app = config['app_updates']
+        web = app['url']
+        route = json.loads((Path(root) / 'tunnel/route.json').read_text())
+        if (app.get('connector') and company.URL.fullmatch(web) and route['relay'] == config['relay']['url']
+                and re.fullmatch('[a-f0-9]{64}', route['route']) and unpadded(route['mac_key'], 32)):
+            return f"{web}/webhook/{route['route']}/{route['mac_key']}"
+    except (OSError, TypeError, AttributeError, KeyError, ValueError):
+        pass
+    raise ServiceError(409, 'Set up the hosted connector and the phone relay of this Mac first.')
 
 
 class TextSlots(HTMLParser):

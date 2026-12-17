@@ -159,7 +159,8 @@ def worker(folder: Path, found: dict, manifests: dict) -> None:
         '[observability]\nenabled = false\n\n'
         '[[durable_objects.bindings]]\nname = "GRANTS"\nclass_name = "ConnectorGrant"\n\n'
         '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["ConnectorGrant"]\n\n'
-        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
         f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits)
 
 

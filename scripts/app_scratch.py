@@ -83,7 +83,9 @@ class Stack:
         self.web = web
         if web and tool_path() is None:
             subprocess.run(['swift', 'build', '--product', 'CoconutTool'], cwd=ROOT / 'mac', check=True, stdout=sys.stderr)
-        self.scratch = Scratch().start(pictures=True)
+        self.company = json.loads((ROOT / 'company.example.json').read_text())
+        self.company['app_updates']['url'] = self.company['relay']['url'] = self.relay_url
+        self.scratch = Scratch(self.company).start(pictures=True)
         try:
             self.start()
         except BaseException:
@@ -98,14 +100,12 @@ class Stack:
         public = folder / 'public'
         folder.mkdir(mode=0o700)
         (self.scratch.install / 'backend').symlink_to(ROOT / 'backend')
-        company = json.loads((ROOT / 'company.example.json').read_text())
-        company['app_updates']['url'] = company['relay']['url'] = self.relay_url
         subprocess.run(['npx', '--no-install', 'expo', 'export', '--platform', 'web', '--output-dir', str(public)],
                        cwd=ROOT / 'app', check=True, stdout=sys.stderr, env=dict(os.environ, CI='1', EXPO_NO_DOTENV='1',
                            EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
                            EXPO_PUBLIC_COCONUTS_DIRECT=''))
         connect.build(public, self.relay_url, self.relay_url)
-        app.worker(folder, company, {})
+        app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
 export { ConnectorGrant } from './worker.js';
 export default {fetch(request, env) {
@@ -181,12 +181,16 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
             pass
 
         def do_POST(self):
-            if not stack.web or self.path != '/remove' or 'Origin' in self.headers or self.headers.get('Content-Type') != 'application/json':
+            if not stack.web or 'Origin' in self.headers or self.headers.get('Content-Type') != 'application/json':
                 return self.send_error(404)
-            device = json.loads(self.rfile.read(min(1024, int(self.headers['Content-Length']))))['device']
-            if device not in {d['id'] for member in stack.scratch.tool_json('member')['members'] for d in member['phones']}:
+            body = json.loads(self.rfile.read(min(1024, int(self.headers['Content-Length']))))
+            if self.path == '/widget-data' and re.fullmatch('ask:[a-f0-9]{32}', body['key']):
+                stack.scratch.tool('widget', 'data', body['key'], '--json', '-', stdin=json.dumps(body['data']))
+            elif self.path == '/remove' and body['device'] in {
+                    d['id'] for member in stack.scratch.tool_json('member')['members'] for d in member['phones']}:
+                stack.scratch.tool('member', 'remove', body['device'])
+            else:
                 return self.send_error(404)
-            stack.scratch.tool('member', 'remove', device)
             self.send_response(204)
             self.end_headers()
 

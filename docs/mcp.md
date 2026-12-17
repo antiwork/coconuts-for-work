@@ -136,6 +136,32 @@ printf '%s\n' '{"open":12}' | coconuts widget data "$key" --json -
 coconuts widget data "$key" --json values.json
 ```
 
+## A webhook for one widget
+
+Only when asked, call `webhook` with `{"key":"<key>"}` as the author, or on the company’s Mac run
+
+```sh
+url=$(coconuts widget webhook "$key")
+curl --fail-with-body --json '{"open":12}' "$url"
+```
+
+The address stays the same until you replace it. Anyone with it can replace that one
+widget’s named values. It grants no read, display, pairing or scheduling access.
+Keep it in the source’s secret settings. Keep URLs and bodies out of logs and chats.
+Send a POST with `Content-Type: application/json` and just the values, up to 16 KiB.
+The Mac checks the secret and display together. A 200 receipt includes `shown_at` and zero cost.
+
+To replace a leaked address, use `coconuts widget webhook "$key" --rotate` or add
+`"rotate":true` to the tool call. To disable it, use `coconuts widget webhook "$key" --off`
+or `"off":true`. The old URL stops working immediately. Saving a static display disables it too.
+
+The hosted connector Worker sees the secret URL and this widget’s data in passing.
+It stores and logs neither. It encrypts the request to the Mac through the relay.
+Only the Mac keeps the secret and the latest values. The Worker limits requests by
+IP and address, and the relay limits connections to the Mac. On 429 wait a minute.
+If the Mac is disconnected, the POST gets 503. There is no queue. Retry the latest
+values after reconnecting. A lost reply can mean the write already succeeded.
+
 ## Usage for a report
 
 `spend` gives an agent the usage of the company, to build into a report of its own with what

@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import BACKEND, ScratchCase, wait_for  # noqa: E402
+from e2e_support import BACKEND, Refused, ScratchCase, request, wait_for  # noqa: E402
 
 
 class Mcp(ScratchCase):
@@ -103,7 +103,7 @@ class Mcp(ScratchCase):
         self.assertEqual(started['serverInfo']['name'], 'coconuts')
         self.assertEqual(started['protocolVersion'], '2025-06-18')
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
-                         ['record_usage', 'company_settings', 'next_question', 'answer', 'save_widget', 'set_data', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
+                         ['record_usage', 'company_settings', 'next_question', 'answer', 'save_widget', 'set_data', 'webhook', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
         config = Path(self.home) / 'github.json'
         config.write_text(json.dumps({'repository': 'acme/site'}))
@@ -256,6 +256,44 @@ class Mcp(ScratchCase):
             self.assertEqual((number['label'], number['value'], number['delta']['text'], rows['rows']), ('Issues', '0', '−1', []))
         self.assertEqual(self.ann.send('POST', path, dict(update, data=data))['cost_usd'], 0)
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
+
+    def test_webhook_is_an_explicit_write_only_address_of_one_widget(self):
+        scratch = self.scratch
+        route = scratch.data / 'tunnel/route.json'
+        route.parent.mkdir(exist_ok=True)
+        relay = json.loads(Path(scratch.environment['COCONUTS_COMPANY']).read_text())['relay']['url']
+        route.write_text(json.dumps({'relay': relay, 'route': '1' * 64, 'mac_key': 'A' * 43}))
+        self.addCleanup(route.unlink)
+        key = json.loads(self.tool('save_widget', title='Reviews', content='<b>{{n}}</b>', data={'n': 1})[1])['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        with closing(sqlite3.connect(scratch.data / 'coconut.sqlite3')) as db:
+            self.assertIsNone(db.execute('SELECT webhook FROM sessions WHERE id=?', (key,)).fetchone()[0])
+        for change in ({'rotate': 1}, {'off': 'no'}, {'off': True, 'rotate': True}):
+            self.assertTrue(self.tool('webhook', key=key, **change)[0])
+        for change in ({}, {'rotate': True}, {'off': True}):
+            self.assertEqual(self.ben.status('POST', '/v1/sessions/webhook', dict(key=key, **change)), 403)
+        address = json.loads(self.tool('webhook', key=key)[1])['url']
+        secret = address.split('/')[-1]
+        self.assertRegex(secret, '^[0-9a-f]{64}$')
+        self.assertNotIn(secret, self.tool('bento')[1])
+        self.assertNotIn(secret, str(self.ben.get('/v1/sessions/' + key)))
+        def post(token, path='/v1/widget-data', **fields):
+            return request(scratch.tunnel_port, 'POST', path, {'n': 2, **fields}, {'Authorization': 'Webhook ' + token})
+        for path in ['/v1/pair', '/v1/sessions/display', '/v1/sessions/webhook', '/v1/sessions/set_data']:
+            with self.assertRaises(Refused):
+                post(secret, path)
+        with self.assertRaises(Refused):
+            post(secret, key='finance')
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['data'], {'n': 1})
+        receipt = post(secret)
+        self.assertNotIn('key', receipt)
+        self.assertEqual(receipt['cost_usd'], 0)
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['data'], {'n': 2})
+        self.tool('save_widget', key=key, content='<b>Static</b>')
+        self.assertTrue(self.tool('webhook', key=key)[0])
+        self.tool('save_widget', key=key, content='<b>{{n}}</b>', data={'n': 4})
+        with self.assertRaises(Refused):
+            post(secret)
 
     def test_a_widget_appears_before_the_data_and_edits_keep_the_display_and_cost(self):
         failed, saved = self.tool('save_widget', title='Reviews', question='Track open reviews', working=True)

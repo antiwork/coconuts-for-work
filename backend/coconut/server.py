@@ -35,7 +35,7 @@ PEER_KEY = re.compile(r'[0-9a-f]{64}')
 SESSION_ROUTES = {'/v1/sessions/record_usage': 'agent_record_usage',
                   '/v1/sessions/next': 'next_question', '/v1/sessions/display': 'save_display',
                   '/v1/sessions/answer': 'answer_question', '/v1/sessions/bento': 'agent_bento',
-                  '/v1/sessions/set_data': 'set_data',
+                  '/v1/sessions/set_data': 'set_data', '/v1/sessions/webhook': 'webhook',
                   '/v1/sessions/company_settings': 'agent_company_settings',
                   '/v1/sessions/member': 'agent_member', '/v1/sessions/spend': 'agent_spend'}
 TEAM_ROUTES = '/v1/team/'
@@ -201,14 +201,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
-    def _body(self):
+    def _body(self, limit=6 * 1024 * 1024):
         if self.headers.get('Transfer-Encoding'):
             raise ServiceError(400, 'Use Content-Length for request bodies.')
         try:
             size = int(self.headers.get('Content-Length', '0'))
         except ValueError:
             raise ServiceError(400, 'The request size is invalid.')
-        if size < 0 or size > 6 * 1024 * 1024:
+        if size < 0 or size > limit:
             raise ServiceError(413, 'The request is too large.')
         if size and self.headers.get_content_type() != 'application/json':
             raise ServiceError(415, 'Send the request as application/json.')
@@ -235,6 +235,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _service_routes(self, service, method, url):
         if self.server.tunnel:
+            if method == 'POST' and url.path == '/v1/widget-data' and 'X-Coconut-Peer' not in self.headers:
+                auth = re.fullmatch('Webhook ([a-f0-9]{64})', self.headers.get('Authorization', ''))
+                if not auth:
+                    raise ServiceError(401, 'Use the address of the widget.')
+                self._json(200, service.post_data(auth[1], self._body(16384)))
+                return
             self._team_phone(service, method, url)
             return
         session = method == 'POST' and SESSION_ROUTES.get(url.path)
