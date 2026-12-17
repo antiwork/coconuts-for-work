@@ -14,15 +14,19 @@ The app, the Home Screen, the command and the MCP client all read the same displ
 | Relay | Encrypted traffic, pairing and notification routes and the sealed [company log](team-log.md) |
 
 The service runs on loopback. A paired device reaches it through the [tunnel](relay-transport.md).
-The command and [MCP server](mcp.md) use the local address and bearer token in
+On the company’s Mac, the command and [MCP server](mcp.md) use the local address and bearer token in
 `<data>/gateway/bridge.json`. The file is private to the Mac account. The service looks up the
 agent by its real home folder and requires one matching company. Keep the data folder private.
+
+The member’s MCP server pairs as its own device and uses the phone routes. For a direct save,
+`POST /v1/sessions/display` takes the member from the pairing. A member can refresh only their own
+widgets, even after adding someone else’s widget.
 
 ## From a request to a display
 
 1. `POST /v1/bento` with `{"text":"Watch open issues"}` creates a session and its first question
    together. Its ID goes first on the member’s bento. It is working while it has an unanswered question.
-2. The MCP client claims one question with `next_question`. It gets the original request, recent changes
+2. The company’s MCP client claims one question with `next_question`. It gets the original request, recent changes
    and the previous display. Only one question can be open per session.
 3. `save_widget` stages the display for that request. `answer` publishes it with a short line, records
    usage and wakes paired devices. A failure leaves the previous display and its time intact.

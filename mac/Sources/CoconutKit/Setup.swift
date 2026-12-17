@@ -233,7 +233,7 @@ extension TeamPhones {
                     continue
                 }
                 say("Coconuts started the service again. Its relay sidecar runs (\(state?["state"] as? String ?? "starting")).")
-                say("Pair the phone of a member with coconuts member pair <code> <member> [<company>].")
+                say("Invite a person with coconuts member invite <name>.")
             } else {
                 if let oldSidecar, alive(oldSidecar) {
                     problem = "The service started again, but the relay sidecar \(oldSidecar) still runs."

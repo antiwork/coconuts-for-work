@@ -5,15 +5,16 @@ widget on the bento at once. Open it to see the display at full size, its last u
 what the session cost. **Reply** updates the same widget. The agent can leave a line below the
 display. Earlier requests sit below it.
 
-The [MCP server](mcp.md) also lets Claude Code or Codex save a widget directly on a member’s bento.
-It runs with the company’s access on the company’s Mac. A connected client can refresh the widget on
-a schedule. Everyone who added it gets the same update.
+A member makes and refreshes widgets with [Claude Code or Codex](mcp.md) on their computer.
+A scheduled refresh runs on the company’s Mac. Everyone who added the widget gets the same update.
 
 `app/` is the Expo app for iPhone, Android and the web.
 
 | File | What |
 |---|---|
 | `App.tsx` | Pairing, bento, full-size widget, drag, fields and the juggling loader |
+| `lib/invite.tsx` | The two steps in an invite and the command to pair a computer |
+| `mcp.ts`, `connect.sh` | The member’s MCP server and installer |
 | `lib/data.ts` | Session data and requests to the service |
 | `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
@@ -47,16 +48,18 @@ a schedule. Everyone who added it gets the same update.
   feedback on the phone. `PUT /v1/bento` saves the order across devices. A long press without a
   drag opens the menu. You can move any widget to the top and remove one you added
   (`DELETE /v1/bento/<id>`). Company widgets stay.
-- Hold the empty space below the widgets to see the build or unpair the phone.
+- Hold the empty space below the widgets to connect Claude Code or Codex, see the build or unpair the phone.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
 there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address.
 
 ## Pair
 
-The pairing screen has three ways. The camera reads the QR code that `coconuts member invite <name>` prints on the
-Mac (the camera of the phone itself also opens the app with it: the code is a `coconut://pair/` link). The command
-`coconuts member pair <code> <name>` stands on the screen, and a tap copies it. A pairing link can be pasted.
+`coconuts member invite <name>` prints one private link and QR code. Open it to pair a browser or
+the installed app and connect a computer. The two one-time codes are in the URL fragment. The web
+host never receives them. A paired device can request a new ten-minute link for the same member
+with `POST /v1/device/invite`. The app also accepts a scanned or pasted invite, a `coconut://pair/`
+link or the code from `coconuts member pair <code> <name>`.
 
 `python3 scripts/app_scratch.py` starts a scratch Mac on this machine: the real service, the real relay Worker
 (`wrangler dev`) and the real Swift tunnel, with the company Acme. `curl '127.0.0.1:8798/link?member=Ann'` gives a
@@ -70,7 +73,8 @@ build with that path.
 `npm run typecheck` and `npm test` in `app/` check the Expo client, pairing, encrypted notifications,
 the bento and the Home Screen data. `npm run journey` pairs a browser with a scratch Mac using the real
 local relay and Swift tunnel. It checks requests with and without a repository, the working widget, the display and a change. It also
-checks that dragging survives a reload and another device. It needs Xcode, Chrome, Node 22 and
+checks that dragging survives a reload and another device, then pairs the bundled MCP server from
+an invite and from a phone. The installer runs in a temporary home with stand-in clients. It needs Xcode, Chrome, Node 22 and
 `npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.
 
 ## Run it
@@ -111,6 +115,10 @@ key. `android` then allows http in the build and runs `adb reverse` for both por
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 -subj /CN=scratch \
   -addext keyUsage=critical,digitalSignature -addext extendedKeyUsage=critical,codeSigning
 ```
+
+After Expo exports the app, `scripts/connect.py` bundles the member’s server with the app’s existing
+esbuild. The same Worker serves `/connect` and `/mcp.cjs` at `app_updates.url`. The server connects
+to `relay.url` through the same encrypted tunnel as the phone.
 
 An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside
 the repository. The company file names the Worker (`app_updates`, docs/company.md). Expo applies a downloaded update on the next launch.

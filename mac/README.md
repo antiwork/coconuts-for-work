@@ -25,7 +25,9 @@ places at `~/Library/Coconuts`:
 - `com.acme.coconuts.login.update` runs `coconuts update --automatic` at load and then every hour.
 
 Each plist runs `Contents/Helpers/coconut`, which an update replaces in place, so the path in a plist stays right. To
-stop Coconuts, run `coconuts uninstall`: it unloads and removes both LaunchAgents and keeps the data.
+opt in to automatic answers, run `coconuts agent on`. A third LaunchAgent waits for work and starts the
+chosen client. `coconuts agent off` removes just that job. `coconuts uninstall` removes all three jobs and
+the service data.
 
 The install folder is `~/Coconut`. The LaunchAgents read another folder from the preferences of the command:
 
@@ -54,19 +56,18 @@ An update builds the notification helper only while the phones are on. That buil
 
 ## Set up a Mac
 
-Run `coconuts setup company` to make a company, declare the agent for its folder and add it to that
-company. A repeat reuses the same folder. `coconuts setup` reads the current state, including the paths of
-Claude Code and Codex if installed. Follow [the MCP guide](../docs/mcp.md) in that folder. The client
-runs the agent. The service keeps the sessions and tells the client when work is waiting.
+Use the names of your company and agent. Setup registers [MCP](../docs/mcp.md) with Claude Code and
+Codex when installed, asks about pairing and offers automatic answers. Run `coconuts setup --json`
+to read the current state without changing anything.
 
 ```sh
-coconuts status
-coconuts settings phones on
-coconuts member pair <code> <name>
-coconuts member
-coconuts member widgets Ann
-coconuts spend --by session --range week
+coconuts setup company --you Ann --company Acme --agent Juno
+coconuts setup
+coconuts member invite Ben
 ```
+
+The private invite pairs the app and the member’s computer. Check the answering job with
+`coconuts status`, list devices with `coconuts member` and read a bento with `coconuts member widgets Ben`.
 
 Use `coconuts help member` for bento order, pictures and pairing another device. Use `coconuts help usage`
 for runs reported by other clients. `coconuts github status` checks the Mac’s GitHub CLI login. See
