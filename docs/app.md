@@ -11,7 +11,9 @@ Everyone who added the widget gets the same update.
 |---|---|
 | `App.tsx` | Pairing, bento, full-size widget, drag and the juggling loader |
 | `lib/invite.tsx` | The two steps in an invite and the command to pair a computer |
+| `lib/approval.tsx` | Approving a connector on a paired phone or browser |
 | `mcp.ts`, `lib/member.ts`, `../scripts/connect.py` | The member’s MCP server and installer |
+| `connector/` | The hosted MCP endpoint, OAuth and encrypted connector pairings on the updates Worker |
 | `lib/data.ts` | Session data and requests to the service |
 | `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
@@ -59,8 +61,8 @@ link or the code from `coconuts member pair <code> <name>`.
 (`wrangler dev`) and the real Swift tunnel, with the company Acme. `curl '127.0.0.1:8798/link?member=Ann'` gives a
 pairing link and `curl '127.0.0.1:8798/code?code=<code>&member=Ann'` answers a code. An app built with
 `EXPO_PUBLIC_COCONUTS_RELAY=http://127.0.0.1:8797` pairs with it. A browser reaches that relay only through `/relay`
-of the address of the page (the relay answers no page of another address): `app/journey/web.test.ts` serves the web
-build with that path.
+of the address of the page. Add `--web` to serve the web build and connector on a local
+copy of the updates Worker, with a service binding to the local relay.
 
 ## Tests
 
@@ -68,7 +70,10 @@ build with that path.
 the bento and the Home Screen data. `npm run journey` pairs a browser with a scratch Mac using the real
 local relay and Swift tunnel. It times `save_widget` through a screenshot of the working state, the bento, an open session and a second member’s copy. Build `CoconutTool` with `cd mac && swift build` first on macOS to include WebKit pictures in two sizes. It also
 checks that dragging survives a reload and another device, then pairs the bundled MCP server from
-an invite and from a phone. The installer runs in a temporary home with stand-in clients. It needs Xcode, Chrome, Node 22 and
+an invite and from a phone. The installer runs in a temporary home with stand-in clients.
+The hosted journey signs in with OAuth, approves a connector on a paired device,
+saves a widget, renews access and checks that removing the device stops the next call.
+The journeys need Xcode, Chrome, Node 22 and
 `npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.
 
 ## Store media

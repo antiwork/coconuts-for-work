@@ -130,8 +130,10 @@ with that secret and access to the store could act as a connected member. Keep W
 logs, traces and request capture off. The Mac keeps its usual records.
 
 Sign-in expires in ten minutes. A code lasts one minute and requires the registering
-client and S256 PKCE. Access lasts one hour. A refresh rotates both tokens and renews
-the 30-day lifetime. Reusing a spent refresh token invalidates the grant. The Worker
+client and S256 PKCE. The authorization server advertises `offline_access` for clients
+that request it. The tools require only `widgets`. Access lasts one hour.
+A refresh rotates both tokens and renews the 30-day lifetime.
+Reusing a spent refresh token invalidates the grant. The Worker
 checks the device with the Mac on each call, including on an open tunnel. Run
 `coconuts member` to find the connector device and `coconuts member remove <device-ID>`
 to revoke it. The next call fails. The Worker deletes the grant on that refusal or at expiry.

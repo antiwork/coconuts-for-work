@@ -15,6 +15,12 @@ export class Refused extends Error {
   constructor(readonly error: string, readonly status = 400) { super(error); }
 }
 
+export function scopes(value: unknown) {
+  if (value === undefined || value === scope) return scope;
+  if (value === scope + ' offline_access' || value === 'offline_access ' + scope) return scope + ' offline_access';
+  throw new Refused('invalid_scope');
+}
+
 export const reply = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(data === null ? null : JSON.stringify(data), { status, headers: {
     'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Pragma': 'no-cache',
@@ -116,7 +122,7 @@ export async function register(request: Request, vault: Vault) {
   const client_id = await vault.lock('client', { redirects: redirect_uris, method });
   const auth = method === 'none' ? {} : { client_secret: vault.proof('client', client_id), client_secret_expires_at: 0 };
   return reply({ client_id, ...auth, redirect_uris, token_endpoint_auth_method: method, client_id_issued_at: Math.floor(Date.now() / 1000),
-    response_types: ['code'], grant_types: ['authorization_code', 'refresh_token'], scope }, 201);
+    response_types: ['code'], grant_types: ['authorization_code', 'refresh_token'], scope: scopes(data.scope) }, 201);
 }
 
 export async function client(vault: Vault, name: string) {

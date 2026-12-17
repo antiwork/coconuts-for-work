@@ -1,7 +1,7 @@
 import { Mac, pairDevice, RELAY, setupOfLink, socketLink, Unpaired, type Pairing, type Socket } from '../lib/mac';
 import { respond } from '../lib/member';
 import { authenticate, client, clientName, cookie, digest, fields, id, issuer, json, matches, metadata,
-  methods, read, refused, Refused, register, reply, resource, scope, unauthorized, valid, Vault } from './access';
+  methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
 
 interface Env {
   MCP_KEY: string;
@@ -16,7 +16,7 @@ interface Context {
     setAlarm(until: number): Promise<void>; deleteAll(): Promise<void>;
   };
 }
-interface Grant { client: string; redirect: string; until: number }
+interface Grant { client: string; redirect: string; scope: string; until: number }
 interface Consent extends Grant {
   phase: 'consent'; challenge: string; state?: string; decision?: 'allow' | 'deny'; link?: string;
 }
@@ -26,8 +26,8 @@ type RecordOfGrant = Consent | Exchange | Session;
 type Action =
   | { op: 'begin'; grant: Consent }
   | { op: 'prompt' | 'decide' | 'finish'; phone: boolean; approve?: boolean; link?: string }
-  | { op: 'exchange'; client: string; verifier: string; redirect?: string }
-  | { op: 'refresh'; client: string; serial: number };
+  | { op: 'exchange'; client: string; verifier: string; redirect?: string; scope?: string }
+  | { op: 'refresh'; client: string; serial: number; scope?: string };
 
 const minute = 60_000;
 const lifetime = 30 * 24 * 60 * minute;
@@ -36,7 +36,7 @@ const grantError = () => new Refused('invalid_grant');
 const challenge = { resource, authorization_servers: [issuer], bearer_methods_supported: ['header'], scopes_supported: [scope] };
 const server = {
   issuer, authorization_endpoint: issuer + '/oauth/authorize', token_endpoint: issuer + '/oauth/token',
-  registration_endpoint: issuer + '/oauth/register', response_types_supported: ['code'], scopes_supported: [scope],
+  registration_endpoint: issuer + '/oauth/register', response_types_supported: ['code'], scopes_supported: [scope, 'offline_access'],
   grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'],
   token_endpoint_auth_methods_supported: methods, authorization_response_iss_parameter_supported: true,
 };
@@ -67,25 +67,24 @@ async function authorize(url: URL, env: Env, vault: Vault) {
   if (form.response_type !== 'code' || form.code_challenge_method !== 'S256' || !valid(form.code_challenge) ||
     form.state?.length > 4096) throw new Refused('invalid_request');
   if (form.resource !== resource) throw new Refused('invalid_target');
-  if (form.scope !== undefined && form.scope !== scope) throw new Refused('invalid_scope');
-  return run(env, id(), { op: 'begin', grant: { phase: 'consent', until: Date.now() + 10 * minute,
+  return run(env, id(), { op: 'begin', grant: { phase: 'consent', scope: scopes(form.scope), until: Date.now() + 10 * minute,
     client: form.client_id, redirect: form.redirect_uri, challenge: form.code_challenge, state: form.state } });
 }
 
 async function exchange(request: Request, env: Env, vault: Vault) {
   const form = fields(new URLSearchParams(await read(request, 'application/x-www-form-urlencoded')));
   const name = await authenticate(request, vault, form);
-  if (form.scope !== undefined && form.scope !== scope) throw new Refused('invalid_scope');
+  const requested = form.scope === undefined ? undefined : scopes(form.scope);
   if (form.resource !== resource && !(form.grant_type === 'refresh_token' && form.resource === undefined)) throw new Refused('invalid_target');
   if (form.grant_type === 'refresh_token') {
     const token = parse(vault, 'refresh', form.refresh_token);
     if (!token) throw grantError();
-    return run(env, token.key, { op: 'refresh', client: name, serial: token.serial });
+    return run(env, token.key, { op: 'refresh', client: name, serial: token.serial, scope: requested });
   }
   if (form.grant_type !== 'authorization_code') throw new Refused('unsupported_grant_type');
   const token = parse(vault, 'code', form.code);
   if (!token || !/^[A-Za-z0-9._~-]{43,128}$/.test(form.code_verifier)) throw grantError();
-  return run(env, token.key, { op: 'exchange', client: name, redirect: form.redirect_uri, verifier: form.code_verifier });
+  return run(env, token.key, { op: 'exchange', client: name, redirect: form.redirect_uri, verifier: form.code_verifier, scope: requested });
 }
 
 async function approval(request: Request, env: Env, vault: Vault, op: 'prompt' | 'decide' | 'finish') {
@@ -242,7 +241,7 @@ export class ConnectorGrant {
     redirect.searchParams.set('iss', issuer);
     if (grant.decision === 'allow' && grant.link) {
       await this.save({ phase: 'code', challenge: grant.challenge, redirect: grant.redirect, client: grant.client,
-        link: grant.link, until: Date.now() + minute });
+        link: grant.link, scope: grant.scope, until: Date.now() + minute });
       redirect.searchParams.set('code', proofOf(this.vault, 'code', key));
     } else {
       await this.clear();
@@ -259,6 +258,7 @@ export class ConnectorGrant {
 
   private async tokens(key: string, action: Extract<Action, { client: string }>, grant: RecordOfGrant | null) {
     if (!grant || !matches(grant.client, action.client)) throw grantError();
+    if (action.scope && action.scope !== scope && action.scope !== grant.scope) throw new Refused('invalid_scope');
     const name = clientName(grant.redirect);
     let pairing: Pairing, serial: number;
     if (action.op === 'exchange') {
@@ -280,9 +280,9 @@ export class ConnectorGrant {
       serial = grant.serial + 1;
     }
     await this.save({ client: grant.client, redirect: grant.redirect, phase: 'session', until: Date.now() + lifetime,
-      accessUntil: Date.now() + access, pairing, serial });
+      accessUntil: Date.now() + access, scope: grant.scope, pairing, serial });
     return reply({ access_token: proofOf(this.vault, 'access', key, serial), token_type: 'Bearer',
-      expires_in: access / 1000, refresh_token: proofOf(this.vault, 'refresh', key, serial), scope });
+      expires_in: access / 1000, refresh_token: proofOf(this.vault, 'refresh', key, serial), scope: action.scope ?? grant.scope });
   }
 
   private async rpc(request: Request, grant: RecordOfGrant | null) {

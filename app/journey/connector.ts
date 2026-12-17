@@ -16,7 +16,7 @@ const expect = async (request: Promise<Response>, status: number) => {
   return response;
 };
 
-export async function client(site: string, app = 'claude', method = 'none') {
+export async function client(site: string, app = 'claude', method = 'none', scope = 'widgets') {
   const resource = site + '/mcp';
   const unauthenticated = await expect(post(resource, {}), 401);
   const metadata = unauthenticated.headers.get('www-authenticate')!.match(/resource_metadata="([^"]+)"/)![1];
@@ -24,22 +24,26 @@ export async function client(site: string, app = 'claude', method = 'none') {
   const found = await (await expect(fetch(metadata), 200)).json();
   assert.equal(found.resource, resource);
   assert.deepEqual(found.authorization_servers, [site]);
+  assert.deepEqual(found.scopes_supported, ['widgets']);
+  assert.doesNotMatch(unauthenticated.headers.get('www-authenticate')!, /offline_access/);
   const auth = await (await expect(fetch(site + '/.well-known/oauth-authorization-server'), 200)).json();
   assert.equal(auth.issuer, site);
   assert.equal(auth.authorization_response_iss_parameter_supported, true);
   assert.deepEqual(auth.code_challenge_methods_supported, ['S256']);
+  assert.deepEqual(auth.scopes_supported, ['widgets', 'offline_access']);
   const callbacks = JSON.parse(readFileSync(resolve(process.cwd(), '../company.example.json'), 'utf8')).app_updates.connector;
   const redirect_uri = callbacks[app];
-  const registration = { client_name: 'Untrusted label', token_endpoint_auth_method: method,
+  const registration = { client_name: 'Untrusted label', token_endpoint_auth_method: method, scope,
     redirect_uris: [redirect_uri], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] };
   await expect(post(auth.registration_endpoint, { ...registration, redirect_uris: [redirect_uri + '/unregistered'] }), 400);
   await expect(post(auth.registration_endpoint, { ...registration, response_types: ['token'] }), 400);
+  await expect(post(auth.registration_endpoint, { ...registration, scope: 'admin' }), 400);
   const { client_id, client_secret } = await (await expect(post(auth.registration_endpoint, registration), 201)).json();
   assert.equal(Boolean(client_secret), method !== 'none');
   const state = token();
   const verifier = token();
   const authorization = (change = {}) => auth.authorization_endpoint + '?' + new URLSearchParams({
-    client_id, redirect_uri, state, response_type: 'code', scope: 'widgets', resource,
+    client_id, redirect_uri, state, response_type: 'code', scope, resource,
     code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url'), ...change,
   });
   const exchange = (values: object, expected = 200) => {
@@ -61,10 +65,11 @@ export async function client(site: string, app = 'claude', method = 'none') {
     await exchange({ ...form, code_verifier: token() }, 400);
     await exchange({ ...form, resource: site + '/other' }, 400);
     await exchange({ ...form, redirect_uri: redirect_uri + '/wrong' }, 400);
-    const resultTokens = await (await exchange(form)).json();
+    if (scope === 'widgets') await exchange({ ...form, scope: 'widgets offline_access' }, 400);
+    const resultTokens = await (await exchange({ ...form, scope })).json();
     await exchange(form, 400);
     assert.equal(resultTokens.token_type, 'Bearer');
-    assert.equal(resultTokens.scope, 'widgets');
+    assert.deepEqual(resultTokens.scope.split(' ').sort(), scope.split(' ').sort());
     return resultTokens;
   };
   let number = 0;
@@ -115,7 +120,7 @@ export async function client(site: string, app = 'claude', method = 'none') {
 }
 
 async function handoff(page: Page, site: string) {
-  const basic = await client(site, 'chatgpt', 'client_secret_basic');
+  const basic = await client(site, 'chatgpt', 'client_secret_basic', 'offline_access widgets');
   const origin = await page.context().browser()!.newPage();
   const { action, prompt } = await basic.begin(origin);
   await origin.getByTestId('phone-qr').waitFor();
@@ -142,7 +147,8 @@ async function handoff(page: Page, site: string) {
   const credentials = await basic.grant(origin.url());
   await origin.close();
   const refresh = { grant_type: 'refresh_token', refresh_token: credentials.refresh_token };
-  const next = await (await basic.exchange(refresh)).json();
+  const next = await (await basic.exchange({ ...refresh, scope: 'widgets offline_access' })).json();
+  assert.equal(next.scope, 'widgets offline_access');
   await basic.rpc(next.access_token, 'tools/list');
   await basic.exchange(refresh, 400);
   await basic.rpc(next.access_token, 'tools/list', {}, 401);
@@ -163,6 +169,7 @@ export async function hosted(page: Page, site: string, control: string) {
   const { authorization, resource, grant, rpc, exchange, begin, redirect_uri } = await client(site);
   await expect(fetch(authorization({ code_challenge_method: 'plain' }), { redirect: 'manual' }), 400);
   await expect(fetch(authorization({ resource: site + '/other' }), { redirect: 'manual' }), 400);
+  await expect(fetch(authorization({ scope: 'widgets admin' }), { redirect: 'manual' }), 400);
   await expect(fetch(authorization({ redirect_uri: site + '/other' }), { redirect: 'manual' }), 400);
   const approval = await page.context().newPage();
   const { action, prompt } = await begin(approval);
@@ -215,7 +222,9 @@ export async function hosted(page: Page, site: string, control: string) {
   assert.equal(bento.widgets[0].size, 'large');
   assert.equal(bento.widgets[0].id, key);
   const refresh = { grant_type: 'refresh_token', refresh_token: credentials.refresh_token };
+  await exchange({ ...refresh, scope: 'widgets offline_access' }, 400);
   const next = await (await exchange(refresh)).json();
+  assert.equal(next.scope, 'widgets');
   assert.ok(next.refresh_token !== credentials.refresh_token);
   await rpc(access, 'tools/list', {}, 401);
   await rpc(next.access_token, 'tools/list');
