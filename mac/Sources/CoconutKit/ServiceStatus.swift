@@ -75,13 +75,15 @@ public struct StatusReport: Encodable, Equatable {
     public var helper: Bool?
     public var waiting: Bool?
     public var registered: [String]
+    public var answering: Bool
     public var bots: [String]?
     public var teams: [TeamServiceStatus.Room]?
     /// Why the service gave no spaces. The fields `teams`, `team_chats` and `team_error` keep their names: an agent
     /// can read them, and a rename would break it.
     public var teamError: String?
 
-    public init(status: Status, team: Result<TeamServiceStatus, TeamFailure>, registered: [String]) {
+    public init(status: Status, team: Result<TeamServiceStatus, TeamFailure>, registered: [String], answering: Bool) {
+        self.answering = answering
         self.registered = registered
         install = status.install
         service = status.service

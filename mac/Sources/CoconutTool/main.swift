@@ -116,6 +116,10 @@ let commands = [
                     Connect or disconnect the server in each installed client for this user.
         """, example: "coconuts mcp install", flags: ["--wait"], arguments: 0...1),
     Command(name: "agent", text: """
+          agent on [claude|codex]
+                    Start a registered client only when a request or a refresh is due. This can spend money.
+          agent off
+                    Stop the answering job and remove its LaunchAgent.
           agent new <name> [--home <path>] [--json]
                     Declare an agent for the agent folder that it stands for. Without --home, the service takes its
                     own agent folder. --json prints the answer of the service as JSON: the new agent in bot.
@@ -150,12 +154,9 @@ let commands = [
             flags: nil),
     Command(name: "setup", text: """
           setup [--json] [--github]
-                    Print where the set-up of this Mac stands, one fact on each line: Python, the install, the
-                    service, the company, the agent, the phones and installed MCP clients. On a
-                    Mac with an agent, it also shows skills, GitHub
-                    and how to connect Claude Code or Codex. The last line
-                    names the next step: install, company, joining, phone or none. --json prints the same facts as
-                    JSON, with the company in space. --github also asks gh who is signed in.
+                    Check the Mac, company and agent. Connect Claude Code and Codex, offer to start the
+                    answering job, and show how to invite a person. --json only reads the setup.
+                    --github also asks gh who is signed in.
                     When the service does not answer, the company and the agent are "unknown", the next step is
                     unknown, and the command exits with 1.
           setup company [--you <your name>] [--company <name>] [--agent <name>] [--folder <path>] [--json]
@@ -197,6 +198,10 @@ let commands = [
                     Install the Coconuts source that this command carries. --if-needed skips an install that is
                     current. The update agent runs this after each update.
         """, example: "coconuts install-source --if-needed", flags: ["--if-needed"], appOnly: true),
+    Command(name: "answer", text: """
+          answer <client path>
+                    Wait for work and start the client once. The answering LaunchAgent runs this command.
+        """, example: "coconuts agent on", arguments: 1...1, appOnly: true),
     Command(name: "service", text: """
           service   Run the Coconuts service. Its LaunchAgent uses this command.
         """, example: "coconuts service", appOnly: true),
@@ -583,7 +588,7 @@ func installCommand() -> Never {
     }
     UpdatePreferences().record(UpdateResult(time: Date(), outcome: .installed, version: appVersion()))
     print("Coconuts \(appVersion()) is installed in \(install.root.path), and launchd runs its service.")
-    print("Next: coconuts setup company, then coconuts member invite <name> to pair a phone or open the web app.")
+    print("Next: coconuts setup company, then coconuts setup.")
     exit(0)
 }
 
@@ -591,10 +596,13 @@ func installCommand() -> Never {
 /// Trash and remove the preferences, in the order of UninstallRequest.run: a refusal changes nothing.
 func uninstallCommand() -> Never {
     let install = agentInstall("uninstall")
+    var previous = launchAgents
+    let arguments = NSDictionary(contentsOf: previous.plist(.answer))?["ProgramArguments"] as? [String]
+    if let arguments, arguments.count == 3 { previous.client = URL(fileURLWithPath: arguments[2]) }
     let failure = UninstallRequest.run(install: install, unregister: { launchAgents.uninstall() },
                                        unloaded: UninstallRequest.serviceUnloaded,
                                        uninstall: { removeInstallFolder(install) },
-                                       register: { launchAgents.install() })
+                                       register: { previous.install(previous.client == nil ? [.service, .update] : Agent.allCases) })
     if let failure { fail(failure) }
     let preferences = AppPreferences()
     UninstallRequest.preferenceKeys.forEach { preferences.set(nil, forKey: $0) }
@@ -920,6 +928,19 @@ case "company", "space":
     }
     name = "team"
 case "agent":
+    if rest == ["off"] {
+        setAnswering(nil)
+        exit(0)
+    }
+    if rest.first == "on" {
+        let clients = rest.count == 1 ? MCPClient.allCases : rest.dropFirst().compactMap(MCPClient.init(rawValue:))
+        guard rest.count <= 2, !clients.isEmpty else { fail("Run coconuts help agent.", code: 64) }
+        guard let client = clients.first(where: { $0.registration == .registered }) else {
+            fail("Connect Claude Code or Codex first. Run coconuts mcp install.")
+        }
+        setAnswering(client)
+        exit(0)
+    }
     guard let verb = rest.first, let earlier = spaceAgentVerbs[verb] else {
         fail("This is not a form of coconuts agent. Run coconuts help agent.", code: 64)
     }
@@ -978,10 +999,12 @@ case "help":
     }
     guard let command = commands.first(where: { $0.name == wanted }) else { unknownCommand(wanted) }
     print("Usage:\n\(command.text)\n\nExample: \(command.example)")
+case "answer":
+    answer(URL(fileURLWithPath: arguments[0]))
 case "mcp":
     if arguments.isEmpty { run(mcp(wait: flags.contains("--wait"))) }
     guard flags.isEmpty, ["install", "remove"].contains(arguments[0]) else { fail("Run coconuts help mcp.", code: 64) }
-    exit(MCPClient.configure(install: arguments[0] == "install") ? 0 : 1)
+    exit(MCPClient.configure(install: arguments[0] == "install").ok ? 0 : 1)
 case "service":
     // An update replaces the source now. launchd started this tool again after the update stopped the service.
     while install.isHeld() {
@@ -1030,7 +1053,7 @@ case "status":
     // A stopped service has no listener to ask.
     let team = status.service == .stopped || status.service == .notInstalled ? .failure(.noAnswer) : readTeamStatus()
     let registered = MCPClient.allCases.filter { $0.registration == .registered }.map(\.name)
-    let report = StatusReport(status: status, team: team, registered: registered)
+    let report = StatusReport(status: status, team: team, registered: registered, answering: ProcessFiles.job(.answer) != nil)
     if flags.contains("--json") {
         do {
             print(try report.json())
@@ -1041,6 +1064,10 @@ case "status":
         StatusText.lines(version: appVersion(), preferences: UpdatePreferences(), status: status, team: team)
             .forEach { print($0) }
         print("MCP: " + (registered.isEmpty ? "not registered. Run coconuts mcp install." : registered.joined(separator: ", ")))
+        print("Answering job: " + (report.answering ? "running" : "off"))
+        if report.waiting == true && (!report.answering || registered.isEmpty) {
+            print("A request is waiting. Run " + (registered.isEmpty ? "coconuts mcp install, then " : "") + "coconuts agent on.")
+        }
     }
 case "setup":
     let command: SetupCommand
@@ -1058,6 +1085,7 @@ case "setup":
             printJSON(status)
         } else {
             status.lines().forEach { print($0) }
+            finishSetup(status)
         }
         if let unread = status.unread {
             // Not "no company": the service did not say. An agent must not start a set-up on this answer.

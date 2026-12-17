@@ -207,6 +207,11 @@ class McpCommand(ScratchCase):
             client = cls.bin / name
             client.write_text('''#!/bin/sh
 set -e
+if [ "$1" != mcp ]; then
+    echo "$PWD"
+    echo "$*"
+    exit 0
+fi
 file="$0.server"
 case "$2" in
     get) cat "$file" ;;
@@ -245,9 +250,27 @@ esac
         self.assertEqual(json.loads(bento['content'][0]['text'])['member'], self.ann.member)
         self.ann.send('POST', '/v1/bento', {'text': 'Anything due?'})
         self.assertTrue(self.scratch.tool_json('status')['waiting'])
+        self.assertIn('coconuts agent on', tool('status').stdout)
         tool('mcp', '--wait')
         self.assertEqual(self.scratch.answer(self.home, 'Two.')['question'], 'Anything due?')
         self.assertFalse(self.scratch.tool_json('status')['waiting'])
+
+    def test_setup_registers_the_client_and_the_job_runs_in_the_agent_folder(self):
+        tool = self.scratch.tool
+        setup = tool('setup').stdout
+        self.assertIn('Claude Code: connected', setup)
+        self.assertIn('Codex: connected', setup)
+        self.assertIn('coconuts member invite <name>', setup.splitlines()[-1])
+        self.assertIn('already connected', tool('setup').stdout)
+        self.assertFalse(self.scratch.tool_json('status')['answering'])
+        for name, flag in [('claude', '--permission-mode dontAsk'), ('codex', '--sandbox read-only')]:
+            self.ann.send('POST', '/v1/bento', {'text': 'What is open?'})
+            lines = tool('answer', str(self.bin / name)).stdout.splitlines()
+            self.assertEqual(Path(lines[0]).resolve(), Path(self.home).resolve())
+            self.assertIn(flag, lines[1])
+            self.assertIn('next_question', lines[1])
+            self.scratch.answer(self.home, 'Two issues.')
+        tool('mcp', 'remove')
 
 
 if __name__ == '__main__':

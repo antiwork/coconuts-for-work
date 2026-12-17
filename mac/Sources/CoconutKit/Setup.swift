@@ -70,11 +70,11 @@ public enum ProcessFiles {
     }
 
     /// The process ID of the service LaunchAgent, or nil while it does not run.
-    public static func serviceJob() -> Int32? {
+    public static func job(_ agent: Agent) -> Int32? {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        process.arguments = ["print", "gui/\(getuid())/\(Agent.service.rawValue)"]
+        process.arguments = ["print", "gui/\(getuid())/\(agent.rawValue)"]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return nil }
@@ -102,7 +102,7 @@ public struct ServiceControl: Sendable {
     }
 
     /// The service stops its relay sidecar on SIGTERM (server.py), and launchd starts the service again.
-    public static let launchAgent = ServiceControl(job: { ProcessFiles.serviceJob() }, restart: {
+    public static let launchAgent = ServiceControl(job: { ProcessFiles.job(.service) }, restart: {
         ProcessFiles.wait(URL(fileURLWithPath: "/bin/launchctl"),
                           ["kickstart", "-k", "gui/\(getuid())/\(Agent.service.rawValue)"], quiet: true) == 0
     })
@@ -800,14 +800,9 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
         } else {
             agentLine = "Agent: none. To make a company of your own with an agent, run: coconuts setup company"
         }
-        let phonesLine: String = "Phones: " + (phonesOn ? "on" : "off. Run: coconuts settings phones on")
-        let pairedLine: String = pairedPhones > 0 ? "Paired phones: \(pairedPhones)"
-            : "Paired phones: none. Run: coconuts member invite <your name>"
-        let clients = [claudeCode, codex].compactMap { $0 }.joined(separator: ", ")
-        let first: [String] = [pythonLine, installLine, serviceLine, companyLine, agentLine,
-                               phonesLine, pairedLine, "MCP clients: " + (clients.isEmpty ? "none found" : clients)]
-        let last: [String] = ["Next step: \(nextStep)"]
-        return first + finishLines + last
+        let first = [pythonLine, installLine, serviceLine, companyLine, agentLine]
+        guard agentFolder != nil else { return first + ["Next step: \(nextStep)"] }
+        return first + ["Paired devices: \(pairedPhones)"] + finishLines
     }
 
     var finishLines: [String] {
@@ -822,7 +817,6 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
                 : github.login == nil ? "signed out. Run it yourself in Terminal: gh auth login"
                 : github.repository.map { "\(github.login ?? ""), repository \($0)" }
                     ?? "\(github.login ?? ""), no repository. Run: coconuts github use <owner>/<name>"),
-            guide.map { "Connect Claude Code or Codex: \($0)" } ?? "MCP guide: docs/mcp.md",
         ]
     }
 }
