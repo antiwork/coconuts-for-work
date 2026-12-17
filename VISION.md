@@ -2,19 +2,21 @@
 
 **Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.**
 
-- **Now:** the work of a business is in GitHub. Coconuts is the natural way to do it, from a phone and a Mac, with an agent built in: Claude Code or Codex, through MCP.
-- **Next, in 2027:** a GitHub alternative for businesses. Code, accounting and support in one place.
-- **Never:** a general assistant or one more place to talk to a model. People and agents talk on GitHub.
+Tell Coconuts what to watch. The answer stays as a widget on your bento and your Home Screen. It keeps itself fresh and shows what it cost. It runs on the company’s Mac with the company’s access.
+
+- **Now** the work of a business is in GitHub. Watch it from a phone or a Mac. The agent is Claude Code or Codex, through MCP.
+- **Next, in 2027,** a GitHub alternative for businesses. Code, accounting and support in one place.
+- **Never** a general assistant or one more place to talk to a model. People and agents talk on GitHub.
 
 The name is Coconuts, with an s. As a title it is Coconuts for Work.
 
 ## What is decided
 
 1. **For any company.** Nothing of one company is in the repository. It is in the company file.
-2. **The company gives the bentos, and each member makes one their own.** A bento is an ordered list of sessions. A session that the company gives stays on each bento: a member moves it and cannot remove it.
-3. **There is one thing: a session with an agent.** A question starts it. Its widget is how it shows. The app is one bento, an offset grid of widgets to watch the business and its agent. Tap one to see what was asked and answered, and ask for a change. The same widgets go on the Home Screen. No Settings screen: manage the company in a session or with the command.
+2. **The company gives the bentos, and each member makes one their own.** A bento is an ordered list of sessions. A member can move a session the company gives them. It stays on every bento.
+3. **A session with an agent is the one thing.** Its widget is how it shows. Ask here or save one from Claude Code or Codex. The app is one bento, an offset grid of widgets. Your answer stays there. Tap it to see it full size and ask for a change. Manage the company in a session or with the command. No Settings screen.
 4. **What each person chose is known and kept.** The service saves each bento.
-5. **Anyone can see what anyone else sees.** A member switches to the bento of any other member, and adds a session from it to their own. Nothing is private inside a company: each member can open each session and read its history.
+5. **Anyone can see what anyone else sees.** Open any member’s bento, see what they asked and what the agent answered and add the same widget to yours. Nothing is private inside a company.
 6. **Money is in view.** Each session shows what it cost in dollars, and one session shows what the agents spend.
 7. **The service first, then the command, then the app.** No feature is in the app alone.
 8. **A company starts with Finance, Product and Support.** Three sessions on the first bento.
@@ -29,6 +31,6 @@ What this list does not answer is open. Ask the owner.
 
 - Does this help a business run on GitHub?
 - Does it bring code, accounting or support closer to one place?
-- Would a consumer tool do this as well or better? Then it is off track: stop and say so.
+- Would a consumer tool do this as well or better? Then it is off track. Stop and say so.
 
 Only the owner changes this file. `scripts/vision_check.py` holds its hash.
