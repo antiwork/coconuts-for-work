@@ -128,6 +128,23 @@ After at least five minutes in the background, the app can also apply a pending 
 An open session, unsent text, a request in flight, a menu, a drag or a manual refresh blocks the reload.
 The app skips the reload if you touch the screen, open a widget or tap a notification.
 It also skips the reload if the bento takes two seconds or more to refresh.
+### A build for the App Store
+
+```
+python3 scripts/app.py ipa        # app/ios/build/store/Coconuts.ipa, signed for the App Store
+python3 scripts/app.py store      # the same, then the upload to App Store Connect
+```
+
+A store build is the app of the store record: the bundle ID `bundle_ids.phone` of the company file (a build by cable
+keeps `bundle_ids.exact`, so both can be on one phone). Its version is the date of the day and its build number is the
+minute. It needs an App Store Connect API key: `COCONUTS_ASC_KEY` (the .p8 file), `COCONUTS_ASC_KEY_ID` and
+`COCONUTS_ASC_ISSUER`. With an Admin key Xcode makes the store profiles itself. With another key, make an App Store
+profile for the app, for `<bundle ID>.widgets` and for `<bundle ID>.notifications`, each with the distribution
+certificate of this Mac, install them, and name them: `COCONUTS_STORE_PROFILES="<bundle ID>=<profile name>,..."`.
+`store` uploads the build and stops. The listing, the screenshots and the video (`scripts/store_media.py`) and the
+submission for review are steps of a person in App Store Connect. A reviewer gets into the app through the review Mac
+(docs/review-instance.md). A store build takes the same over-the-air updates as a build by cable.
+
 When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
 For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5.
 
