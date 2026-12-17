@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ExpoConfig } from 'expo/config';
 
 const root = join(__dirname, '..');
@@ -15,8 +15,12 @@ if (real && updates) {
   writeFileSync(join(__dirname, certificate), updates.certificate);
 }
 
-// Firebase gives each company its own google-services.json; the release build writes it here from a secret.
-const firebase = process.env.COCONUTS_GOOGLE_SERVICES ?? join(__dirname, '.company', 'google-services.json');
+// Firebase gives each company its own google-services.json; the release build writes it here from a secret. A Mac keeps
+// it beside its company file (~/.config/coconuts/google-services.json), and a build by cable takes it from there.
+const firebase =
+  process.env.COCONUTS_GOOGLE_SERVICES ??
+  [join(__dirname, '.company', 'google-services.json'), join(dirname(named), 'google-services.json')].find(existsSync) ??
+  '';
 // APNs: 'production' for TestFlight and the App Store, 'development' for a build by cable (scripts/app.py iphone), whose
 // profile allows only that one. App Attest stays 'production' in both, as Apple allows, so the relay needs no
 // development attestation.
