@@ -4,7 +4,6 @@ public struct UsageRun: Equatable, Sendable {
     public var agent = ""
     /// The days of `coconuts spend`, or nil for `coconuts usage record`.
     public var days: Int?
-    /// The most days of `coconuts spend`: USAGE_DAYS // 2 of backend/coconut/team_usage.py.
     public static let maxDays = 42
     public var fields: [String: String] = [:]
     public var json = false

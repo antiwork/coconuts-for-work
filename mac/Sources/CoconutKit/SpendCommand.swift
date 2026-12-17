@@ -67,6 +67,11 @@ public struct SpendCommand: Equatable, Sendable {
         return number > 0 && number < 0.01 ? "<$0.01" : String(format: "$%.2f", number)
     }
 
+    static func amount(_ row: [String: Any]) -> String {
+        if let turns = row["turns"] as? Int, turns > 0, row["no_price_turns"] as? Int == turns { return "-" }
+        return money(row["cost_usd"])
+    }
+
     static func count(_ value: Any?) -> String {
         let number = (value as? NSNumber)?.doubleValue ?? 0
         if number >= 1_000_000_000 { return String(format: "%.1fB", number / 1_000_000_000) }
@@ -122,7 +127,7 @@ public struct SpendCommand: Equatable, Sendable {
         let total = answer["total"] as? [String: Any] ?? [:]
         let offset = (answer["utc_offset_minutes"] as? NSNumber)?.intValue ?? 0
         let name = range == "day" ? "Today" : range == "week" ? "The last 7 days" : "The last 30 days"
-        var lead = "\(name): \(Self.money(total["cost_usd"])) in \(Self.count(total["turns"])) turns"
+        var lead = "\(name): \(Self.amount(total)) in \(Self.count(total["turns"])) turns"
         if let change = (total["change"] as? NSNumber)?.intValue {
             lead += ", \(change < 0 ? "down" : "up") \(abs(change))% from the same point of the period before"
         }
@@ -152,18 +157,18 @@ public struct SpendCommand: Equatable, Sendable {
             let now = (answer["now"] as? NSNumber)?.doubleValue ?? 0
             let shown = rows("buckets").filter { (($0["start"] as? NSNumber)?.doubleValue ?? 0) <= now }
             lines += Self.table([range == "day" ? "Hour" : "Day", "Spend", "Turns", "Before", ""], shown.map {
-                [Self.time($0["start"], offset, format), Self.money($0["cost_usd"]), Self.count($0["turns"]),
+                [Self.time($0["start"], offset, format), Self.amount($0), Self.count($0["turns"]),
                  Self.money($0["before_usd"]), Self.note($0)]
             })
         case .agent:
             lines += Self.table(["Agent", "Spend", "Share", "Turns", "Tokens", "Before", ""], rows("agents").map {
-                [$0["name"] as? String ?? "", Self.money($0["cost_usd"]), share($0), Self.count($0["turns"]),
+                [$0["name"] as? String ?? "", Self.amount($0), share($0), Self.count($0["turns"]),
                  Self.count($0["tokens"]), Self.money($0["before_usd"]), Self.note($0)]
             })
         case .session:
             lines += Self.table(["Session", "Spend", "Share", "Turns", "Cache writes", "Output", ""], rows("sessions").map {
                 let split = $0["split"] as? [String: Any] ?? [:]
-                return [Self.sessionName($0), Self.money($0["cost_usd"]), share($0), Self.count($0["turns"]),
+                return [Self.sessionName($0), Self.amount($0), share($0), Self.count($0["turns"]),
                         Self.money(split["cache_write_tokens"]), Self.money(split["output_tokens"]), Self.note($0)]
             })
             let listed = rows("sessions").count, all = (answer["session_count"] as? NSNumber)?.intValue ?? listed
@@ -171,20 +176,20 @@ public struct SpendCommand: Equatable, Sendable {
         case .model:
             lines += Self.table(["Model", "Spend", "Share", "Turns", "Tokens", "Before", ""], rows("models").map {
                 let model = $0["model"] as? String ?? ""
-                return [model.isEmpty ? "unknown model" : model, Self.money($0["cost_usd"]), share($0),
+                return [model.isEmpty ? "unknown model" : model, Self.amount($0), share($0),
                         Self.count($0["turns"]), Self.count($0["tokens"]), Self.money($0["before_usd"]), Self.note($0)]
             })
         case .kind:
             let names = ["input": "Input", "output": "Output", "cache_read": "Cache reads", "cache_write": "Cache writes"]
             lines += Self.table(["Kind of token", "Spend", "Share", "Tokens"], rows("kinds").map {
-                [names[$0["kind"] as? String ?? ""] ?? ($0["kind"] as? String ?? ""), Self.money($0["cost_usd"]),
+                [names[$0["kind"] as? String ?? ""] ?? ($0["kind"] as? String ?? ""), Self.amount($0),
                  share($0), Self.count($0["tokens"])]
             })
         case .turn:
             lines += Self.table(["Turn", "When", "Model", "Spend", "Input", "Output", "Cache reads", "Cache writes"],
                                 rows("turns").map {
                 [Self.sessionName($0), Self.time($0["started_at"], offset, range == "day" ? "HH:mm" : "MMM d HH:mm"),
-                 $0["model"] as? String ?? "", Self.money($0["cost_usd"]) + ($0["estimated"] as? Bool == true ? "~" : ""),
+                 $0["model"] as? String ?? "", Self.amount($0) + ($0["estimated"] as? Bool == true ? "~" : ""),
                  Self.count($0["input_tokens"]), Self.count($0["output_tokens"]), Self.count($0["cache_read_tokens"]),
                  Self.count($0["cache_write_tokens"])]
             })

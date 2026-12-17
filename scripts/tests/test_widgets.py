@@ -139,6 +139,15 @@ class Routes(unittest.TestCase):
         off = self.phone('GET', BASE + '/widgets')
         self.assertEqual((off['spend'], [widget['id'] for widget in off['widgets']]), (None, ['sessions', 'top-priority', 'finance', 'product', 'support']))
 
+    def test_prices_are_unknown_or_partial_even_with_no_token_counts(self):
+        total = dict(cost_usd=0, turns=1, no_price_turns=1, change=None)
+        part = dict(cost_usd=0.02, turns=2, no_price_turns=1, estimated_usd=0.02, change=None)
+        session = dict(part, kind='session', title='Sales')
+        today, week, rows = widgets.spend_tiles(dict(total=total), dict(total=part, buckets=[], sessions=[session]))
+        self.assertEqual(today['value'], 'no price')
+        self.assertEqual((week['value'], week['note']), ('≈$0.02', '2 turns, 1 with no price'))
+        self.assertEqual(rows['rows'][0]['detail'], '≈$0.02 · 2 turns, 1 with no price')
+
     def test_the_tiles_of_the_spend_say_the_change_and_which_way_is_good(self):
         total = {'cost_usd': 12.0, 'turns': 1, 'no_price_turns': 0, 'change': 50}
         less = dict(total, change=-20)

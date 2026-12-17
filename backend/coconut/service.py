@@ -118,15 +118,6 @@ class Service(Bento, Widgets, ViewAs, SpaceSettings, TeamPhoneGithub, TeamPhoneP
         self._init_team_phones(phones)
 
     @contextlib.contextmanager
-    def _read_view(self):
-        # One connection serves each thread here, so a read holds the service lock.
-        with self.lock:
-            yield self
-
-    def _read_transaction(self):
-        return contextlib.nullcontext()
-
-    @contextlib.contextmanager
     def transaction(self):
         with self.lock:
             self.db.execute('BEGIN IMMEDIATE')

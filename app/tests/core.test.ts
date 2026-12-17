@@ -65,6 +65,7 @@ test('unknown costs, estimates, small amounts and zero are distinct', () => {
   assert.equal(dollars({ cost_usd: 0, turns: 1, cost_known: false }), '');
   assert.equal(dollars({ cost_usd: 0, turns: 1 }), '$0.00');
   assert.equal(dollars({ cost_usd: 0.001, turns: 1 }), '<$0.01');
+  assert.equal(dollars({ cost_usd: 0.28, turns: 2, no_price_turns: 1 }), '$0.28 (partial)');
   assert.equal(dollars({ cost_usd: 2.35, turns: 2, cost_estimated: true }), '≈$2.35');
 });
 

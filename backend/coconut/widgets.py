@@ -48,9 +48,14 @@ def money(cost: float) -> str:
 
 def spend_tiles(day: dict, week: dict) -> list[dict]:
     """The tiles of the AI spend from the answers of spend.py for today and for the last 7 days."""
+    def amount(total):
+        if total['turns'] and total['no_price_turns'] == total['turns']:
+            return 'no price'
+        return ('≈' if total.get('estimated') or total.get('estimated_usd') else '') + money(total['cost_usd'])
+
     def turns(total):
         free = total['no_price_turns']
-        return f'{total["turns"]} turn{"" if total["turns"] == 1 else "s"}' + (f', {free} with no price' if free else '')
+        return f'{total["turns"]} turn{"" if total["turns"] == 1 else "s"}' + (f', {free} with no price' if 0 < free < total['turns'] else '')
 
     def change(total, label):
         # More spend is not good, and the arrow points where the spend went.
@@ -65,15 +70,13 @@ def spend_tiles(day: dict, week: dict) -> list[dict]:
             return 'Earlier model calls'
         return session.get('title') or (session.get('member_name') and f'{session["agent"]} with {session["member_name"]}') or session['agent']
     today, seven = day['total'], week['total']
-    tiles = [{'kind': 'hero', 'label': 'AI spend today', 'value': money(today['cost_usd']), 'note': turns(today),
+    tiles = [{'kind': 'hero', 'label': 'AI spend today', 'value': amount(today), 'note': turns(today),
               'delta': change(today, 'vs yesterday at this hour'),
               'bars': [{'v': bucket['cost_usd']} for bucket in week['buckets']]},
-             {'kind': 'stat', 'label': 'Last 7 days', 'value': money(seven['cost_usd']), 'note': turns(seven),
+             {'kind': 'stat', 'label': 'Last 7 days', 'value': amount(seven), 'note': turns(seven),
               'delta': change(seven, 'vs the 7 days before')},
              {'kind': 'list', 'label': 'Where it went, 7 days', 'empty': {'title': 'No turn yet'},
-              # A session whose turns have no price says so: it is never $0 (spend.py).
-              'rows': [{'title': name(session), 'detail': ('no price' if session['no_price_turns'] >= session['turns']
-                                                        else money(session['cost_usd'])) + ' · ' + turns(session).split(',')[0]}
+              'rows': [{'title': name(session), 'detail': amount(session) + ' · ' + turns(session)}
                        for session in week['sessions'] if session['turns']]}]
     return [_tile(ident, tile) for ident, tile in zip(('today', 'week', 'sessions'), tiles)]
 

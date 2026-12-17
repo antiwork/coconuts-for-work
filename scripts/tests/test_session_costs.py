@@ -1,19 +1,45 @@
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
-from coconut.usage import TOKEN_FIELDS, priced, session_costs  # noqa: E402
-
-
+from coconut.service import Service
 from coconut.spend import spend
+from coconut.usage import TOKEN_FIELDS, priced, session_costs
 
 
 def run(turn, started, ended, cost, model='claude-fable-5-2', **tokens):
     return dict({field: 0 for field in TOKEN_FIELDS}, turn_id=turn, model=model, provider='anthropic', cost_usd=cost,
                 started_at=started, ended_at=ended, **tokens)
+
+
+class Reports(unittest.TestCase):
+    def test_measured_estimated_and_missing_prices_in_the_same_session(self):
+        with tempfile.TemporaryDirectory() as root:
+            service = Service(root)
+            try:
+                def record(ident, usage):
+                    with service.transaction():
+                        service.record_session_usage('agent', 'company', 'sales', ident, time.time(), 'member', usage)
+                    return service.usage_summary(1)['total']
+
+                total = record('one', {'cost_usd': 0.28})
+                self.assertEqual((total['cost_usd'], total['cost']), (0.28, 'exact'))
+                total = record('two', {'cost_usd': 0})
+                self.assertEqual((total['turns'], total['cost']), (2, 'exact'))
+                Path(root, 'prices.json').write_text(
+                    '{"models": [{"model":"m","provider":"*","input":2,"output":10,"cache_read":0,"cache_write":0}]}')
+                total = record('three', {'model': 'm', 'input_tokens': 10000})
+                self.assertEqual((total['cost_usd'], total['cost']), (0.3, 'estimate'))
+                total = record('four', {})
+                self.assertEqual((total['cost_usd'], total['cost'], total['no_cost_turns']), (0.3, 'partial', 1))
+                cost = service.session_cost('company', 'sales')
+                self.assertEqual((cost['cost_usd'], cost['no_price_turns'], cost['turns']), (0.3, 1, 4))
+            finally:
+                service.close()
 
 
 class SessionCosts(unittest.TestCase):
@@ -30,6 +56,10 @@ class SessionCosts(unittest.TestCase):
     def test_a_failed_turn_still_counts_in_the_total(self):
         costs = session_costs([run('a', 100, 130, 0.25)], self.root)
         self.assertEqual(costs['cost_usd'], 0.25)
+
+    def test_a_small_charge_does_not_round_to_free(self):
+        costs = session_costs([run('a', 100, 130, 0.000002)], self.root)
+        self.assertEqual(costs['cost_usd'], 0.000002)
 
     def test_a_turn_without_a_price_has_no_cost(self):
         costs = session_costs([run('a', 100, 130, None, model='no-such-model', input_tokens=7)], self.root)

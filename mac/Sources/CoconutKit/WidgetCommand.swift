@@ -118,9 +118,12 @@ extension TeamTool {
             let id = widget["id"] as? String ?? "?"
             let author = (widget["by"] as? [String: Any])?["name"] as? String
             let by = author.map { ", asked by \($0)" } ?? ", pinned"
-            let cost = widget["cost"] as? [String: Any]
-            let spent = cost?["cost_known"] as? Bool == true
-                ? String(format: ", $%.2f", cost?["cost_usd"] as? Double ?? 0) : ""
+            let spent = (widget["cost"] as? [String: Any]).map { cost in
+                guard cost["cost_known"] as? Bool == true else { return ", cost unavailable" }
+                let estimate = cost["cost_estimated"] as? Bool == true ? "≈" : ""
+                let partial = (cost["no_price_turns"] as? Int ?? 0) > 0 ? " (partial)" : ""
+                return ", " + estimate + SpendCommand.amount(cost) + partial
+            } ?? ""
             let title = widget["title"] as? String ?? id
             lines.append("\(title) (\(id))\(by), \(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
             let display = widget["display"] as? [String: Any]

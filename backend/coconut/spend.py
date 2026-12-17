@@ -80,12 +80,10 @@ def _add(into: dict, run: dict, tokens: int) -> None:
 
 
 def _rounded(item: dict, total: float) -> dict:
-    """A row of a breakdown: its sums to four places, and `share`, its percent of the spend of the range (None while
-    the range has no spend)."""
-    item['cost_usd'], item['before_usd'] = round(item['cost_usd'], 4), round(item['before_usd'], 4)
-    item['share'] = round(100 * item['cost_usd'] / total) if total > 0 else None
-    if 'split' in item:
-        item['split'] = {field: round(value, 4) for field, value in item['split'].items()}
+    item['cost_usd'], item['before_usd'] = round(item['cost_usd'], 8), round(item['before_usd'], 8)
+    item['share'] = round(100 * item['cost_usd'] / total) if total > 0 and item['no_price_turns'] < item['turns'] else None
+    if item.get('split'):
+        item['split'] = {field: round(value, 8) for field, value in item['split'].items()}
     return item
 
 
@@ -98,7 +96,6 @@ def _ranked(items, total: float, limit: int | None = None) -> list[dict]:
 def spend(runs: list[dict], root, range_name: str, now: float, offset: int, place) -> dict:
     start, end, step, count = window(range_name, now, offset)
     span = end - start
-    given = {run['turn_id'] for run in runs if run['cost_usd'] is not None}
     prices = _prices(root)
     runs = priced(runs, root)
     total = dict(_sum(), known_usd=0.0, estimated_usd=0.0, before_to_now_usd=0.0, no_price_tokens=0)
@@ -107,6 +104,7 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
     agents, sessions, models, work = {}, {}, {}, {}
     kinds = {field: dict(kind=field[:-len('_tokens')], tokens=0, cost_usd=0.0) for field in KINDS}
     top, first = [], None
+    prior_complete = True
     for run in runs:
         at = run['started_at']
         if not start - span <= at < end:
@@ -116,7 +114,7 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
             continue
         first = at if first is None else min(first, at)
         cost, model = run['cost_usd'], run['model'] or ''
-        run['estimated'] = cost is not None and run['turn_id'] not in given
+        run.setdefault('estimated', False)
         agent = agents.setdefault(seen['agent'], dict(_sum(), id=seen['agent'], name=seen['agent_name']))
         session = sessions.get(seen['key'])
         if session is None:
@@ -127,7 +125,9 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
         by_model = models.setdefault(model, dict(_sum(), model=model, output_tokens=0))
         kind = work.setdefault(seen['kind'], dict(_sum(), kind=seen['kind']))
         if at < start:
-            if cost is not None:
+            if cost is None:
+                prior_complete = False
+            else:
                 for item in (total, agent, session, by_model, kind, buckets[int((at - (start - span)) // step)]):
                     item['before_usd'] += cost
                 if at < now - span:
@@ -145,11 +145,14 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
         parts = {field: (run[field] or 0) * price[field] / 1_000_000 for field in KINDS} if price else {}
         scale = cost / sum(parts.values()) if cost and sum(parts.values()) > 0 else None
         split = None if scale is None else {field: part * scale for field, part in parts.items()}
+        if not split and cost != 0:
+            session['split'] = None
         for field in KINDS:
             kinds[field]['tokens'] += run[field] or 0
             if split:
                 kinds[field]['cost_usd'] += split[field]
-                session['split'][field] += split[field]
+                if session['split'] is not None:
+                    session['split'][field] += split[field]
         if cost is None:
             bucket['no_price_turns'] += 1
             total['no_price_tokens'] += tokens
@@ -166,33 +169,34 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
     since = max(start, first) if first is not None else start
     passed = min(now, end) - since
     if range_name == 'day':
-        pace = dict(usd=round(cost / (now - start) * span, 4), days=1) if now - start >= 3 * 3600 and cost else None
+        pace = dict(usd=round(cost / (now - start) * span, 8), days=1) if now - start >= 3 * 3600 and cost else None
     else:
-        pace = dict(usd=round(cost / passed * 30 * 86400, 4), days=30) if passed >= 86400 and cost else None
+        pace = dict(usd=round(cost / passed * 30 * 86400, 8), days=30) if passed >= 86400 and cost else None
     before = total['before_to_now_usd']
     turns = []
     for _, _, (cost_usd, _, run, seen, split) in sorted(top, reverse=True):
         turns.append(dict(
             session=seen['key'], kind=seen['kind'], agent=seen['agent_name'],
             **{name: seen[name] for name in ('title', 'member', 'member_name') if name in seen},
-            cost_usd=round(cost_usd, 4), estimated=run['estimated'], model=run['model'] or '',
+            cost_usd=round(cost_usd, 8), estimated=run['estimated'], model=run['model'] or '',
             seconds=round(max(0.0, run['ended_at'] - run['started_at'])), started_at=run['started_at'],
             **{field: run[field] or 0 for field in TOKEN_FIELDS},
-            split=None if split is None else {field: round(value, 4) for field, value in split.items()}))
+            split=None if split is None else {field: round(value, 8) for field, value in split.items()}))
     listed = _ranked(sessions.values(), cost, MAX_SESSIONS)
     return dict(
         range=range_name, bucket='hour' if step == 3600 else 'day', utc_offset_minutes=offset, start=start, end=end,
         now=now,
-        total=dict(cost_usd=round(cost, 4), known_usd=round(total['known_usd'], 4),
-                   estimated_usd=round(total['estimated_usd'], 4), turns=total['turns'], tokens=total['tokens'],
+        total=dict(cost_usd=round(cost, 8), known_usd=round(total['known_usd'], 8),
+                   estimated_usd=round(total['estimated_usd'], 8), turns=total['turns'], tokens=total['tokens'],
                    no_price_turns=total['no_price_turns'], no_price_tokens=total['no_price_tokens'],
-                   before_usd=round(total['before_usd'], 4), before_to_now_usd=round(before, 4),
-                   change=round(100 * (cost - before) / before) if before > 0 else None, pace=pace),
-        buckets=[dict(bucket, cost_usd=round(bucket['cost_usd'], 4), before_usd=round(bucket['before_usd'], 4))
+                   before_usd=round(total['before_usd'], 8), before_to_now_usd=round(before, 8),
+                   change=round(100 * (cost - before) / before) if before > 0 and prior_complete and not total['no_price_turns'] else None,
+                   pace=None if total['no_price_turns'] else pace),
+        buckets=[dict(bucket, cost_usd=round(bucket['cost_usd'], 8), before_usd=round(bucket['before_usd'], 8))
                  for bucket in buckets],
         agents=_ranked(agents.values(), cost), sessions=listed, session_count=len(sessions),
         models=_ranked(models.values(), cost, MAX_MODELS),
-        kinds=[dict(kind, cost_usd=round(kind['cost_usd'], 4),
+        kinds=[dict(kind, cost_usd=round(kind['cost_usd'], 8),
                     share=round(100 * kind['cost_usd'] / cost) if cost > 0 else None) for kind in kinds.values()],
         work=_ranked(work.values(), cost), turns=turns)
 
@@ -250,7 +254,7 @@ class Spend:
                 return None
             who = team_id(company, shares[agent]) if company else agent
             base = dict(agent=who, agent_name=names.get(agent) or 'Agent')
-            if key.startswith('session:'):
+            if key.startswith('session:') and key.count(':') >= 2:
                 _, scope, ident = key.split(':', 2)
                 if company and scope != company:
                     return None
