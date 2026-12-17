@@ -170,7 +170,7 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                     body = result['key']
                 elif parts.path == '/save':
                     where = {'key': query['key']} if 'key' in query else {'member': member, 'title': 'Open issues'}
-                    result = Server(stack.scratch.data, stack.home).run('save_widget', {
+                    result = Server(stack.scratch.data, stack.home, member).run('save_widget', {
                         **where, 'content': {'tiles': [{'label': 'Open', 'value': query['value']}]},
                         'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}})
                     body = result['key']

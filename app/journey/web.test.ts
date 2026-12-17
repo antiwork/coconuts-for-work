@@ -210,6 +210,11 @@ test('one invite pairs the app and a member MCP server, and another member can s
       const shared = await control('/save?member=Jay&value=7');
       await call('add_widget', { key: shared });
       await call('order', { order: [shared, key] });
+      await call('resize_widget', { key: shared, size: 'large' });
+      assert.equal((await call('bento')).widgets[0].size, 'large');
+      assert.equal((await call('bento', { member: 'Jay' })).widgets[0].size, 'small');
+      await assert.rejects(call('resize_widget', { key: shared, size: 'small', member: 'Jay' }));
+      await assert.rejects(call('resize_widget', { key: shared, size: 'tiny' }));
       assert.deepEqual(await serviceOrder('Ivy'), [shared, key]);
       await assert.rejects(call('save_widget', { key: shared, content: '<p>8</p>' }));
       await assert.rejects(call('remove_widget', { key: [shared] }));
@@ -334,7 +339,7 @@ test('share a working widget, then see a refresh from MCP on both bentos', { tim
     await other.getByRole('button', { name: 'Add to my bento' }).click();
     await other.getByTestId('ask').waitFor();
     await other.getByTestId(`widget-${saved}`).click();
-    assert.equal(await control(`/save?key=${encodeURIComponent(saved)}&value=12`), saved);
+    assert.equal(await control(`/save?key=${encodeURIComponent(saved)}&member=Dana&value=12`), saved);
     await full.getByText('12', { exact: true }).waitFor();
     await full.getByText(/Asked by Dana · \$0.02/).waitFor();
     await widget.getByText('12', { exact: true }).waitFor();

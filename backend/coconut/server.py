@@ -34,7 +34,7 @@ from .widgets import Picture
 PEER_KEY = re.compile(r'[0-9a-f]{64}')
 SESSION_ROUTES = {'/v1/sessions/next': 'next_question', '/v1/sessions/display': 'save_display',
                   '/v1/sessions/answer': 'answer_question', '/v1/sessions/bento': 'agent_bento',
-                  '/v1/sessions/spend': 'agent_spend'}
+                  '/v1/sessions/member': 'agent_member', '/v1/sessions/spend': 'agent_spend'}
 TEAM_ROUTES = '/v1/team/'
 
 

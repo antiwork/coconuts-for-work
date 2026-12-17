@@ -3,11 +3,8 @@ import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { add, putOrder, remove } from './lib/data';
+import { call, hello, known, tools } from './lib/member';
 import { computerLink, inviteOf, Mac, pairDevice, RELAY, setupOfLink, type Pairing } from './lib/mac';
-
-interface Tool { name: string; inputSchema: { required: string[]; properties: Record<string, { type?: string }> } }
-declare const MCP: { hello: object; tools: Tool[] };
 
 const folder = join(homedir(), '.coconuts');
 const file = join(folder, 'pairing.json');
@@ -92,26 +89,6 @@ async function check() {
   }
 }
 
-async function call(mac: Mac, name: string, args: Record<string, unknown>) {
-  const spec = MCP.tools.find((item) => item.name === name)?.inputSchema;
-  if (!spec || !args || typeof args !== 'object' || Array.isArray(args)
-      || Object.keys(args).some((key) => !Object.hasOwn(spec.properties, key)
-        || (spec.properties[key].type === 'string' && typeof args[key] !== 'string'))
-      || spec.required.some((key) => !Object.hasOwn(args, key))) throw new Error('The arguments do not fit this tool.');
-  switch (name) {
-    case 'save_widget': return mac.send('POST', '/v1/sessions/display', args);
-    case 'bento': return mac.get('/v1/bento' + (args.member ? `?member=${encodeURIComponent(String(args.member))}` : ''));
-    case 'add_widget': return add(mac, String(args.key));
-    case 'remove_widget': return remove(mac, String(args.key));
-    case 'order': return putOrder(mac, args.order as string[]);
-    case 'spend': {
-      const { rooms } = await mac.get<{ rooms: { room: string }[] }>('/v1/team/rooms');
-      return mac.get(`/v1/team/rooms/${encodeURIComponent(rooms[0].room)}/spend?range=${encodeURIComponent(String(args.range ?? 'week'))}`);
-    }
-    default: throw new Error('No such tool.');
-  }
-}
-
 async function serve() {
   const mac = connection();
   try {
@@ -122,10 +99,15 @@ async function serve() {
       const { id, method, params } = request;
       const reply = { jsonrpc: '2.0', id };
       let result;
-      if (method === 'initialize') result = MCP.hello;
+      if (method === 'initialize') result = hello;
       else if (method === 'ping') result = {};
-      else if (method === 'tools/list') result = { tools: MCP.tools };
-      else if (method === 'tools/call' && MCP.tools.some((item) => item.name === params?.name)) {
+      else if (method === 'tools/list') {
+        try { result = { tools: await tools(mac) }; }
+        catch (error) {
+          console.log(JSON.stringify({ ...reply, error: { code: -32603, message: message(error) } }));
+          continue;
+        }
+      } else if (method === 'tools/call' && known(params?.name)) {
         try {
           const data = await call(mac, params.name, params.arguments ?? {});
           result = { content: [{ type: 'text', text: JSON.stringify(data) }], isError: false };

@@ -100,9 +100,13 @@ def build(udid: str, company: Path, relay: str, log: Path) -> None:
 
 
 def seed(stack: Stack) -> None:
-    agent = Server(stack.scratch.data, stack.home)
+    agent = Server(stack.scratch.data, stack.home, MEMBER)
     for where, line, tiles in SEED:
-        agent.run('save_widget', {**where, 'content': {'tiles': tiles}, 'line': line, 'usage': {'cost_usd': 0.04}})
+        args = {**where, 'content': {'tiles': tiles}, 'line': line, 'usage': {'cost_usd': 0.04}}
+        if 'key' in where:
+            agent.call('display', args)
+        else:
+            agent.run('save_widget', args)
 
 
 class Story:

@@ -9,7 +9,7 @@ import urllib.request
 
 PROTOCOL = '2025-06-18'
 INSTRUCTIONS = ('Coconuts for Work keeps your company’s GitHub, finance and support widgets on your bento. Everyone in your company can see it.\n'
-                'Use save_widget with {member}a title and tiles or HTML. Refresh with the returned key. Report only measured usage.\n'
+                'Use save_widget with a title and tiles or HTML. Refresh with the returned key. Report only measured usage.\n'
                 'Fit the main number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382.')
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -37,10 +37,34 @@ DISPLAY = {'title': STRING, 'question': STRING, 'key': STRING, 'line': STRING, '
 RANGES = {'range': {'type': 'string', 'enum': ['day', 'week', 'month']}}
 
 
-def hello(member=False):
+def hello():
     return {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}},
             'serverInfo': {'name': 'coconuts', 'version': '1'},
-            'instructions': INSTRUCTIONS.format(member='' if member else 'a member, ')}
+            'instructions': INSTRUCTIONS}
+
+
+def widget_tools(*, paired):
+    def widget(name, description, properties, required=()):
+        if not paired and name not in ('bento', 'spend'):
+            properties = {'member': {**MEMBER, 'description': 'Optional check. Must match the member of this server.'}, **properties}
+        return tool(name, description, properties, required, company=not paired)
+
+    key = {'key': STRING}
+    return [
+        widget('save_widget', 'Make a widget with title and content or update your own with key and content. '
+               'Use self-contained HTML up to 1 MB or {"tiles":[{"kind":"hero","label":"Open","value":"12"}]}. '
+               'Report only measured usage.' + ('' if paired else ' For next_question give line and usage to answer.'),
+               DISPLAY, ['content']),
+        widget('bento', 'Read your widgets in order with sizes and costs. Give member to view another bento.', {'member': MEMBER}),
+        widget('add_widget', 'Add a shared widget by ID to your bento. It stays in sync with its author.', key, ['key']),
+        widget('remove_widget', 'Remove a widget from your bento only. Company widgets stay.', key, ['key']),
+        widget('order', 'Move these IDs to the front of your bento in order. The first visible widget is the Home Screen '
+               'default. The phone controls placement and any specific widget chosen there.',
+               {'order': {'type': 'array', 'items': STRING}}, ['order']),
+        widget('resize_widget', 'Set the size on your bento only. The phone controls the Home Screen frame.',
+               {**key, 'size': {'type': 'string', 'enum': ['small', 'medium', 'large']}}, ['key', 'size']),
+        widget('spend', 'Read company spend in dollars by session.', RANGES),
+    ]
 
 
 TOOLS = [
@@ -51,12 +75,7 @@ TOOLS = [
     tool('answer', 'Finish a request from next_question. Give a short line under the display and usage when known. '
          'If it failed, set failed to true and say why.', {'id': STRING, 'text': STRING, 'failed': {'type': 'boolean'},
                                                           'usage': USAGE}, ('id', 'text')),
-    tool('save_widget', 'Create a widget with member, title and content, or update one with key and content. '
-         'Use self-contained HTML or {"tiles":[{"kind":"hero","label":"Open issues","value":"12"}]}. '
-         'For a request from next_question, give the line and usage to answer instead.',
-         {'member': MEMBER, **DISPLAY}, ('content',)),
-    tool('bento', 'Read the widgets on a member’s bento in order.', {'member': MEMBER}, ('member',)),
-    tool('spend', 'Read what this company spent, in dollars, by session.', RANGES),
+    *widget_tools(paired=False),
 ]
 
 
@@ -65,9 +84,9 @@ class Refused(Exception):
 
 
 class Server:
-    def __init__(self, data: Path, home: str):
+    def __init__(self, data: Path, home: str, member=None):
         self.bridge, self.home = data / 'gateway' / 'bridge.json', home
-        self.taken = {}
+        self.member, self.people, self.taken = member, {}, {}
 
     def call(self, route: str, payload: dict) -> dict:
         try:
@@ -87,19 +106,42 @@ class Server:
         except (OSError, ValueError, KeyError, TypeError):
             raise Refused('The Coconuts service does not answer. Run `coconuts status`.') from None
 
+    def person(self, company=None):
+        if company not in self.people:
+            self.people[company] = self.call('member', {'company': company, 'member': self.member})
+        return self.people[company]
+
+    def tools(self):
+        try:
+            name = self.person()['name']
+        except Refused:
+            return TOOLS
+        return [dict(item, description=f'For {name}. ' + item['description']) if item['name'] not in ('next_question', 'answer')
+                else item for item in TOOLS]
+
     def run(self, name, given):
         spec = next(item['inputSchema'] for item in TOOLS if item['name'] == name)
-        if set(given) - spec['properties'].keys() or set(spec['required']) - given.keys():
+        if (set(given) - spec['properties'].keys() or set(spec['required']) - given.keys() or
+                any(spec['properties'][key].get('type') == 'string' and not isinstance(value, str) for key, value in given.items())):
             raise Refused('The arguments do not fit this tool.')
         route = {'save_widget': 'display', 'next_question': 'next'}.get(name, name)
         data = dict(given)
         if name == 'save_widget' and given.get('key') in self.taken:
-            data['id'] = self.taken[given['key']]
+            if 'member' in data:
+                raise Refused('Use the key alone for a scheduled refresh.')
+            data['id'], data['company'] = self.taken[given['key']]
+        elif name not in ('next_question', 'answer', 'spend') and (name != 'bento' or 'member' not in data):
+            person = self.person(data.get('company'))
+            if 'member' in data and data['member'] not in (person['member'], person['name']):
+                raise Refused('This server changes only its own member’s bento.')
+            data.update(member=person['member'], company=person['company'])
+            if name not in ('bento', 'save_widget'):
+                route, data['change'] = 'bento', name
         result = self.call(route, data)
         if name == 'next_question' and result.get('id'):
-            self.taken[result['key']] = result['id']
+            self.taken[result['key']] = result['id'], data.get('company')
         if name == 'answer':
-            self.taken = {key: value for key, value in self.taken.items() if value != given['id']}
+            self.taken = {key: value for key, value in self.taken.items() if value[0] != given['id']}
         return result
 
     def handle(self, message: dict) -> dict | None:
@@ -111,7 +153,7 @@ class Server:
         elif method == 'ping':
             result = {}
         elif method == 'tools/list':
-            result = {'tools': TOOLS}
+            result = {'tools': self.tools()}
         elif method == 'tools/call':
             params = message.get('params')
             params = params if isinstance(params, dict) else {}
@@ -134,9 +176,10 @@ def main(arguments=None, source=None, out=None) -> None:
     parser = argparse.ArgumentParser(prog='python -m coconut.mcp')
     parser.add_argument('--data-dir', required=True)
     parser.add_argument('--home', required=True)
+    parser.add_argument('--member')
     parser.add_argument('--wait', action='store_true', help='Wait for work without taking it, then exit.')
     given = parser.parse_args(arguments)
-    server, source, out = Server(Path(given.data_dir), given.home), source or sys.stdin, out or sys.stdout
+    server, source, out = Server(Path(given.data_dir), given.home, given.member), source or sys.stdin, out or sys.stdout
     if given.wait:
         try:
             while not server.call('next', {'peek': True}).get('ready'):

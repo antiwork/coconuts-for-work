@@ -204,6 +204,9 @@ class Widgets:
             widgets = [dict(fixed[ident], id=ident, pinned=True, size='medium', state='ready', as_of=at)
                        if ident in fixed else self._bento_session(space, ident)
                        for ident in self.bento_of(space, member) if ident != 'spend' or spend]
+            sizes = self._sizes(space, member)
+            for widget in widgets:
+                widget['size'] = sizes.get(widget['id'], widget['size'])
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,
                 **view, 'widgets': widgets, 'sessions': sessions, 'top_priority': top,
                 'spend': spend and {name: spend[name] for name in ('today', 'week')},

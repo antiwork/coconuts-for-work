@@ -17,7 +17,7 @@ class Mcp(ScratchCase):
     def setUp(self):
         super().setUp()
         self.server = subprocess.Popen(
-            [sys.executable, '-m', 'coconut.mcp', '--data-dir', str(self.scratch.data), '--home', self.home],
+            [sys.executable, '-m', 'coconut.mcp', '--data-dir', str(self.scratch.data), '--home', self.home, '--member', self.ann.member],
             cwd=BACKEND, env=self.scratch.environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.stop)
         self.number = 0
@@ -44,7 +44,7 @@ class Mcp(ScratchCase):
         started = self.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}})['result']
         self.assertEqual(started['serverInfo']['name'], 'coconuts')
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
-                         ['next_question', 'answer', 'save_widget', 'bento', 'spend'])
+                         ['next_question', 'answer', 'save_widget', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
         config = Path(self.home) / 'github.json'
         config.write_text(json.dumps({'repository': 'acme/site'}))
@@ -134,6 +134,28 @@ class Mcp(ScratchCase):
         self.ann.send('POST', '/v1/sessions/' + key, {'text': 'What changed?'})
         self.assertEqual(self.ann.status('POST', path, change), 409)
         self.assertEqual(self.scratch.answer(self.home, 'One closed.')['key'], key)
+
+    def test_shared_layout_is_personal_and_every_write_stays_with_the_server_member(self):
+        tools = self.rpc('tools/list')['result']['tools']
+        self.assertTrue(all(tool['description'].startswith('For Ann.') for tool in tools[2:]))
+        shared = self.ben.send('POST', '/v1/sessions/display', {'title': 'Queue', 'content': '<p>17</p>'})['key']
+        self.addCleanup(self.ben.send, 'DELETE', '/v1/bento/' + shared)
+        self.assertFalse(self.tool('add_widget', key=shared)[0])
+        self.assertFalse(self.tool('order', order=[shared])[0])
+        self.assertFalse(self.tool('resize_widget', key=shared, size='small')[0])
+        me = json.loads(self.tool('bento')[1])
+        self.assertEqual((me['member'], me['widgets'][0]['id'], me['widgets'][0]['size']), (self.ann.member, shared, 'small'))
+        for tool, args in [('save_widget', {'title': 'Mine', 'content': '<p>0</p>'}),
+                           ('add_widget', {'key': shared}), ('remove_widget', {'key': shared}),
+                           ('resize_widget', {'key': shared, 'size': 'medium'}), ('order', {'order': ['spend']})]:
+            self.assertTrue(self.tool(tool, **args, member='Ben')[0], tool)
+        self.assertTrue(self.tool('save_widget', key=shared, content='<p>0</p>')[0])
+        self.assertEqual(json.loads(self.tool('bento', member='Ben')[1])['widgets'][0]['size'], 'large')
+        self.assertFalse(self.tool('remove_widget', key=shared)[0])
+        self.assertTrue(self.tool('resize_widget', key=shared, size='large')[0])
+        self.assertFalse(self.tool('add_widget', key=shared)[0])
+        self.assertEqual(self.ann.get('/v1/sessions/' + shared)['size'], 'large')
+        self.assertFalse(self.tool('remove_widget', key=shared)[0])
 
     def test_bad_arguments_and_a_different_company_change_nothing(self):
         before = self.ann.get('/v1/bento')['widgets']

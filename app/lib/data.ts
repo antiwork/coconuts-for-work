@@ -8,7 +8,10 @@ export interface Tile {
 
 export interface Person { id: string; name: string }
 
+export type Size = 'small' | 'medium' | 'large';
+
 export interface Session {
+  size?: Size;
   id: string;
   title: string;
   question?: string;
@@ -70,6 +73,8 @@ export const changeSession = (mac: Mac, id: string, words: string): Promise<Sess
 export const add = (mac: Mac, id: string): Promise<unknown> => mac.send('POST', '/v1/bento', { add: id });
 export const remove = (mac: Mac, id: string): Promise<unknown> => mac.send('DELETE', `/v1/bento/${enc(id)}`, {});
 
+export const resize = (mac: Mac, id: string, size: Size): Promise<unknown> => mac.send('PUT', `/v1/bento/${enc(id)}`, { size });
+
 export const moved = (order: string[], id: string, to: string): string[] => {
   const at = order.indexOf(to);
   if (id === to || at < 0 || !order.includes(id)) return order;
@@ -101,5 +106,5 @@ export const ago = (at: string): string => {
   return `${Math.round(minutes / 1440)}d`;
 };
 
-export const pictureOf = (mac: Mac, id: string, size: 'small' | 'medium' | 'large', dark: boolean, scale = 2): Promise<string> =>
+export const pictureOf = (mac: Mac, id: string, size: Size, dark: boolean, scale = 2): Promise<string> =>
   mac.picture(`${pathOf(id)}/picture?size=${size}&appearance=${dark ? 'dark' : 'light'}&scale=${scale}`);

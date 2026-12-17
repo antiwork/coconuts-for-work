@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     PRIMARY KEY (company, id));
 CREATE TABLE IF NOT EXISTS bentos (
     company TEXT NOT NULL, member TEXT NOT NULL, sessions TEXT NOT NULL, PRIMARY KEY (company, member));
+CREATE TABLE IF NOT EXISTS bento_sizes (
+    company TEXT NOT NULL, member TEXT NOT NULL, session TEXT NOT NULL, size TEXT NOT NULL,
+    PRIMARY KEY (company, member, session));
 CREATE TABLE IF NOT EXISTS questions (
     id TEXT PRIMARY KEY, company TEXT NOT NULL, session TEXT NOT NULL, question TEXT NOT NULL,
     repeat TEXT, started_at REAL, pending TEXT, answer TEXT, scheduled INTEGER NOT NULL DEFAULT 0);
@@ -124,12 +127,6 @@ class Sessions:
             raise ServiceError(409, 'Name one company that has this agent.')
         return agent, choices[0]['room']
 
-    def agent_bento(self, data):
-        with self.lock:
-            _, company = self._agent_company(data)
-            member = self._widget_member(company, data.get('member'))
-        return self.widget_glance(company, member)
-
     def agent_spend(self, data):
         with self.lock:
             _, company = self._agent_company(data)
@@ -205,6 +202,7 @@ class Sessions:
         with self.transaction():
             if place is None:
                 agent, company = self._agent_company(data)
+                member = self._widget_member(company, data['member']) if 'member' in data else None
             else:
                 self._active_device(place)
                 company, member = place
@@ -215,17 +213,17 @@ class Sessions:
                     raise ServiceError(409, 'Add the agent to the company first.')
             if 'key' in data:
                 ident = text(data, 'key', 100)
-                if 'member' in data or 'question' in data:
-                    raise ServiceError(400, 'Use a key to refresh or a member to create a widget.')
+                if 'question' in data:
+                    raise ServiceError(400, 'Give the original question only when making the widget.')
             else:
-                if place is None:
-                    member = self._widget_member(company, text(data, 'member', 120))
+                if not member:
+                    raise ServiceError(400, 'Name the member who is making this widget.')
                 ident = 'ask:' + token_hex(16)
                 title = text(data, 'title', 120)
                 question = text(data, 'question', 16000) if 'question' in data else title
                 self._create_session(company, member, ident, question)
             item = self._session(company, ident)
-            if place is not None and item['member'] != member:
+            if member is not None and item['member'] != member:
                 raise ServiceError(403, 'Only the member who made this widget can refresh it.')
             minutes = data.get('refresh_minutes', item['refresh_minutes'])
             if type(minutes) is not int or not 0 <= minutes <= 525600:
@@ -247,7 +245,7 @@ class Sessions:
             shown = self._session(company, ident)['shown_at']
             cost = self.session_cost(company, ident)
         self._phones_tell(room=company)
-        return {'id': ident, 'key': ident, 'shown_at': shown, 'state': 'ready', 'cost': cost}
+        return {'id': ident, 'key': ident, 'member': item['member'], 'shown_at': shown, 'state': 'ready', 'cost': cost}
 
     def answer_question(self, data):
         request, line = text(data, 'id', 100), text(data, 'text', 500)

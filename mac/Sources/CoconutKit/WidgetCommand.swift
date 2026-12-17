@@ -5,8 +5,6 @@ import WebKit
 public struct WidgetCommand: Equatable, Sendable {
     public let member: String
     public let pictureID: String?
-    /// A change of the bento of the member: `add`, `order` or `remove`, with the IDs of its sessions. Nil for the
-    /// forms that read.
     public var change: String? = nil
     public var sessions: [String] = []
     public let out: String?
@@ -38,10 +36,11 @@ public struct WidgetCommand: Equatable, Sendable {
                 positional.append(argument)
             }
         }
-        if let verb = positional.first, ["add", "order", "remove"].contains(verb) {
-            // `add <member> <session ID>`, `order <member> <ID>,<ID>...`, `remove <member> <ID>`.
-            guard positional.count == 3, Set(options.keys).isSubset(of: ["--company"]) else { throw usage }
-            var command = WidgetCommand(member: positional[1], pictureID: nil, out: nil, size: "medium", appearance: "light",
+        if let verb = positional.first, ["add", "order", "remove", "resize"].contains(verb) {
+            let size = options.removeValue(forKey: "--size")
+            guard positional.count == 3, Set(options.keys).isSubset(of: ["--company"]),
+                  verb == "resize" ? sizes.contains(size ?? "") : size == nil else { throw usage }
+            var command = WidgetCommand(member: positional[1], pictureID: nil, out: nil, size: size ?? "medium", appearance: "light",
                                         space: options["--company"], json: json)
             command.change = verb
             command.sessions = verb == "order" ? positional[2].split(separator: ",").map(String.init) : [positional[2]]
@@ -68,6 +67,9 @@ extension TeamTool {
             if let change = command.change, let session = command.sessions.first {
                 let data: Data, line: String
                 switch change {
+                case "resize":
+                    data = try await call("PUT", route + "/\(path(session))", ["member": command.member, "size": command.size])
+                    line = "The widget \(session) is \(command.size) on the bento of \(command.member)."
                 case "add":
                     data = try await call("POST", route, ["member": command.member, "add": session])
                     line = "The session \(session) is on the bento of \(command.member)."
@@ -126,7 +128,7 @@ extension TeamTool {
                 return ", " + estimate + SpendCommand.amount(cost) + partial
             } ?? ""
             let title = widget["title"] as? String ?? id
-            lines.append("\(title) (\(id))\(by)\(repo), \(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
+            lines.append("\(title) (\(id))\(by)\(repo), \(widget["state"] as? String ?? "?")\(spent), \(widget["size"] as? String ?? "medium"), as of \(widget["as_of"] as? String ?? "?")")
             let display = widget["display"] as? [String: Any]
             for tile in display?["tiles"] as? [[String: Any]] ?? [] {
                 let value = [tile["value"], tile["unit"], tile["note"]].compactMap { $0 as? String }.joined(separator: " ")

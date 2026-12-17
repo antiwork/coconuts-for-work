@@ -69,8 +69,8 @@ def remove(db, target: str) -> dict:
         member = next((item for item in listed if item['member'] == target), None)
         if member is not None:
             forget_push(db, 'member', target)
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bentos'").fetchone():
-                db.execute('DELETE FROM bentos WHERE member=?', (target,))
+            for (table,) in db.execute("SELECT name FROM sqlite_master WHERE name IN ('bentos', 'bento_sizes')"):
+                db.execute(f'DELETE FROM {table} WHERE member=?', (target,))
             deleted = {'devices': db.execute('DELETE FROM devices WHERE member=?', (target,)).rowcount,
                        'pairing': db.execute('DELETE FROM pairing WHERE member=?', (target,)).rowcount,
                        'team_phones': db.execute('DELETE FROM team_phones WHERE member=?', (target,)).rowcount}
@@ -78,8 +78,6 @@ def remove(db, target: str) -> dict:
         elif any(phone['id'] == target for item in listed for phone in item['phones']):
             owner = next(item for item in listed if any(phone['id'] == target for phone in item['phones']))
             forget_push(db, 'id', target)
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bentos'").fetchone():
-                db.execute('DELETE FROM bentos WHERE member=?', (target,))
             deleted = {'devices': db.execute('DELETE FROM devices WHERE id=?', (target,)).rowcount}
             result = {'removed': 'phone', 'device': target, 'member': owner['member'], 'name': owner['name'],
                       'deleted': deleted}

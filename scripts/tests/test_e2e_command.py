@@ -96,6 +96,10 @@ class Command(ScratchCase):
         # the command removes it from no bento.
         self.assertIn('is on the bento of Ben', self.scratch.tool('member', 'widgets', 'add', 'Ben', asked['id']).stdout)
         self.scratch.tool('member', 'widgets', 'order', 'Ben', f'{asked["id"]},top-priority')
+        changed = self.scratch.tool_json('member', 'widgets', 'resize', 'Ben', asked['id'], '--size', 'large')
+        self.assertEqual((changed['member'], changed['size']), (self.ben.member, 'large'))
+        self.assertEqual(self.ben.get('/v1/bento')['widgets'][0]['size'], 'large')
+        self.assertNotEqual(self.ann.get('/v1/bento')['widgets'][0]['size'], 'large')
         pinned = self.scratch.tool('member', 'widgets', 'remove', 'Ben', 'sessions', check=False)
         self.assertNotEqual(pinned.returncode, 0)
         self.assertIn('The company keeps this one on every bento. You can move it.', pinned.stdout + pinned.stderr)
@@ -250,6 +254,10 @@ esac
         self.assertEqual(len(hello['instructions'].splitlines()), 3)
         self.assertIn('save_widget', hello['instructions'])
         self.assertEqual(json.loads(bento['content'][0]['text'])['member'], self.ann.member)
+        resize = {**read, 'params': {'name': 'resize_widget', 'arguments': {'key': 'product', 'size': 'large'}}}
+        result = tool('mcp', '--member', 'Ann', stdin=json.dumps(resize) + '\n')
+        self.assertFalse(json.loads(result.stdout)['result']['isError'])
+        self.assertEqual(self.scratch.tool_json('member', 'widgets', 'Ann')['widgets'][-2]['size'], 'large')
         self.ann.send('POST', '/v1/bento', {'text': 'Anything due?'})
         self.assertTrue(self.scratch.tool_json('status')['waiting'])
         self.assertIn('coconuts agent on', tool('status').stdout)

@@ -51,4 +51,22 @@ Everyone in the company can see it. Use the app to arrange your bento or add som
   `key` and new content. Include a short `line` and measured `usage` when known.
 - Set `refresh_minutes` only on request. The company’s Mac handles scheduled refreshes. Zero stops them.
   Each run can cost money. The widget and `spend` show recorded costs.
-- `bento` reads yours or another member’s by name or ID. `add_widget`, `remove_widget` and `order` change yours.
+- `bento` reads yours or another member’s by name or ID. `add_widget` shares a live widget
+  by key. Only its author can edit it. `remove_widget` removes it from your bento only.
+- `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
+  `order` puts the given IDs first. The first visible widget is the Home Screen default.
+  Your phone controls placement, frame size and any specific choice.
+
+A paired server changes only its member’s bento. On the company’s Mac, the server uses
+the member with the name from `setup company --you`. Invite that member before making widgets.
+An operator can start `coconuts mcp --member <ID>` for a specific member. A tool call cannot
+switch that identity. A scheduled refresh can update only the widget it took.
+
+The operator can also use `coconuts member widgets`. For example, to put Finance
+first and change its size for Ann, run
+
+```sh
+coconuts member widgets order Ann finance
+coconuts member widgets resize Ann finance --size large
+coconuts member widgets Ann
+```

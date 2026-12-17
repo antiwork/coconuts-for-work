@@ -6,6 +6,7 @@ from urllib.parse import unquote
 from .service_base import ServiceError, now, require_text
 from .sessions import NO_ANSWER, NO_SESSION, Sessions
 from .view_as import OTHER_SPACE
+from .widgets import SIZES
 
 STARTERS = {
     'Finance': ('GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'),
@@ -28,6 +29,32 @@ def start_sessions(db, company: str) -> None:
 
 
 class Bento(Sessions):
+    def agent_member(self, data):
+        with self.lock:
+            _, company = self._agent_company(data)
+            name = data.get('member') or json.loads(self.team_store.room(company)['profile']).get('name')
+            member = self._widget_member(company, name)
+            person = next(p for p in self._team_phone_members(company) if p['member'] == member)
+            return dict(person, company=company)
+
+    def agent_bento(self, data):
+        with self.lock:
+            _, company = self._agent_company(data)
+            member = self._widget_member(company, data.get('member'))
+        change = data.get('change')
+        if not change:
+            return self.widget_glance(company, member)
+        if change == 'order':
+            return self._bento_write('PUT', company, member, [], {'order': data['order']})
+        key = require_text(data, 'key', 100)
+        if change == 'add_widget':
+            return self._bento_write('POST', company, member, [], {'add': key})
+        if change == 'resize_widget':
+            return self._bento_write('PUT', company, member, [key], {'size': data['size']})
+        if change == 'remove_widget':
+            return self._bento_write('DELETE', company, member, [key], {})
+        raise ServiceError(400, 'Unknown bento change.')
+
     def bento_of(self, company: str, member: str) -> list[str]:
         row = self.db.execute('SELECT sessions FROM bentos WHERE company=? AND member=?', (company, member)).fetchone()
         return list(dict.fromkeys([*(json.loads(row[0]) if row else []), *FIXED]))
@@ -36,6 +63,9 @@ class Bento(Sessions):
         if len(ids) > MOST + len(FIXED):
             raise ServiceError(409, FULL)
         self.db.execute('INSERT OR REPLACE INTO bentos VALUES (?, ?, ?)', (company, member, json.dumps(ids)))
+
+    def _sizes(self, company, member):
+        return dict(self.db.execute('SELECT session, size FROM bento_sizes WHERE company=? AND member=?', (company, member)))
 
     def _create_session(self, company: str, member: str, ident: str, question: str, repo: str | None = None) -> None:
         title = question.splitlines()[0].strip()
@@ -84,6 +114,14 @@ class Bento(Sessions):
                     raise ServiceError(400, 'Send the IDs of sessions on this bento in order.')
                 ids = list(dict.fromkeys(order + ids))
                 result = {'order': list(dict.fromkeys(order))}
+            elif method == 'PUT' and len(rest) == 1 and set(data) == {'size'}:
+                ident, size = unquote(rest[0]), data['size']
+                if ident not in ids:
+                    raise ServiceError(404, 'Add this widget to the bento before resizing it.')
+                if not isinstance(size, str) or size not in SIZES:
+                    raise ServiceError(400, 'Choose small, medium or large.')
+                self.db.execute('INSERT OR REPLACE INTO bento_sizes VALUES (?, ?, ?, ?)', (company, member, ident, size))
+                result = {'key': ident, 'size': size}
             elif method == 'DELETE' and len(rest) == 1 and not data:
                 ident = unquote(rest[0])
                 if ident in FIXED:
@@ -91,9 +129,10 @@ class Bento(Sessions):
                 if ident not in ids:
                     raise ServiceError(404, NO_SESSION)
                 ids.remove(ident)
+                self.db.execute('DELETE FROM bento_sizes WHERE company=? AND member=? AND session=?', (company, member, ident))
                 result = {'removed': ident}
             else:
-                raise ServiceError(400, 'Send a session to add or remove, or the order of the bento.')
+                raise ServiceError(400, 'Send a widget to add, resize or remove, or the order of the bento.')
             self._keep_bento(company, member, ids)
         self._phones_tell(room=company)
         return {'room': company, 'member': member, **result}
@@ -119,7 +158,8 @@ class Bento(Sessions):
             if len(parts) == 3:
                 if method == 'GET':
                     with self.lock:
-                        return dict(self._bento_session(company, ident), history=self._history(company, ident))
+                        view = self._bento_session(company, ident)
+                        return dict(view, size=self._sizes(company, member).get(ident, view['size']), history=self._history(company, ident))
                 if method != 'POST' or set(data) != {'text'}:
                     raise ServiceError(400, 'Give the change as text.')
                 return self._request_display(company, member, data, repeat, ident)

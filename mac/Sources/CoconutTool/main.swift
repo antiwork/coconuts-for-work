@@ -84,6 +84,7 @@ let commands = [
           member widgets <member> [--company <name or ID>] [--json]
                     List the sessions on a member's bento in order, with their displays, costs and last updates.
           member widgets add <member> <session ID> [--company <name or ID>] [--json]
+          member widgets resize <member> <session ID> --size small|medium|large [--company <name or ID>] [--json]
           member widgets order <member> <session ID>,<session ID>... [--company <name or ID>] [--json]
           member widgets remove <member> <session ID> [--company <name or ID>] [--json]
                     Add a shared widget, move sessions to the front or remove a session from this bento.
@@ -108,7 +109,9 @@ let commands = [
                     longer paired, also after the phones go off and on.
         """, example: "coconuts member invite <name>", flags: nil),
     Command(name: "mcp", text: """
-          mcp       Serve the company on standard input and output for Claude Code or Codex.
+          mcp [--member <name or ID>]
+                    Serve Claude Code or Codex on standard input and output. Changes use the member
+                    named at startup, by default the name given to setup company --you.
           mcp --wait
                     Wait locally for a request or a due refresh without taking it.
           mcp install|remove
@@ -908,6 +911,10 @@ if rest.prefix(while: { $0 != "--" }).contains(where: { $0 == "--help" || $0 == 
 /// The verbs of `agent` that are forms of the earlier `team`.
 let spaceAgentVerbs = ["new": "new-agent", "add": "add-agent", "remove": "remove-agent"]
 switch typed {
+case "mcp" where rest.count == 2 && rest[0] == "--member" && !rest[1].isEmpty:
+    var launch = mcp(wait: false)
+    launch.arguments += rest
+    run(launch)
 case "company", "space":
     // `company` has only the forms of a company. The forms of an agent are under `agent`. `space` is its earlier name.
     if let verb = rest.first, !verb.hasPrefix("-"), !["create", "join", "leave", "settings"].contains(verb) {
