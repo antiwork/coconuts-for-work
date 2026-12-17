@@ -1,5 +1,4 @@
-"""The company of this deployment, for the running service: the relay of a new company and of the notifications, and
-the zone of the public pages.
+"""The company of this deployment, for the running service: the relay of a new company and of the notifications.
 
 The service names no company. It reads the company file (docs/company.md), from the first of these places, the same
 ones as scripts/company.py:
@@ -28,10 +27,9 @@ ENVIRONMENT = 'COCONUTS_COMPANY'
 EXAMPLE_NAME = 'company.example.json'
 # What the service reads of company.example.json, for a folder that lost the file (scripts/tests/test_company.py
 # keeps the two the same).
-EXAMPLE = {'relay': {'url': 'https://coconuts-relay.acme.example', 'public_pages_domain': 'pages.acme.example'}}
+EXAMPLE = {'relay': {'url': 'https://coconuts-relay.acme.example'}}
 # An HTTPS host, or the relay of a test or a preview on this Mac (team_relay.relay_origin takes the same two).
 URL = re.compile(r'https://[a-z0-9.-]+|http://127\.0\.0\.1:[0-9]{1,5}')
-DOMAIN = re.compile(r'[a-z0-9-]+(\.[a-z0-9-]+)+')
 
 
 def source(environ=None, root: Path = ROOT) -> Path | None:
@@ -54,12 +52,12 @@ def read(path: Path | None) -> tuple[dict, str | None]:
         return EXAMPLE, None
     try:
         relay = json.loads(path.read_text(encoding='utf-8'))['relay']
-        url, domain = relay['url'], relay['public_pages_domain']
-        if not (isinstance(url, str) and URL.fullmatch(url) and isinstance(domain, str) and DOMAIN.fullmatch(domain)):
-            raise ValueError('relay.url or relay.public_pages_domain is not an address')
+        url = relay['url']
+        if not isinstance(url, str) or not URL.fullmatch(url):
+            raise ValueError('relay.url is not an address')
     except (OSError, ValueError, KeyError, TypeError) as error:
         return EXAMPLE, f'{path} is not a company file ({error})'
-    return {'relay': {'url': url, 'public_pages_domain': domain}}, None
+    return {'relay': {'url': url}}, None
 
 
 @lru_cache(maxsize=None)
@@ -90,11 +88,6 @@ def relay_url(data_dir=None) -> str:
     if made_up(company) and data_dir is not None:
         return saved_relay(data_dir) or company['relay']['url']
     return company['relay']['url']
-
-
-def pages_domain() -> str:
-    """The zone of the public pages: `<company>.<domain>/<page key>`."""
-    return _loaded()[0]['relay']['public_pages_domain']
 
 
 def describe(data_dir=None) -> str:

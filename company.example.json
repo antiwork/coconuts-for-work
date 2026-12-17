@@ -10,8 +10,7 @@
   "cloudflare_account_id": "00000000000000000000000000000000",
   "relay": {
     "url": "https://coconuts-relay.acme.example",
-    "worker": "acme-coconuts-relay",
-    "public_pages_domain": "pages.acme.example"
+    "worker": "acme-coconuts-relay"
   },
   "links": {
     "host": "coconuts.acme.example",

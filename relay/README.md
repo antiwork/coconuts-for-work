@@ -40,7 +40,7 @@ for requests and answers them.
 
 This is the one exception to the rules below. The answer of the review Mac is a pairing link in plain text, and the
 link holds a one-time pairing code. The owner accepted that on 2026-12-10 for the review company only: that Mac has
-sample pages and an agent with no tools, and no data of a customer. The relay keeps a link only in the memory of the
+sample widgets, and no data of a customer. The relay keeps a link only in the memory of the
 two open requests, and never stores or logs it. Do not use these routes for another Mac, and add no other plain-text
 route.
 
@@ -48,26 +48,7 @@ route.
 npm test     # the tests of the desk
 ```
 
-## Public pages
-
-`src/published.js` serves a page that a member marked public in the app: `https://<company>.pages.acme.example/<page key>`
-opens for anyone with the link. It is the second exception to the rules below, and it holds only the HTML of pages that
-a member chose (`backend/coconut/public_pages.py`).
-
-- The Mac sends a page with `PUT /v1/rooms/<room>/published/<slug>/<key>` and the member token of the company, and deletes
-  it with `DELETE`. A page that its agent made private, or that is gone, is deleted at the next pass.
-- The first company to store a page under a slug owns it (409 for another company). A company that has no page left gives it up.
-- No list, no index at the root of a slug: a page is found by its link only. The answer says `noindex` and sets the
-  same content security policy as the file on the Mac (no network load, no outside file).
-- At most 1.5 MB for a page and 100 pages for a slug.
-- `wrangler.toml` routes `*.pages.acme.example/*` to this Worker. The zone and its wildcard DNS record must exist in the
-  same Cloudflare account first: a route to a zone the account lacks fails the whole deploy, and with it the push relay.
-  `pages.acme.example` and `www.pages.acme.example` are custom domains of the site Worker and win over the route, so the
-  relay refuses the slug `www`.
-
-```sh
-npm test     # the tests of the desk and of the public pages
-```
+The retired `PublishedSite` class stays in the migration history. It has no binding or public route. An update leaves its old data alone.
 
 ## Deploy
 
@@ -84,4 +65,4 @@ deploys that file. A `wrangler secret` command names it too: `--config wrangler.
 ## Rules
 
 - Do not enable request-body logging.
-- Do not add a plaintext field to the relay contract. The Mac encrypts each preview and its routing IDs. The phone decrypts them. The review desk above and the public pages (a page that a member made public) are the only exceptions.
+- Do not add a plaintext field to the relay contract. The Mac encrypts each preview and its routing IDs. The phone decrypts them. The review desk above is the only exception.
