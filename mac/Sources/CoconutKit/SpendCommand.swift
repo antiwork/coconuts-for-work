@@ -127,7 +127,8 @@ public struct SpendCommand: Equatable, Sendable {
         let total = answer["total"] as? [String: Any] ?? [:]
         let offset = (answer["utc_offset_minutes"] as? NSNumber)?.intValue ?? 0
         let name = range == "day" ? "Today" : range == "week" ? "The last 7 days" : "The last 30 days"
-        var lead = "\(name): \(Self.amount(total)) in \(Self.count(total["turns"])) turns"
+        let turns = Self.count(total["turns"])
+        var lead = "\(name): \(Self.amount(total)) in \(turns) \(turns == "1" ? "turn" : "turns")"
         if let change = (total["change"] as? NSNumber)?.intValue {
             lead += ", \(change < 0 ? "down" : "up") \(abs(change))% from the same point of the period before"
         }
@@ -136,7 +137,7 @@ public struct SpendCommand: Equatable, Sendable {
         let known = (total["known_usd"] as? NSNumber)?.doubleValue ?? 0
         if estimated > 0 {
             lines.append(known > 0
-                ? "\(Self.money(estimated)) of it is an estimate from list prices, and \(Self.money(known)) is the cost that the harness gave."
+                ? "\(Self.money(estimated)) of it is an estimate from list prices, and clients reported \(Self.money(known))."
                 : "An estimate from list prices.")
         }
         if let free = (total["no_price_turns"] as? NSNumber)?.intValue, free > 0 {

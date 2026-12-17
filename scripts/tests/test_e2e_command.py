@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -160,6 +161,28 @@ class Command(ScratchCase):
         self.assertIn('Ann', self.scratch.tool('spend', '--by', 'session').stdout)
         days = self.scratch.tool_json('spend', '--days', '1')
         self.assertIn('Juno', json.dumps(days))
+
+    def test_usage_and_spend_agree_on_the_measured_cost(self):
+        """Decision 6. The command keeps measured dollars over estimates and accepts earlier client names."""
+        now = str(int(time.time()))
+        prices = self.scratch.data / 'prices.json'
+        prices.write_text(json.dumps({'models': [dict(model='example', provider='*', input=2, output=10,
+                                                      cache_read=1, cache_write=4)]}))
+        self.addCleanup(prices.unlink)
+        args = ['usage', 'record', '--agent', self.AGENT, '--model', 'example', '--input', '1000',
+                '--started', now, '--ended', now, '--company', self.COMPANY, '--run']
+        for value in ('inf', 'nan', '-1', '1000001'):
+            bad = self.scratch.tool(*args, 'checks-115', '--client', 'codex', '--cost-usd', value, check=False)
+            self.assertEqual(bad.returncode, 64)
+        self.assertTrue(self.scratch.tool_json(*args, 'checks-114', '--client', 'codex')['recorded'])
+        args.extend(['checks-115', '--cost-usd', '0.38'])
+        self.assertTrue(self.scratch.tool_json(*args, '--client', 'codex')['recorded'])
+        self.assertFalse(self.scratch.tool_json(*args, '--harness', 'codex')['recorded'])
+        turns = self.scratch.tool_json('spend', '--by', 'turn', '--range', 'week')['turns']
+        self.assertEqual([(r['cost_usd'], r['estimated']) for r in turns if r['kind'] == 'work'],
+                         [(0.38, False), (0.002, True)])
+        self.assertEqual(self.ben.get(f'{self.base}/spend?range=week')['total']['turns'],
+                         self.scratch.tool_json('spend', '--range', 'week')['total']['turns'])
 
     def test_the_earlier_names_still_work(self):
         """Compatibility: `coconuts space`, `coconuts team`, `--space` and `--team` do what the

@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 import json
 import logging
-import math
 import os
 from pathlib import Path
 from stat import S_ISREG
@@ -158,7 +157,7 @@ def checked_usage(data, known: set) -> dict:
         raise ValueError(f'Each token count must be a whole number from 0 to {MAX_TOKENS:,}.')
     if any(data.get(name) is not None and not (unicode_text(data[name]) and len(data[name]) <= 200)
            for name in ('run', 'harness', 'model', 'provider', 'session')):
-        raise ValueError('run, harness, model, provider and session must each be text of at most 200 characters.')
+        raise ValueError('Run ID, client, model, provider and session must each be text of at most 200 characters.')
     if not isinstance(data.get('total', False), bool) or (
             data.get('total') and not data.get('session')):
         raise ValueError('total must be true or false, and total true needs a session.')
@@ -218,55 +217,81 @@ class Usage:
                                'mac_bots) to see them.')
         return found[0]
 
+    def agent_record_usage(self, data):
+        with self.lock:
+            agent, company = self._agent_company(data)
+            report = {k: v for k, v in data.items() if k not in ('home', 'company', 'client')}
+            return self._record_outside_run(agent, company, dict(report, harness=data.get('client')))
+
     def record_outside_run(self, ref: str, data) -> dict:
+        with self.lock:
+            bot_id, name = self._usage_agent(unquote(ref))
+            wanted = data.get('company')
+            choices = self.team_store.rooms_of(bot_id)
+            if wanted is not None:
+                choices = [key for key in choices if wanted in (key, self.team_store.room(key)['name'])]
+            if len(choices) > 1 or (wanted is not None and not choices):
+                raise ServiceError(409, 'Give --company with the name or ID of one company that has this agent.')
+            report = {k: v for k, v in data.items() if k != 'company'}
+            result = self._record_outside_run(bot_id, choices[0] if choices else '', report)
+            return dict(result, agent=bot_id, name=name)
+
+    def _record_outside_run(self, bot_id, company, data):
         try:
             tokens = checked_usage(data, {'harness', 'model', 'provider', 'run', 'session', 'total', 'started_at',
-                                          'ended_at', *TOKEN_FIELDS})
+                                          'ended_at', 'cost_usd', *TOKEN_FIELDS})
         except ValueError as error:
             raise ServiceError(400, str(error)) from None
         run, harness, model = (data.get(name) for name in ('run', 'harness', 'model'))
         if not all(isinstance(value, str) and value.strip() for value in (run, harness, model)):
-            raise ServiceError(400, 'run, harness and model must each have 1 to 200 characters.')
+            raise ServiceError(400, 'Give a run ID, client and model of 1 to 200 characters each.')
         times = [data.get('started_at'), data.get('ended_at')]
         # From 2001 to a day from now: a time in milliseconds, or far ahead, would break the days of the report.
-        if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
                or not 1e9 <= value <= time.time() + 86400 for value in times) or times[1] < times[0]:
             raise ServiceError(400, 'started_at and ended_at must be Unix seconds (not milliseconds), not in the '
                                'future, and the end not before the start.')
-        if not any(tokens.values()):
-            raise ServiceError(400, 'This run has no tokens, so there is nothing to record.')
-        bot_id, agent = self._usage_agent(unquote(ref))
+        cost = data.get('cost_usd')
+        if cost is None and not any(tokens.values()):
+            raise ServiceError(400, 'Give the measured cost in dollars or the token counts of the run.')
+        if cost is not None and data.get('total'):
+            raise ServiceError(400, 'Give a cost only for a single run, without cumulative totals.')
         turn_id = 'outside:' + run
         place = data.get('session') if data.get('total') else run
-        reference = f'{bot_id}:work:helper-{place}'
+        reference = f'work:{company}:{bot_id}:{place}'
+        earlier = f'{bot_id}:work:helper-{place}'
         with self.transaction():
             counts, totals = tokens, None
             if data.get('total'):
                 totals = json.dumps(tokens)
                 prior = self.db.execute('''SELECT totals FROM turn_usage WHERE harness=? AND session=? AND bot_id=?
-                    AND chat_id=? AND totals IS NOT NULL''', (harness, place, bot_id, reference))
+                    AND chat_id IN (?,?) AND totals IS NOT NULL''', (harness, place, bot_id, reference, earlier))
                 previous = max((json.loads(value) for value, in prior),
                                key=lambda row: sum(row.get(field, 0) for field in TOKEN_FIELDS), default={})
                 counts = {field: max(0, tokens[field] - previous.get(field, 0)) for field in TOKEN_FIELDS}
             added = self.db.execute('''INSERT OR IGNORE INTO turn_usage (turn_id,bot_id,chat_id,harness,model,provider,
                 input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,started_at,ended_at,
-                session,totals,starter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'system')''',
+                session,totals,cost_usd,starter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'system')''',
                 (turn_id, bot_id, reference, harness, model, data.get('provider') or '', *counts.values(),
-                 *times, data.get('session'), totals))
-            if added.rowcount:
-                self.usage_wrote()
-                return dict(recorded=True, run=run, agent=bot_id, name=agent)
-            row = self.db.execute('SELECT bot_id, model, provider, started_at, ended_at, harness, session, totals, '
-                                 + ', '.join(TOKEN_FIELDS) + ' FROM turn_usage WHERE turn_id=?', (turn_id,)).fetchone()
+                 *times, data.get('session'), totals, cost))
+        if added.rowcount:
+            self.usage_wrote()
+            if company:
+                self._phones_tell(room=company)
+            return dict(recorded=True, run=run)
+        cursor = self.db.execute('SELECT * FROM turn_usage WHERE turn_id=?', (turn_id,))
+        row = cursor.fetchone()
         if row is None:
             raise ServiceError(503, 'Coconuts could not keep the usage of this run. Try again with the same run.')
-        stored = json.loads(row[7]) if row[7] else dict(zip(TOKEN_FIELDS, row[8:]))
-        if (tuple(row[:7]) != (bot_id, model, data.get('provider') or '', float(times[0]), float(times[1]), harness,
-                               data.get('session')) or bool(row[7]) != bool(data.get('total'))
-                or any(int(stored.get(field) or 0) != tokens[field] for field in TOKEN_FIELDS)):
-            raise ServiceError(409, f'The run {run} is recorded already, with other numbers or for another agent. '
-                               'Give each run its own --run.')
-        return dict(recorded=False, run=run, agent=bot_id, name=agent)
+        saved = dict(zip((col[0] for col in cursor.description), row))
+        expected = dict(bot_id=bot_id, harness=harness, model=model, provider=data.get('provider') or '',
+                        started_at=times[0], ended_at=times[1], session=data.get('session'), cost_usd=cost)
+        prior = json.loads(saved['totals']) if saved['totals'] else saved
+        if (saved['chat_id'] not in (reference, earlier) or bool(saved['totals']) != bool(data.get('total'))
+                or any(saved[key] != value for key, value in expected.items())
+                or any(prior.get(key, 0) != value for key, value in tokens.items())):
+            raise ServiceError(409, f'The run {run} is recorded already with other details. Give each run its own ID.')
+        return dict(recorded=False, run=run)
 
     def usage_summary(self, days=7) -> dict:
         try:

@@ -9,8 +9,8 @@ public struct UsageRun: Equatable, Sendable {
     public var json = false
 
     public static let usage = "This is not a form of coconuts usage. Run coconuts help usage."
-    /// Each option and the field of the service that it fills. The numbers are whole token counts or Unix seconds.
-    static let options = ["--harness": "harness", "--model": "model", "--provider": "provider", "--run": "run",
+    static let options = ["--client": "harness", "--harness": "harness", "--company": "company", "--cost-usd": "cost_usd",
+                          "--model": "model", "--provider": "provider", "--run": "run",
                           "--session": "session", "--input": "input_tokens", "--output": "output_tokens",
                           "--cache-read": "cache_read_tokens", "--cache-write": "cache_write_tokens",
                           "--reasoning": "reasoning_tokens", "--started": "started_at", "--ended": "ended_at"]
@@ -37,7 +37,7 @@ public struct UsageRun: Equatable, Sendable {
                 run.json = true
                 continue
             }
-            guard index < arguments.count, option == "--agent"
+            guard index < arguments.count, option == "--agent" && run.agent.isEmpty
                     || options[option].map({ run.fields[$0] == nil }) == true else {
                 throw TeamFailure(lines: [usage], status: 64)
             }
@@ -51,7 +51,7 @@ public struct UsageRun: Equatable, Sendable {
     }
 
     func body() throws -> [String: Any] {
-        let missing = [("--run", "run"), ("--harness", "harness"), ("--model", "model"), ("--started", "started_at"),
+        let missing = [("--run", "run"), ("--client", "harness"), ("--model", "model"), ("--started", "started_at"),
                        ("--ended", "ended_at")].filter { (fields[$0.1] ?? "").isEmpty }.map(\.0)
         guard missing.isEmpty else {
             throw TeamFailure(lines: ["coconuts usage record needs " + missing.joined(separator: ", ")
@@ -65,8 +65,13 @@ public struct UsageRun: Equatable, Sendable {
                                               + "whole number, 0 or more."], status: 64)
                 }
                 body[field] = number
+            } else if field == "cost_usd" {
+                guard let number = Double(value), (0...1_000_000).contains(number) else {
+                    throw TeamFailure(lines: ["Give --cost-usd a number from 0 to 1,000,000."], status: 64)
+                }
+                body[field] = number
             } else if field.hasSuffix("_at") {
-                guard let number = Double(value), number > 0 else {
+                guard let number = Double(value), number.isFinite, number > 0 else {
                     throw TeamFailure(lines: ["coconuts usage: \(TeamTool.shellWord(value)) is not a time in Unix seconds."],
                                       status: 64)
                 }
