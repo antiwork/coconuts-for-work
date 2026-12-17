@@ -107,6 +107,34 @@ class Mcp(ScratchCase):
         self.assertEqual(self.ben.get(path)['cost']['cost_usd'], 0.04)
         self.assertEqual(self.ben.get(path)['history'], [{'question': 'Also show labels.', 'answer': 'With labels.'}])
 
+    def test_a_paired_member_can_save_only_their_own_widget_and_the_cost_follows_it(self):
+        path = '/v1/sessions/display'
+        body = {'title': 'Issues', 'content': {'tiles': [{'label': 'Open', 'value': '12'}]},
+                'line': 'Two fewer.', 'usage': {'cost_usd': 0.03}, 'refresh_minutes': 15}
+        repeat = '0368d728-8c02-4a7a-8264-93a4b8dffba0'
+        saved = self.ann.send('POST', path, body, key=repeat)
+        self.assertEqual(self.ann.send('POST', path, body, key=repeat), saved)
+        key = saved['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        self.assertEqual(saved['cost']['cost_usd'], 0.03)
+        other = self.ben.get('/v1/bento?member=Ann')['widgets'][0]
+        self.assertEqual((other['id'], other['by']['member'], other['refresh_minutes']), (key, self.ann.member, 15))
+        change = {'key': key, 'content': '<h1>11</h1>', 'usage': {'cost_usd': 0.01}}
+        self.ben.send('POST', '/v1/bento', {'add': key})
+        self.addCleanup(self.ben.send, 'DELETE', '/v1/bento/' + key)
+        self.assertEqual(self.ben.status('POST', path, change), 403)
+        self.assertEqual(self.ann.status('POST', path, change | {'key': 'finance'}), 403)
+        for fields in ({'member': 'Ben'}, {'company': 'Acme'}, {'id': 'request'}, {'home': self.home},
+                       {'refresh_minutes': -1}, {'usage': {'cost_usd': -1}}, {'content': {'tiles': []}}):
+            self.assertEqual(self.ann.status('POST', path, change | fields), 400, fields)
+        refreshed = self.ann.send('POST', path, change)
+        self.assertEqual(refreshed['cost']['cost_usd'], 0.04)
+        seen = self.ben.get('/v1/sessions/' + key)
+        self.assertEqual((seen['picture'], seen['cost'], seen['refresh_minutes']), (True, refreshed['cost'], 15))
+        self.ann.send('POST', '/v1/sessions/' + key, {'text': 'What changed?'})
+        self.assertEqual(self.ann.status('POST', path, change), 409)
+        self.assertEqual(self.scratch.answer(self.home, 'One closed.')['key'], key)
+
     def test_bad_arguments_and_a_different_company_change_nothing(self):
         before = self.ann.get('/v1/bento')['widgets']
         values = {'member': 'Ann', 'title': 'Issues', 'content': '<h1>0</h1>'}

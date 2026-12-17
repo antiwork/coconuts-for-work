@@ -112,6 +112,8 @@ class Bento(Sessions):
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = ''):
         parts = path.strip('/').split('/')
         company, member = place
+        if (method, path) == ('POST', '/v1/sessions/display'):
+            return self._phone_replay(member, repeat, method, path, data, lambda: self.save_display(data, place))
         if parts[:2] == ['v1', 'sessions'] and len(parts) >= 3:
             ident = unquote(parts[2])
             if len(parts) == 3:
@@ -125,7 +127,7 @@ class Bento(Sessions):
                 return self.widget_picture(company, member, dict(data, session=ident))
         if parts[:2] == ['v1', 'bento'] and len(parts) <= 3:
             if method == 'GET' and len(parts) == 2:
-                other = data.get('member') or member
+                other = self._widget_member(company, data['member']) if data.get('member') else member
                 result = self.widget_glance(company, other, member if other != member else None, data.get('tz'))
                 with self.lock:
                     people = [{'id': p['member'], 'name': p['name']} for p in self._team_phone_members(company)]

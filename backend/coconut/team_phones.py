@@ -179,6 +179,15 @@ class TeamPhones:
             raise ServiceError(401, 'Pair this phone with the Mac to continue.')
         return row[0], row[1]
 
+    def _active_device(self, place):
+        company, member = place
+        row = self.db.execute("""SELECT r.name FROM devices d JOIN team_phones p ON p.member=d.member
+            JOIN team_rooms r ON r.room=p.room WHERE d.id=? AND p.member=? AND p.room=? AND r.state=?""",
+                              (place.device, member, company, ACTIVE)).fetchone()
+        if not row:
+            raise ServiceError(401, 'This device is no longer paired.')
+        return row[0]
+
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = '') -> dict:
         """One route of the phone of a member. `place` is the space and the member of the device (phone_member)."""
         space, member = place

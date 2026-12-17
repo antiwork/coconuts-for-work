@@ -201,20 +201,32 @@ class Sessions:
                         (fields['title'], json.dumps(fields['display'], allow_nan=False), now(), line,
                          minutes, time.time() + minutes * 60 if minutes else None, company, ident))
 
-    def save_display(self, data):
+    def save_display(self, data, place=None):
         with self.transaction():
-            agent, company = self._agent_company(data)
+            if place is None:
+                agent, company = self._agent_company(data)
+            else:
+                self._active_device(place)
+                company, member = place
+                if set(data) - {'key', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes'}:
+                    raise ServiceError(400, 'Save a widget only as the paired member.')
+                agent = next(iter(self._team_live_agents(company)), None)
+                if not agent:
+                    raise ServiceError(409, 'Add the agent to the company first.')
             if 'key' in data:
                 ident = text(data, 'key', 100)
                 if 'member' in data or 'question' in data:
                     raise ServiceError(400, 'Use a key to refresh or a member to create a widget.')
             else:
-                member = self._widget_member(company, text(data, 'member', 120))
+                if place is None:
+                    member = self._widget_member(company, text(data, 'member', 120))
                 ident = 'ask:' + token_hex(16)
                 title = text(data, 'title', 120)
                 question = text(data, 'question', 16000) if 'question' in data else title
                 self._create_session(company, member, ident, question)
             item = self._session(company, ident)
+            if place is not None and item['member'] != member:
+                raise ServiceError(403, 'Only the member who made this widget can refresh it.')
             minutes = data.get('refresh_minutes', item['refresh_minutes'])
             if type(minutes) is not int or not 0 <= minutes <= 525600:
                 raise ServiceError(400, 'Give refresh_minutes from 1 to 525600, or 0 to stop.')
@@ -233,8 +245,9 @@ class Sessions:
             self._show(company, ident, fields, line)
             self.record_session_usage(agent, company, ident, uid(), time.time(), item['member'], data.get('usage'))
             shown = self._session(company, ident)['shown_at']
+            cost = self.session_cost(company, ident)
         self._phones_tell(room=company)
-        return {'id': ident, 'key': ident, 'shown_at': shown, 'state': 'ready'}
+        return {'id': ident, 'key': ident, 'shown_at': shown, 'state': 'ready', 'cost': cost}
 
     def answer_question(self, data):
         request, line = text(data, 'id', 100), text(data, 'text', 500)
