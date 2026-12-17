@@ -161,11 +161,14 @@ test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => jo
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Ann'));
   await page.getByTestId('ask').waitFor({ timeout: 60_000 });
   // The select lists the repositories of acme, the owner of the repository of the company, the newest push first.
-  const chips = page.locator('[data-testid^="repo-"]');
-  await chips.first().waitFor({ timeout: 30_000 });
-  assert.deepEqual(await chips.evaluateAll((items) => items.map((item) => item.getAttribute('data-testid'))),
-    ['repo-acme/shop', 'repo-acme/site', 'repo-acme/books']);
-  await page.getByTestId('repo-acme/shop').click();
+  // It is in the ask box: a placeholder until the member chooses, and the select of the platform.
+  const select = page.getByTestId('repo-select');
+  await select.waitFor({ state: 'attached', timeout: 30_000 });
+  assert.equal(await page.getByTestId('repo-name').textContent(), 'Select repository');
+  assert.deepEqual(await select.locator('option').evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value)),
+    ['', 'acme/shop', 'acme/site', 'acme/books']);
+  await select.selectOption('acme/shop');
+  assert.equal(await page.getByTestId('repo-name').textContent(), 'shop');
   mkdirSync(OUT, { recursive: true });
   await page.screenshot({ path: join(OUT, 'repos.png') });
   await useBento(page, 'Which issues are open in the shop?');
