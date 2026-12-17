@@ -22,7 +22,8 @@ export async function computer(command: string, use: (call: Call) => Promise<voi
     for (const name of ['claude', 'codex']) {
       writeFileSync(join(bin, name), `#!/bin/sh
 case "$1 $2" in
-  "mcp get") cat "$HOME/${name}" ;;
+  "mcp get") file="$HOME/${name}"; test -s "$file" || exit 1
+    printf "Scope: User config\\nCommand: %s\\nArgs: %s\\n" "$(tail -2 "$file" | head -1)" "$(tail -1 "$file")" ;;
   "mcp add") printf '%s\\n' "$@" >> "$HOME/${name}" ;;
   *) exit 1 ;;
 esac

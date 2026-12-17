@@ -13,12 +13,13 @@ enum MCPClient: String, CaseIterable {
         return paths.map { $0.appendingPathComponent(rawValue) }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
-    func run(_ arguments: [String]) -> String? {
+    func run(_ arguments: [String]) -> (status: Int32, output: String)? {
         let environment = commandEnvironment(loginPath: nil)
         guard let program = program(in: environment) else { return nil }
         let task = Process(), pipe = Pipe()
         task.executableURL = program
         task.arguments = ["mcp"] + arguments
+        task.environment = environment
         task.currentDirectoryURL = Install.homeFolder()
         task.standardInput = FileHandle.nullDevice
         task.standardOutput = pipe
@@ -31,20 +32,22 @@ enum MCPClient: String, CaseIterable {
             return nil
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return task.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+        guard task.terminationReason == .exit else { return nil }
+        return (task.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 
     enum Registration {
-        case missing, other, registered, absent
+        case missing, other, registered, absent, unreadable, disabled
     }
 
     var registration: Registration {
         guard program(in: commandEnvironment(loginPath: nil)) != nil else { return .missing }
-        guard let config = run(["get", "coconuts"]) else { return .absent }
-        let lines = config.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard let config = run(["get", "coconuts"]) else { return .unreadable }
+        guard config.status == 0 else { return config.status == 1 ? .absent : .unreadable }
+        let lines = config.output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
         guard lines.contains("command: coconuts"), lines.contains("args: mcp"),
               self != .claude || lines.contains(where: { $0.hasPrefix("scope: user") }) else { return .other }
-        return .registered
+        return lines.contains("enabled: false") || lines.contains("status: disabled") ? .disabled : .registered
     }
 
     static func configure(install: Bool) -> (ok: Bool, clients: [MCPClient]) {
@@ -56,6 +59,12 @@ enum MCPClient: String, CaseIterable {
             let result: String
             switch client.registration {
             case .missing: result = "not found"
+            case .unreadable:
+                result = "could not read the registration. Check \(client.rawValue) mcp get coconuts."
+                ok = false
+            case .disabled where install:
+                result = "coconuts is disabled. Enable it in \(client.name)."
+                ok = false
             case .other:
                 result = "another server is named coconuts. Check \(client.rawValue) mcp get coconuts."
                 ok = false
@@ -64,7 +73,7 @@ enum MCPClient: String, CaseIterable {
                 result = "already connected"
             case .absent where !install: result = "not registered"
             default:
-                if client.run(action) != nil {
+                if client.run(action)?.status == 0 {
                     if install { clients.append(client) }
                     result = install ? "connected" : "removed"
                 } else {

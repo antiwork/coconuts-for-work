@@ -257,6 +257,27 @@ esac
         self.assertEqual(self.scratch.answer(self.home, 'Two.')['question'], 'Anything due?')
         self.assertFalse(self.scratch.tool_json('status')['waiting'])
 
+    def test_setup_preserves_a_disabled_or_unreadable_client_and_other_scopes(self):
+        for name, config in [('claude', 'Scope: Project config\nCommand: coconuts\nArgs: mcp\n'),
+                             ('codex', 'enabled: false\ncommand: coconuts\nargs: mcp\n')]:
+            server = self.bin / f'{name}.server'
+            server.write_text(config)
+            self.addCleanup(server.unlink, missing_ok=True)
+        tool = self.scratch.tool
+        self.assertEqual(self.scratch.tool_json('status')['registered'], [])
+        output = tool('mcp', 'install', check=False)
+        self.assertEqual(output.returncode, 1)
+        self.assertIn('disabled', output.stdout)
+        self.assertIn('another server', output.stdout)
+        self.assertEqual(tool('agent', 'on', check=False).returncode, 1)
+        client = self.bin / 'codex'
+        original = client.read_text()
+        self.addCleanup(client.write_text, original)
+        client.write_text(original.replace('get) cat', 'get) exit 2; cat'))
+        self.assertIn('could not read', tool('mcp', 'remove', check=False).stdout)
+        self.assertTrue((self.bin / 'claude.server').exists())
+        self.assertTrue((self.bin / 'codex.server').exists())
+
     def test_one_invite_pairs_two_devices_and_only_the_same_member_can_pair_another(self):
         sys.path.insert(0, str(BACKEND))
         from coconut.pairing_link import read_link

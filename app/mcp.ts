@@ -35,10 +35,16 @@ async function install(link?: string) {
   for (const name of ['claude', 'codex']) {
     const title = name === 'claude' ? 'Claude Code' : 'Codex';
     const found = run(name, 'get', 'coconuts');
-    if (found.error) {
-      console.log(`${title}: ${(found.error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not found' : 'could not check registration'}`);
-    } else if (found.status === 0 && !found.stdout.includes(server)) {
+    const lines = found.stdout?.split('\n').map((line) => line.trim().toLowerCase()) ?? [];
+    if ((found.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+      console.log(`${title}: not found`);
+    } else if (found.error || (found.status !== 0 && found.status !== 1)) {
+      console.log(`${title}: could not check registration. Run ${name} mcp get coconuts.`);
+    } else if (found.status === 0 && (!lines.includes(`command: ${process.execPath.toLowerCase()}`)
+        || !lines.includes(`args: ${server.toLowerCase()}`) || (name === 'claude' && !lines.some((line) => line.startsWith('scope: user'))))) {
       console.log(`${title}: another server is named coconuts. Check ${name} mcp get coconuts.`);
+    } else if (lines.includes('enabled: false') || lines.includes('status: disabled')) {
+      console.log(`${title}: coconuts is disabled. Enable it in ${title}.`);
     } else {
       clients.push({ name, title, registered: found.status === 0 });
     }
