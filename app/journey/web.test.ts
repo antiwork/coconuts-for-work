@@ -74,6 +74,7 @@ test('one invite pairs the app and a member MCP server, and another member can s
       const widget = page.getByTestId(id);
       const full = other.getByTestId('full-widget');
       await painted('working', widget.getByText(/Working…/), start);
+      await widget.getByTestId('juggle').waitFor();
       assert.equal(await other.getByTestId(id).count(), 0);
       await other.getByTestId('widget-sessions').click();
       await full.getByText('Working…').waitFor();

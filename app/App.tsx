@@ -319,6 +319,13 @@ function Picture({ session, whole }: { session: Session; whole: boolean }) {
   );
 }
 
+function Working() {
+  const t = useTheme();
+  return <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    <Juggle size={7} /><Text style={{ color: t.soft, fontSize: 15, flexShrink: 1 }}>Working…</Text>
+  </View>;
+}
+
 function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => void; drag: Drag }) {
   const t = useTheme();
   const lifted = drag.lifted === session.id;
@@ -363,7 +370,7 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
   const small = session.size === 'small';
   const large = session.size === 'large';
   const answered = !!(session.line || session.display || session.picture);
-  const foot = [session.state === 'working' ? 'Working…' : '', session.by?.name, dollars(session.cost), ago(session.as_of)].filter(Boolean).join(' · ');
+  const foot = [answered && session.state === 'working' ? 'Working…' : '', session.by?.name, dollars(session.cost), ago(session.as_of)].filter(Boolean).join(' · ');
   return (
     <GestureDetector gesture={pan} {...web}>
     <Animated.View layout={settle}
@@ -383,7 +390,7 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
     >
       <Text numberOfLines={answered ? 2 : 5} style={{ color: id === 'top-priority' ? t.bad : answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
       <View style={{ flexGrow: 1, justifyContent: 'center', gap: 10 }}>
-        <Display session={session} whole={false} />
+        {!answered && session.state === 'working' ? <Working /> : <Display session={session} whole={false} />}
       </View>
       {foot !== '' && <Text numberOfLines={2} style={{ color: t.soft, fontSize: 12 }}>{foot}</Text>}
     </Pressable>
@@ -559,9 +566,7 @@ function Expanded({ mac, bento, session: opened, onAdd, onClose }: {
       </View>
       <View testID="full-widget" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 16 }}>
         <Display session={session} whole />
-        {state === 'working' && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <Juggle size={9} /><Text style={{ color: t.soft, fontSize: 16 }}>Working…</Text>
-        </View>}
+        {state === 'working' && <Working />}
         {session.url && <Pressable onPress={() => Linking.openURL(session.url!)}><Text style={{ color: t.ink, fontSize: 16 }}>Open on GitHub ↗</Text></Pressable>}
         <View style={{ borderTopColor: t.faint, borderTopWidth: 1, paddingTop: 14, gap: 5 }}>
           <Text style={{ color: t.soft, fontSize: 14 }}>{time ? `Updated ${time}` : 'No update yet'}</Text>

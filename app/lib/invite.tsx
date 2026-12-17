@@ -113,7 +113,7 @@ export function Command({ link, expires, renew }: { link: string; expires: numbe
       {hash === 'error' ? <Text style={{ color: t.bad }}>Couldn’t check the download. Try again.</Text> :
         hash && <Copy what="command" value={terminal(hash, url)} expires={expires} secondary />}
     </>}
-    <Text style={{ ...soft, fontSize: 14 }}>Setup checks the download’s SHA-256 before running it.</Text>
+    <Text style={{ ...soft, fontSize: 14 }}>Setup verifies the download’s SHA-256 first.</Text>
     <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
       {note || `One use · Expires at ${new Date(expires * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
     </Text>
@@ -164,7 +164,7 @@ export function PhoneCode({ url }: { url: string }) {
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   const t = useTheme();
   return (
-    <View style={{ flexGrow: 1, flexBasis: 310, backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 12 }}>
+    <View style={{ flexGrow: 1, flexBasis: 310, backgroundColor: t.card, borderRadius: 24, padding: mobile ? 16 : 18, gap: mobile ? 10 : 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: t.ground }}>
           <Text style={{ color: t.ink, fontWeight: '600', fontSize: 16 }}>{number}</Text>
@@ -201,8 +201,8 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
     }
   };
   return (
-    <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16 }}>
-      <View style={{ width: '100%', maxWidth: invite?.link ? 800 : 438, alignSelf: 'center', gap: 16 }}>
+    <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: mobile ? 12 : 16 }}>
+      <View style={{ width: '100%', maxWidth: invite?.link ? 800 : 438, alignSelf: 'center', gap: mobile ? 12 : 16 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
           <Image source={require('../assets/icon.png')} style={{ width: 38, height: 38, borderRadius: 11 }} />
           <Text style={{ color: t.ink, fontSize: 20, fontWeight: '700' }}>Coconuts for Work</Text>
