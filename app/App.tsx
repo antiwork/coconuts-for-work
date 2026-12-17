@@ -19,6 +19,7 @@ import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-re
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, sessionOf, disconnectPhone } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
+import { Popup } from './lib/popup';
 import { BOX, MARK, holes } from './lib/juggle';
 import type { Box, Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
@@ -459,7 +460,20 @@ function DraftProvider({ children, idle }: { children: React.ReactNode; idle: Be
   );
 }
 
-function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number }) {
+// The select of the repository, in the ask box: its placeholder with an up and down chevron, and the pop-up of the
+// platform (lib/popup.tsx).
+function RepoSelect({ repos, value, onChange }: { repos: string[]; value: string | null; onChange: (repo: string | null) => void }) {
+  const items = [...(value === null ? [] : [{ value: '', text: 'No repository' }]), ...repos.map((name) => ({ value: name, text: name }))];
+  return (
+    <Popup
+      testID="repo" title="Select repository" label={value === null ? 'Select repository' : value.split('/')[1]} dim={value === null}
+      items={Platform.OS === 'web' && value === null ? [{ value: '', text: 'Select repository' }, ...items] : items}
+      chosen={value ?? ''} onPick={(name) => onChange(name === '' ? null : name)}
+    />
+  );
+}
+
+function Ask({ draft, placeholder, onSend, bottom, select }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number; select?: React.ReactNode }) {
   const t = useTheme();
   const [drafts, setDrafts] = React.useContext(Drafts)!;
   const { words, busy, failure } = drafts[draft] ?? emptyDraft;
@@ -482,15 +496,30 @@ function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholde
   return (
     <View style={{ paddingBottom: bottom + 8, backgroundColor: t.ground, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       {failure !== '' && <Text testID="ask-failure" style={{ color: t.bad, fontSize: 13, paddingHorizontal: 22, paddingTop: 8 }}>{failure}</Text>}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 }}>
-        <TextInput
-          testID="ask" value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
-          style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
-        />
-        <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
-          {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 22, fontWeight: '700', marginTop: -2 }}>↑</Text>}
-        </Pressable>
-      </View>
+      {select === undefined ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 }}>
+          <TextInput
+            testID="ask" value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+            style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
+          />
+          <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
+            {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 22, fontWeight: '700', marginTop: -2 }}>↑</Text>}
+          </Pressable>
+        </View>
+      ) : (
+        <View style={{ marginHorizontal: 12, marginTop: 8, backgroundColor: t.card, borderRadius: 24 }}>
+          <TextInput
+            testID="ask" value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+            style={[{ maxHeight: 140, color: t.ink, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 6, fontSize: 17 }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingLeft: 6, paddingRight: 8, paddingBottom: 8 }}>
+            {select}
+            <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
+              {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 19, fontWeight: '700', marginTop: -2 }}>↑</Text>}
+            </Pressable>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -587,6 +616,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const [member, setMember] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
   const [open, setOpen] = useState<Session | null>(null);
+  const [repo, setRepo] = useState<string | null>(null);
   const [change, setChange] = useState(0);
   const [pulling, setPulling] = useState(false);
   const [menu, setMenu] = useState<MenuOf | null>(null);
@@ -792,12 +822,9 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         onScroll={drag.onScroll}
         onContentSizeChange={(_, h) => { drag.content.value = h; }}
         onLayout={(e) => { drag.viewport.value = e.nativeEvent.layout.height; }}
-        style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+        style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
       >
-        <Pressable onLongPress={unpair} style={{ paddingHorizontal: 6 }}>
-          <Text testID="company" style={{ color: t.ink, fontSize: 34, fontWeight: '700' }}>{company?.company ?? 'Coconuts'}</Text>
-        </Pressable>
         {company !== null && company.people.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 6 }}>
             {[company.me, ...company.people].map((person) => {
@@ -815,12 +842,15 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
         {bento !== null && <Grid key={bento.of.id} sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={openSession} drag={drag} />}
+        {/* The screen has no title: the empty space under the widgets holds the build and the unpair. */}
+        <Pressable testID="space" accessibilityLabel="This phone" onLongPress={unpair} style={{ flexGrow: 1, minHeight: 96 }} />
       </Animated.ScrollView>
       {bento !== null && mine && bento.agent && (
         <Ask
           draft="ask" placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
+          select={bento.repos.length > 0 ? <RepoSelect repos={bento.repos} value={repo} onChange={setRepo} /> : undefined}
           onSend={async (words) => {
-            setOpen(await ask(mac, bento, words));
+            setOpen(await ask(mac, bento, words, repo));
             changed();
           }}
         />

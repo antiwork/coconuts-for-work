@@ -116,7 +116,8 @@ async function useBento(page: Page, question: string): Promise<void> {
     await page.getByTestId('ask').waitFor({ state: 'visible', timeout: 10_000 });
   };
   await page.getByTestId('ask').waitFor({ timeout: 60_000 });
-  assert.equal(await page.getByTestId('company').textContent(), 'Acme');
+  // The main screen has no title: content only.
+  assert.equal(await page.getByTestId('company').count(), 0);
   await page.getByTestId('ask').fill(question);
   await page.getByTestId('ask-send').click();
   await inChat();
@@ -157,6 +158,23 @@ test('pair by a link, see the bento, ask, open the session and go back', { timeo
   await useBento(page, 'How many sales came in today?');
 }));
 
+test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => journey('repo', async (page) => {
+  await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Ann'));
+  await page.getByTestId('ask').waitFor({ timeout: 60_000 });
+  // The select lists the repositories of acme, the owner of the repository of the company, the newest push first.
+  // It is in the ask box: a placeholder until the member chooses, and the select of the platform.
+  const select = page.getByTestId('repo-select');
+  await select.waitFor({ state: 'attached', timeout: 30_000 });
+  assert.equal(await page.getByTestId('repo-name').textContent(), 'Select repository');
+  assert.deepEqual(await select.locator('option').evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value)),
+    ['', 'acme/shop', 'acme/site', 'acme/books']);
+  await select.selectOption('acme/shop');
+  assert.equal(await page.getByTestId('repo-name').textContent(), 'shop');
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: join(OUT, 'repos.png') });
+  await useBento(page, 'Which issues are open in the shop?');
+}));
+
 test('pair by the code of the phone, see the bento, ask, open the session and go back', { timeout: 180_000 }, () => journey('code', async (page) => {
   const command = (await page.getByTestId('pair-code').textContent({ timeout: 30_000 })) ?? '';
   const code = /coconuts member pair (\S+) /.exec(command)?.[1];
@@ -177,8 +195,8 @@ async function places(page: Page): Promise<Record<string, string>> {
   const all = page.locator('[data-testid^="widget-ask:"]');
   await all.first().waitFor({ timeout: 60_000 });
   await page.waitForTimeout(1000);
-  // From the name of the company, so that the scroll of the bento does not count.
-  const top = (await page.getByTestId('company').boundingBox())!;
+  // From the row of people at the top, so that the scroll of the bento does not count.
+  const top = (await page.locator('[data-testid^="person-"]').first().boundingBox())!;
   const out: Record<string, string> = {};
   for (const one of await all.all()) {
     const box = (await one.boundingBox())!;

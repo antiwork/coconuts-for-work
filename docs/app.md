@@ -26,7 +26,11 @@ bento. A widget is a session with the agent, and a tap opens the same session as
   day (a tap shows where it went); and what the agents work on now.
 - A session or a page whose answer has no tiles (any HTML, such as a report) shows as a picture of the page, which
   the Mac draws (`GET .../widgets/picture`). When the Mac cannot draw it, the widget shows the line of the answer.
-- The field at the bottom asks the agent (`POST .../widgets`). The answer stays as a widget. There is no list of chats and no "new chat".
+- The field at the bottom asks the agent (`POST .../widgets`). When the company has GitHub repositories (those of its
+  GitHub owner), the field has a select under the words: it says "Select repository" with an up and down chevron
+  until the member chooses one, and it opens the pop-up of the platform at the control (`app/lib/popup.tsx`): the menu
+  of a `<select>` in a browser, a SwiftUI menu on an iPhone and a Material menu on Android, the last two from
+  `@expo/ui`. A question with a repository starts its session in a checkout of it. The answer stays as a widget. There is no list of chats and no "new chat".
 - A tap opens the session as a chat. The member who asked writes in it; each other member reads it.
 - The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
   the own bento.
@@ -39,7 +43,8 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 - A Mac of before these routes shows the conversations with the agent, and a question starts one.
 - A red band at the very top says that the Mac is not reachable, else the top priority of the company. A tap tries
   again, or opens the priority.
-- A long press on the name of the company shows the build and unpairs the phone.
+- The main screen has no title: it shows content only. A long press on the empty space under the widgets shows the
+  build and unpairs the phone.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
 there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address.
