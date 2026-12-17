@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActionSheetIOS, ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   useColorScheme, useWindowDimensions, type HostInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -19,6 +19,7 @@ import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-re
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, sessionOf, disconnectPhone } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
+import { Popup } from './lib/popup';
 import { BOX, MARK, holes } from './lib/juggle';
 import type { Box, Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
@@ -459,38 +460,16 @@ function DraftProvider({ children, idle }: { children: React.ReactNode; idle: Be
   );
 }
 
-// The select of the repository, in the ask box: its placeholder with an up and down chevron, and the select of the
-// platform (the menu of a <select> in a browser, the action sheet on an iPhone, the menu of the app on Android).
-function RepoSelect({ repos, value, onChange, onMenu }: { repos: string[]; value: string | null; onChange: (repo: string | null) => void; onMenu: (menu: MenuOf) => void }) {
-  const t = useTheme();
-  const none = 'No repository';
-  const choose = (): void => {
-    const names = value === null ? repos : [...repos, none];
-    const pick = (name: string): void => onChange(name === none ? null : name);
-    if (Platform.OS === 'web') return;
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        { title: 'Select repository', options: [...names, 'Cancel'], cancelButtonIndex: names.length },
-        (index) => { if (index < names.length) pick(names[index]); },
-      );
-    } else {
-      onMenu({ title: 'Select repository', choices: names.map((name) => ({ text: name, onPress: () => pick(name) })) });
-    }
-  };
-  const chevron = (turn: string) => <View style={{ width: 6, height: 6, borderColor: t.soft, borderTopWidth: 1.5, borderLeftWidth: 1.5, transform: [{ rotate: turn }] }} />;
+// The select of the repository, in the ask box: its placeholder with an up and down chevron, and the pop-up of the
+// platform (lib/popup.tsx).
+function RepoSelect({ repos, value, onChange }: { repos: string[]; value: string | null; onChange: (repo: string | null) => void }) {
+  const items = [...(value === null ? [] : [{ value: '', text: 'No repository' }]), ...repos.map((name) => ({ value: name, text: name }))];
   return (
-    <Pressable testID="repo" onPress={choose} accessibilityRole="button" accessibilityLabel={`Repository: ${value ?? 'none'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingHorizontal: 12, borderRadius: 18, flexShrink: 1 }}>
-      <Text testID="repo-name" numberOfLines={1} style={{ color: value === null ? t.soft : t.ink, fontSize: 15, fontWeight: '500', flexShrink: 1 }}>{value === null ? 'Select repository' : value.split('/')[1]}</Text>
-      <View style={{ gap: 3, alignItems: 'center' }}>{chevron('45deg')}{chevron('225deg')}</View>
-      {Platform.OS === 'web' && React.createElement('select', {
-        'data-testid': 'repo-select', 'aria-label': 'Select repository', value: value ?? '',
-        onChange: (event: { target: { value: string } }) => onChange(event.target.value === '' ? null : event.target.value),
-        style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', fontSize: 16 },
-      }, [
-        <option key="" value="">{value === null ? 'Select repository' : none}</option>,
-        ...repos.map((name) => <option key={name} value={name}>{name}</option>),
-      ])}
-    </Pressable>
+    <Popup
+      testID="repo" title="Select repository" label={value === null ? 'Select repository' : value.split('/')[1]} dim={value === null}
+      items={Platform.OS === 'web' && value === null ? [{ value: '', text: 'Select repository' }, ...items] : items}
+      chosen={value ?? ''} onPick={(name) => onChange(name === '' ? null : name)}
+    />
   );
 }
 
@@ -869,7 +848,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       {bento !== null && mine && bento.agent && (
         <Ask
           draft="ask" placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
-          select={bento.repos.length > 0 ? <RepoSelect repos={bento.repos} value={repo} onChange={setRepo} onMenu={setMenu} /> : undefined}
+          select={bento.repos.length > 0 ? <RepoSelect repos={bento.repos} value={repo} onChange={setRepo} /> : undefined}
           onSend={async (words) => {
             setOpen(await ask(mac, bento, words, repo));
             changed();

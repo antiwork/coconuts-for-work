@@ -28,8 +28,9 @@ bento. A widget is a session with the agent, and a tap opens the same session as
   the Mac draws (`GET .../widgets/picture`). When the Mac cannot draw it, the widget shows the line of the answer.
 - The field at the bottom asks the agent (`POST .../widgets`). When the Mac of the company reaches GitHub repositories (those of
   its GitHub sign-in), the field has a select under the words: it says "Select repository" with an up and down chevron
-  until the member chooses one, and it opens the select of the platform (the menu of a browser, the action sheet of an
-  iPhone, the menu of the app on Android). A question with a repository starts its session in a checkout of it. The answer stays as a widget. There is no list of chats and no "new chat".
+  until the member chooses one, and it opens the pop-up of the platform at the control (`app/lib/popup.tsx`): the menu
+  of a `<select>` in a browser, a SwiftUI menu on an iPhone and a Material menu on Android, the last two from
+  `@expo/ui`. A question with a repository starts its session in a checkout of it. The answer stays as a widget. There is no list of chats and no "new chat".
 - A tap opens the session as a chat. The member who asked writes in it; each other member reads it.
 - The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
   the own bento.
