@@ -10,6 +10,7 @@ type Appearance = (typeof APPEARANCES)[number];
 export interface Item {
   id: string;
   kind: 'session';
+  size: Size;
   title: string;
   line: string;
   at: string;
@@ -45,7 +46,7 @@ const tileLine = (tile: Tile): string => {
 // What a widget shows of a session when it has no picture: the words of the answer, or the first tiles.
 export const lineOf = (s: Session): string => {
   const tiles = s.display?.tiles ?? [];
-  const text = tiles.length ? tiles.slice(0, 3).map(tileLine).join('\n') : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
+  const text = tiles.length ? tiles.slice(0, s.size === 'small' ? 1 : s.size === 'large' ? 4 : 3).map(tileLine).join('\n') : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
   const flat = text.replace(/[ \t]+/g, ' ').trim();
   return flat.length > LINE ? `${flat.slice(0, LINE - 1)}…` : flat;
 };
@@ -65,6 +66,7 @@ export const widgetSessions = (bento: Bento): Session[] => bento.idle ? [...bent
 export const itemsOf = (bento: Bento): Item[] => widgetSessions(bento).map((s) => ({
   id: s.id,
   kind: 'session',
+  size: s.size ?? 'medium',
   title: s.id === 'top-priority' ? s.line || s.title : s.title,
   line: s.id === 'top-priority' ? 'Top priority' : lineOf(s),
   at: s.shown_at === undefined ? s.as_of : s.shown_at ?? '',
@@ -110,7 +112,7 @@ export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale
     for (const [key, name] of Object.entries(item.pictures)) {
       if (current !== revision) return;
       const [size, appearance] = key.split('-') as [Size, Appearance];
-      if (pinned && !pinned.some((widget) => widget.size === size && (widget.id ? widget.id === s.id : i === 0))) {
+      if (pinned && !pinned.some((widget) => (widget.size || item.size) === size && (widget.id ? widget.id === s.id : i === 0))) {
         delete item.pictures[key];
         continue;
       }

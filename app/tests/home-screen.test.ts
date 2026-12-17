@@ -83,3 +83,18 @@ test('publish gives nothing for the bento of another member or without the nativ
   await publish(mac, bento([]), null, 2);
   assert.equal(kept.saved.length, 0);
 });
+
+test('a Home Screen widget follows order and bento size unless the OS sets a session or a frame', async () => {
+  const one = session({ id: 'a', title: 'Issues', size: 'small', picture: true });
+  const two = session({ id: 'b', title: 'Reviews', size: 'large', picture: true });
+  const kept = shelf();
+  const mac = { picture: async () => 'data:image/png;base64,iVBORw0K' } as unknown as Mac;
+  await publish(mac, bento([one, two]), kept, 2, [{ id: '', size: '' }]);
+  await publish(mac, bento([two, one]), kept, 2, [{ id: '', size: '' }, { id: 'a', size: 'medium' }]);
+  const [first, second] = kept.saved.map(({ json }) => JSON.parse(json).items);
+  assert.deepEqual([first[0].size, second[0].size, second[1].size], ['small', 'large', 'small']);
+  assert.deepEqual(Object.keys(first[0].pictures), ['small-light', 'small-dark']);
+  assert.deepEqual(first[1].pictures, {});
+  assert.deepEqual(Object.keys(second[0].pictures), ['large-light', 'large-dark']);
+  assert.deepEqual(Object.keys(second[1].pictures), ['medium-light', 'medium-dark']);
+});

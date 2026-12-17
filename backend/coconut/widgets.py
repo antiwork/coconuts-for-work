@@ -217,13 +217,16 @@ class Widgets:
             self._view_seen(space, viewer, member)
         key, size = data.get('session'), data.get('size', 'medium')
         appearance, scale = data.get('appearance', 'light'), str(data.get('scale', '2'))
-        if not isinstance(key, str) or size not in SIZES or appearance not in APPEARANCES or scale not in ('1', '2', '3'):
+        if (not isinstance(key, str) or not isinstance(size, str) or size not in SIZES
+                or not isinstance(appearance, str) or appearance not in APPEARANCES or scale not in ('1', '2', '3')):
             raise ServiceError(400, 'Give a session ID, size (small, medium or large), appearance (light or '
                                     'dark) and scale (1, 2 or 3).')
         with self.lock:
             if self.db.execute('SELECT 1 FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone() is None:
                 raise ServiceError(404, NOT_ONE.format(member))
             item = self._session(space, key)
+            if 'size' not in data:
+                size = self._sizes(space, member).get(key, size)
             html = json.loads(item['display']).get('html') if item['display'] else None
         if not html:
             raise ServiceError(404, 'This session has no HTML display.')

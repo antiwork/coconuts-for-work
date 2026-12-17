@@ -27,8 +27,8 @@ Everyone who added the widget gets the same update.
 ## What it shows
 
 - `GET /v1/bento` reads the member’s ordered sessions. Finance, Product and Support are company
-  sessions. Active sessions shows work in progress. AI spend shows recent costs. The top band links
-  to the top priority when there is one, or lets you retry a lost connection.
+  sessions. Active sessions shows work in progress. AI spend shows recent costs. The top priority widget links
+  to the issue on GitHub. Tap the red band to retry a lost connection.
 - `GET /v1/sessions/<id>` opens the widget with its original request and any earlier history.
   Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
   bento has only the company’s widgets, or hold the empty space at the bottom at any time.
@@ -38,7 +38,9 @@ Everyone who added the widget gets the same update.
   (`POST /v1/bento` with `add`). Each bento has its own order.
 - On your bento, hold and drag a widget to move it. The app scrolls at the edges and gives haptic
   feedback on the phone. `PUT /v1/bento` saves the order across devices. A long press without a
-  drag opens the menu. You can move any widget to the top and remove one you added
+  drag opens the menu. Tap **Small**, **Medium** or **Large** to resize it. The service saves your
+  choice with `PUT /v1/bento/<id>` and `{ "size": "small" }`. The size applies to your bento alone.
+  You can move any widget to the top and remove one you added
   (`DELETE /v1/bento/<id>`). Company widgets stay.
 - Hold the empty space below the widgets to connect Claude Code or Codex, see the build or unpair the phone.
 

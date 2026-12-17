@@ -221,6 +221,16 @@ class Routes(unittest.TestCase):
         self.phone('GET', BASE + '/widgets/picture', {'session': 'finance', 'size': 'small', 'appearance': 'dark'})
         self.assertEqual(len(drawn), 3)
 
+    def test_a_picture_follows_the_members_size_unless_the_phone_gives_a_frame(self):
+        self.show()
+        drawn = []
+        self.service.widget_draw = lambda _, w, h, *rest: drawn.append((w, h)) or PNG
+        self.phone('PUT', '/v1/bento/finance', {'size': 'small'})
+        self.phone('GET', '/v1/sessions/finance/picture')
+        self.phone('GET', '/v1/sessions/finance/picture', {'size': 'large'})
+        self.phone('GET', '/v1/sessions/finance/picture', member=BEN)
+        self.assertEqual(drawn, [(170, 170), (364, 382), (364, 170)])
+
     def test_a_picture_that_cannot_be_asked_or_drawn_says_why(self):
         self.show()
         for data, status in (({'session': 'finance', 'size': 'huge'}, 400), ({'session': 'finance', 'appearance': 'sepia'}, 400),

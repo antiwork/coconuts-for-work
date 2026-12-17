@@ -218,6 +218,19 @@ test('one invite pairs the app and a member MCP server, and another member can s
       await call('resize_widget', { key: shared, size: 'large' });
       assert.equal((await call('bento')).widgets[0].size, 'large');
       assert.equal((await call('bento', { member: 'Jay' })).widgets[0].size, 'small');
+      const added = page.getByTestId(`widget-${shared}`);
+      await added.getByText('Across all repositories.').waitFor();
+      const height = async () => (await added.boundingBox())!.height;
+      assert.ok(await height() >= 300);
+      for (const size of ['small', 'medium']) {
+        await added.click({ delay: 750 });
+        await page.getByTestId(`resize-${size}`).click();
+        await page.getByTestId('menu-close').waitFor({ state: 'hidden' });
+        await added.hover();
+        assert.equal((await call('bento')).widgets[0].size, size);
+        assert.equal((await added.boundingBox())!.width < 215, size === 'small');
+        assert.ok(await height() < 300);
+      }
       await assert.rejects(call('resize_widget', { key: shared, size: 'small', member: 'Jay' }));
       await assert.rejects(call('resize_widget', { key: shared, size: 'tiny' }));
       assert.deepEqual(await serviceOrder('Ivy'), [shared, key]);
@@ -239,6 +252,12 @@ test('one invite pairs the app and a member MCP server, and another member can s
         painted('shared bento', other.getByTestId(id).getByText('17', { exact: true }), start)]);
       assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);
       await opened.getByText(/Asked by Ivy · \$0.04/).waitFor();
+      await page.getByTestId('session-close').click();
+      await widget.click({ delay: 750 });
+      await page.getByTestId('menu-Remove from my bento').click();
+      await widget.waitFor({ state: 'hidden' });
+      assert.ok(!(await call('bento')).widgets.some((s: { id: string }) => s.id === key));
+      await other.getByTestId(id).getByText('17', { exact: true }).waitFor();
     });
   } finally {
     await other.context().close();
@@ -344,7 +363,7 @@ test('drag a session to another place: the order stays after a restart and on a 
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Cy'));
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
   for (const value of [14, 15, 16]) {
-    const id = await control(`/save?member=Cy&title=Review+${value}&value=${value}&kind=hero`);
+    const id = await control(`/save?member=Cy&title=Review+${value}&value=${value}&kind=${value === 14 ? 'hero' : 'stat'}`);
     await page.getByTestId(`widget-${id}`).getByText(String(value), { exact: true }).waitFor();
   }
   const before = await serviceOrder('Cy');
