@@ -1,13 +1,13 @@
 // The `coconuts` command, in Contents/Helpers of its folder in ~/Library (scripts/mac_command.py). `coconut` is a second
 // name of the same tool. Its LaunchAgents run `service` and `update --automatic`. A person or an agent runs the other
 // commands: one noun, then a verb (`coconuts company join`), and the noun alone lists. The nouns are the words that the
-// web app and the iPhone app show: company, member, agent, chat, page, spend. A word that is
+// web app and the iPhone app show: company, member, agent, widget, spend. A word that is
 // not a command, an unknown flag or a wrong number of arguments prints one line and exits with 64.
 import CoconutKit
 import Foundation
 
 /// One command of the tool: its forms and what it does, one example, and the words that it takes. `flags` nil means
-/// that the command reads its own words (company, member, chat, usage, page, confine).
+/// that the command reads its own words (company, member, widget, usage, confine).
 struct Command {
     let name: String
     let text: String
@@ -70,73 +70,29 @@ let commands = [
                     --json prints left as JSON, with space (the company) after a leave, and with effects and commands
                     without --confirm.
           company settings [--company <name or ID>] [--json]
-                    Print what the company shows its people: each layout that a member can choose, with its tabs in
-                    their order or the one bar, the default layout, and each feature, on or off. --json prints the
-                    answer of the service as JSON: room, settings (layouts, default, features) and defaults.
-          company settings set <setting> <value> [<setting> <value>]... [--company <name or ID>] [--json]
-                    Change settings of the company. The phones of its members follow. A setting is:
-                    layout.<ID> <JSON object>   a new layout, or the layout with this ID as the object says:
-                                                {"name", "oneBar", "tabs"}. A tab is {"kind": "page", "name",
-                                                "symbol", "key"} with the key of a page, or {"kind": "chat",
-                                                "name", "symbol"} for the chats. At most 12 tabs, in any order.
-                    layout.<ID> remove          the layout goes. Its members are on the default.
-                    layouts <ID>,<ID>...        the order of the layouts.
-                    default <ID>                the layout of a member who chose none.
-                    feature.<ai_spend|group_chats|chat_costs> on|off
-                                                the AI spend on Finance, the group chats, and what a reply and
-                                                a chat cost, for the whole company.
-                    The service checks each value, and a refusal changes nothing.
+                    Print the feature switches for the company.
+          company settings set feature.<name> on|off [--company <name or ID>] [--json]
+                    Change a feature listed by company settings.
           company settings reset [--company <name or ID>] [--json]
-                    Put the settings back: each feature on, and the two layouts of
-                    a company that set none: One bar, and Default with the tabs that the company had before its
-                    first layouts. (Layouts that were set before Coconuts kept those tabs leave Default with the page
-                    tabs of the last default layout, and Chat last.) The reset deletes no page, no chat and no
-                    file of a member: a member whose layout is gone is on Default.
+                    Restore the defaults for this company.
         """, example: "printf '%s\\n' '<the invite link>' | coconuts company join", flags: nil),
     Command(name: "member", text: """
           member [--json]
                     Print each phone member of the companies of this Mac, with the member ID and the ID of each phone.
-          member prefs [<member>] [--company <name or ID>] [--json]
-                    Print what each phone member of the company chose, so that you know what each person sees: the
-                    layout, and whether the member chose it or follows the default of the company, the text size, the
-                    notifications, the pins and how many chats have a color. No message and no title of a chat.
-                    <member> is a member ID or a name that one member has. --json prints the answer of the service
-                    as JSON: room, default, layouts and members.
-          member layout <member> [<layout ID>|default] [--company <name or ID>] [--json]
-                    Print the layout of one phone member. With a layout ID of coconuts company settings, place the
-                    member on that layout: the company sets what its people see. The member can still choose
-                    another layout of the company in Settings, and member prefs says who set it. default takes the
-                    placement and the own choice of the member away, so the member follows the default of the
-                    company. Nothing else of the member changes. --json prints the answer of the service as JSON,
-                    as member prefs <member>.
           member views [--company <name or ID>] [--json]
                     Print who looked at the app as which member of the company, and when, the newest first. Each
                     member of a company can see what another member sees, and the log has one line for each hour
                     of it. --json prints the answer of the service as JSON: room and views.
           member widgets <member> [--company <name or ID>] [--json]
-                    Print what the Home Screen widgets of a phone member show now: the sessions of the agents that
-                    wait or run, each with the title of its chat, the top priority that
-                    the Mac last read from GitHub as the member, and each page of the company as a display, with its
-                    tiles when it is a board. Each part says how old it is. The order is the layout of the member:
-                    the two of each member, the pages of the layout, then each other page. Inside a company
-                    each session and its chat is open to each member. --json prints the answer of the service.
+                    List the sessions on a member's bento in order, with their displays, costs and last updates.
           member widgets add <member> <session ID> [--company <name or ID>] [--json]
           member widgets order <member> <session ID>,<session ID>... [--company <name or ID>] [--json]
           member widgets remove <member> <session ID> [--company <name or ID>] [--json]
-                    Arrange the bento of a member: the sessions on the screen of the member, which start as the
-                    sessions of the layout. add puts a session there: one of the company (page:<key>), or one that
-                    a question started (ask:<ID>) and that the bento of a member has. The session is then on both
-                    bentos: each member of the company reads its chat, and the member who asked writes in it. order moves the named sessions to the
-                    front, in this order. remove is for a session that the member added, and leaves the session as
-                    it is, on each other bento too. The sessions of the layout are pinned: order moves them, and
-                    remove refuses them, for the member and for this command. The company changes them with
-                    company settings. A member starts a session in the app with a question: no command asks,
-                    because the ask is a message of the member.
-          member widgets picture <member> <page key> --out <file.png> [--size small|medium|large]
+                    Add a shared widget, move sessions to the front or remove a session from this bento.
+                    A member can move a pinned session. It stays on every bento.
+          member widgets picture <member> <session ID> --out <file.png> [--size small|medium|large]
                                  [--appearance light|dark] [--company <name or ID>]
-                    Save a page of the company as the picture that a widget of that size shows: the top of the page,
-                    as wide as the widget, in light or dark. The size is medium and the appearance light when not
-                    given. The coconuts command draws it, so a service that it does not run refuses.
+                    Save a picture of an HTML display. The default size is medium in light mode.
           member invite <name> [<company>] [--of <member ID>] [--json]
                     With the phones on: make a one-time pairing link for a phone of this member, and show it as a QR
                     code. The camera of the phone reads the code and opens Coconuts, which pairs. Prints the link,
@@ -193,26 +149,11 @@ let commands = [
                     On a Mac where a program of your own answers for an agent, use and key change nothing and
                     say so. --take-over hands that agent to the runner of Coconuts: stop your program first.
         """, example: "pbpaste | coconuts agent key --stdin", flags: nil),
-    Command(name: "page", text: """
-          page save --home <agent folder> --key <key> --title <title> [--format markdown|html] [--summary <text>]
-                    --audience people --file <path or -> [--json]
-                    For an agent that Coconuts does not run: save a page of the Library for the agent of this agent
-                    folder. --file - reads the content from standard input. The same key replaces the page. A save
-                    that changes nothing writes nothing. The service needs --audience people: the page is for the
-                    people of the company.
-          page read --home <agent folder> [--key <key>] [--json]
-                    Print the page of the key, with its content and its audience, as JSON. Without --key, print the
-                    list of the pages. The service of today refuses it outside a turn. The answer is JSON with and
-                    without --json.
-          page delete --home <agent folder> --key <key> [--json]
-                    Delete the page of the key with all its versions. A key with no page changes nothing.
-        """, example: "coconuts page save --home \"$HOME/agents/care\" --key spend --title Spend --audience people --file spend.md",
-            flags: nil),
     Command(name: "spend", text: """
           spend [--days <N>] [--json]
                     Print the spend of the agents of this Mac for the last N days (1 to 42, 7 when not given) as
                     JSON: the total, each agent, model, harness and starter. An agent that Coconuts does not run
-                    reads it outside a turn for a Spend page. The answer is JSON with and without --json.
+                    reads it outside a turn for the spend widget. The answer is JSON with and without --json.
           spend --by hour|day|agent|chat|model|kind|turn [--range day|week|month] [--tz <minutes>] [--json]
                     Print the spend over time as a table: the total with its change, its estimate and its pace, then
                     the hours of today (--by hour), the days of the last 7 or 30 days (--by day), or the same turns
@@ -226,7 +167,7 @@ let commands = [
                     --output <N> --cache-read <N> --cache-write <N> [--reasoning <N>] --started <Unix seconds>
                     --ended <Unix seconds> --run <ID of the run> [--session <text>] [--json]
                     For a script: record the usage of one run that Coconuts did not start, for example a helper mote
-                    that a script of the agent starts, so the Spend page counts it under the agent. The same --run a
+                    that a script of the agent starts, so the spend widget counts it under the agent. The same --run a
                     second time changes nothing.
           usage record --agent <name or ID> --from-mote-session <session .jsonl> [--json]
                     Read the model, the tokens and the times from a mote session and its .usage file. The run is the
@@ -300,9 +241,9 @@ let commands = [
           service   Run the Coconuts service. Its LaunchAgent uses this command.
         """, example: "coconuts service", appOnly: true),
     Command(name: "widget", text: """
-          widget draw --file <page.html> --out <file.png> --width <points> --height <points> --scale <1 to 3>
+          widget draw --file <display.html> --out <file.png> --width <points> --height <points> --scale <1 to 3>
                       --appearance light|dark
-                    Draw the file of a page as the picture that a Home Screen widget shows. The service runs this
+                    Draw an HTML display as the picture that a Home Screen widget shows. The service runs this
                     for member widgets picture and for a phone.
         """, example: "coconuts member widgets picture Ann spend --out spend.png", flags: nil, appOnly: true),
     // The earlier names. Each does what it did. The words after them are the words of before.
@@ -344,12 +285,12 @@ let usage = """
     \(commands.filter(\.appOnly).map(\.text).joined(separator: "\n"))
 
     The install script puts this command in ~/Library and runs coconuts install. Coconuts keeps the companies of this
-    Mac and the pages of its agents, and touches nothing of the harness until coconuts agent connect-chat --confirm or
+    Mac and their sessions, and touches nothing of the harness until coconuts agent connect-chat --confirm or
     coconuts setup company. A member works in the web app or the iPhone app: coconuts member invite prints the link.
     coconuts uninstall removes the install. See docs/install-and-update.md.
 
     The earlier names still work: coconut for coconuts, and space, --space, setup space, team, --team, phones, pair,
-    pair-link, usage read, settings team-phones and --audience team. coconuts help <earlier name> says which command
+    pair-link, usage read and settings team-phones. coconuts help <earlier name> says which command
     it is now.
     """
 
@@ -785,7 +726,7 @@ func pairLink(launch: Launch, json: Bool) -> Never {
     }
     let link = made.link, expires = made.expires
     let code = made.code
-    // The PNG is for a chat or a page that shows pictures. Only this user reads it: the link in it pairs a phone.
+    // The PNG is for the pairing code. Only this user reads it: the link in it pairs a phone.
     let png = made.savePNG(code)
     if json {
         printJSON(PairLinkReport(link: link, png: png, expires: Int(expires)))
@@ -1111,26 +1052,6 @@ case "member":
         guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
         let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
         serve { await tool.memberViews(command) }
-    case "layout"?:
-        let command: MemberLayoutCommand
-        do {
-            command = try MemberLayoutCommand.parse(Array(rest.dropFirst()))
-        } catch {
-            fail(MemberLayoutCommand.usage.lines.joined(separator: "\n"), code: 64)
-        }
-        guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
-        let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
-        serve { await tool.memberLayout(command) }
-    case "prefs"?:
-        let command: MemberPrefsCommand
-        do {
-            command = try MemberPrefsCommand.parse(Array(rest.dropFirst()))
-        } catch {
-            fail(MemberPrefsCommand.usage.lines.joined(separator: "\n"), code: 64)
-        }
-        guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
-        let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
-        serve { await tool.memberPrefs(command) }
     case "pair"?, "invite"?:
         name = rest[0] == "pair" ? "pair" : "pair-link"
         shown = "member \(rest[0])"
@@ -1387,7 +1308,7 @@ case "team":
     team(rest)
 case "widget":
     if rest.first == "draw" {
-        // For the service only: draw the file of a page as a picture (WidgetDrawing). WebKit needs the main thread.
+        // For the service only: draw an HTML display as a picture (WidgetDrawing). WebKit needs the main thread.
         guard let asked = WidgetDrawing.arguments(Array(rest.dropFirst())) else {
             fail(WidgetCommand.usage.lines.joined(separator: "\n"), code: 64)
         }
@@ -1424,15 +1345,6 @@ case "usage", "spend":
     }
     let tool = AgentTool(transport: BridgeTransport(install: install, timeout: 60))
     serve { await tool.record(run) }
-case "page":
-    let run: PageRun
-    do {
-        run = try PageRun.parse(rest)
-    } catch {
-        fail(PageRun.usage, code: 64)
-    }
-    let tool = AgentTool(transport: BridgeTransport(install: install, timeout: 60))
-    serve { await tool.page(run) }
 case "settings":
     let preferences = UpdatePreferences()
     switch (arguments.first, arguments.dropFirst().first) {

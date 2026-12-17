@@ -172,12 +172,13 @@ class Command(ScratchCase):
     def test_a_wrong_word_changes_nothing(self):
         """Core flow, the forms of the command: a word that is no command, an unknown flag and a missing argument
         each print one line and exit with 64, and `coconuts help` lists the nouns that the app shows."""
-        for words in (('compnay',), ('company', '--no-such-flag'), ('member', 'prefs', 'a', 'b')):
+        for words in (('compnay',), ('page', 'read'), ('member', 'layout', 'Ann'), ('company', '--no-such-flag'), ('member', 'prefs', 'a', 'b')):
             result = self.scratch.tool(*words, check=False)
             self.assertEqual(result.returncode, 64, words)
             self.assertEqual(result.stdout, '', words)
         text = self.scratch.tool('help').stdout
-        for noun in ('company', 'member', 'agent', 'page', 'spend'):
+        self.assertNotRegex(text, r'(?m)^  (page|member prefs|member layout)\b')
+        for noun in ('company', 'member', 'agent', 'spend'):
             self.assertTrue(re.search(rf'(?m)^  {noun}\b', text), f'The help lists {noun}.')
         self.assertFalse(re.search(r'(?m)^  (space|team|phones|pair|pair-link)\b', text),
                          'The help lists no earlier name.')

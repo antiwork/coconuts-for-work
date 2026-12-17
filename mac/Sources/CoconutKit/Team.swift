@@ -515,7 +515,7 @@ public struct TeamTool: Sendable {
     /// What a leave does, for each form of `coconuts company leave` without `--confirm`.
     static let leaveEffects = [
         "This Mac deletes its copy of the company and its keys.",
-        "The company no longer sees the pages of this Mac.",
+        "This Mac deletes the bentos and sessions of this company.",
         "To join again, this Mac needs a new invite link.",
     ]
     static let leaveNeedsName = "A leave cannot be undone. No person can confirm it here, so the command needs the name "

@@ -257,9 +257,6 @@ class Handler(BaseHTTPRequestHandler):
         answer = service.phone_request(method, url.path, data, place, self.headers.get('Idempotency-Key', ''))
         if isinstance(answer, Picture):
             self._bytes(answer.content, answer.name, answer.type, 'widget.png')
-        elif isinstance(answer, str):
-            # The HTML of a page (team_phone_pages.py).
-            self._send(200, answer.encode(), 'text/html; charset=utf-8')
         else:
             self._json(200, answer)
 

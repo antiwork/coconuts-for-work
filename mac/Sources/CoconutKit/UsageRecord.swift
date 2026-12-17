@@ -3,7 +3,7 @@ import Foundation
 
 /// `coconuts usage record`: the usage of one run that Coconuts did not start, for example a helper `mote` that a script
 /// of an agent starts. The service keeps it as a turn of the agent (backend/coconut/usage.py, record_outside_run), so
-/// the Spend page counts it. It is a bridge: when Coconuts starts helpers through its runner, the runner records them,
+/// the spend widget counts it. It is a bridge: when Coconuts starts helpers through its runner, the runner records them,
 /// and this command goes.
 ///
 /// `coconuts spend [--days N]` prints the spend of this Mac as JSON (usage.py, usage_summary), for an agent that a

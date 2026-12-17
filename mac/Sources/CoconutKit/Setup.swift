@@ -353,7 +353,7 @@ public struct PairLink: Equatable, Sendable {
 
     public var code: PairingQR? { PairingQR(link) }
 
-    /// Write a PNG of the code for a chat or a page that shows pictures, and return its path. Only this user reads it:
+    /// Write a PNG of the code and return its path. Only this user reads it:
     /// the link in it pairs a phone.
     public func savePNG(_ code: PairingQR?) -> String? {
         guard let data = code?.png() else { return nil }

@@ -1,7 +1,5 @@
 import Foundation
 
-/// The calls of `coconuts page` (PageCommand.swift) and `coconuts usage` (UsageRecord.swift) on the main listener, with
-/// the token of `<data>/gateway/bridge.json`, as for `coconuts company` (BridgeTransport).
 public struct AgentTool: Sendable {
     let transport: TeamTransport
 
@@ -16,5 +14,11 @@ public struct AgentTool: Sendable {
             throw TeamFailure("The Coconuts service on this Mac does not take agent commands. Run coconuts update, then "
                               + "coconuts status, then try again.")
         }
+    }
+
+    static func text(_ data: Data) throws -> String {
+        let answer = try JSONSerialization.jsonObject(with: data)
+        let text = try JSONSerialization.data(withJSONObject: answer, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: text, as: UTF8.self)
     }
 }

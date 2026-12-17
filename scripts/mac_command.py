@@ -157,17 +157,12 @@ def source_files() -> dict[str, bytes]:
     candidates += list((ROOT / 'scripts').glob('*.swift'))
     # The tunnel sidecar compiles the shared Noise and frame code with scripts/tunnel-sidecar.swift.
     candidates += list((ROOT / 'tunnel').glob('*.swift'))
-    # The kit of a page and its licenses, for the index.html of a page folder. See backend/coconut/page_index.py.
-    kit = ROOT / 'kit'
-    candidates += [path for path in kit.iterdir() if path.suffix in ('.js', '.css', '.txt')]
     candidates += list((ROOT / 'docs').rglob('*.md'))
     # The copy of mote that the runner starts (backend/coconut/runner/mote.py, scripts/vendor_mote.py).
     mote = ROOT / 'vendor/mote'
     candidates += [path for path in mote.rglob('*') if path.suffix in ('.py', '.md')] + [mote / 'LICENSE', mote / 'VERSION']
     # The skills that the agents read from the install folder.
-    # The guides are .md files. A guide can name one .html template that the agent reads (a dashboard page). Nothing serves it.
     candidates += [path for path in (ROOT / 'skills').rglob('*') if path.suffix in ('.md', '.html')]
-    candidates.append(ROOT / 'exact/starter-layout.json')
     # The loader of the company file (scripts/company.py) reads these two.
     candidates += [ROOT / 'company.example.json', ROOT / 'company.schema.json']
     files = {}
