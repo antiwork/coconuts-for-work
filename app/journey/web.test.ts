@@ -175,6 +175,9 @@ test('pair by a link, watch sales, change the widget and reopen it', { timeout: 
 
 test('one invite pairs the app and a member MCP server, and another member can see the result', { timeout: 180_000 }, () => journey('invite', async (page) => {
   const invite = await control(`/invite?member=Ivy&web=${encodeURIComponent(site)}`);
+  await page.goto(invite + ';exit');
+  await page.getByText('This invite is invalid. Ask for a new one.').waitFor();
+  assert.equal(await page.getByTestId('connect-command').count(), 0);
   await page.goto(invite);
   await page.getByRole('heading', { name: 'Get the app' }).waitFor();
   await page.getByRole('heading', { name: 'Connect Claude Code or Codex' }).waitFor();
@@ -225,6 +228,25 @@ async function copyCommand(page: Page) {
   assert.equal(command, await page.getByTestId('connect-command').textContent());
   return command;
 }
+
+test('a paired phone connects one more device of the same member', { timeout: 180_000 }, () => journey('connect', async (page) => {
+  const invite = await control(`/invite?member=Kim&web=${encodeURIComponent(site)}`);
+  await page.getByPlaceholder('Or paste a pairing link').fill(invite);
+  await page.getByTestId('ask').waitFor();
+  await page.getByTestId('space').scrollIntoViewIfNeeded();
+  await page.getByTestId('space').click({ delay: 850 });
+  await page.getByTestId('menu-Connect Claude Code or Codex').click();
+  await page.getByRole('button', { name: 'Show full command' }).click();
+  const command = await copyCommand(page);
+  assert.ok(!invite.includes(command.split('/').pop()!));
+  await page.getByRole('button', { name: 'Done' }).click();
+  await computer(command, async (call) => {
+    assert.equal((await call('bento')).me.name, 'Kim');
+    const { key } = await call('save_widget', { title: 'Waiting for review', content: { tiles: [{ label: 'Pull requests', value: '8' }] } });
+    await page.getByTestId(`widget-${key}`).getByText('8', { exact: true }).waitFor();
+    assert.deepEqual(await serviceOrder('Kim'), [key]);
+  });
+}));
 
 test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => journey('repo', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Fay'));

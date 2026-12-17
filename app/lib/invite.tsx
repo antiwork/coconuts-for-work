@@ -31,10 +31,10 @@ function Button({ text, onPress, secondary, disabled }: { text: string; onPress:
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
-      flexGrow: 1, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 16, alignItems: 'center',
+      flexGrow: 1, borderRadius: 16, paddingVertical: 13, paddingHorizontal: 12, alignItems: 'center',
       backgroundColor: secondary ? t.ground : t.mine, opacity: pressed || disabled ? 0.65 : 1,
     })}>
-      <Text style={{ color: secondary ? t.ink : t.onMine, fontWeight: '600', fontSize: 16 }}>{text}</Text>
+      <Text style={{ color: secondary ? t.ink : t.onMine, fontWeight: '600', fontSize: secondary ? 15 : 16 }}>{text}</Text>
     </Pressable>
   );
 }
@@ -48,14 +48,16 @@ function useExpired(expires: number) {
   return expired;
 }
 
-export function Command({ link, expires }: { link: string; expires: number }) {
+export function Command({ link, expires, renew }: { link: string; expires: number; renew?: () => void }) {
   const t = useTheme();
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [note, setNote] = useState('');
   const command = connectCommand(link);
   const expired = useExpired(expires);
-  if (!command || expired) return <Text style={{ color: t.bad }}>{expired ? 'This command expired. Get a new one from the app.' : 'Check the company’s app address.'}</Text>;
+  if (!command) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
+  if (expired) return renew ? <Button text="Get a new command" onPress={renew} /> :
+    <Text style={{ color: t.bad }}>This command expired. Get a new one from the app.</Text>;
   const until = new Date(expires * 1000);
   const copy = async () => {
     const ok = await Clipboard.setStringAsync(command, { ios: { expiresAt: until } }).catch(() => false);
@@ -66,8 +68,8 @@ export function Command({ link, expires }: { link: string; expires: number }) {
     if (error.name !== 'AbortError') setNote('Copy the command to send it to your computer.');
   });
   return (
-    <View style={{ gap: 14 }}>
-      <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>To create and refresh widgets, run this in Terminal on your computer with Node.js 22 or newer.</Text>
+    <View style={{ gap: 12 }}>
+      <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Run this in Terminal on your computer to create and refresh widgets. You’ll need Node.js 22 or newer.</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={expanded ? 'Collapse command' : 'Show full command'}
         style={{ backgroundColor: t.ground, borderRadius: 14, padding: 14 }} onPress={() => setExpanded(!expanded)}>
         <Text testID="connect-command" numberOfLines={expanded ? undefined : 3} selectable style={{
@@ -89,7 +91,7 @@ export function Command({ link, expires }: { link: string; expires: number }) {
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   const t = useTheme();
   return (
-    <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 22, gap: 14 }}>
+    <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: t.ground }}>
           <Text style={{ color: t.ink, fontWeight: '600', fontSize: 16 }}>{number}</Text>
@@ -120,9 +122,9 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
     }
   };
   return (
-    <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16, paddingVertical: 32 }}>
-      <View style={{ width: '100%', maxWidth: 488, alignSelf: 'center', gap: 16 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+    <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16 }}>
+      <View style={{ width: '100%', maxWidth: 488, alignSelf: 'center', gap: 14 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
           <Image source={require('../assets/icon.png')} style={{ width: 38, height: 38, borderRadius: 11 }} />
           <Text style={{ color: t.ink, fontSize: 20, fontWeight: '700' }}>Coconuts for Work</Text>
         </View>
@@ -133,9 +135,10 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
               <Text style={{ color: t.bad }}>This invite expired. Ask for a new one.</Text>
             ) : <>
               {mobile && <Button text="Open in Coconuts" onPress={() => location.assign(invite.phone)} />}
-              <Button text={busy ? 'Pairing…' : 'Pair this browser'} onPress={join} disabled={busy} secondary={mobile} />
-              {iphone && /iPhone|iPad/.test(navigator.userAgent) && <Text accessibilityRole="link" onPress={() => Linking.openURL(iphone)}
-                style={{ color: t.ink, fontWeight: '600', fontSize: 15, textAlign: 'center' }}>Get Coconuts for iPhone</Text>}
+              <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+                {iphone && /iPhone|iPad/.test(navigator.userAgent) && <Button text="Get for iPhone" onPress={() => Linking.openURL(iphone)} secondary />}
+                <Button text={busy ? 'Pairing…' : 'Pair this browser'} onPress={join} disabled={busy} secondary={mobile} />
+              </View>
               {error !== '' && <Text style={{ color: t.bad }}>{error}</Text>}
             </>}
           </Step>

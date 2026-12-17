@@ -14,7 +14,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, changeSession, dollars, loadBento, loadRepos, loadSession, moved, pictureOf, putOrder, remove, toTop, type Bento, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, inviteOf, pairingCode, setupOfBox, setupOfLink, type Mac } from './lib/mac';
-import { Invite, useInvite } from './lib/invite';
+import { CONNECT, Command, Invite, useInvite } from './lib/invite';
 import { pair, savedMac } from './lib/store';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -426,28 +426,36 @@ function Grid({ sessions, onOpen, drag }: { sessions: Session[]; onOpen: (sessio
 }
 
 interface Choice { text: string; bad?: boolean; onPress: () => void }
-interface MenuOf { title: string; note?: string; choices: Choice[] }
+interface MenuOf { title: string; note?: string; choices: Choice[]; body?: React.ReactNode }
+const hold = Platform.OS === 'web' ? { userSelect: 'none', WebkitTouchCallout: 'none' } as const : {};
 
 function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   return (
     <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable testID="menu-close" onPress={onClose} style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
+        <Pressable testID="menu-close" accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ flex: 1 }} />
         {menu !== null && (
-          <View style={{ backgroundColor: t.ground, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 12, paddingBottom: insets.bottom + 12, gap: 8 }}>
+          <View style={{ backgroundColor: t.ground, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 12, paddingBottom: insets.bottom + 12, gap: 8,
+            ...(menu.body ? { width: '100%', maxWidth: 488, alignSelf: 'center' } : {}) }}>
             <View style={{ padding: 10, gap: 4 }}>
               <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{menu.title}</Text>
               {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={{ color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
             </View>
-            <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>{menu.choices.map((choice, index) => (
-              <Pressable key={index} testID={`menu-${choice.text}`} onPress={() => { onClose(); choice.onPress(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+            {menu.body && <ScrollView style={{ maxHeight: height * 0.65, backgroundColor: t.card, borderRadius: 18 }} contentContainerStyle={{ padding: 18 }}>{menu.body}</ScrollView>}
+            {menu.body && <Pressable accessibilityRole="button" onPress={onClose} style={{ alignItems: 'center', padding: 12 }}>
+              <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Done</Text>
+            </Pressable>}
+            {menu.choices.length > 0 && <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>{menu.choices.map((choice, index) => (
+              <Pressable key={index} accessibilityRole="button" testID={`menu-${choice.text}`} onPress={() => { onClose(); choice.onPress(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
                 <Text style={{ color: choice.bad ? t.bad : t.ink, fontSize: 17, fontWeight: '600' }}>{choice.text}</Text>
               </Pressable>
-            ))}</ScrollView>
+            ))}</ScrollView>}
           </View>
         )}
-      </Pressable>
+      </View>
     </Modal>
   );
 }
@@ -761,7 +769,21 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     };
   }, [mac, changed, visited]);
 
-  const unpair = (): void => setMenu({ title: mac.name, note: build(), choices: [{ text: 'Unpair this phone', bad: true, onPress: disconnect }] });
+  const connect = () => {
+    const waiting = { title: CONNECT, choices: [], body: <View style={{ alignItems: 'center' }}><Juggle size={10} /></View> };
+    setMenu(waiting);
+    const show = (next: MenuOf) => setMenu((current) => current === waiting ? next : current);
+    mac.send<{ link: string; expires: number }>('POST', '/v1/device/invite', {}).then(({ link, expires }) => {
+      show({ title: CONNECT, choices: [], body: <Command link={link} expires={expires} renew={connect} /> });
+    }).catch((error) => {
+      if (error instanceof Unpaired) disconnect();
+      else show({ title: CONNECT, note: failureOf(error), choices: [{ text: 'Try again', onPress: connect }] });
+    });
+  };
+  const held = useRef(false);
+  const deviceMenu = () => setMenu({ title: mac.name, note: build(), choices: [
+    { text: CONNECT, onPress: connect }, { text: 'Unpair this phone', bad: true, onPress: disconnect },
+  ] });
 
   const mine = bento === null || bento.of.id === bento.me.id;
   const act = (work: Promise<unknown>): void => {
@@ -843,7 +865,9 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
         {bento !== null && <Grid key={bento.of.id} sessions={bento.sessions.filter((s) => s.id !== 'top-priority')} onOpen={openSession} drag={drag} />}
-        <Pressable testID="space" accessibilityLabel="This phone" onLongPress={unpair} style={{ flexGrow: 1, minHeight: 96 }} />
+        <Pressable testID="space" accessibilityLabel="This phone" style={{ flexGrow: 1, minHeight: 96, ...hold }}
+          onLongPress={() => { if (Platform.OS === 'web') held.current = true; else deviceMenu(); }}
+          onPressOut={() => { if (held.current) deviceMenu(); held.current = false; }} />
       </Animated.ScrollView>
       {bento !== null && mine && bento.agent && !open && (
         <Ask
