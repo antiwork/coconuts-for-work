@@ -73,6 +73,16 @@ local relay and Swift tunnel. It checks requests with and without a repository, 
 checks that dragging survives a reload and another device. It needs Xcode, Chrome, Node 22 and
 `npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.
 
+## Store media
+
+`python3 scripts/store_media.py --out out/store` makes the App Preview video and the screenshots for a store, from the
+scratch company Acme and nothing else. It starts a scratch Mac (`scripts/app_scratch.py`), fills Ann’s bento with
+made-up numbers, builds the release app for a simulator and pairs it. Then the simulator records one story, driven by
+Maestro: Ann asks a question, the agent works, the answer lands as a widget, she opens it and asks for a change.
+The video is that recording, cut to the story and sized for an App Preview with a silent sound track. A story longer
+than 30 seconds plays faster by what it takes, and by no more than half. `--kind ipad` does the same on an iPad.
+It needs Xcode, Node 22, Maestro, ffmpeg and `npm ci` in `relay/` and `app/`. It sends nothing to a store.
+
 ## Run it
 
 It needs Node 22.
