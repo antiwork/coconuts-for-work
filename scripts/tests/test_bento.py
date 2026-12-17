@@ -123,9 +123,9 @@ class Member(unittest.TestCase):
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'An add needs no look first.')
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'A second add changes nothing.')
         mine = [widget for widget in self.phone('GET', BASE + '/widgets')['widgets'] if widget['kind'] == 'asked']
-        self.assertEqual([(widget['id'], widget['by'], widget['open']) for widget in mine],
+        self.assertEqual([(widget['id'], widget['by'], widget['open'], widget['repo']) for widget in mine],
                          [('ask:' + ONE, {'member': BEN, 'name': 'Ben'},
-                           {'kind': 'chat', 'chat': f't-{ROOM}-{AGENT}', 'thread': ONE, 'member': BEN})])
+                           {'kind': 'chat', 'chat': f't-{ROOM}-{AGENT}', 'thread': ONE, 'member': BEN}, None)])
         self.assertEqual((mine[0]['line'], mine[0]['state']), ('', 'failed'), 'Each reader has the line and the reason.')
         self.assertEqual(mine[0]['reason'], bento.NO_ANSWER)
         # The company knows both bentos, and who asked.

@@ -26,7 +26,8 @@ bento. A widget is a session with the agent, and a tap opens the same session as
   day (a tap shows where it went); and what the agents work on now.
 - A session or a page whose answer has no tiles (any HTML, such as a report) shows as a picture of the page, which
   the Mac draws (`GET .../widgets/picture`). When the Mac cannot draw it, the widget shows the line of the answer.
-- The field at the bottom asks the agent (`POST .../widgets`). The answer stays as a widget. There is no list of chats and no "new chat".
+- The field at the bottom asks the agent (`POST .../widgets`), in a GitHub repository of the company when one is chosen above
+  it (the repositories of its GitHub owner). The answer stays as a widget. There is no list of chats and no "new chat".
 - A tap opens the session as a chat. The member who asked writes in it; each other member reads it.
 - The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
   the own bento.
