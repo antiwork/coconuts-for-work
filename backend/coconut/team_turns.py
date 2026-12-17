@@ -36,7 +36,7 @@ import time
 
 from .gateway_bridge import UNSURE, GatewayBusy, GatewayInterrupted, GatewayStopped, GatewayUnavailable
 from .team_directs import member_id
-from .team_store import ACTIVE, MAX_TEXT, TRIGGER_SECONDS, shown_text
+from .team_store import ACTIVE, MAX_TEXT, TRIGGER_SECONDS
 from .team_sync import ROOM_ERRORS
 
 log = logging.getLogger(__name__)
@@ -167,7 +167,7 @@ def quoted(rows: list[dict]) -> str | None:
     lines = [CONTEXT]
     for row in rows:
         lines.append(f'{row["bot_name"] or row["member_name"] or "A member"} wrote:')
-        lines += ['> ' + line for line in shown_text(row['text'], row.get('files')).splitlines() or ['']]
+        lines += ['> ' + line for line in row['text'].splitlines() or ['']]
     return '\n'.join(lines)
 
 

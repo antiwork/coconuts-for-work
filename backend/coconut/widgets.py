@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from typing import NamedTuple
 
 from .view_as import OTHER_SPACE
 from .service_base import ServiceError, now
 from .space_settings import NO_SPACE
-from .team_files import FileContent
 
 # The content size of a widget of each family, in points, as an iPhone of 6.1 inches has it. A picture is drawn this
 # wide, so a display lays itself out for the widget, and cut to this height.
@@ -27,6 +27,12 @@ NOT_DRAWN = 'The display could not be drawn. Try again.'
 NOT_ONE = '{!r} is not one phone member of this company. Give a member ID of coconuts member.'
 STATE = re.compile(r'<script\b[^>]*\bid="display-state"[^>]*>(.*?)</script>', re.DOTALL | re.IGNORECASE)
 PNG = b'\x89PNG\r\n\x1a\n'
+
+
+class Picture(NamedTuple):
+    content: bytes
+    name: str
+    type: str = 'image/png'
 
 
 def _text(value, most: int = TEXT) -> str:
@@ -260,7 +266,7 @@ class Widgets:
                 'spend': spend and {name: spend[name] for name in ('today', 'week')},
                 'sizes': {size: {'width': width, 'height': height} for size, (width, height) in SIZES.items()}}
 
-    def widget_picture(self, space: str, member: str, data: dict, viewer: str | None = None) -> FileContent:
+    def widget_picture(self, space: str, member: str, data: dict, viewer: str | None = None) -> Picture:
         """The picture of a display for a widget of the member: a PNG of its top in one size and one appearance."""
         if viewer is not None:
             self._view_seen(space, viewer, member)
@@ -283,13 +289,13 @@ class Widgets:
         with self._widget_drawing:
             if not folder.is_symlink() and not path.is_symlink() and path.is_file():
                 os.utime(path)
-                return FileContent(path.read_bytes(), f'{key}.png', 'image/png')
+                return Picture(path.read_bytes(), f'{key}.png')
             width, height = SIZES[size]
             picture = self.widget_draw(html, width, height, int(scale), appearance == 'dark')
             if not isinstance(picture, bytes) or not picture.startswith(PNG):
                 raise ServiceError(503, NOT_DRAWN)
             self._widget_keep(folder, path, picture)
-        return FileContent(picture, f'{key}.png', 'image/png')
+        return Picture(picture, f'{key}.png')
 
     def _widget_keep(self, folder: Path, path: Path, picture: bytes) -> None:
         """Keep a picture, readable only by this user, and drop the pictures that were asked for the longest ago over

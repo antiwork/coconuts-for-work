@@ -207,16 +207,6 @@ def agent_text(text):
     return html_marks_text(text) if HTML_MARK.search(str(text or '')) else text
 
 
-def message_text(service, message):
-    """The text of a message of an agent. A file card names the file and its preview."""
-    if message.get('artifact_id'):
-        artifact = service._get('artifacts', message['artifact_id'])
-        if artifact.get('kind') == 'file':
-            return 'File: ' + artifact['title']
-        return '\n\n'.join(part for part in (artifact['title'], artifact.get('preview')) if part)
-    return message['text']
-
-
 def message_alert(message, team):
     """The alert of one direct message (direct_alert) from its row and the name of its space."""
     writer = notification_text(message['bot_name'] if message['bot'] else message['member_name'], limit=80,

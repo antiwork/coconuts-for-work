@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import company
 from .service_base import ServiceError
-from .team_files import FileContent
+from .widgets import Picture
 
 PEER_KEY = re.compile(r'[0-9a-f]{64}')
 # The routes of the adapter that the service serves: the turns of the agents of the spaces (team_turns.py), and the
@@ -208,8 +208,8 @@ class Handler(BaseHTTPRequestHandler):
         data = ({name: values[-1] for name, values in parse_qs(url.query).items()} if method == 'GET'
                 else self._body())
         answer = service.team_request(method, url.path, data)
-        if isinstance(answer, FileContent):
-            self._bytes(answer.content, answer.name, answer.type, 'file')
+        if isinstance(answer, Picture):
+            self._bytes(answer.content, answer.name, answer.type, 'widget.png')
         else:
             self._json(200, answer)
 
@@ -255,8 +255,8 @@ class Handler(BaseHTTPRequestHandler):
         data = ({name: values[-1] for name, values in parse_qs(url.query).items()} if method == 'GET'
                 else self._body())
         answer = service.phone_request(method, url.path, data, place, self.headers.get('Idempotency-Key', ''))
-        if isinstance(answer, FileContent):
-            self._bytes(answer.content, answer.name, answer.type, 'file')
+        if isinstance(answer, Picture):
+            self._bytes(answer.content, answer.name, answer.type, 'widget.png')
         elif isinstance(answer, str):
             # The HTML of a page (team_phone_pages.py).
             self._send(200, answer.encode(), 'text/html; charset=utf-8')

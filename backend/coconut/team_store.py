@@ -69,19 +69,8 @@ CREATE TABLE IF NOT EXISTS team_thread_reads (room TEXT NOT NULL, chat TEXT NOT 
 CREATE TABLE IF NOT EXISTS team_chat_mutes (room TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY (room, chat));
 CREATE TABLE IF NOT EXISTS team_chat_pins (room TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY (room, chat));
 CREATE TABLE IF NOT EXISTS team_direct_pins (room TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY (room, chat));
-CREATE TABLE IF NOT EXISTS team_file_pieces (room TEXT NOT NULL, entry TEXT NOT NULL, member TEXT NOT NULL,
-    file TEXT NOT NULL, piece INTEGER NOT NULL, size INTEGER NOT NULL, received REAL NOT NULL, data BLOB NOT NULL,
-    PRIMARY KEY (room, entry));
-CREATE INDEX IF NOT EXISTS team_file_pieces_file ON team_file_pieces (room, member, file, piece);
-CREATE INDEX IF NOT EXISTS team_file_pieces_received ON team_file_pieces (received);
 -- The entries of one kind and one member of a room in the order of `at`.
 CREATE INDEX IF NOT EXISTS team_entries_kind ON team_entries (room, kind, member, at);
-CREATE TABLE IF NOT EXISTS team_message_files (room TEXT NOT NULL, message TEXT NOT NULL, member TEXT NOT NULL,
-    file TEXT NOT NULL, size INTEGER NOT NULL, hash TEXT NOT NULL, checked TEXT, PRIMARY KEY (room, message, file));
-CREATE INDEX IF NOT EXISTS team_message_files_file ON team_message_files (room, member, file);
-CREATE TABLE IF NOT EXISTS team_file_drafts (room TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, type TEXT,
-    size INTEGER NOT NULL, hash TEXT NOT NULL, width INTEGER, height INTEGER, created REAL NOT NULL,
-    data BLOB NOT NULL, PRIMARY KEY (room, id));
 -- A store from before team_names gets the names that it shows now. A later accept keeps them current.
 INSERT OR IGNORE INTO team_names (room, entry, member, kind, name)
     SELECT room, entry, member, 'member', name FROM team_members;
@@ -93,8 +82,7 @@ TABLES = ('team_rooms', 'team_entries', 'team_members', 'team_pending', 'team_sh
           'team_invites', 'team_agent_mail',
           'team_erased', 'team_chats', 'team_chat_reads', 'team_thread_reads', 'team_chat_mutes', 'team_chat_pins',
           'team_direct_pins',
-          'team_reactions', 'team_file_pieces', 'team_message_files',
-          'team_file_drafts')
+          'team_reactions')
 # The reactions are gone (the owner, 2026-12-16). The empty table stays, so a store of an older version and a new one
 # have the same tables.
 REACTIONS_TABLE = '''CREATE TABLE team_reactions (room TEXT NOT NULL, entry TEXT NOT NULL, message TEXT NOT NULL,
@@ -154,17 +142,6 @@ MAX_PREVIEW_URL = 2000
 MAX_PREVIEW_TITLE = 200
 MAX_PREVIEW_SITE = 100
 PREVIEW_LIMITS = {'url': MAX_PREVIEW_URL, 'title': MAX_PREVIEW_TITLE, 'site': MAX_PREVIEW_SITE}
-# The limits of the files of a message (docs/team-log.md, "Files"). A piece holds CHUNK bytes, so its body with the
-# base64 text and the seal stays under the 1 MiB of the relay.
-MAX_FILES = 4
-MAX_FILE = 4 * 1024 * 1024
-CHUNK = 720 * 1024
-MAX_PIECES = -(-MAX_FILE // CHUNK)
-MAX_FILE_NAME = 160
-MAX_FILE_TYPE = 100
-MAX_SIDE = 20000
-# The longest base64 text of a piece. A longer `data` does not fit, so the decode never reads more.
-MAX_PIECE_TEXT = 4 * -(-CHUNK // 3)
 # A message queues a turn of an agent, or notifies the phone of a person, only while it is younger than this when this
 # Mac accepts it. An older message is history, for example the log that a Mac reads after it joins. The turn can start
 # later (team_turns.START_SECONDS).
@@ -352,50 +329,6 @@ def preview_view(stored: str | None) -> dict | None:
     return json.loads(stored) if stored else None
 
 
-def file_name(value) -> bool:
-    """True when a value is the name of a file: 1 to MAX_FILE_NAME code points of valid Unicode text, with no `/`, no
-    `\\`, no control character, and not `.` or `..`. So the name is never a path."""
-    if not isinstance(value, str) or not 0 < len(value) <= MAX_FILE_NAME or not unicode_text(value):
-        return False
-    return value not in ('.', '..') and not any(
-        character in '/\\' or unicodedata.category(character) == 'Cc' for character in value)
-
-
-def media_type(value) -> bool:
-    """True when a value is the media type of a file: 1 to MAX_FILE_TYPE printable ASCII characters."""
-    return isinstance(value, str) and 0 < len(value) <= MAX_FILE_TYPE and all(' ' <= c <= '~' for c in value)
-
-
-def whole_number(value, low: int, high: int) -> bool:
-    """True when a value of JSON is a whole number from `low` to `high`. JSON true is no number here."""
-    return type(value) is int and low <= value <= high
-
-
-def piece_fields(fields: dict) -> dict | None:
-    """What a `file` payload holds, or None when a field does not fit (docs/team-log.md, "Files"). `file` is a file ID,
-    `index` is a whole number from 0 to MAX_PIECES - 1, and `data` is standard base64 of 1 to CHUNK bytes. The result
-    has the bytes in `data`. The length of the text is checked before the decode, so a long `data` costs no work."""
-    file, index, data = fields.get('file'), fields.get('index'), fields.get('data')
-    if not entry_id(file) or not whole_number(index, 0, MAX_PIECES - 1):
-        return None
-    if not isinstance(data, str) or not 0 < len(data) <= MAX_PIECE_TEXT or not data.isascii():
-        return None
-    try:
-        data = base64.b64decode(data, validate=True)
-    except ValueError:
-        return None
-    return dict(file=file, index=index, data=data) if 0 < len(data) <= CHUNK else None
-
-
-def shown_text(text: str, files: str | None) -> str:
-    """The text that the chat list and a notification show for a message: its text, or for a message with an empty
-    text "Photo" when its first file is an image, else the name of its first file. `files` is the column `files`."""
-    if text or not files:
-        return text
-    first = json.loads(files)[0]
-    return 'Photo' if (first['type'] or '').startswith('image/') else first['name']
-
-
 def notice_time(value) -> str | None:
     """A time of a notice as UTC text, or None when it is absent or does not read as a time with a zone."""
     if not isinstance(value, str) or not 0 < len(value) <= MAX_NOTICE_TIME:
@@ -574,7 +507,7 @@ def key_fields(fields: dict, epoch) -> dict | None:
     return dict(epoch=new, agreement=agreement, boxes=boxes)
 
 
-SHOWN = {'member': member_fields, 'bot': bot_fields, 'remove': remove_fields, 'file': piece_fields,
+SHOWN = {'member': member_fields, 'bot': bot_fields, 'remove': remove_fields,
          'notice': notice_fields, 'seen': seen_fields, 'usage': usage_fields}
 
 
@@ -597,15 +530,6 @@ def stored_fields(kind: str, payload: str | bytes) -> dict | None:
 
 
 def read_entry(opened: dict) -> dict:
-    """The first part of the reading rules for one entry: the work that needs no database.
-
-    It reads the payload (rule 2), and for a `member`, `bot`, `page`, `message`, `remove`, `erase`, `typing`, `chat`,
-    `reaction`, `file` or `key` entry it checks the fields that the store uses. The check of a `file` entry decodes
-    its bytes here. The page rules run an HTML parser on up to 512 KiB that another member wrote, so a
-    caller runs this part before its transaction and without the lock of the service. A page that is slow to check then slows only the
-    sync thread. The result is `opened` with `read` (the text and the fields of the payload, or None) and `shown`
-    (the checked fields, or None). TeamStore.accept is the second part.
-    """
     if opened.get('error'):
         return opened
     payload = read_payload(opened.get('payload'))
@@ -670,7 +594,7 @@ class TeamStore:
         # Each body of an older version has epoch 0, because no Mac changed a space key before this column.
         if 'epoch' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_entries)')}:
             self.db.execute('ALTER TABLE team_entries ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0')
-        for column in ('chat', 'thread', 'files'):
+        for column in ('chat', 'thread'):
             if column not in {row[1] for row in self.db.execute('PRAGMA table_info(team_messages)')}:
                 self.db.execute(f'ALTER TABLE team_messages ADD COLUMN {column} TEXT')
         # A `bot` row of an older version gets its mark `direct` from its kept entry (_read_marks_again).
@@ -845,6 +769,9 @@ class TeamStore:
             for table in ('team_groups', 'team_group_members', 'team_group_messages'):
                 if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
                     self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
+        for table in ('team_file_pieces', 'team_message_files', 'team_file_drafts'):
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
         for table in ('sessions', 'bentos'):
             self.db.execute(f'DELETE FROM {table} WHERE company=?', (room,))
         for table in TABLES:
