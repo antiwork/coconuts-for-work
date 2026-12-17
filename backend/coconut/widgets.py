@@ -243,14 +243,16 @@ class Widgets:
             sessions = self._widget_sessions(space, member)
         at, top = now(), self.github_top(viewer or member)
         spend = self._widget_spend(space, member, offset)
-        fixed = {'sessions': {'kind': 'sessions', 'title': 'Active sessions'},
+        active = [{'id': 'ask:' + item['thread'], 'title': item['title']} for item in sessions['items']
+                  if item.get('thread') and item['thread'] != 'main']
+        fixed = {'sessions': {'kind': 'sessions', 'title': 'Active sessions', 'active': active,
+                              'line': '\n'.join(item['title'] for item in active) or 'No active sessions'},
                  'top-priority': {'kind': 'top_priority', 'title': 'Top priority',
-                                  'open': {'kind': 'issue', 'key': top['key'], 'url': top['url']}
-                                  if top['state'] == 'ok' else {'kind': 'issues'}}}
+                                  'line': top.get('title', ''), 'url': top.get('url')}}
         if spend:
             fixed['spend'] = {'kind': 'spend', 'title': 'AI spend', 'display': {'tiles': spend['tiles']}}
         with self.lock:
-            widgets = [dict(fixed[ident], id=ident, pinned=True, size='medium', as_of=at)
+            widgets = [dict(fixed[ident], id=ident, pinned=True, size='medium', state='ready', as_of=at)
                        if ident in fixed else self._bento_session(space, ident)
                        for ident in self.bento_of(space, member) if ident != 'spend' or spend]
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,

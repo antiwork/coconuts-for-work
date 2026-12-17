@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { noPause } from '../lib/crypto';
 import { openNotification } from '../lib/push-envelope';
-import { chatOf, navigateOf, registerPush, relayRoute, sessionOf, type PushConfig, type RelayDeps } from '../lib/push';
+import { navigateOf, registerPush, relayRoute, sessionOf, type PushConfig, type RelayDeps } from '../lib/push';
 
 // A sealed notification made by the Mac's own sealer (scripts/push-encrypt.swift with scripts/push-envelope.swift,
 // content from push_relay.notification_content), to the X25519 key 1..32, with a sender key made for this test only.
@@ -16,11 +16,11 @@ const envelope = { keyId: 'aaa8fff703b50b2297f4f6e13508f72420d96fd01ebb84cb07444
 const data = (e: object = envelope): string => JSON.stringify({ coconut_encrypted: JSON.stringify(e) });
 const now = Date.UTC(2026, 11, 16);
 
-test('an Android data message from the Mac opens with the phone key and names its chat', async () => {
+test('an Android data message from the Mac opens with the phone key and names its session', async () => {
   const alert = await openNotification(data(), kept, 'android', now, noPause);
   assert.deepEqual(alert, { title: 'Gus', body: 'Cash is up 4% — see the board', tag: envelope.id,
     navigate: '/chat/dm-t-s1-sh2-9?from=push&device=android' });
-  assert.equal(chatOf(alert!.navigate), 'dm-t-s1-sh2-9');
+  assert.equal(sessionOf(alert!.navigate), 'ask:9');
 });
 
 test('a data message shows nothing when it is changed, expired, or for another pairing', async () => {
@@ -33,14 +33,13 @@ test('a data message shows nothing when it is changed, expired, or for another p
   assert.equal(await openNotification('{"coconut_encrypted":"x"}', kept, 'android', now, noPause), null);
 });
 
-test('a tap finds the session of its chat on the bento', () => {
-  const sessions = [{ id: 'a', chat: 't-s1-sh2', thread: null }, { id: 'b', chat: 't-s1-sh2', thread: '9' }, { id: 'c', chat: null, thread: null }];
-  assert.equal(sessionOf(sessions, 'dm-t-s1-sh2-9')?.id, 'b');
-  assert.equal(sessionOf(sessions, 'dm-t-s1-sh2')?.id, 'a');
-  assert.equal(sessionOf(sessions, 'dm-t-s1-other'), undefined);
-  assert.equal(chatOf('/issue/7?from=push'), null);
-  assert.equal(chatOf('/chat/%E0%A4%A?from=push'), null);
-  assert.equal(chatOf(7), null);
+test('a tap opens its session, including an older notification', () => {
+  assert.equal(sessionOf('/session/ask%3A9?from=push'), 'ask:9');
+  assert.equal(sessionOf('/chat/dm-t-s1-sh2-9?from=push'), 'ask:9');
+  assert.equal(sessionOf('/chat/dm-t-s1-sh2?from=push'), null);
+  assert.equal(sessionOf('/issue/7?from=push'), null);
+  assert.equal(sessionOf('/session/%E0%A4%A?from=push'), null);
+  assert.equal(sessionOf(7), null);
   const navigate = '/chat/dm-t-s1-sh2-9?from=push&device=iphone';
   assert.equal(navigateOf({ content: { data: { navigate } }, trigger: null }), navigate);
   assert.equal(navigateOf({ content: { data: null }, trigger: { type: 'push', payload: { aps: {}, navigate } } }), navigate);

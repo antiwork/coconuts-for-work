@@ -13,8 +13,7 @@ import { publicKeyOf, random, noPause } from './crypto';
 import type { Mac } from './mac';
 import { forget, RELAY } from './mac';
 import { openNotification } from './push-envelope';
-import { chatOf, navigateOf } from './push';
-export { chatOf, sessionOf } from './push';
+import { sessionOf, navigateOf } from './push';
 import { dropRoute, pushFault, registerPush, relayOrDirect, unregisterPush, type PushConfig, type PushEnvironment, type RelayDeps } from './push';
 
 const TASK = 'coconut-notification';
@@ -124,14 +123,13 @@ export const onToken = (mac: Mac): (() => void) => {
   return () => heard.remove();
 };
 
-// A tap on a notification, also the one that started the app: `open` gets the chat ID.
-export const onTap = (open: (chat: string) => void): (() => void) => {
+export const onTap = (open: (id: string) => void): (() => void) => {
   if (!native) return () => undefined;
   const opened = (response: Notifications.NotificationResponse | null): void => {
-    const chat = chatOf(navigateOf(response?.notification.request));
-    if (chat) {
+    const id = sessionOf(navigateOf(response?.notification.request));
+    if (id) {
       Notifications.clearLastNotificationResponse();
-      open(chat);
+      open(id);
     }
   };
   opened(Notifications.getLastNotificationResponse());

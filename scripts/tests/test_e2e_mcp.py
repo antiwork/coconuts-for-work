@@ -56,9 +56,9 @@ class Mcp(ScratchCase):
         self.assertEqual(self.tool('answer', id=question['id'], text='Growth is in the widget.'),
                          (False, '{"answered": true}'))
         ready = wait_for(lambda: [item for item in self.ann.get(f'{self.base}/widgets')['widgets']
-                                  if item['id'] == widget['id'] and item['state'] == 'ready' and item['page']],
+                                  if item['id'] == widget['id'] and item['state'] == 'ready' and item['picture']],
                          'the widget of the answer')[0]
-        self.assertEqual((ready['title'], ready['line'], ready['page'], ready['picture']),
+        self.assertEqual((ready['title'], ready['line'], ready['id'], ready['picture']),
                          ('Growth', 'Growth is in the widget.', key, True))
         # The same question is answered once, and the bento and the spend read through the same server.
         self.assertTrue(self.tool('answer', id=question['id'], text='Again.')[0])

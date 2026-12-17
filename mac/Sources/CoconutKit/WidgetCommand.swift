@@ -91,7 +91,7 @@ extension TeamTool {
                 return TeamOutput(lines: [command.json ? try AgentTool.text(data) : line])
             }
             if let page = command.page {
-                route += "/picture?member=\(value(command.member))&page=\(value(page))&size=\(command.size)"
+                route += "/picture?member=\(value(command.member))&session=\(value(page))&size=\(command.size)"
                     + "&appearance=\(command.appearance)"
             } else {
                 route += "?member=\(value(command.member))"
@@ -127,10 +127,8 @@ extension TeamTool {
     static func widgetLines(_ answer: [String: Any]) -> [String] {
         var lines = ["Widgets of \(answer["member_name"] as? String ?? "?") in \(answer["name"] as? String ?? "?"), as of "
                      + "\(answer["as_of"] as? String ?? "?")", ""]
-        let layout = answer["layout"] as? [String: Any], listed = answer["widgets"] as? [[String: Any]] ?? []
-        lines.insert("Layout: \(layout?["name"] as? String ?? "?") (\(layout?["by"] as? String ?? "?"))", at: 1)
-        lines.insert("In this order: " + listed.filter { $0["layout"] as? Bool ?? true }.map { "\($0["title"] as? String ?? "?") (\($0["size"] as? String ?? "?")\($0["pinned"] as? Bool ?? false ? ", pinned" : ""))" }
-            .joined(separator: ", "), at: 2)
+        let listed = answer["widgets"] as? [[String: Any]] ?? []
+        lines.append("In this order: " + listed.compactMap { $0["title"] as? String }.joined(separator: ", "))
         let sessions = answer["sessions"] as? [String: Any], items = sessions?["items"] as? [[String: Any]] ?? []
         lines.append("Sessions: \(sessions?["working"] as? Int ?? 0) working, \(sessions?["waiting"] as? Int ?? 0) waiting")
         for item in items {
@@ -170,18 +168,6 @@ extension TeamTool {
             let by = (widget["by"] as? [String: Any])?["name"] as? String ?? "?"
             lines.append("  \(widget["title"] as? String ?? "?") (\(widget["id"] as? String ?? "?")), asked by \(by), "
                          + "\(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
-        }
-        let displays = answer["displays"] as? [[String: Any]] ?? []
-        lines += ["", displays.isEmpty ? "Displays: the company shows this member no page." : "Displays:"]
-        for display in displays {
-            let tiles = display["tiles"] as? [[String: Any]] ?? []
-            lines.append("  \(display["title"] as? String ?? "?") (\(display["key"] as? String ?? "?")), "
-                         + (tiles.isEmpty ? "a picture" : "\(tiles.count) tiles") + ", saved \(display["updated_at"] as? String ?? "?")")
-            for tile in tiles.prefix(3) {
-                let value = [tile["value"] as? String, tile["unit"] as? String].compactMap { $0 }.joined(separator: " ")
-                let rows = (tile["count"] as? Int).map { "\($0) rows" } ?? ""
-                lines.append("    \(tile["label"] as? String ?? "?"): \(value.isEmpty ? rows : value)")
-            }
         }
         return lines
     }

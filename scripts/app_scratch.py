@@ -4,7 +4,7 @@
 It starts, in one temporary folder and on this machine only:
 
 - the real service, with the phones on and no runner (scripts/tests/e2e_support.py), and the company Acme with its
-  agent Juno and its starter pages;
+  agent Juno and its starter sessions;
 - the real relay Worker of `relay/`, with `wrangler dev`, on 127.0.0.1;
 - the real tunnel sidecar of the Mac (scripts/tunnel-sidecar.swift), registered with that relay;
 - a small control server, which gives a pairing link of a member and answers a pairing code of the phone.
@@ -99,6 +99,7 @@ class Stack:
         # The steps of `coconuts setup company`, as the routes that the command sends (e2e_support.ScratchCase).
         self.room = scratch.company(COMPANY)['room']
         home = str(scratch.home / 'coconuts' / COMPANY.lower())
+        self.home = home
         agent = scratch.mac('POST', '/v1/team/bots', {'name': AGENT, 'home': home})['bot']['id']
         scratch.mac('POST', f'/v1/team/rooms/{self.room}/bots', {'bot_id': agent})
         scratch.mac('PATCH', f'/v1/team/bots/{agent}', {'chat': True})
@@ -168,6 +169,18 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                 elif parts.path == '/code':
                     stack.answer_code(query['code'], member)
                     body = 'sent\n'
+                elif parts.path == '/answer':
+                    scratch = stack.scratch
+                    turn = scratch.take(stack.home)
+                    key = turn['team']['rules'].split('the key `')[1].split('`')[0]
+                    scratch.mac('POST', '/v1/sessions/display', {
+                        'home': stack.home, 'key': key, 'title': 'Sales today',
+                        'content': {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': query['value']}]}})
+                    for event in ({'kind': 'send', 'message_id': 'line', 'text': 'From all stores.'},
+                                  {'kind': 'done', 'outcome': 'success', 'usage': {
+                                      'model': 'test', 'harness': 'test', 'input_tokens': 50, 'cost_usd': 0.02}}):
+                        scratch.mac('POST', '/v1/gateway/events', dict(event, turn_id=turn['id']))
+                    body = key
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms
                     body = json.dumps(stack.scratch.mac('GET', query['path'])) + '\n'

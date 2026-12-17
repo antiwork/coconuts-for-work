@@ -1,5 +1,3 @@
-"""The bento of a member (backend/coconut/bento.py): the file of the member, the rule of a turn, and who changes
-what. An ask needs a turn, so it runs end to end in test_e2e_core.py and test_e2e_command.py."""
 import json
 import os
 import sys
@@ -12,37 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 from coconut import bento  # noqa: E402
 from coconut.service import Service  # noqa: E402
 from coconut.service_base import ServiceError  # noqa: E402
-from coconut.team_store import APP_PAGES  # noqa: E402
 
 ROOM, MAC, ANN, BEN = 'a' * 64, 'b' * 64, '1' * 64, '2' * 64
 BASE = f'/v1/team/rooms/{ROOM}'
 ONE, TWO, AGENT = 'c' * 32, 'd' * 32, 'e' * 32
-
-
-def asked(thread=ONE, **fields) -> dict:
-    return {'id': f'ask:{thread}', 'room': ROOM, 'agent': AGENT, 'member': ANN, 'asked_at': '2026-12-16T10:00:00Z',
-            **fields}
-
-
-class File(unittest.TestCase):
-    def test_the_key_of_a_session_is_of_its_conversation_and_no_page_of_the_library(self):
-        self.assertEqual(bento.session_key(ONE), 'widget-' + 'c' * 16)
-        self.assertTrue(bento.session_key(ONE).startswith(APP_PAGES))
-
-    def test_only_what_is_valid_counts(self):
-        """An agent can write the folder of a member: what is no session is none, and the file names no key of a
-        page, so no file points a session at another page."""
-        got = bento.kept({'added': [asked(key='finance', title='Words'), asked(), {'id': 'ask:no', 'room': ROOM},
-                                    'text', {'id': 'page:grow', 'room': ROOM, 'more': 1}, {'id': 'sessions', 'room': ROOM},
-                                    asked(TWO, agent='x'), {'id': 'page:ship'}],
-                          'removed': ['sessions'], 'order': ['top-priority', 'no', 'top-priority'],
-                          'asked': [ONE, 'no', ONE]})
-        self.assertEqual(got, {'added': [asked(), {'id': 'page:grow', 'room': ROOM}], 'order': ['top-priority'],
-                               'asked': [ONE]})
-        for value in (None, [], {'added': 'no'}, {'added': {}, 'order': 3}):
-            self.assertEqual(bento.kept(value), {'added': [], 'order': [], 'asked': []})
-        many = bento.kept({'added': [asked(f'{number:032x}') for number in range(40)]})
-        self.assertEqual(len(many['added']), bento.MOST)
 
 
 class Member(unittest.TestCase):
@@ -54,16 +25,14 @@ class Member(unittest.TestCase):
         with self.service.transaction():
             self.service.db.execute('''INSERT INTO team_rooms (room, relay, name, member, admin, state, epoch, profile,
                 created_at) VALUES (?, '', 'Acme', ?, ?, 'active', 0, '{}', '2026-12-10T00:00:00Z')''', (ROOM, MAC, MAC))
+            bento.start_sessions(self.service.db, ROOM)
             for member, name in ((ANN, 'Ann'), (BEN, 'Ben')):
                 self.service.db.execute("INSERT INTO team_phones (room, member, name, created_at) VALUES (?, ?, ?, '')",
                                         (ROOM, member, name))
 
-    def file(self, member=ANN) -> Path:
-        return Path(self.root) / 'members' / member / bento.FILE
-
-    def keep(self, member=ANN, **fields):
-        self.file(member).parent.mkdir(parents=True, exist_ok=True)
-        self.file(member).write_text(json.dumps(fields))
+    def keep(self, member):
+        with self.service.transaction():
+            self.service._create_session(ROOM, member, 'ask:' + ONE, 'Watch sales')
 
     def phone(self, method, path, data=None, member=ANN, room=ROOM):
         return self.service.phone_request(method, path, data or {}, (room, member))
@@ -75,20 +44,20 @@ class Member(unittest.TestCase):
 
     def on(self, member=ANN, reader=None) -> list[str]:
         got = self.phone('GET', BASE + '/widgets', {'member': member} if reader else None, member=reader or member)
-        return [widget['id'] for widget in got['widgets'] if widget['layout']]
+        return [widget['id'] for widget in got['widgets']]
 
     def test_a_turn_in_a_conversation_that_a_question_started_gets_the_rule_of_its_display(self):
-        self.keep(asked=[ONE])
+        self.keep(ANN)
         rules = self.service.bento_rules(ROOM, ANN, ONE, 'Ann', '/agents/juno')
-        for words in ('screen of Ann', '`widget-' + 'c' * 16 + '`', '--home /agents/juno', '--audience people'):
+        for words in ('screen of Ann', '`ask:' + ONE + '`', 'save_widget'):
             self.assertIn(words, rules)
         for member, thread in ((ANN, TWO), (ANN, None), (ANN, ''), (BEN, ONE)):
             self.assertEqual(self.service.bento_rules(ROOM, member, thread, 'Ann', '/agents/juno'), '')
 
     def test_a_member_moves_each_session_and_removes_none_that_the_company_gives(self):
-        self.assertEqual(self.on(), ['sessions', 'top-priority', 'spend'])
+        self.assertEqual(self.on(), list(bento.FIXED))
         self.phone('PUT', BASE + '/widgets', {'order': ['top-priority']})
-        self.assertEqual(self.on(), ['top-priority', 'sessions', 'spend'])
+        self.assertEqual(self.on(), ['top-priority', 'sessions', *bento.FIXED[2:]])
         # The sessions that the company gives are pinned, and each entry says so.
         for pinned in bento.FIXED:
             with self.assertRaises(ServiceError) as refused:
@@ -97,14 +66,10 @@ class Member(unittest.TestCase):
             with self.assertRaises(ServiceError) as refused:
                 self.service.team_request('DELETE', f'{BASE}/widgets/{pinned}', {'member': 'Ann'})
             self.assertEqual(refused.exception.status, 403)
-        self.assertEqual([widget['pinned'] for widget in self.phone('GET', BASE + '/widgets')['widgets']], [True, True, True])
-        self.assertEqual(self.on(BEN), ['sessions', 'top-priority', 'spend'], 'The order of Ann is not the order of Ben.')
+        self.assertEqual([widget['pinned'] for widget in self.phone('GET', BASE + '/widgets')['widgets']], [True] * len(bento.FIXED))
+        self.assertEqual(self.on(BEN), list(bento.FIXED), 'The order of Ann is not the order of Ben.')
         self.assertEqual(self.phone('POST', BASE + '/widgets', {'add': 'sessions'})['added'], 'sessions')
-        self.assertEqual(self.on(), ['top-priority', 'sessions', 'spend'], 'An add of a session that is there changes nothing.')
-        self.assertEqual(json.loads(self.file().read_text()), {'added': [], 'order': ['top-priority'], 'asked': []})
-        # A file of before the rule names a session of the company as removed: it is read as not removed.
-        self.keep(removed=['sessions', 'top-priority'], order=['top-priority'])
-        self.assertEqual(self.on(), ['top-priority', 'sessions', 'spend'])
+        self.assertEqual(self.on(), ['top-priority', 'sessions', *bento.FIXED[2:]], 'An add of a session that is there changes nothing.')
         for call in (('DELETE', BASE + '/widgets/page:none'), ('DELETE', BASE + '/widgets/ask:' + ONE),
                      ('POST', BASE + '/widgets', {'add': 'page:none'}), ('POST', BASE + '/widgets', {'add': 'ask:' + ONE})):
             self.refused(404, *call)
@@ -118,29 +83,24 @@ class Member(unittest.TestCase):
         self.refused(403, 'POST', f'/v1/team/rooms/{"c" * 64}/widgets', {'text': 'A question?'})
 
     def test_a_member_adds_a_session_that_is_on_the_bento_of_another_member(self):
-        self.keep(BEN, added=[asked(member=BEN)])
+        self.keep(BEN)
         add = {'add': 'ask:' + ONE}
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'An add needs no look first.')
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'A second add changes nothing.')
         mine = [widget for widget in self.phone('GET', BASE + '/widgets')['widgets'] if widget['kind'] == 'asked']
-        self.assertEqual([(widget['id'], widget['by'], widget['open']) for widget in mine],
-                         [('ask:' + ONE, {'member': BEN, 'name': 'Ben'},
-                           {'kind': 'chat', 'chat': f't-{ROOM}-{AGENT}', 'thread': ONE, 'member': BEN})])
+        self.assertEqual([(w['id'], w['by']) for w in mine], [('ask:' + ONE, {'member': BEN, 'name': 'Ben'})])
         self.assertEqual((mine[0]['line'], mine[0]['state']), ('', 'failed'), 'Each reader has the line and the reason.')
         self.assertEqual(mine[0]['reason'], bento.NO_ANSWER)
-        # The company knows both bentos, and who asked.
-        prefs = {person['name']: person['bento'] for person in self.phone('GET', BASE + '/prefs')['members']}
-        self.assertEqual(prefs['Ann']['added'], prefs['Ben']['added'])
-        self.assertEqual(prefs['Ann']['added'][0]['by'], BEN)
-        # Ben removes it: Ann still has it. A session that no bento has is added by nobody.
+        self.assertEqual(self.on(BEN, reader=ANN)[0], 'ask:' + ONE)
         self.phone('DELETE', BASE + '/widgets/ask%3A' + ONE, member=BEN)
-        self.assertEqual((self.on(BEN), self.on()[-1]), (['sessions', 'top-priority', 'spend'], 'ask:' + ONE))
+        self.assertEqual((self.on(BEN), self.on()[-1]), (list(bento.FIXED), 'ask:' + ONE))
         self.phone('DELETE', BASE + '/widgets/ask:' + ONE)
-        self.refused(404, 'POST', BASE + '/widgets', add)
+        self.assertEqual(self.on(), list(bento.FIXED))
+        self.assertEqual(self.phone('GET', '/v1/sessions/ask:' + ONE)['question'], 'Watch sales')
 
     def test_the_operator_arranges_a_bento_and_asks_nothing(self):
         tool = self.service.team_request
-        self.keep(BEN, added=[asked(member=BEN)])
+        self.keep(BEN)
         self.assertEqual(tool('POST', BASE + '/widgets', {'member': 'Ann', 'add': 'ask:' + ONE})['added'],
                          'ask:' + ONE)
         self.assertEqual(tool('PUT', BASE + '/widgets', {'member': 'Ann', 'order': ['ask:' + ONE]})['order'], ['ask:' + ONE])
@@ -159,13 +119,26 @@ class Member(unittest.TestCase):
         # An ask names no agent: a company has one.
         self.refused(400, 'POST', BASE + '/widgets', {'text': 'A question?', 'agent': 't-x'})
 
-    def test_a_link_in_the_folder_of_a_member_reads_as_the_starting_set(self):
-        elsewhere = Path(self.root) / 'elsewhere'
-        elsewhere.mkdir()
-        (elsewhere / bento.FILE).write_text(json.dumps({'order': ['top-priority']}))
-        self.file().parent.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(elsewhere, self.file().parent)
-        self.assertEqual(self.on(), ['sessions', 'top-priority', 'spend'])
+    def test_a_bento_rejects_duplicates_beyond_its_limit_without_losing_the_order(self):
+        with self.service.transaction():
+            for number in range(bento.MOST):
+                self.service._create_session(ROOM, ANN, f'ask:{number}', 'Watch sales')
+        before = self.service.bento_of(ROOM, ANN)
+        self.assertEqual(len(before), len(bento.FIXED) + bento.MOST)
+        self.phone('PUT', '/v1/bento', {'order': [before[0], before[0]]})
+        with self.assertRaises(ServiceError) as refused, self.service.transaction():
+            self.service._create_session(ROOM, ANN, 'ask:extra', 'Watch more')
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual(self.service.bento_of(ROOM, ANN), before)
+        self.refused(404, 'GET', '/v1/sessions/ask:extra')
+
+    def test_old_files_are_left_untouched(self):
+        old = Path(self.root) / 'members' / ANN / 'layout.json'
+        old.parent.mkdir(parents=True)
+        old.write_text(json.dumps({'layout': 'old'}))
+        self.phone('PUT', '/v1/bento', {'order': ['finance']})
+        self.assertEqual(self.on()[0], 'finance')
+        self.assertEqual(json.loads(old.read_text()), {'layout': 'old'})
 
 
 if __name__ == '__main__':

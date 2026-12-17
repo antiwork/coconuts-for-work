@@ -17,10 +17,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from e2e_support import ScratchCase, need_tool, wait_for  # noqa: E402
 
-DESK = {'name': 'Support desk', 'tabs': [{'kind': 'page', 'name': 'Queue', 'symbol': 'tray.fill', 'key': 'support'},
-                                         {'kind': 'chat', 'name': 'Talk', 'symbol': ''},
-                                         {'kind': 'page', 'name': 'Money', 'symbol': 'chart.xyaxis.line', 'key': 'grow'}]}
-QUIET = {'name': 'No chat', 'tabs': [{'kind': 'page', 'name': 'Money', 'symbol': 'chart.xyaxis.line', 'key': 'grow'}]}
 PRICED = {'harness': 'mote', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
 
@@ -48,74 +44,15 @@ class Command(ScratchCase):
 
     def test_the_command_makes_a_company_that_a_phone_reads(self):
         """Core flow through the command: `coconuts company create`, `agent new` and `agent add` make a company
-        with its agent, and the phone of a paired member reads the company, the agent and the layout."""
+        with its agent, and the phone of a paired member reads the company, the agent and the bento."""
         space = self.space(self.ann)
         self.assertEqual((space['name'], [agent['name'] for agent in space['bots']]), ('Acme', ['Juno']))
-        self.assertEqual(self.ann.get('/v1/arrangement')['space']['layout'], 'default')
+        self.assertEqual(self.ann.get('/v1/bento')['agent']['name'], 'Juno')
         listed = self.scratch.tool_json('company')['rooms']
         self.assertEqual([(room['name'], room['is_admin']) for room in listed], [('Acme', True)])
         text = self.scratch.tool('company').stdout
         self.assertIn('Company: Acme', text)
         self.assertIn('Juno', text)
-
-    def test_the_operator_sets_the_layouts_with_the_command(self):
-        """Decisions 2 to 4 through the command: `coconuts company settings set` gives the company two layouts,
-        one with Chat in the middle and one without Chat, the phone of a member reads the default and chooses the
-        other, and `coconuts member prefs` shows the choice of each member and whether the member made it."""
-        self.set('layout.desk', json.dumps(DESK), 'layout.quiet', json.dumps(QUIET))
-        answer = self.set('layouts', 'desk,quiet,default,one-bar', 'default', 'desk')
-        self.assertEqual(([layout['id'] for layout in answer['settings']['layouts']], answer['settings']['default']),
-                         (['desk', 'quiet', 'default', 'one-bar'], 'desk'))
-        seen = self.ann.get('/v1/arrangement')['space']
-        self.assertEqual((seen['layout'], seen['by']), ('desk', 'default'))
-        self.assertEqual([tab['kind'] for tab in seen['layouts'][0]['tabs']], ['page', 'chat', 'page'])
-        self.assertEqual([tab['kind'] for tab in seen['layouts'][1]['tabs']], ['page'])
-        self.ann.send('PUT', '/v1/arrangement', {'arrangement': {'layout': 'quiet'}})
-        self.addCleanup(self.ann.send, 'PUT', '/v1/arrangement', {'arrangement': {}})
-        prefs = self.scratch.tool_json('member', 'prefs')
-        people = {person['name']: person['layout'] for person in prefs['members']}
-        self.assertEqual((people['Ann']['id'], people['Ann']['by']), ('quiet', 'choice'))
-        self.assertEqual((people['Ben']['id'], people['Ben']['by']), ('desk', 'default'))
-        one = self.scratch.tool_json('member', 'prefs', 'Ann')
-        self.assertEqual([person['name'] for person in one['members']], ['Ann'])
-        self.assertIn('No chat', self.scratch.tool('member', 'prefs').stdout)
-        # The command removes the chosen layout, and the member is on the default.
-        self.set('layout.quiet', 'remove')
-        self.assertEqual(self.ann.get('/v1/arrangement')['space']['layout'], 'desk')
-        # A refusal of the service is a refusal of the command, and it changes nothing.
-        refused = self.scratch.tool('company', 'settings', 'set', 'default', 'quiet', check=False)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertEqual(self.scratch.tool_json('company', 'settings')['settings']['default'], 'desk')
-
-    def test_the_operator_places_a_member_on_a_layout(self):
-        """Decisions 2 and 4 through the command: `coconuts member layout` puts a member on a layout of the company,
-        the phone of the member follows, the member can still choose another one, and what `member prefs` shows says
-        each time who set it: the company, the member, or nobody."""
-        self.set('layout.desk', json.dumps(DESK), 'layout.quiet', json.dumps(QUIET), 'default', 'desk')
-        self.addCleanup(self.ann.send, 'PUT', '/v1/arrangement', {'arrangement': {}})
-
-        def by() -> tuple:
-            layout = self.scratch.tool_json('member', 'prefs', 'Ann')['members'][0]['layout']
-            return layout['id'], layout['by']
-        placed = self.scratch.tool_json('member', 'layout', 'Ann', 'quiet')['members']
-        self.assertEqual([(row['name'], row['layout']['id'], row['layout']['by']) for row in placed],
-                         [('Ann', 'quiet', 'company')])
-        seen = self.ann.get('/v1/arrangement')
-        self.assertEqual((seen['space']['layout'], seen['space']['by']), ('quiet', 'company'))
-        self.assertEqual(self.ben.get('/v1/arrangement')['space']['layout'], 'desk', 'One member is placed, no other.')
-        # The phone of another member reads who set it, in People of Settings: the company, not Ann.
-        people = {person['name']: person['layout'] for person in self.ben.get(f'{self.base}/prefs')['members']}
-        self.assertEqual((people['Ann']['id'], people['Ann']['by']), ('quiet', 'company'))
-        self.assertIn('No chat', self.scratch.tool('member', 'layout', 'Ann').stdout)
-        # The member chooses again on the phone, as the app does: the file as it is, with another layout.
-        self.ann.send('PUT', '/v1/arrangement', {'arrangement': dict(seen['arrangement'], layout='desk')})
-        self.assertEqual(by(), ('desk', 'choice'))
-        self.assertIn('default', self.scratch.tool('member', 'layout', 'Ann', 'default').stdout)
-        self.assertEqual(by(), ('desk', 'default'))
-        # A layout that the company does not have is refused, and nothing changes.
-        refused = self.scratch.tool('member', 'layout', 'Ann', 'mine', check=False)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertEqual(by(), ('desk', 'default'))
 
     def test_the_operator_reads_what_the_widgets_of_a_member_show(self):
         """The widgets through the command: `coconuts member widgets <member>` prints what the Home Screen widgets of
@@ -123,16 +60,16 @@ class Command(ScratchCase):
         outside the coconuts command, and the command says so."""
         read = self.scratch.tool_json('member', 'widgets', 'Ann')
         phone = self.ann.get(f'{self.base}/widgets')
-        self.assertEqual((read['member_name'], read['sessions'], [display['key'] for display in read['displays']]),
-                         ('Ann', phone['sessions'], [display['key'] for display in phone['displays']]))
+        self.assertEqual((read['member_name'], read['sessions']), ('Ann', phone['sessions']))
         text = self.scratch.tool('member', 'widgets', 'Ann', '--company', 'Acme').stdout
         self.assertEqual([widget['id'] for widget in read['widgets']], [widget['id'] for widget in phone['widgets']])
-        for words in ('Widgets of Ann in Acme', 'Layout: Default', 'In this order: Sessions (medium, pinned), Top priority',
-                      'Sessions: 0 working, 0 waiting', 'Top priority:', 'AI spend:', '  AI spend today: $', '  Last 7 days: $',
-                      'Displays'):
+        for words in ('Widgets of Ann in Acme', 'Active sessions', 'Top priority', 'AI spend', 'AI spend today',
+                      'Last 7 days', 'Finance', 'Product', 'Support'):
             self.assertIn(words, text)
         out = self.scratch.base / 'widget.png'
-        refused = self.scratch.tool('member', 'widgets', 'picture', 'Ann', read['displays'][0]['key'], '--out', str(out),
+        self.scratch.mac('POST', '/v1/sessions/display', {'home': self.home, 'key': 'finance', 'title': 'Finance',
+                                                        'content': '<h1>Sales</h1>'})
+        refused = self.scratch.tool('member', 'widgets', 'picture', 'Ann', 'finance', '--out', str(out),
                                     '--size', 'small', '--appearance', 'dark', check=False)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('coconuts install', refused.stdout + refused.stderr)
@@ -142,15 +79,12 @@ class Command(ScratchCase):
             self.assertEqual(self.scratch.tool(*words, check=False).returncode, 64, words)
 
     def test_the_operator_reads_and_arranges_the_bento_of_a_member(self):
-        """The bento through the command: a member asks on the phone, `coconuts member prefs` and `member widgets`
+        """The bento through the command: a member asks on the phone, `coconuts member widgets`
         show the session, `member widgets add`, `order` and `remove` arrange a bento. No form of the command asks."""
         asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What sold this week?'})['widget']
         self.scratch.answer(self.home, 'It is in the widget.')
         wait_for(lambda: [item for item in self.ann.get(f'{self.base}/widgets')['widgets']
                           if item['id'] == asked['id'] and item['state'] == 'ready'], 'the answer')
-        prefs = self.scratch.tool_json('member', 'prefs', 'Ann')['members'][0]
-        self.assertEqual([item['id'] for item in prefs['bento']['added']], [asked['id']])
-        self.assertIn(f'Bento: added {asked["id"]}; in the order', self.scratch.tool('member', 'prefs', 'Ann').stdout)
         text = self.scratch.tool('member', 'widgets', 'Ann').stdout
         self.assertIn(f'What sold this week? ({asked["id"]}), asked by Ann, ready', text)
         # The operator adds the session of Ann to the bento of Ben and moves it to the front. Sessions is pinned:
@@ -160,16 +94,16 @@ class Command(ScratchCase):
         pinned = self.scratch.tool('member', 'widgets', 'remove', 'Ben', 'sessions', check=False)
         self.assertNotEqual(pinned.returncode, 0)
         self.assertIn('The company keeps this one on every bento. You can move it.', pinned.stdout + pinned.stderr)
-        on = [item['id'] for item in self.ben.get(f'{self.base}/widgets')['widgets'] if item['layout']]
+        on = [item['id'] for item in self.ben.get(f'{self.base}/widgets')['widgets']]
         self.assertEqual((on[:2], 'sessions' in on), ([asked['id'], 'top-priority'], True))
-        self.assertIn('Sessions (medium, pinned)', self.scratch.tool('member', 'widgets', 'Ben').stdout)
+        self.assertIn('Active sessions', self.scratch.tool('member', 'widgets', 'Ben').stdout)
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'feature.own_bento', 'off', check=False).returncode,
                             0, 'The company has no switch for the own bentos.')
         self.assertEqual(self.scratch.tool('member', 'widgets', 'ask', 'Ann', '--text', 'As Ann?', check=False).returncode, 64)
         for name in ('Ann', 'Ben'):
             self.assertIn('Removed the session', self.scratch.tool('member', 'widgets', 'remove', name, asked['id']).stdout)
         self.scratch.tool('member', 'widgets', 'order', 'Ben', 'sessions')
-        self.assertEqual(self.scratch.tool_json('member', 'prefs', 'Ann')['members'][0]['bento']['added'], [])
+        self.assertNotIn(asked['id'], [w['id'] for w in self.scratch.tool_json('member', 'widgets', 'Ann')['widgets']])
         self.assertNotEqual(self.scratch.tool('member', 'widgets', 'remove', 'Ann', asked['id'], check=False).returncode, 0)
 
     def test_the_operator_reads_who_looked_as_whom(self):
@@ -201,20 +135,6 @@ class Command(ScratchCase):
         self.assertNotIn('projects', self.ann.get(f'{self.base}/settings')['settings'])
         self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'acme/shop'}), 400)
 
-    def test_the_agent_saves_a_page_with_the_command(self):
-        """Core flow, pages through the command: an agent saves a page with `coconuts page save`, the phone of a
-        member lists and reads it, and `coconuts page delete` takes it away."""
-        save = ('page', 'save', '--home', self.home, '--key', 'hiring', '--title', 'Hiring', '--audience', 'people',
-                '--file', '-')
-        self.scratch.tool(*save, stdin='# Hiring\n\nTwo open roles.\n')
-        page = wait_for(lambda: [page for page in self.ben.get('/v1/documents')['documents'] if page['key'] == 'hiring'],
-                        'the page in the list of the phone')[0]
-        self.assertEqual(page['title'], 'Hiring')
-        self.assertIn('Two open roles.', self.ben.get('/v1/documents/' + page['id'])['content'])
-        self.scratch.tool('page', 'delete', '--home', self.home, '--key', 'hiring')
-        wait_for(lambda: 'hiring' not in [page['key'] for page in self.ben.get('/v1/documents')['documents']],
-                 'the page to leave the list of the phone')
-
     def test_the_spend_of_the_command_agrees_with_the_phone(self):
         """Decision 6 through the command: after a turn, `coconuts spend --by turn --json` gives the same total of
         the day as the spend route of the phone, and `coconuts spend --json` counts the turn under its agent."""
@@ -230,7 +150,7 @@ class Command(ScratchCase):
         self.assertIn('Juno', json.dumps(days))
 
     def test_the_earlier_names_still_work(self):
-        """Compatibility: `coconuts space`, `coconuts team`, `--space`, `--team` and `--audience team` do what the
+        """Compatibility: `coconuts space`, `coconuts team`, `--space` and `--team` do what the
         names of today do, so a script and an agent of before the rename still work."""
         new = self.scratch.tool_json('company')
         for earlier in ('space', 'team'):
@@ -238,10 +158,7 @@ class Command(ScratchCase):
         settings = self.scratch.tool_json('company', 'settings', '--company', 'Acme')
         self.assertEqual(self.scratch.tool_json('space', 'settings', '--space', 'Acme'), settings)
         self.assertEqual(self.scratch.tool_json('company', 'settings', '--space', self.room), settings)
-        self.assertEqual(self.scratch.tool_json('member', 'prefs', '--space', 'Acme'),
-                         self.scratch.tool_json('member', 'prefs', '--company', 'Acme'))
-        # `--team`, the earliest name, in each command that takes `--company`.
-        for words in (('company', 'settings'), ('member', 'prefs'), ('member', 'views'), ('member', 'layout', 'Ann')):
+        for words in (('company', 'settings'), ('member', 'views')):
             self.assertEqual(self.scratch.tool_json(*words, '--team', 'Acme'),
                              self.scratch.tool_json(*words, '--company', self.room), words)
         # `team add-agent` is `agent add`: a second add changes nothing, under each name.
@@ -249,12 +166,6 @@ class Command(ScratchCase):
                       ('agent', 'add', 'Juno', '--space', 'Acme')):
             again = self.scratch.tool_json(*words)
             self.assertEqual((again['in_space'], again['changed']), (True, False), words)
-        # The audience of a page: `team` is the earlier form of `people`.
-        self.scratch.tool('page', 'save', '--home', self.home, '--key', 'old-name', '--title', 'Old name',
-                          '--audience', 'team', '--file', '-', stdin='Saved with the earlier word.\n')
-        self.addCleanup(self.scratch.tool, 'page', 'delete', '--home', self.home, '--key', 'old-name')
-        wait_for(lambda: 'old-name' in [page['key'] for page in self.ann.get('/v1/documents')['documents']],
-                 'the page of the earlier audience on the phone')
         # The help names the words of today, and says for an earlier name which command it is now.
         self.assertIn('The earlier name of company', self.scratch.tool('help', 'space').stdout)
 

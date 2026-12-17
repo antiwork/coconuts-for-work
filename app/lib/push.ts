@@ -212,23 +212,19 @@ export const relayOrDirect = async (deps: RelayDeps, deviceId: string, token: st
   }
 };
 
-// What a tap opens: the chat of `navigate` (`/chat/<chat id>?from=push&device=<id>`, backend push_relay.chat_location),
-// or null for another place.
-export const chatOf = (navigate: unknown): string | null => {
+export const sessionOf = (navigate: unknown): string | null => {
   if (typeof navigate !== 'string') return null;
-  const match = /^\/chat\/([^?]+)\?/.exec(navigate);
+  const match = /^\/(session|chat)\/([^/?]+)\?/.exec(navigate);
   if (!match) return null;
   try {
-    return decodeURIComponent(match[1]);
+    const id = decodeURIComponent(match[2]);
+    if (match[1] === 'session') return id;
+    const old = /^dm-t-[^-]+-[^-]+-([^-]+)$/.exec(id);
+    return old && `ask:${old[1]}`;
   } catch {
     return null;
   }
 };
-
-// The ID of a direct chat with an agent in a notification is `dm-<chat of the widget>` and `-<thread>` when the session
-// has one (team_phone_push._push_item), so the session that it is about is found on the bento.
-export const sessionOf = <S extends { chat: string | null; thread: string | null }>(sessions: S[], chat: string): S | undefined =>
-  sessions.find((s) => s.chat !== null && chat === `dm-${s.chat}${s.thread && s.thread !== 'main' ? `-${s.thread}` : ''}`);
 
 // The `navigate` of a tapped notification. Android: the data of the notification that the app showed. iPhone: the
 // payload that the notification service opened, which expo-notifications gives as the push trigger's `payload` (its

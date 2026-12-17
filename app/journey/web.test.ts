@@ -102,29 +102,41 @@ async function newPage(): Promise<Page> {
   return page;
 }
 
-// See the bento, ask the agent (the session of the question opens), go back, open that session from its widget and go
-// back again.
 async function useBento(page: Page, question: string): Promise<void> {
-  const close = page.getByTestId('chat-close');
-  const inChat = async (): Promise<void> => {
-    await close.waitFor({ timeout: 30_000 });
-    await page.getByText(question, { exact: true }).last().waitFor({ timeout: 30_000 });
-  };
-  const back = async (): Promise<void> => {
-    await close.click();
-    await close.waitFor({ state: 'detached', timeout: 10_000 });
-    await page.getByTestId('ask').waitFor({ state: 'visible', timeout: 10_000 });
-  };
-  await page.getByTestId('ask').waitFor({ timeout: 60_000 });
+  const field = page.getByPlaceholder('What do you want to watch?');
+  const close = page.getByTestId('session-close');
+  const full = page.getByTestId('full-widget');
+  await field.waitFor({ timeout: 60_000 });
   assert.equal(await page.getByTestId('company').textContent(), 'Acme');
-  await page.getByTestId('ask').fill(question);
-  await page.getByTestId('ask-send').click();
-  await inChat();
-  await back();
-  const widget = page.locator('[data-testid^="widget-ask:"]', { hasText: question }).first();
-  await widget.click({ timeout: 30_000 });
-  await inChat();
-  await back();
+  await field.fill(question);
+  await page.getByRole('button', { name: 'Watch' }).click();
+  const working = page.locator('[data-testid^="widget-ask:"]', { hasText: question });
+  await working.getByText(/Working…/).waitFor();
+  assert.equal(await close.count(), 0);
+  const id = await control('/answer?value=42');
+  const widget = page.getByTestId(`widget-${id}`);
+  await widget.getByText('42', { exact: true }).waitFor();
+  await widget.click();
+  await full.getByText('From all stores.').waitFor();
+  await full.getByText(/Asked by .* · \$0.02/).waitFor();
+  await full.getByText(/^Updated /).waitFor();
+  assert.equal(await page.getByRole('textbox').count(), 1);
+  await page.getByTestId('questions').getByText(question, { exact: true }).waitFor();
+  const edit = page.getByPlaceholder('Change this');
+  await edit.fill('Exclude refunds');
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await full.getByText('Working…').waitFor();
+  assert.equal(await control('/answer?value=39'), id);
+  await full.getByText('39', { exact: true }).waitFor();
+  await full.getByText(/\$0.04/).waitFor();
+  await page.getByTestId('questions').getByText('Exclude refunds').waitFor();
+  await close.click();
+  await field.waitFor();
+  await widget.getByText('39', { exact: true }).waitFor();
+  await widget.click();
+  await full.getByText('39', { exact: true }).waitFor();
+  await close.click();
+  await field.waitFor();
 }
 
 async function journey(name: string, steps: (page: Page) => Promise<void>): Promise<void> {
@@ -152,17 +164,25 @@ after(async () => {
   if (scratch?.pid && scratch.exitCode === null) process.kill(-scratch.pid, 'SIGTERM');
 });
 
-test('pair by a link, see the bento, ask, open the session and go back', { timeout: 180_000 }, () => journey('link', async (page) => {
+test('pair by a link, watch sales, change the widget and reopen it', { timeout: 180_000 }, () => journey('link', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Ann'));
   await useBento(page, 'How many sales came in today?');
 }));
 
-test('pair by the code of the phone, see the bento, ask, open the session and go back', { timeout: 180_000 }, () => journey('code', async (page) => {
+test('pair by code and watch a widget update in place', { timeout: 180_000 }, () => journey('code', async (page) => {
   const command = (await page.getByTestId('pair-code').textContent({ timeout: 30_000 })) ?? '';
   const code = /coconuts member pair (\S+) /.exec(command)?.[1];
   assert.ok(code, `No code on the pairing screen: ${command}`);
   await control(`/code?code=${encodeURIComponent(code)}&member=Bob`);
   await useBento(page, 'Which product sold best this week?');
+  await page.getByTestId('person-Ann').click();
+  await page.getByText('Sales today', { exact: true }).click();
+  await page.getByTestId('full-widget').getByText(/Asked by Ann/).waitFor();
+  assert.equal(await page.getByPlaceholder('Change this').count(), 0);
+  await page.getByRole('button', { name: 'Add to my bento' }).click();
+  await page.getByPlaceholder('What do you want to watch?').waitFor();
+  await page.getByText('Sales today', { exact: true }).nth(1).waitFor();
+  assert.equal((await serviceOrder('Bob')).length, 2);
 }));
 
 // The sessions that a question started on the bento of a member, in the order of the service.
@@ -190,13 +210,10 @@ async function places(page: Page): Promise<Record<string, string>> {
 test('drag a session to another place: the order stays after a restart and on a second device', { timeout: 240_000 }, () => journey('drag', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Cy'));
   await page.getByTestId('ask').waitFor({ timeout: 60_000 });
-  const close = page.getByTestId('chat-close');
   for (const question of ['First question of Cy', 'Second question of Cy', 'Third question of Cy']) {
     await page.getByTestId('ask').fill(question);
     await page.getByTestId('ask-send').click();
-    await close.waitFor({ timeout: 30_000 });
-    await close.click();
-    await close.waitFor({ state: 'detached', timeout: 10_000 });
+    await page.locator('[data-testid^="widget-ask:"]', { hasText: question }).waitFor();
   }
   await page.locator('[data-testid^="widget-ask:"]', { hasText: 'Third question of Cy' }).first().waitFor({ timeout: 30_000 });
   const before = await serviceOrder('Cy');
@@ -204,8 +221,6 @@ test('drag a session to another place: the order stays after a restart and on a 
   // Hold the first session of the bento, then drag it onto the last one.
   const [moving, onto] = [before[0], before[2]];
   const widget = (id: string) => page.getByTestId(`widget-${id}`);
-  // The sessions of the questions stand under the pages of the company: bring them into the screen.
-  await page.locator('[data-testid^="widget-ask:"]').last().scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
   const from = (await widget(moving).boundingBox())!;
   const to = (await widget(onto).boundingBox())!;

@@ -1,7 +1,7 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   useColorScheme, useWindowDimensions, type HostInstance,
@@ -12,12 +12,12 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
   useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, ago, ask, dollars, loadBento, loadMessages, moved, pictureOf, putOrder, remove, reply, toTop, type Bento, type Message, type Session, type Tile } from './lib/data';
+import { add, ago, ask, changeSession, dollars, loadBento, loadSession, moved, pictureOf, putOrder, remove, toTop, type Bento, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
-import { onTap, onToken, register, sessionOf, disconnectPhone } from './lib/notify';
+import { onTap, onToken, register, disconnectPhone } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
 import { BOX, MARK, holes } from './lib/juggle';
 import type { Box, Setup } from './lib/tunnel';
@@ -188,7 +188,7 @@ function Tiles({ tiles, whole }: { tiles: Tile[]; whole: boolean }) {
               {tile.value ?? '—'}<Text style={{ fontSize: 14, fontWeight: '500', color: t.soft }}>{tile.unit ? ` ${tile.unit}` : ''}</Text>
             </Text>
             <Text numberOfLines={2} style={{ color: t.soft, fontSize: 13 }}>{tile.label}</Text>
-            {/* `up` says whether the change is good, and `rise` where the arrow points (board-page.md). */}
+            {whole && tile.note && <Text style={{ color: t.soft, fontSize: 13, marginTop: 3 }}>{tile.note}</Text>}
             {tile.delta && <Text style={{ color: tile.delta.up ? t.good : t.bad, fontSize: 13 }}>{tile.delta.rise ? '↑' : '↓'} {tile.delta.text}</Text>}
             {tile.kind === 'hero' && i === 0 && (tile.bars ?? []).some((bar) => bar > 0) && <Bars bars={tile.bars ?? []} />}
           </View>
@@ -283,23 +283,22 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
   return { enabled, lifted, views, lift, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, target };
 }
 
-const Shown = React.createContext<{ mac: Mac; bento: Bento } | null>(null);
+const Connection = React.createContext<Mac | null>(null);
 
 function Picture({ session, large }: { session: Session; large: boolean }) {
   const t = useTheme();
   const dark = useColorScheme() === 'dark';
-  const shown = React.useContext(Shown);
+  const mac = React.useContext(Connection)!;
   const [uri, setUri] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const page = session.page;
   useEffect(() => {
-    if (shown === null || page === null) return;
     let going = true;
     setFailed(false);
-    pictureOf(shown.mac, shown.bento, page, large ? 'large' : 'medium', dark).then((found) => { if (going) setUri(found); }).catch(() => { if (going) setFailed(true); });
+    setUri(null);
+    pictureOf(mac, session.id, large ? 'large' : 'medium', dark).then((found) => { if (going) setUri(found); }).catch(() => { if (going) setFailed(true); });
     return () => { going = false; };
-  }, [shown, page, large, session.at, dark]);
-  if (failed && uri === null) return session.body === '' ? null : <Text numberOfLines={8} style={{ color: t.ink, fontSize: 16, lineHeight: 22 }}>{session.body}</Text>;
+  }, [mac, session.id, large, session.as_of, dark]);
+  if (failed) return <Text style={{ color: t.soft, fontSize: 15 }}>{(!large && session.line) || 'Picture unavailable'}</Text>;
   return (
     <View testID={`picture-${session.id}`} style={{ aspectRatio: large ? 364 / 382 : 364 / 170, borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
       {uri !== null && <Image source={{ uri }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />}
@@ -318,7 +317,7 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
     lift(id);
   };
   const end = (to: string, moved: boolean, canceled: boolean) => finish(session, to, moved, canceled);
-  const enabled = drag.enabled && session.kind !== 'running';
+  const enabled = drag.enabled;
   const reduced = useReducedMotion();
   // The detector sets these on mount. Gesture Handler reads the config again after a render.
   const web = { touchAction: 'pan-y', userSelect: drag.lifted === null ? 'auto' : 'none' } as const;
@@ -348,9 +347,8 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
       { scale: withTiming(lifted && !reduced ? 1.035 : 1, { duration: 130 }) },
     ],
   }));
-  const answered = session.body !== '' || session.tiles.length > 0 || session.page !== null;
-  const strong = session.kind === 'priority';
-  const foot = [session.working && session.kind === 'chat' ? 'Working…' : '', session.by, dollars(session.cost), ago(session.at)].filter((part) => part !== '').join(' · ');
+  const answered = !!(session.line || session.display || session.picture);
+  const foot = [session.state === 'working' ? 'Working…' : '', session.by?.name, dollars(session.cost), ago(session.as_of)].filter(Boolean).join(' · ');
   return (
     <GestureDetector gesture={pan} {...web}>
     <Animated.View layout={settle}
@@ -367,11 +365,7 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
       style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 10, opacity: pressed && !lifted ? 0.7 : 1 })}
     >
       <Text numberOfLines={answered ? 2 : 5} style={{ color: answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
-      {session.tiles.length > 0 && <Tiles tiles={session.tiles} whole={false} />}
-      {session.tiles.length === 0 && session.page !== null && <Picture session={session} large={false} />}
-      {session.body !== '' && session.tiles.length === 0 && session.page === null && (
-        <Text numberOfLines={8} style={{ color: session.failed ? t.bad : t.ink, fontSize: strong ? 20 : 16, fontWeight: strong ? '700' : '400', lineHeight: strong ? 25 : 22 }}>{session.body}</Text>
-      )}
+      <Display session={session} whole={false} />
       {foot !== '' && <Text style={{ color: t.soft, fontSize: 12 }}>{foot}</Text>}
     </Pressable>
     </Animated.View>
@@ -379,12 +373,27 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
   );
 }
 
-const weight = (session: Session): number => 3 + Math.min(7, Math.ceil(session.body.length / 22)) + Math.ceil(session.title.length / 20);
+function Display({ session, whole }: { session: Session; whole: boolean }) {
+  const t = useTheme();
+  const { display, picture, line, state, reason } = session;
+  return (
+    <>
+      {display && <Tiles tiles={display.tiles} whole={whole} />}
+      {picture && <Picture session={session} large={whole} />}
+      {!!line && (whole || (!picture && !display)) && (
+        <Text selectable={whole} numberOfLines={whole ? undefined : 8} style={{ color: t.ink, fontSize: whole ? 18 : 16, lineHeight: whole ? 25 : 22 }}>{line}</Text>
+      )}
+      {state === 'failed' && <Text style={{ color: t.bad, fontSize: 15 }}>{reason || 'The last update failed.'}</Text>}
+    </>
+  );
+}
+
+const weight = (session: Session): number => 3 + Math.min(7, Math.ceil((session.line ?? '').length / 22)) + Math.ceil(session.title.length / 20);
 
 function Grid({ sessions, onOpen, drag }: { sessions: Session[]; onOpen: (session: Session) => void; drag: Drag }) {
   const blocks: (Session | [Session[], Session[]])[] = [];
   for (const session of sessions) {
-    if (session.tiles.length > 0 || session.page !== null || session.kind !== 'chat') {
+    if (session.display || session.picture || session.active) {
       blocks.push(session);
       continue;
     }
@@ -401,7 +410,7 @@ function Grid({ sessions, onOpen, drag }: { sessions: Session[]; onOpen: (sessio
     <View style={{ gap: 12 }}>
       {blocks.map((block, i) => (Array.isArray(block) ? (
         <Animated.View layout={settle} key={i} style={{ flexDirection: 'row', gap: 12, zIndex: block.some((column) => column.some(holds)) ? 10 : 0 }}>
-          {block.map((column, c) => (
+          {block.filter((column) => column.length).map((column, c) => (
             <View key={c} style={{ flex: 1, gap: 12, marginTop: c === 1 && column.length > 0 ? 26 : 0, zIndex: column.some(holds) ? 10 : 0 }}>
               {column.map((session) => <Widget key={session.id} session={session} onOpen={() => onOpen(session)} drag={drag} />)}
             </View>
@@ -461,6 +470,7 @@ function DraftProvider({ children, idle }: { children: React.ReactNode; idle: Be
 
 function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number }) {
   const t = useTheme();
+  const action = draft === 'ask' ? 'Watch' : 'Apply';
   const [drafts, setDrafts] = React.useContext(Drafts)!;
   const { words, busy, failure } = drafts[draft] ?? emptyDraft;
   const update = (change: Partial<Draft>) => setDrafts((all) => ({
@@ -476,103 +486,82 @@ function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholde
         ...all, [draft]: all[draft].words === words ? emptyDraft : { ...all[draft], busy: false },
       }));
     } catch (error) {
-      update({ busy: false, failure: `Not sent. ${failureOf(error)}` });
+      update({ busy: false, failure: failureOf(error) });
     }
   };
   return (
     <View style={{ paddingBottom: bottom + 8, backgroundColor: t.ground, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       {failure !== '' && <Text testID="ask-failure" style={{ color: t.bad, fontSize: 13, paddingHorizontal: 22, paddingTop: 8 }}>{failure}</Text>}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: draft === 'ask' ? 12 : 0, paddingTop: draft === 'ask' ? 8 : 0 }}>
         <TextInput
-          testID="ask" value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+          testID="ask" accessibilityLabel={placeholder} value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
           style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
         />
-        <Pressable testID="ask-send" onPress={send} disabled={words.trim() === '' || busy} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
-          {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 22, fontWeight: '700', marginTop: -2 }}>↑</Text>}
+        <Pressable testID="ask-send" accessibilityRole="button" accessibilityLabel={action} onPress={send} disabled={words.trim() === '' || busy}
+          style={{ minWidth: 78, height: 46, paddingHorizontal: 14, borderRadius: 23, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
+          {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 16, fontWeight: '600' }}>{action}</Text>}
         </Pressable>
       </View>
     </View>
   );
 }
 
-function Chat({ mac, bento, session, change, onChange, onClose }: { mac: Mac; bento: Bento; session: Session; change: number; onChange: () => void; onClose: () => void }) {
+function Expanded({ mac, bento, session, onChange, onAdd, onClose }: {
+  mac: Mac; bento: Bento; session: Session; onChange: (updated: Session) => void; onAdd: () => void; onClose: () => void;
+}) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const [messages, setMessages] = useState<Message[] | null>(session.thread === null ? [] : null);
-  const [failure, setFailure] = useState('');
-  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const follow = useRef(true);
-  const mine = session.owner === bento.me.id;
+  const [history, setHistory] = useState<Session['history']>();
+  const { id, title, state, by, cost } = session;
+  const updated = session.shown_at === undefined ? session.as_of : session.shown_at;
+  const asked = history?.map((item) => item.question).filter(Boolean) ?? [];
+  const price = dollars(cost);
+  const time = updated && new Date(updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
   useEffect(() => {
-    if (session.thread === null) return;
-    let going = true;
-    const read = (): void => {
-      loadMessages(mac, bento, session).then((found) => {
-        if (!going) return;
-        setMessages(found);
-        setFailure('');
-      }).catch((error) => going && setFailure(failureOf(error)));
-    };
-    read();
-    const timer = setInterval(read, 4000);
-    return () => {
-      going = false;
-      clearInterval(timer);
-    };
-  }, [mac, bento.room, bento.me.id, session.id, session.thread, session.owner, session.chat, change]);
+    if (!by) return;
+    let current = true;
+    loadSession(mac, id).then((found) => { if (current) setHistory(found.history); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [mac, id, by?.member, state, session.as_of]);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingTop: Platform.OS === 'ios' ? 18 : insets.top + 12, paddingBottom: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>{session.title}</Text>
-          <Text style={{ color: t.soft, fontSize: 13 }}>{[session.by || bento.agent?.name || '', dollars(session.cost)].filter((part) => part !== '').join(' · ')}</Text>
+      <ScrollView style={{ flex: 1 }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ width: '100%', maxWidth: 720, alignSelf: 'center', padding: 16, paddingTop: Platform.OS === 'ios' ? 20 : insets.top + 18, gap: 18, paddingBottom: insets.bottom + 20 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingHorizontal: 4 }}>
+          <Text accessibilityRole="header" style={{ flex: 1, color: t.ink, fontSize: 27, fontWeight: '700' }}>{title}</Text>
+          <Pressable testID="session-close" accessibilityRole="button" accessibilityLabel="Close widget" onPress={onClose} hitSlop={10}
+            style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: t.faint, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: t.soft, fontSize: 16, fontWeight: '700' }}>✕</Text>
+          </Pressable>
         </View>
-        <Pressable testID="chat-close" onPress={onClose} hitSlop={12} style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: t.faint, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: t.soft, fontSize: 16, fontWeight: '700' }}>✕</Text>
-        </Pressable>
-      </View>
-      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 8 }}
-        keyboardDismissMode="interactive" scrollEventThrottle={16}
-        onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-          follow.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 40;
-        }}
-        onContentSizeChange={() => { if (follow.current) scroll.current?.scrollToEnd({ animated: false }); }}
-      >
-        {session.tiles.length > 0 && <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 18 }}><Tiles tiles={session.tiles} whole /></View>}
-        {session.tiles.length === 0 && session.page !== null && <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 12 }}><Picture session={session} large /></View>}
-        {session.kind === 'priority' && <Text style={{ color: t.ink, fontSize: 22, fontWeight: '700', padding: 6 }}>{session.body}</Text>}
-        {session.kind === 'priority' && session.url !== null && (
-          <Pressable onPress={() => Linking.openURL(session.url as string)}><Text style={{ color: t.soft, fontSize: 15, padding: 6 }}>Open on GitHub ↗</Text></Pressable>
-        )}
-        {messages === null && failure === '' && <View style={{ alignItems: 'center', marginTop: 24 }}><Juggle size={12} /></View>}
-        {failure !== '' && <Text style={{ color: t.soft, fontSize: 15, padding: 6 }}>{failure}</Text>}
-        {(messages ?? []).map((message) => (
-          <View key={message.id} style={{ alignSelf: message.mine ? 'flex-end' : 'flex-start', maxWidth: '86%' }}>
-            <View style={{ backgroundColor: message.mine ? t.mine : t.card, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10 }}>
-              <Text selectable style={{ color: message.mine ? t.onMine : t.ink, fontSize: 17, lineHeight: 23 }}>{message.text}</Text>
-            </View>
-            {message.cost !== null && <Text style={{ color: t.soft, fontSize: 12, marginTop: 3, marginLeft: 8 }}>{dollars(message.cost)}</Text>}
+        <View testID="full-widget" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 16 }}>
+          <Display session={session} whole />
+          {state === 'working' && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Juggle size={9} /><Text style={{ color: t.soft, fontSize: 16 }}>Working…</Text>
+          </View>}
+          {session.url && <Pressable onPress={() => Linking.openURL(session.url!)}><Text style={{ color: t.ink, fontSize: 16 }}>Open on GitHub ↗</Text></Pressable>}
+          <View style={{ borderTopColor: t.faint, borderTopWidth: 1, paddingTop: 14, gap: 5 }}>
+            <Text style={{ color: t.soft, fontSize: 14 }}>{time ? `Updated ${time}` : 'No update yet'}</Text>
+            <Text style={{ color: t.soft, fontSize: 14 }}>{by ? `Asked by ${by.name}` : bento.company}{by || price ? ` · ${price || 'Cost unavailable'}` : ''}</Text>
           </View>
-        ))}
-        {session.working && <Text style={{ color: t.soft, fontSize: 15, padding: 6 }}>{bento.agent?.name ?? 'The agent'} is working…</Text>}
-        {session.failed && <Text style={{ color: t.bad, fontSize: 15, padding: 6 }}>{session.body}</Text>}
+        </View>
+        {by?.member === bento.me.id && (
+          <Ask draft={id} placeholder="Change this" bottom={0} onSend={async (words) => onChange(await changeSession(mac, id, words))} />
+        )}
+        {!session.pinned && bento.of.id !== bento.me.id && (
+          <Pressable accessibilityRole="button" onPress={onAdd} style={{ backgroundColor: t.mine, borderRadius: 24, padding: 14, alignItems: 'center' }}>
+            <Text style={{ color: t.onMine, fontSize: 16, fontWeight: '600' }}>Add to my bento</Text>
+          </Pressable>
+        )}
+        {asked.length > 0 && (asked.length > 1 || asked[0] !== title) && (
+          <View testID="questions" style={{ paddingHorizontal: 6, gap: 8 }}>
+            <Text style={{ color: t.soft, fontSize: 14, fontWeight: '600' }}>What was asked</Text>
+            {asked.slice(-3).reverse().map((words, index) => <Text key={index} selectable numberOfLines={3} style={{ color: t.ink, fontSize: 15, lineHeight: 21 }}>{words}</Text>)}
+          </View>
+        )}
       </ScrollView>
-      {session.kind === 'chat' && !mine && (
-        <Text style={{ color: t.soft, fontSize: 13, textAlign: 'center', paddingHorizontal: 18, paddingTop: 8, paddingBottom: insets.bottom + 12 }}>Only {session.by || 'the member who asked'} writes in this session.</Text>
-      )}
-      {session.kind === 'chat' && mine && session.thread !== null && (
-        <Ask
-          draft={session.id} placeholder="Reply" bottom={insets.bottom}
-          onSend={async (words) => {
-            await reply(mac, bento, session, words);
-            follow.current = true;
-            setMessages((old) => [...(old ?? []), { id: `sent-${Date.now()}`, mine: true, text: words, at: new Date().toISOString(), cost: null }]);
-            onChange();
-          }}
-        />
-      )}
     </KeyboardAvoidingView>
   );
 }
@@ -583,7 +572,6 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const [company, setCompany] = useState<Bento | null>(null);
   const [bento, setBento] = useState<Bento | null>(null);
   const visited = useRef(new Map<string | null, Bento>()).current;
-  const switching = useRef<Bento | undefined>(undefined);
   const [member, setMember] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
   const [open, setOpen] = useState<Session | null>(null);
@@ -594,12 +582,12 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     const active = session.active;
     setMenu(null);
     if (!active) return setOpen(session);
-    if (active.length === 1 && !session.hasGroups) return setOpen(active[0]);
+    const show = (id: string) => loadSession(mac, id).then(setOpen).catch((error) => setFailure(failureOf(error)));
+    if (active.length === 1) return show(active[0].id);
     setOpen(null);
-    const note = session.hasGroups ? 'This app cannot open group chats yet.' : active.length ? '' : session.body;
-    setMenu({ title: session.title, note,
-      choices: active.map((item) => ({ text: item.title, onPress: () => setOpen(item) })) });
-  }, []);
+    setMenu({ title: session.title, note: active.length ? '' : session.line,
+      choices: active.map((item) => ({ text: item.title, onPress: () => show(item.id) })) });
+  }, [mac]);
 
   const pending = useRef<((bento: Bento) => Session | undefined) | null>(null);
   const changed = useCallback(() => setChange((n) => n + 1), []);
@@ -623,7 +611,6 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const select = (id: string | null) => {
     if (!company || request.current < 0 || id === member) return;
     request.current++;
-    switching.current = company;
     setMember(id);
     setFailure('');
     const saved = visited.get(id);
@@ -634,14 +621,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     if (request.current < 0) return;
     const current = ++request.current;
     try {
-      const known = switching.current;
-      switching.current = undefined;
-      const found = await loadBento(mac, member, known);
+      const found = await loadBento(mac, member);
       if (current !== request.current) return;
-      if (!known) {
-        const ids = new Set<string | null>([null, ...found.people.map((p) => p.id)]);
-        for (const id of visited.keys()) if (!ids.has(id)) visited.delete(id);
-      }
+      const ids = new Set<string | null>([null, ...found.people.map((p) => p.id)]);
+      for (const id of visited.keys()) if (!ids.has(id)) visited.delete(id);
       visited.set(found.of.id === found.me.id ? null : found.of.id, found);
       if (member !== null && found.of.id !== member) {
         setMember(null);
@@ -662,6 +645,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       if (error instanceof Unpaired) disconnect();
       else {
         if (member !== null) {
+          if ((error as { status?: number }).status === 404) setMember(null);
           visited.delete(member);
           setBento(null);
           setOpen(null);
@@ -712,13 +696,11 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     // Notifications and widgets both open a session on the member's own, refreshed bento.
     const take = (find: NonNullable<typeof pending.current>) => {
       pending.current = find;
-      switching.current = undefined;
       setMember(null);
       setBento(visited.get(null) ?? null);
       changed();
     };
-    const tap = onTap((chat) => take(({ sessions, me }) =>
-      sessionOf(sessions.flatMap((s) => s.active ?? s).filter((s) => s.owner === me.id), chat)));
+    const tap = onTap((id) => take(({ sessions }) => sessions.find((s) => s.id === id)));
     const widget = (url: string | null | undefined) => {
       const id = url && idOfLink(url);
       if (id) take((found) => widgetSessions(found).find((s) => s.id === id));
@@ -738,22 +720,26 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const act = (work: Promise<unknown>): void => {
     work.then(changed).catch((error) => setMenu({ title: 'Not done', note: failureOf(error), choices: [] }));
   };
+  const addHere = (id: string) => {
+    setOpen(null);
+    act(add(mac, id).then(() => select(null)));
+  };
   const hold = (session: Session): void => {
-    if (bento === null || !bento.kept || session.kind === 'running' || session.kind === 'priority') return;
+    if (!bento || (!mine && session.pinned)) return;
     setMenu({ title: session.title, choices: mine ? [
       { text: 'Move to the top', onPress: () => act(toTop(mac, bento, session.id)) },
-      ...(session.pinned ? [] : [{ text: 'Remove from my bento', bad: true, onPress: () => act(remove(mac, bento, session.id)) }]),
-    ] : [{ text: 'Add to my bento', onPress: () => act(add(mac, bento, session.id)) }] });
+      ...(session.pinned ? [] : [{ text: 'Remove from my bento', bad: true, onPress: () => act(remove(mac, session.id)) }]),
+    ] : [{ text: 'Add to my bento', onPress: () => addHere(session.id) }] });
   };
 
   const [saving, setSaving] = useState(false);
-  const drag = useDrag(!saving && mine && !!bento?.kept, (id, to) => {
+  const drag = useDrag(!saving && mine && !!bento, (id, to) => {
     if (!bento) return;
     const order = moved(bento.sessions.map((s) => s.id), id, to);
     const byId = new Map(bento.sessions.map((s) => [s.id, s]));
     setBento({ ...bento, sessions: order.map((one) => byId.get(one) as Session) });
     setSaving(true);
-    act(putOrder(mac, bento, order).finally(() => setSaving(false)));
+    act(putOrder(mac, order).finally(() => setSaving(false)));
   }, hold);
 
   const refresh = () => {
@@ -772,14 +758,13 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   }, [read, change, drag.lifted, saving]);
 
   const shown = open === null ? null : bento?.sessions.find((s) => s.id === open.id) ?? open;
-  const top = bento?.sessions.find((s) => s.kind === 'priority') ?? null;
-  const band = failure !== '' ? failure : top?.body ?? '';
+  const top = bento?.sessions.find((s) => s.id === 'top-priority') ?? null;
+  const band = failure !== '' ? failure : top?.line ?? '';
 
-  const shownValue = useMemo(() => (bento === null ? null : { mac, bento }), [mac, bento]);
   const idle = mine && member === null && !shown && !menu && !pulling && !drag.lifted;
   return (
     <DraftProvider idle={idle ? bento : null}>
-    <Shown.Provider value={shownValue}>
+    <Connection.Provider value={mac}>
       {band !== '' && (
         <Pressable testID="band" onPress={() => (failure !== '' ? changed() : top && setOpen(top))} style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
           <Text numberOfLines={1} style={{ color: '#ffffff', fontSize: 15 }}>
@@ -812,15 +797,17 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         )}
         {bento === null && failure === '' && <Juggle fill />}
         {bento !== null && bento.sessions.length === 0 && (
-          <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
+          <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Tell us what to watch. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
-        {bento !== null && <Grid key={bento.of.id} sessions={bento.sessions.filter((s) => s.kind !== 'priority')} onOpen={openSession} drag={drag} />}
+        {bento !== null && <Grid key={bento.of.id} sessions={bento.sessions.filter((s) => s.id !== 'top-priority')} onOpen={openSession} drag={drag} />}
       </Animated.ScrollView>
-      {bento !== null && mine && bento.agent && (
+      {bento !== null && mine && bento.agent && !shown && (
         <Ask
-          draft="ask" placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
+          draft="ask" placeholder="What do you want to watch?" bottom={insets.bottom}
           onSend={async (words) => {
-            setOpen(await ask(mac, bento, words));
+            const made = await ask(mac, words);
+            setBento((latest) => latest?.of.id === bento.me.id ? { ...latest, sessions: [made, ...latest.sessions.filter((s) => s.id !== made.id)] } : latest);
+            drag.scroller.current?.scrollTo({ y: 0, animated: false });
             changed();
           }}
         />
@@ -829,11 +816,14 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       <Modal visible={shown !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(null)}>
         {shown !== null && bento !== null && (
           <SafeAreaProvider>
-            <Chat key={shown.id} mac={mac} bento={bento} session={shown} change={change} onChange={changed} onClose={() => { setOpen(null); changed(); }} />
+            <Expanded key={shown.id} mac={mac} bento={bento} session={shown} onAdd={() => addHere(shown.id)} onChange={(updated) => {
+              setBento((latest) => latest && { ...latest, sessions: latest.sessions.map((s) => s.id === updated.id ? updated : s) });
+              changed();
+            }} onClose={() => setOpen(null)} />
           </SafeAreaProvider>
         )}
       </Modal>
-    </Shown.Provider>
+    </Connection.Provider>
     </DraftProvider>
   );
 }

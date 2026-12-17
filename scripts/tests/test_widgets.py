@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
-from coconut import team_phone_github, widgets  # noqa: E402
+from coconut import bento, team_phone_github, widgets  # noqa: E402
 from coconut.service import Service  # noqa: E402
 from coconut.service_base import ServiceError  # noqa: E402
 
@@ -79,6 +79,7 @@ class Routes(unittest.TestCase):
         with self.service.transaction():
             self.service.db.execute('''INSERT INTO team_rooms (room, relay, name, member, admin, state, epoch, profile,
                 created_at) VALUES (?, '', 'Acme', ?, ?, 'active', 0, '{}', '2026-12-10T00:00:00Z')''', (ROOM, MAC, MAC))
+            bento.start_sessions(self.service.db, ROOM)
             for member, name in ((ANN, 'Ann'), (BEN, 'Ben')):
                 self.service.db.execute("INSERT INTO team_phones (room, member, name, created_at) VALUES (?, ?, ?, '')",
                                         (ROOM, member, name))
@@ -89,11 +90,10 @@ class Routes(unittest.TestCase):
         return self.service.phone_request(method, path, data or {}, (room, member))
 
     def show(self, content='<p>Any HTML</p>'):
-        """Stand in for the Library: the company shows the member one page, with the key `sales`."""
-        view = {'id': f't-{ROOM}-{"e" * 32}', 'key': 'sales', 'title': 'Sales', 'format': 'html', 'version': 1,
-                'updated_at': '2026-12-16T10:00:00Z', 'pinned': False, 'bot_id': 'agent'}
-        self.service._phone_find = lambda space, member, value: (view, content) if value in ('sales', view['id']) else None
-        self.service._phone_library = lambda space, member: {'documents': [view], 'team_bots': [{'id': 'agent', 'name': 'Juno'}]}
+        display = widgets.display_of(content) or {'html': content}
+        with self.service.transaction():
+            self.service.db.execute('UPDATE sessions SET title=?, display=? WHERE company=? AND id=?',
+                                    ('Sales', json.dumps(display), ROOM, 'finance'))
 
     def test_the_spend_of_the_agents_is_a_widget_of_each_member(self):
         """Money is in view (VISION.md, 6): what the agents spent today and in the last 7 days, as tiles."""
@@ -119,8 +119,8 @@ class Routes(unittest.TestCase):
         self.show()
         got = self.phone('GET', BASE + '/widgets', {'tz': '0'})
         widget = next(widget for widget in got['widgets'] if widget['id'] == 'spend')
-        self.assertEqual((widget['kind'], widget['title'], widget['pinned'], widget['layout'], widget['open']),
-                         ('spend', 'AI spend', True, True, {'kind': 'spend'}))
+        self.assertEqual((widget['kind'], widget['title'], widget['pinned'], widget['state']),
+                         ('spend', 'AI spend', True, 'ready'))
         self.assertEqual(got['spend']['week'], {'cost_usd': 1234.504, 'turns': 3, 'no_price_turns': 1, 'change': None})
         self.assertEqual(got['spend']['today'], {'cost_usd': 0.0, 'turns': 0, 'no_price_turns': 0, 'change': None})
         today, week, chats = widget['display']['tiles']
@@ -140,7 +140,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(refused.exception.status, 400)
         self.service.team_request('PUT', BASE + '/settings', {'features': {'ai_spend': False}})
         off = self.phone('GET', BASE + '/widgets')
-        self.assertEqual((off['spend'], [widget['id'] for widget in off['widgets']]), (None, ['sessions', 'top-priority', 'page:sales']))
+        self.assertEqual((off['spend'], [widget['id'] for widget in off['widgets']]), (None, ['sessions', 'top-priority', 'finance', 'product', 'support']))
 
     def test_the_tiles_of_the_spend_say_the_change_and_which_way_is_good(self):
         total = {'cost_usd': 12.0, 'turns': 1, 'no_price_turns': 0, 'change': 50}
@@ -159,16 +159,11 @@ class Routes(unittest.TestCase):
         self.assertEqual((got['room'], got['name'], got['member'], got['member_name']), (ROOM, 'Acme', ANN, 'Ann'))
         self.assertEqual(got['sessions'], {'working': 0, 'waiting': 0, 'items': []})
         self.assertEqual(got['top_priority'], {'state': 'signed_out', 'as_of': None})
-        self.assertEqual([(display['key'], display['title'], display['agent'], len(display['tiles']))
-                          for display in got['displays']], [('sales', 'Sales', 'Juno', 3)])
         self.assertEqual(got['sizes']['small'], {'width': 170, 'height': 170})
-        # One list, in the order of the layout of the member, each widget with what a tap opens.
-        self.assertEqual([(widget['id'], widget['kind'], widget['size'], widget['open']['kind'])
-                          for widget in got['widgets']],
-                         [('sessions', 'sessions', 'medium', 'chats'), ('top-priority', 'top_priority', 'medium', 'issues'),
-                          ('spend', 'spend', 'medium', 'spend'), ('page:sales', 'display', 'medium', 'chat')])
-        self.assertEqual((got['widgets'][3]['picture'], got['widgets'][3]['open']['chat'], got['layout']['id']),
-                         (False, 'agent', 'default'))
+        self.assertEqual([w['id'] for w in got['widgets']], list(bento.FIXED))
+        finance = got['widgets'][3]
+        self.assertEqual((finance['title'], finance['size'], finance['picture'], len(finance['display']['tiles'])),
+                         ('Sales', 'medium', False, 3))
         self.assertTrue(got['as_of'].endswith('Z'))
         for wanted in (ANN, 'Ann', ' Ann '):
             tool = self.service.team_request('GET', BASE + '/widgets', {'member': wanted})
@@ -201,15 +196,15 @@ class Routes(unittest.TestCase):
         self.assertEqual([(view['viewer_name'], view['member_name']) for view in self.service._view_lines(ROOM)], [('Ann', 'Ben')])
         got = self.phone('GET', BASE + '/widgets', {'member': BEN})
         self.assertEqual((got['member'], got['member_name'], got['viewer']), (BEN, 'Ben', ANN))
-        self.assertEqual([widget['id'] for widget in got['widgets']], ['sessions', 'top-priority', 'spend', 'page:sales'])
+        self.assertEqual([widget['id'] for widget in got['widgets']], list(bento.FIXED))
         self.assertTrue(got['widgets'][3]['picture'])
         self.service.widget_draw = lambda *asked: PNG
-        self.assertEqual(self.phone('GET', BASE + '/widgets/picture', {'member': BEN, 'page': 'sales'}).content, PNG)
+        self.assertEqual(self.phone('GET', BASE + '/widgets/picture', {'member': BEN, 'session': 'finance'}).content, PNG)
         # Ben looks at Ann too, and the log has both lines.
         self.assertEqual(self.phone('GET', BASE + '/widgets', {'member': ANN}, member=BEN)['viewer'], BEN)
         self.assertEqual(len(self.service._view_lines(ROOM)), 2)
 
-    def test_a_page_is_drawn_once_for_each_size_and_appearance_and_kept(self):
+    def test_a_display_is_drawn_once_for_each_size_and_appearance_and_kept(self):
         self.show()
         drawn = []
 
@@ -218,34 +213,34 @@ class Routes(unittest.TestCase):
             self.assertIn('Any HTML', html)
             return PNG
         self.service.widget_draw = draw
-        first = self.phone('GET', BASE + '/widgets/picture', {'page': 'sales', 'size': 'small', 'appearance': 'dark'})
-        self.assertEqual((first.content, first.name, first.type), (PNG, 'sales.png', 'image/png'))
-        again = self.phone('GET', BASE + '/widgets/picture', {'page': 'sales', 'size': 'small', 'appearance': 'dark'})
+        first = self.phone('GET', BASE + '/widgets/picture', {'session': 'finance', 'size': 'small', 'appearance': 'dark'})
+        self.assertEqual((first.content, first.name, first.type), (PNG, 'finance.png', 'image/png'))
+        again = self.phone('GET', BASE + '/widgets/picture', {'session': 'finance', 'size': 'small', 'appearance': 'dark'})
         self.assertEqual((again.content, drawn), (PNG, [(170, 170, 2, True)]), 'The second read draws nothing.')
-        self.service.team_request('GET', BASE + '/widgets/picture', {'member': 'Ann', 'page': 'sales', 'scale': '3'})
+        self.service.team_request('GET', BASE + '/widgets/picture', {'member': 'Ann', 'session': 'finance', 'scale': '3'})
         self.assertEqual(drawn[-1], (364, 170, 3, False), 'A medium picture in light is the default.')
         folder = Path(self.root) / widgets.FOLDER
         self.assertEqual(sorted(oct(path.stat().st_mode & 0o777) for path in folder.glob('*.png')), ['0o600', '0o600'])
-        # A new version of the page is a new picture.
+        # A new version of the display is a new picture.
         self.show('<p>Any HTML, changed</p>')
-        self.phone('GET', BASE + '/widgets/picture', {'page': 'sales', 'size': 'small', 'appearance': 'dark'})
+        self.phone('GET', BASE + '/widgets/picture', {'session': 'finance', 'size': 'small', 'appearance': 'dark'})
         self.assertEqual(len(drawn), 3)
 
     def test_a_picture_that_cannot_be_asked_or_drawn_says_why(self):
         self.show()
-        for data, status in (({'page': 'sales', 'size': 'huge'}, 400), ({'page': 'sales', 'appearance': 'sepia'}, 400),
-                             ({'page': 'sales', 'scale': '9'}, 400), ({}, 400), ({'page': 'no-such-page'}, 404)):
+        for data, status in (({'session': 'finance', 'size': 'huge'}, 400), ({'session': 'finance', 'appearance': 'sepia'}, 400),
+                             ({'session': 'finance', 'scale': '9'}, 400), ({}, 400), ({'session': 'missing'}, 404)):
             with self.assertRaises(ServiceError) as refused:
                 self.phone('GET', BASE + '/widgets/picture', data)
             self.assertEqual(refused.exception.status, status, data)
         # A service that does not run from the coconuts command has no tool that draws, and says so.
         with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', BASE + '/widgets/picture', {'page': 'sales'})
+            self.phone('GET', BASE + '/widgets/picture', {'session': 'finance'})
         self.assertEqual((refused.exception.status, str(refused.exception)), (503, widgets.NO_DRAWING))
         # What is no PNG is no picture, and nothing of it is kept.
         self.service.widget_draw = lambda *arguments: b'<html>'
         with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', BASE + '/widgets/picture', {'page': 'sales'})
+            self.phone('GET', BASE + '/widgets/picture', {'session': 'finance'})
         self.assertEqual(refused.exception.status, 503)
         self.assertEqual(list((Path(self.root) / widgets.FOLDER).glob('*.png')), [])
 
@@ -256,7 +251,7 @@ class Routes(unittest.TestCase):
         widgets.PICTURES = 2
         for size in widgets.SIZES:
             for appearance in widgets.APPEARANCES:
-                self.phone('GET', BASE + '/widgets/picture', {'page': 'sales', 'size': size, 'appearance': appearance})
+                self.phone('GET', BASE + '/widgets/picture', {'session': 'finance', 'size': size, 'appearance': appearance})
         self.assertEqual(len(list((Path(self.root) / widgets.FOLDER).glob('*.png'))), 2)
 
     def test_the_mac_reads_the_top_priority_with_the_inbox_and_the_widget_shows_it(self):

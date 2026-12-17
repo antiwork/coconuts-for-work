@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ask, type Bento } from '../lib/data';
+import { ask, changeSession } from '../lib/data';
 import { Handshake } from '../lib/tunnel';
 import { publicKeyOf, sha256 } from '../lib/crypto';
 import type { Mac } from '../lib/mac';
@@ -18,24 +18,24 @@ const macOf = (routes: Record<string, unknown>): { mac: Mac; calls: Call[] } => 
   };
   return { mac: { send } as unknown as Mac, calls };
 };
-const bento = { room: 'r 1', agent: { id: 'gus', name: 'Gus' }, me: { id: 'ann', name: 'Ann' } } as Bento;
-const widgets = '/v1/team/rooms/r%201/widgets';
-
-test('the ask makes a widget on the Mac', async () => {
-  const { mac, calls } = macOf({ [`POST ${widgets}`]: { widget: { id: 'ask:9', open: { thread: '9', chat: 'gus' } } } });
-  const made = await ask(mac, bento, 'Cash?');
-  assert.deepEqual(calls[0].body, { text: 'Cash?' });
-  assert.deepEqual([made.id, made.kind, made.title, made.working, made.pinned, made.thread, made.chat, made.owner], ['ask:9', 'chat', 'Cash?', true, false, '9', 'gus', 'ann']);
+test('watch makes a working widget and a change keeps its ID', async () => {
+  const widget = { id: 'ask:9', title: 'Cash?', question: 'Cash?', state: 'working', by: { name: 'Ann', member: 'ann' } };
+  const { mac, calls } = macOf({ 'POST /v1/bento': { widget }, 'POST /v1/sessions/ask%3A9': widget });
+  const made = await ask(mac, 'Cash?');
+  assert.deepEqual(made, widget);
+  assert.deepEqual(await changeSession(mac, made.id, 'Use dollars'), widget);
+  assert.deepEqual(calls, [
+    { method: 'POST', path: '/v1/bento', body: { text: 'Cash?' } },
+    { method: 'POST', path: '/v1/sessions/ask%3A9', body: { text: 'Use dollars' } },
+  ]);
 });
 
-test('a Mac without widgets gets the ask as a message in a new thread, and other refusals stay', async () => {
-  const { mac, calls } = macOf({ 'POST /v1/team/rooms/r%201/directs/gus/messages': { thread: '7' } });
-  const made = await ask(mac, bento, 'Cash?');
-  assert.deepEqual(calls.map((c) => c.path), [widgets, '/v1/team/rooms/r%201/directs/gus/messages']);
-  assert.deepEqual(calls[1].body, { text: 'Cash?', thread: 'new' });
-  assert.deepEqual([made.id, made.thread, made.working], ['ask:7', '7', true]);
-  await assert.rejects(ask(macOf({ [`POST ${widgets}`]: 500 }).mac, bento, 'Cash?'), { status: 500 });
-  await assert.rejects(ask(macOf({}).mac, { ...bento, agent: null }, 'Cash?'), /no agent yet/);
+test('a refusal never starts a second request', async () => {
+  for (const status of [404, 409, 500]) {
+    const { mac, calls } = macOf({ 'POST /v1/bento': status });
+    await assert.rejects(ask(mac, 'Cash?'), { status });
+    assert.equal(calls.length, 1);
+  }
 });
 
 test('the first message of the handshake is the one of the Exact app, for a session and for a pairing', async () => {

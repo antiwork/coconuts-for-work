@@ -53,7 +53,7 @@ class Bento:
     def _create_session(self, company: str, member: str, ident: str, question: str) -> None:
         self.db.execute('''INSERT INTO sessions (company, id, title, question, member, asked_at)
                            VALUES (?, ?, ?, ?, ?, ?)''', (company, ident, chat_title(question), question, member, now()))
-        self._keep_bento(company, member, [*self.bento_of(company, member), ident])
+        self._keep_bento(company, member, [ident, *self.bento_of(company, member)])
 
     def _session(self, company: str, ident: str) -> dict:
         cursor = self.db.execute('SELECT * FROM sessions WHERE company=? AND id=?', (company, ident))
@@ -100,12 +100,14 @@ class Bento:
         first = tiles[0] if tiles else None
         view = {'id': ident, 'title': item['title'], 'question': item['question'], 'line': item['line'],
                 'kind': 'asked' if member else 'display', 'state': 'ready', 'pinned': member is None,
-                'as_of': item['shown_at'] or item['asked_at'], 'asked_at': item['asked_at'],
+                'as_of': item['shown_at'] or item['asked_at'], 'shown_at': item['shown_at'], 'asked_at': item['asked_at'],
                 'size': 'large' if 'html' in display or first and first['kind'] == 'list' else
                 'medium' if first and (first['kind'] == 'hero' or first.get('bars')) else 'small',
                 'display': display if tiles else None, 'picture': 'html' in display, 'cost': None}
         if not member:
             return view
+        name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (company, member)).fetchone()
+        view['by'] = {'member': member, 'name': name[0] if name else 'Former member'}
         thread = ident[4:]
         agent = self.db.execute('SELECT bot FROM team_directs WHERE room=? AND entry=?', (company, thread)).fetchone()
         if not agent:
@@ -114,9 +116,8 @@ class Bento:
         working = self._phone_typing(company, member, share, thread) is not None
         rows = self._phone_rows(company, member, share, IN_THREAD, (thread,), 1)
         replies = self._phone_rows(company, member, share, f'AND d.writer!=? {IN_THREAD}', (member, thread), 400)
-        name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (company, member)).fetchone()
-        view.update(by={'member': member, 'name': name[0] if name else ''},
-                    open={'chat': team_id(company, share), 'thread': thread, 'member': member})
+        if replies and not view['shown_at']:
+            view['shown_at'] = view['as_of'] = replies[0]['created_at']
         if working:
             view['state'] = 'working'
         elif not replies or not rows or rows[0]['writer'] == member:
@@ -195,18 +196,59 @@ class Bento:
         member = self._widget_member(parts[1], data.pop('member'))
         return self._bento_write(method, parts[1], member, parts[3:], data)
 
+    def _session_request(self, method, company, member, ident, data, repeat):
+        from .team_phones import IN_THREAD
+        with self.lock:
+            view = self._bento_session(company, ident)
+            owner = view.get('by', {}).get('member')
+            thread = ident.removeprefix('ask:')
+            agent = self.db.execute('SELECT bot FROM team_directs WHERE room=? AND entry=?', (company, thread)).fetchone()
+            if method == 'GET':
+                history = []
+                if owner and agent:
+                    for row in reversed(self._phone_rows(company, owner, agent[0], IN_THREAD, (thread,), 10)):
+                        if row['writer'] == owner:
+                            history.append({'question': row['text'], 'answer': ''})
+                        elif history:
+                            history[-1]['answer'] = row['text']
+                return dict(view, history=history[-5:])
+            if method != 'POST' or set(data) != {'text'}:
+                raise ServiceError(400, 'Give the change as text.')
+            if owner != member or not agent:
+                raise ServiceError(403, 'Only the member who asked can change this widget.')
+        self._phone_send(company, member, agent[0], {'text': data['text'], 'thread': thread}, repeat)
+        with self.lock:
+            return self._bento_session(company, ident)
+
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = ''):
         parts = path.strip('/').split('/')
-        if method == 'GET' or len(parts) not in (5, 6) or parts[:3] != ['v1', 'team', 'rooms'] or parts[4] != 'widgets' \
-                or parts[5:] == ['picture']:
+        company, member = place
+        if parts[:2] == ['v1', 'sessions'] and len(parts) >= 3:
+            ident = unquote(parts[2])
+            if len(parts) == 3:
+                return self._session_request(method, company, member, ident, data, repeat)
+            if parts[3:] == ['picture'] and method == 'GET':
+                return self.widget_picture(company, member, dict(data, session=ident))
+        if parts[:2] == ['v1', 'bento'] and len(parts) <= 3:
+            if method == 'GET' and len(parts) == 2:
+                other = data.get('member') or member
+                result = self.widget_glance(company, other, member if other != member else None, data.get('tz'))
+                with self.lock:
+                    people = [{'id': p['member'], 'name': p['name']} for p in self._team_phone_members(company)]
+                    names = self._phone_names(self.team_store.room(company))
+                    agent = next(({'id': share, 'name': names[share]} for _, share in self.team_store.answering(company)
+                                  if share in names), None)
+                return dict(result, me=next(p for p in people if p['id'] == member), agent=agent,
+                            people=[p for p in people if p['id'] != member])
+            rest = parts[2:]
+        elif method != 'GET' and len(parts) in (5, 6) and parts[:3] == ['v1', 'team', 'rooms'] and parts[4] == 'widgets' and parts[5:] != ['picture']:
+            if parts[3] != company:
+                raise ServiceError(403, OTHER_SPACE)
+            rest = parts[5:]
+        else:
             return super().phone_request(method, path, data, place, repeat)
-        # The company of the phone decides, and each write here is of the bento of the member of the phone alone.
-        space, member = place
-        if parts[3] != space:
-            raise ServiceError(403, OTHER_SPACE)
-        data = data if isinstance(data, dict) else {}
         if 'member' in data:
             raise ServiceError(400, 'A phone changes only the bento of its own member.')
-        if (method, len(parts)) == ('POST', 5) and set(data) == {'text'}:
-            return self._bento_ask(space, member, data, repeat)
-        return self._bento_write(method, space, member, parts[5:], data)
+        if method == 'POST' and not rest and set(data) == {'text'}:
+            return self._bento_ask(company, member, data, repeat)
+        return self._bento_write(method, company, member, rest, data)

@@ -1,5 +1,4 @@
 """View as a member (backend/coconut/view_as.py)."""
-import json
 import os
 import sys
 import tempfile
@@ -8,15 +7,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
-from coconut import view_as  # noqa: E402
+from coconut import bento, view_as  # noqa: E402
 from coconut.service import Service  # noqa: E402
 from coconut.service_base import ServiceError  # noqa: E402
 
 ROOM, MAC, ANN, BEN, CAT = 'a' * 64, 'b' * 64, '1' * 64, '2' * 64, '3' * 64
 BASE = f'/v1/team/rooms/{ROOM}'
-QUEUE = {'kind': 'page', 'name': 'Queue', 'symbol': '', 'key': 'support'}
-DESK = {'id': 'desk', 'name': 'Support desk', 'oneBar': False, 'tabs': [QUEUE, {'kind': 'chat', 'name': 'Chat', 'symbol': ''}]}
-PLAIN = {'id': 'plain', 'name': 'No chat', 'oneBar': False, 'tabs': [QUEUE]}
 
 
 class ViewAs(unittest.TestCase):
@@ -31,12 +27,8 @@ class ViewAs(unittest.TestCase):
             for member, name in ((ANN, 'Ann'), (BEN, 'Ben'), (CAT, 'Cat')):
                 self.service.db.execute("INSERT INTO team_phones (room, member, name, created_at) VALUES (?, ?, ?, '')",
                                         (ROOM, member, name))
-            self.service.db.execute('INSERT INTO bots (id, data) VALUES (?, ?)', ('agent1', json.dumps(
-                {'id': 'agent1', 'name': 'Juno', 'folder': self.root + '/agent-folder', 'created_at': '', 'rank': 1})))
-            self.service.db.execute('INSERT INTO team_shares (room, bot, entry) VALUES (?, ?, ?)',
-                                    (ROOM, 'agent1', 'e' * 64))
-        self.service.team_request('PUT', BASE + '/settings', {'layouts': [DESK, PLAIN]})
-        self.phone('PUT', '/v1/arrangement', {'arrangement': {'layout': 'plain', 'text': 'bigger'}}, BEN)
+            bento.start_sessions(self.service.db, ROOM)
+        self.phone('PUT', '/v1/bento', {'order': ['product']}, BEN)
 
     def phone(self, method, path, data=None, member=ANN, room=ROOM):
         return self.service.phone_request(method, path, data or {}, (room, member))
@@ -50,12 +42,8 @@ class ViewAs(unittest.TestCase):
         self.assertEqual(len(self.service._view_lines(ROOM)), 1, 'The look wrote its line.')
         started = self.phone('POST', BASE + '/view-as', {'member': BEN})
         self.assertEqual((started['member'], started['name']), (BEN, 'Ben'))
-        self.assertEqual(got['layout'], {'id': 'plain', 'name': 'No chat', 'by': 'choice', 'oneBar': False,
-                                         'tabs': [QUEUE]})
-        self.assertEqual(got['text'], {'value': 'bigger', 'by': 'choice'})
-        self.assertEqual(got['pages'], [])
-        # Ann is no admin of anything: each member views each other member. Ben views Ann too.
-        self.assertEqual(self.phone('GET', f'{BASE}/view-as/{ANN}', member=BEN)['layout']['id'], 'desk')
+        self.assertEqual(self.phone('GET', '/v1/bento', {'member': BEN})['widgets'][0]['id'], 'product')
+        self.assertEqual(self.phone('GET', '/v1/bento', {'member': ANN}, member=BEN)['widgets'][0]['id'], 'sessions')
         # The operator reads each start, and a member reads who looked at the own view.
         views = self.service.team_request('GET', BASE + '/view-as', {})['views']
         self.assertEqual([(view['viewer_name'], view['member_name']) for view in views], [('Ben', 'Ann'), ('Ann', 'Ben'), ('Ann', 'Ben')])
@@ -73,19 +61,16 @@ class ViewAs(unittest.TestCase):
 
     def test_a_view_only_reads(self):
         self.phone('POST', BASE + '/view-as', {'member': BEN})
-        own = Path(self.root) / 'members' / BEN / 'layout.json'
-        before = own.read_text()
+        before = self.service.bento_of(ROOM, BEN)
         for method, path in (('PUT', f'{BASE}/view-as/{BEN}'), ('POST', f'{BASE}/view-as/{BEN}'),
                              ('DELETE', f'{BASE}/view-as/{BEN}'), ('PATCH', f'{BASE}/view-as/{BEN}'),
                              ('POST', f'{BASE}/view-as/{BEN}/messages'), ('PUT', BASE + '/view-as'),
                              ('GET', f'{BASE}/view-as/{BEN}/directs')):
             with self.assertRaises(ServiceError) as refused:
-                self.phone(method, path, {'arrangement': {'layout': 'desk'}, 'text': 'In the name of Ben.'})
+                self.phone(method, path, {'order': ['finance']})
             self.assertEqual(refused.exception.status, 405, (method, path))
-        self.assertEqual(own.read_text(), before)
-        # The routes of the viewer are those of the viewer: a write of the layout changes the file of Ann only.
-        self.phone('PUT', '/v1/arrangement', {'arrangement': {'layout': 'plain'}})
-        self.assertEqual(own.read_text(), before)
+        self.phone('PUT', '/v1/bento', {'order': ['support']})
+        self.assertEqual(self.service.bento_of(ROOM, BEN), before)
 
     def test_a_phone_outside_the_space_and_a_member_that_is_none_are_refused(self):
         other, eve = 'c' * 64, '9' * 64
