@@ -83,6 +83,11 @@ The video is that recording, cut to the story and sized for an App Preview with 
 than 30 seconds plays faster by what it takes, and by no more than half. `--kind ipad` does the same on an iPad.
 It needs Xcode, Node 22, Maestro, ffmpeg and `npm ci` in `relay/` and `app/`. It sends nothing to a store.
 
+`--kind android` does the same for Google Play on an Android emulator that runs (`--device` takes its serial): it
+builds the release app with `scripts/app.py android` under a package of its own, so the run clears no other app. It
+needs the Android SDK and Java 17 in place of Xcode. Google Play takes a phone screenshot of 9:16, so a higher one gets
+its own background on both sides, and only Apple limits the video to 30 seconds.
+
 ## Run it
 
 It needs Node 22.
