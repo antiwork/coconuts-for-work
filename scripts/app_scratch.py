@@ -39,7 +39,9 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ['COCONUTS_COMPANY'] = str(ROOT / 'company.example.json')
 sys.path.insert(0, str(ROOT / 'scripts/tests'))
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'backend'))
 
+from coconut.mcp import Server
 from e2e_support import Scratch  # noqa: E402
 import pairing  # noqa: E402
 
@@ -172,6 +174,12 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                     result = stack.scratch.answer(stack.home, 'From all stores.',
                         {'model': 'test', 'harness': 'test', 'input_tokens': 50, 'cost_usd': 0.02}, 'Sales today',
                         {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': query['value']}]})
+                    body = result['key']
+                elif parts.path == '/save':
+                    where = {'key': query['key']} if 'key' in query else {'member': member, 'title': 'Open issues'}
+                    result = Server(stack.scratch.data, stack.home).run('save_widget', {
+                        **where, 'content': {'tiles': [{'label': 'Open', 'value': query['value']}]},
+                        'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}})
                     body = result['key']
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms

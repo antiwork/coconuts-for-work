@@ -185,6 +185,45 @@ test('pair by code and watch a widget update in place', { timeout: 180_000 }, ()
   assert.equal((await serviceOrder('Bob')).length, 2);
 }));
 
+test('share a working widget, then see a refresh from MCP on both bentos', { timeout: 180_000 }, () => journey('shared', async (page) => {
+  const other = await newPage();
+  try {
+    for (const [device, name] of [[page, 'Dana'], [other, 'Eli']] as const) {
+      await device.getByPlaceholder('Or paste a pairing link').fill(await control(`/link?member=${name}`));
+      await device.getByTestId('ask').waitFor({ timeout: 60_000 });
+    }
+    const saved = await control('/save?member=Dana&value=17');
+    const widget = page.getByTestId(`widget-${saved}`);
+    await widget.getByText('17', { exact: true }).waitFor();
+    assert.equal(await other.getByTestId(`widget-${saved}`).count(), 0);
+    await other.getByTestId('person-Dana').click();
+    await other.getByTestId(`widget-${saved}`).click();
+    const full = other.getByTestId('full-widget');
+    await full.getByText(/Asked by Dana · \$0.01/).waitFor();
+    await other.getByRole('button', { name: 'Add to my bento' }).click();
+    await other.getByTestId('ask').waitFor();
+    await other.getByTestId(`widget-${saved}`).click();
+    assert.equal(await control(`/save?key=${encodeURIComponent(saved)}&value=12`), saved);
+    await full.getByText('12', { exact: true }).waitFor();
+    await full.getByText(/Asked by Dana · \$0.02/).waitFor();
+    await widget.getByText('12', { exact: true }).waitFor();
+    await other.getByTestId('session-close').click();
+
+    await page.getByTestId('ask').fill('Watch gross sales');
+    await page.getByTestId('ask-send').click();
+    await other.getByTestId('widget-sessions').click();
+    await full.getByText('Working…').waitFor();
+    const id = await control('/answer?value=87');
+    await full.getByText('87', { exact: true }).waitFor();
+    assert.equal(await other.getByPlaceholder('Change this').count(), 0);
+    await other.getByRole('button', { name: 'Add to my bento' }).click();
+    await other.getByTestId(`widget-${id}`).getByText('87', { exact: true }).waitFor();
+    assert.deepEqual(await serviceOrder('Eli'), [saved, id]);
+  } finally {
+    await other.context().close();
+  }
+}));
+
 // The sessions that a question started on the bento of a member, in the order of the service.
 async function serviceOrder(name: string): Promise<string[]> {
   const room = (JSON.parse(await control('/mac?path=/v1/team/rooms')).rooms as { room: string; state: string }[]).find((r) => r.state === 'active')!.room;

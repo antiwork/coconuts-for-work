@@ -506,24 +506,26 @@ function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholde
   );
 }
 
-function Expanded({ mac, bento, session, onChange, onAdd, onClose }: {
+function Expanded({ mac, bento, session: opened, onChange, onAdd, onClose }: {
   mac: Mac; bento: Bento; session: Session; onChange: (updated: Session) => void; onAdd: () => void; onClose: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const [history, setHistory] = useState<Session['history']>();
+  const [detail, setDetail] = useState(opened);
+  const listed = bento.sessions.find((s) => s.id === opened.id);
+  const session = listed ?? detail;
   const { id, title, state, by, cost } = session;
   const updated = session.shown_at === undefined ? session.as_of : session.shown_at;
-  const asked = history?.map((item) => item.question).filter(Boolean) ?? [];
+  const asked = detail.history?.map((item) => item.question).filter(Boolean) ?? [];
   const price = dollars(cost);
   const time = updated && new Date(updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
   useEffect(() => {
     if (!by) return;
     let current = true;
-    loadSession(mac, id).then((found) => { if (current) setHistory(found.history); }).catch(() => undefined);
+    loadSession(mac, id).then((found) => { if (current) setDetail(found); }).catch(() => undefined);
     return () => { current = false; };
-  }, [mac, id, by?.member, state, session.as_of]);
+  }, [mac, id, by?.member, listed?.state, listed?.as_of, listed ? null : bento]);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
@@ -550,7 +552,7 @@ function Expanded({ mac, bento, session, onChange, onAdd, onClose }: {
         {by?.member === bento.me.id && (
           <Ask draft={id} placeholder="Change this" bottom={0} onSend={async (words) => onChange(await changeSession(mac, id, words))} />
         )}
-        {!session.pinned && bento.of.id !== bento.me.id && (
+        {!session.pinned && (!listed || bento.of.id !== bento.me.id) && (
           <Pressable accessibilityRole="button" onPress={onAdd} style={{ backgroundColor: t.mine, borderRadius: 24, padding: 14, alignItems: 'center' }}>
             <Text style={{ color: t.onMine, fontSize: 16, fontWeight: '600' }}>Add to my bento</Text>
           </Pressable>
@@ -757,11 +759,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     return () => { if (request.current >= 0) request.current++; };
   }, [read, change, drag.lifted, saving]);
 
-  const shown = open === null ? null : bento?.sessions.find((s) => s.id === open.id) ?? open;
   const top = bento?.sessions.find((s) => s.id === 'top-priority') ?? null;
   const band = failure !== '' ? failure : top?.line ?? '';
 
-  const idle = mine && member === null && !shown && !menu && !pulling && !drag.lifted;
+  const idle = mine && member === null && !open && !menu && !pulling && !drag.lifted;
   return (
     <DraftProvider idle={idle ? bento : null}>
     <Connection.Provider value={mac}>
@@ -801,7 +802,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         )}
         {bento !== null && <Grid key={bento.of.id} sessions={bento.sessions.filter((s) => s.id !== 'top-priority')} onOpen={openSession} drag={drag} />}
       </Animated.ScrollView>
-      {bento !== null && mine && bento.agent && !shown && (
+      {bento !== null && mine && bento.agent && !open && (
         <Ask
           draft="ask" placeholder="What do you want to watch?" bottom={insets.bottom}
           onSend={async (words) => {
@@ -813,10 +814,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         />
       )}
       <Menu menu={menu} onClose={() => setMenu(null)} />
-      <Modal visible={shown !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(null)}>
-        {shown !== null && bento !== null && (
+      <Modal visible={open !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(null)}>
+        {open !== null && bento !== null && (
           <SafeAreaProvider>
-            <Expanded key={shown.id} mac={mac} bento={bento} session={shown} onAdd={() => addHere(shown.id)} onChange={(updated) => {
+            <Expanded key={open.id} mac={mac} bento={bento} session={open} onAdd={() => addHere(open.id)} onChange={(updated) => {
               setBento((latest) => latest && { ...latest, sessions: latest.sessions.map((s) => s.id === updated.id ? updated : s) });
               changed();
             }} onClose={() => setOpen(null)} />
