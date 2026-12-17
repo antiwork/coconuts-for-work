@@ -25,7 +25,7 @@ A chat has conversations, as a chat with an agent of another Mac (team_directs.p
 session `...:direct:<member>:<thread>`. An app without conversations sends and reads without `thread`, so it sees each
 message of the chat in one list.
 
-While a turn of an agent for the member waits or runs, the chat has `typing` (_phone_typing). Photos and files are in team_phone_files.py, notifications in team_phone_push.py.
+While a turn of an agent for the member waits or runs, the chat has `typing` (_phone_typing). Notifications are in team_phone_push.py.
 """
 from __future__ import annotations
 
@@ -520,9 +520,7 @@ class TeamPhones:
         reply or agent) answers 409, as in Team.team_request. `thread` names the conversation (`main`, `new` or one of
         the chat). A message about a page (`about_document_id`, the ID of a space page of the agent) goes to the
         conversation of that page (_phone_about)."""
-        # With files (team_phone_files.py), the text can be empty.
-        files = data.get('files')
-        text = '' if files and not str(data.get('text') or '').strip() else message_text(data.get('text'))
+        text = message_text(data.get('text'))
         reply_to = data.get('reply_to')
         if reply_to is not None and not entry_id(reply_to):
             raise ServiceError(400, GONE_MESSAGE)
@@ -539,7 +537,6 @@ class TeamPhones:
             # A repeat names the conversation of the first write, or `new` for a conversation that it started. A
             # message about a page can have gone to the conversation of that page in place of the one that it named.
             if first is not None and (tuple(first[:6]) != (member, member, share, text, reply_to, about)
-                                      or not self._phone_files_same(member, entry, files)
                                       or asked not in (None, first[6] or MAIN)
                                       and not (asked == 'new' and first[6] == entry) and not about):
                 raise ServiceError(409, 'This idempotency key belongs to a different request.')
@@ -560,7 +557,6 @@ class TeamPhones:
                         VALUES (?, ?, ?, ?, ?)''', (space, member, share, thread, chat_title(text) or None))
                     named = chat_title(text) and os.path.lexists(self.root / TITLE_SETTINGS)
                 self._phone_write(space, entry, member, member, share, text, reply_to, thread or None, page=about)
-                self._phone_files_bind(space, member, entry, files)
                 for agent in agents:
                     self.team_store._queue(space, agent, entry)
                 # A turn that the full queue skipped gets no title call either.

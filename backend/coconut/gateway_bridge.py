@@ -16,7 +16,7 @@ adapter calls these loopback routes on the main listener, with the token of `<da
   object loses the row, never the turn.
 - `POST /v1/gateway/tools` answers every tool call with a 409: a direct chat has no tool of Coconuts since 2026-12-10
   (TeamTurns.gateway_tool).
-- `POST /v1/gateway/messages` and `POST /v1/gateway/files` go to Service.gateway_message and .gateway_file.
+- `POST /v1/gateway/messages` goes to Service.gateway_message.
 
 The service thread of the turn translates these events into the events of a reply (TurnEvents). A turn that no
 adapter takes in TAKE_SECONDS fails with GatewayUnavailable.
@@ -269,7 +269,6 @@ class _Turn:
         # (HANDOFF_SECONDS).
         self.taken, self.shown = 0.0, False
         # A delivered space file counts as an answer when the turn ends without text.
-        self.file_sent = False
         # Whether a bundled poll took the turn. Its stop goes to a poll of the same kind.
         self.bundled = False
 

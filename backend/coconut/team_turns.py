@@ -189,7 +189,7 @@ class TeamTurns:
         self._turns_gate = threading.Lock()
         # True while an update asks this service to drain (see _team_poll_drain).
         self._draining = False
-        # The reply of each running turn by the ID of its gateway turn: for a file of the turn (gateway_file), a tool
+        # The reply of each running turn by the ID of its gateway turn: for a tool
         # call of it (gateway_tool), and the stop of a turn whose request is gone (_turns_check).
         self._turns_replies: dict[str, Reply] = {}
 
@@ -495,11 +495,6 @@ class TeamTurns:
             turn = self.gateway_bridge.turns.get(turn_id)
             return turn is not None and turn.shown
 
-    def _team_file_sent(self, turn_id: str | None) -> bool:
-        with self.gateway_bridge.lock:
-            turn = self.gateway_bridge.turns.get(turn_id)
-            return turn is not None and turn.file_sent
-
     def _team_notice(self, turn: dict, part: str) -> None:
         """Post UNFINISHED as an answer to the trigger. A second fault here leaves a log line, so the thread goes
         on with the next trigger."""
@@ -700,7 +695,7 @@ class Reply:
             self.say(payload['text'])
         elif kind == 'completed':
             self.flush()
-            if self.count == 0 and not self.service._team_file_sent(self.gateway_turn):
+            if self.count == 0:
                 # The harness ended the turn without a word. The person asked, so the chat says so.
                 self.say(UNFINISHED)
             self.ended = True

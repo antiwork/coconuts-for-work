@@ -32,8 +32,7 @@ PEER_KEY = re.compile(r'[0-9a-f]{64}')
 PAGE_ROUTE = '/v1/gateway/document'
 # The routes of the adapter that the service serves: the turns of the agents of the spaces (team_turns.py), and the
 # sends of the harness outside a turn. No other tool, no cron and no file of a phone.
-TEAM_GATEWAY_ROUTES = ('/v1/gateway/poll', '/v1/gateway/events', '/v1/gateway/tools', '/v1/gateway/messages',
-                       '/v1/gateway/files')
+TEAM_GATEWAY_ROUTES = ('/v1/gateway/poll', '/v1/gateway/events', '/v1/gateway/tools', '/v1/gateway/messages')
 # The routes of the spaces (team.py). A paired device calls them on each listener. A tool on this Mac calls them
 # on the main listener with the token of the bridge file.
 TEAM_ROUTES = '/v1/team/'
@@ -197,8 +196,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.server.service.gateway_tool(data))
             elif path == '/v1/gateway/messages':
                 self._json(200, self.server.service.gateway_message(data))
-            elif path == '/v1/gateway/files':
-                self._json(200, self.server.service.gateway_file(data))
             elif path == PAGE_ROUTE:
                 # Only this route takes DELETE (_serve).
                 service = self.server.service

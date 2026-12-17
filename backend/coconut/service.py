@@ -55,7 +55,7 @@ the agent after `@`. A change of `chat` writes the entry again in each space of 
   `coconuts spend --range` (spend.spend_report). Coconuts opens no agent folder here, so the
   spend of an agent is its rows of the usage record. `GET /v1/agents` stays refused: the agents of this Mac are in
   `GET /v1/team/bots`.
-- `POST /v1/gateway/poll`, `/v1/gateway/events`, `/v1/gateway/messages` and `/v1/gateway/files` for the team adapter.
+- `POST /v1/gateway/poll`, `/v1/gateway/events` and `/v1/gateway/messages` for the team adapter.
 """
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ UNKNOWN_HOME = ('This agent folder is not the home of an agent of this Mac. Decl
 CHAT_CONNECTED = ('The agent folder of the agent {name} has the chat of Coconuts. Run coconuts agent disconnect-chat '
                   '{name} first, then remove the agent.')
 NO_BOT = {'name': None, 'avatar': '', 'color': ''}
-# The answer to a send of an agent that names no person (gateway_message, gateway_file): an alert or a report for the
+# The answer to a send of an agent that names no person (gateway_message): an alert or a report for the
 # whole space. A space has no chat of people since 2026-12-04.
 NO_PERSON = ('A company has no chat for everyone, so Coconuts sent nothing. Write a thing that needs a person as a GitHub '
              'issue, or send it to the direct chat of that person. Write a report as a page.')
@@ -444,22 +444,6 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
         if row is None:
             raise ServiceError(404, UNKNOWN_HOME)
         return row[0]
-
-    def gateway_file(self, data: dict) -> dict:
-        """POST /v1/gateway/files: a file of an agent for the direct chat of a phone member (_phone_gateway_file), with
-        its home and chat checked. A space has no chat of people, so a file for another chat answers 409 with
-        NO_PERSON."""
-        home, chat = data.get('home'), parse_chat(data.get('chat_id'))
-        if not isinstance(home, str) or chat is None:
-            raise ServiceError(400, 'Name the home and the chat.')
-        bot_id, direct = chat[1], chat[3]
-        with self.lock:
-            agent = self._team_agent(bot_id) if unicode_text(bot_id) else None
-        if agent is None or agent['home'] != os.path.realpath(home):
-            raise ServiceError(404, 'This chat is not a chat of an agent of this agent folder.')
-        if direct is None:
-            raise ServiceError(409, NO_PERSON)
-        return self._phone_gateway_file(data, str(data.get('chat_id')), chat, agent)
 
     def gateway_message(self, data: dict) -> dict:
         """POST /v1/gateway/messages: a send of the harness in a chat of the space outside a turn of Coconuts, for example the
