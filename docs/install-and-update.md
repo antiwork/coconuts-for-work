@@ -17,8 +17,8 @@ coconuts setup
 coconuts member invite Ben
 ```
 
-Setup connects each installed client. Allow pairing when asked. Choose whether the Mac should start
-a client when a widget is due for a scheduled refresh. Waiting costs nothing. Refreshes can cost money.
+Setup connects each installed client. Allow pairing when asked. Data updates are free and work
+with the answering job off. Setup offers that job only when a widget has a paid AI schedule.
 Keep the Mac awake and use `coconuts status` to check it. See [MCP](mcp.md) for the controls.
 
 ## One invite per member

@@ -82,6 +82,8 @@ test('one invite pairs the app and a member MCP server, and another member can s
       const saved = await call('save_widget', { key, line: 'Across all repositories.',
         content: { tiles: [{ kind: 'hero', label: 'Open', value: '18' }] }, usage: { cost_usd: 0.03 }, refresh_minutes: 30 });
       assert.equal(saved.cost.cost_usd, 0.03);
+      assert.match(saved.warning, /coconuts agent on/);
+      assert.equal(saved.refresh, 'ai');
       await Promise.all([painted('bento', widget.getByText('18', { exact: true }), start),
         painted('active session', full.getByText('18', { exact: true }), start)]);
       await full.getByText(/^Asked by Ivy$/).waitFor();
@@ -228,6 +230,7 @@ test('a paired browser connects one more device of the same member', { timeout: 
     await page.getByTestId(`widget-${key}`).getByText('8', { exact: true }).waitFor();
     await assert.rejects(call('set_data', { key, data: { closed: 9 } }), /Expected open/);
     assert.equal((await call('set_data', { key, data: { open: 5 } })).cost_usd, 0);
+    assert.equal((await call('bento')).widgets[0].refresh, 'data');
     await page.getByTestId(`widget-${key}`).getByText('5', { exact: true }).waitFor();
     assert.deepEqual(await serviceOrder('Kim'), [key]);
     id = key;

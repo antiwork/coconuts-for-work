@@ -162,8 +162,8 @@ let commands = [
             flags: nil),
     Command(name: "setup", text: """
           setup [--json] [--github]
-                    Check the Mac, company and agent. Connect Claude Code and Codex, offer to start the
-                    scheduled refresh job, and show how to invite a person. --json only reads the setup.
+                    Check the Mac, company and agent. Connect Claude Code and Codex and show how to invite
+                    a person. Offer the paid refresh job only for widgets with an AI schedule. --json only reads.
                     --github also asks gh who is signed in.
                     When the service does not answer, the company and the agent are "unknown", the next step is
                     unknown, and the command exits with 1.
@@ -1082,10 +1082,8 @@ case "status":
         StatusText.lines(version: appVersion(), preferences: UpdatePreferences(), status: status, team: team)
             .forEach { print($0) }
         print("MCP: " + (registered.isEmpty ? "not registered. Run coconuts mcp install." : registered.joined(separator: ", ")))
-        print("Scheduled widget refreshes: " + (report.answering ? "running" : "off"))
-        if report.waiting == true && (!report.answering || registered.isEmpty) {
-            print("A widget refresh is due. Run " + (registered.isEmpty ? "coconuts mcp install, then " : "") + "coconuts agent on.")
-        }
+        print("Scheduled AI refreshes are " + (report.answering ? "running." : "off."))
+        if let warning = report.warning { print(warning) }
     }
 case "setup":
     let command: SetupCommand

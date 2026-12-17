@@ -182,8 +182,9 @@ class Usage:
                          started, time.time(), member or 'system'))
         self.usage_wrote()
 
-    def session_cost(self, company, ident):
-        cursor = self.db.execute('SELECT * FROM turn_usage WHERE chat_id=?', (f'session:{company}:{ident}',))
+    def session_cost(self, company, ident, turn=None):
+        cursor = self.db.execute('SELECT * FROM turn_usage WHERE chat_id=? AND (? IS NULL OR turn_id=?)',
+                                 (f'session:{company}:{ident}', turn, turn))
         names = [column[0] for column in cursor.description]
         runs = [dict(zip(names, row)) for row in cursor]
         return session_costs(runs, self.root) if runs else None

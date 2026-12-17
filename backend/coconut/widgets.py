@@ -202,7 +202,8 @@ class Widgets:
         if spend:
             fixed['spend'] = {'kind': 'spend', 'title': 'AI spend', 'display': {'tiles': spend['tiles']}}
         with self.lock:
-            widgets = [dict(fixed[ident], id=ident, pinned=True, size='medium', state='ready', as_of=at)
+            widgets = [dict(fixed[ident], id=ident, pinned=True, size='medium', state='ready', as_of=at,
+                            refresh='data', overdue=False, update_cost_usd=0)
                        if ident in fixed else self._bento_session(space, ident)
                        for ident in self.bento_of(space, member) if ident != 'spend' or spend]
             sizes = self._sizes(space, member)

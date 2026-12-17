@@ -32,6 +32,8 @@ def tool(name, description, properties, required=(), *, company=True):
 DISPLAY = {'title': STRING, 'question': STRING, 'key': STRING, 'line': STRING, 'usage': USAGE,
           'data': {'type': 'object', 'description': 'Initial values for {{name}} in tile value, label, delta, rows or HTML text.'},
           'working': {'type': 'boolean', 'description': 'True starts a visible widget before you have data. Finish with key and content.'},
+          'data_minutes': {'type': 'integer', 'minimum': 0, 'maximum': 525600,
+                           'description': 'Optional deadline for a regular data feed. Marks late data overdue. Zero clears it. Never starts AI.'},
           'refresh_minutes': {'type': 'integer', 'minimum': 0, 'maximum': 525600,
                               'description': 'Set only when requested. Zero stops scheduled refreshes.'},
           'content': {'oneOf': [STRING, {'type': 'object', 'required': ['tiles'],

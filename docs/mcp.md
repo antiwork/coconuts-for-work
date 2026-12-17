@@ -10,10 +10,12 @@ coconuts setup
 coconuts member invite Ben
 ```
 
-Setup registers `coconuts mcp` with each installed client for this user. It offers to enable pairing
-and scheduled widget refreshes. To reconnect or disconnect, run `coconuts mcp install` or `coconuts mcp remove`.
+Setup registers `coconuts mcp` with each installed client for this user and offers pairing.
+It leaves the answering job off by default. To reconnect or disconnect, run `coconuts mcp install` or `coconuts mcp remove`.
 
-`coconuts agent on` waits locally without calling a model. It starts a client only for a scheduled
+If a widget needs an AI schedule, its save reply and `coconuts status` tell you when the job is off.
+Run `coconuts agent on`, or run setup again to be asked. Each AI refresh can cost money.
+The job waits locally without calling a model. It starts a client only for a scheduled
 refresh. It uses Claude Code by default if connected, or Codex otherwise. To choose Codex explicitly,
 run `coconuts agent on codex`.
 Use `coconuts status` to check and `coconuts agent off` to stop. Give the client only the read access
@@ -83,8 +85,9 @@ on your bento automatically.
   Finish with the returned `key`, content, a short `line` and measured `usage` when known.
   To change the title, line, display or schedule, send the key and just the fields to change.
   An empty line clears it. A layout change adds no cost.
-- Set `refresh_minutes` only on request. The company’s Mac handles scheduled refreshes. Zero stops them.
-  Each run can cost money. Only AI spend shows costs in the app. Read each session’s cost with `bento` or `spend`.
+- Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.
+  Zero stops it. Each `answer` reports the cost of that refresh. Read session totals with `bento` or `spend`.
+  Only AI spend shows dollars in the app.
 - `bento` reads yours or another member’s by name or ID. `add_widget` shares a live widget
   by key. Only its author can edit it. `remove_widget` removes it from your bento only.
 - `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
@@ -127,6 +130,12 @@ Read the current values in `bento`. Replace the entire object, up to 16 KiB of U
 matching exactly the names and types in the display. Errors leave the previous values and time
 intact. Each successful update stamps the time, wakes the same devices as a save, costs zero
 and leaves the session’s recorded spending alone. No model runs.
+
+`bento` reports `refresh` as `data`, `ai` or `manual`, with `due_at` and `overdue`.
+For a feed on a timer, set `data_minutes` to the longest acceptable gap between updates.
+It only marks late data. Zero clears the deadline. An event-driven feed needs no deadline.
+The first switch to named values stops an old AI schedule unless you explicitly keep it with
+`refresh_minutes`. Use one interval at a time. Data updates never start a paid refresh.
 
 Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`. The operator can also
 update a widget on the company’s Mac with the key returned by `save_widget`.

@@ -7,12 +7,14 @@ public struct TeamServiceStatus: Codable, Equatable, Sendable {
     /// False when this Mac has no team helper, so it cannot join or sync a team.
     public var helper: Bool
     public var waiting: Bool?
+    public var scheduled: Bool?
+    public var answering: Bool?
     public var rooms: [Room]
     /// The names of the bots that this Mac declared.
     public var botNames: [String] = []
 
     enum CodingKeys: String, CodingKey {
-        case version, helper, rooms, waiting
+        case version, helper, rooms, waiting, scheduled, answering
     }
 
     public struct Room: Codable, Equatable, Sendable {
@@ -74,6 +76,8 @@ public struct StatusReport: Encodable, Equatable {
     public var relay: String
     public var helper: Bool?
     public var waiting: Bool?
+    public var scheduled: Bool?
+    public var warning: String?
     public var registered: [String]
     public var answering: Bool
     public var bots: [String]?
@@ -82,8 +86,7 @@ public struct StatusReport: Encodable, Equatable {
     /// can read them, and a rename would break it.
     public var teamError: String?
 
-    public init(status: Status, team: Result<TeamServiceStatus, TeamFailure>, registered: [String], answering: Bool) {
-        self.answering = answering
+    public init(status: Status, team: Result<TeamServiceStatus, TeamFailure>, registered: [String], answering: @autoclosure () -> Bool) {
         self.registered = registered
         install = status.install
         service = status.service
@@ -91,10 +94,17 @@ public struct StatusReport: Encodable, Equatable {
         switch team {
         case .success(let answer):
             waiting = answer.waiting
+            scheduled = answer.scheduled
+            self.answering = answer.answering ?? answering()
+            if (scheduled == true || waiting == true) && !self.answering {
+                let reason = waiting == true ? "An AI refresh is overdue." : "A widget needs scheduled AI refreshes."
+                warning = reason + " Run coconuts agent on. Each refresh can cost money."
+            }
             helper = answer.helper
             bots = answer.botNames
             teams = answer.rooms
         case .failure(let failure):
+            self.answering = answering()
             teamError = failure.lines.joined(separator: " ")
         }
     }

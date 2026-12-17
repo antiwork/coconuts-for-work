@@ -112,6 +112,8 @@ func answer(_ program: URL) -> Never {
     guard let client = MCPClient(rawValue: program.lastPathComponent) else { fail("Run coconuts agent on.") }
     let status = readSetup(account: false, loginPath: nil)
     let wait = mcp(wait: true, status: status)
+    let lock = open(install.data.appendingPathComponent("answer.lock").path, O_CREAT | O_WRONLY | O_NOFOLLOW, 0o600)
+    guard lock >= 0, lockf(lock, F_TLOCK, 0) == 0 else { fail("Could not take the scheduled refresh lock.") }
     guard let folder = status.agentFolder, ProcessFiles.wait(wait.executable, Array(wait.arguments.dropFirst()),
               environment: wait.environment, directory: wait.directory) == 0 else { exit(1) }
     guard client.registration == .registered else { fail("Run coconuts mcp install.") }
@@ -161,16 +163,18 @@ func finishSetup(_ status: SetupStatus) {
         }
     }
     let result = MCPClient.configure(install: true)
-    if ProcessFiles.job(.answer) != nil {
-        print("Scheduled widget refreshes are on.")
-    } else if let client = result.clients.first {
-        if accepted("Start \(client.name) for scheduled widget refreshes? This can spend money.") {
-            setAnswering(client)
+    if case .success(let service) = readTeamStatus(), service.scheduled == true {
+        if service.answering == true {
+            print("Scheduled AI refreshes are on.")
+        } else if let client = result.clients.first {
+            if accepted("Start \(client.name) for scheduled AI refreshes? This can spend money.") {
+                setAnswering(client)
+            } else {
+                print("Scheduled AI refreshes are off. To enable them, run coconuts agent on.")
+            }
         } else {
-            print("To enable scheduled widget refreshes, run coconuts agent on.")
+            print("For scheduled AI refreshes, install Claude Code or Codex and run coconuts setup again.")
         }
-    } else {
-        print("For scheduled widget refreshes, install Claude Code or Codex and run coconuts setup again.")
     }
     print(inviteSteps)
     print("Next step: " + (phones ? "" : "coconuts settings phones on, then ") + "coconuts member invite <name>")

@@ -122,8 +122,10 @@ class Mcp(ScratchCase):
         self.assertIn(key, question['rules'])
         self.assertTrue(self.tool('answer', id=question['id'], text='No display yet.')[0])
         self.assertEqual(self.tool('save_widget', key=key, title='Growth', content='<h1>Up 4%</h1>')[0], False)
-        self.assertEqual(self.tool('answer', id=question['id'], text='Growth is in the widget.'),
-                         (False, '{"answered": true}'))
+        failed, receipt = self.tool('answer', id=question['id'], text='Growth is in the widget.')
+        self.assertFalse(failed, receipt)
+        self.assertTrue(json.loads(receipt)['answered'])
+        self.assertFalse(json.loads(receipt)['cost']['cost_known'])
         ready = wait_for(lambda: [item for item in self.ann.get('/v1/bento')['widgets']
                                   if item['id'] == widget['id'] and item['state'] == 'ready' and item['picture']],
                          'the widget of the answer')[0]
@@ -167,6 +169,7 @@ class Mcp(ScratchCase):
         key = json.loads(text)['key']
         widget = self.ann.get('/v1/bento')['widgets'][0]
         self.assertEqual((widget['id'], widget['state'], widget['line']), (key, 'ready', 'Two fewer.'))
+        self.assertEqual(widget['refresh'], 'manual')
         self.assertEqual(widget['by']['member'], self.ann.member)
         self.ben.send('POST', '/v1/bento', {'add': key})
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
@@ -179,8 +182,11 @@ class Mcp(ScratchCase):
         self.assertGreater(updated['shown_at'], widget['shown_at'])
         self.assertEqual(updated['history'], [])
         self.assertEqual(sum(w['id'] == key for w in self.ann.get('/v1/bento')['widgets']), 1)
-        self.assertFalse(self.tool('save_widget', key=key, refresh_minutes=15)[0])
+        changed = json.loads(self.tool('save_widget', key=key, refresh_minutes=15)[1])
+        self.assertIn('coconuts agent on', changed['warning'])
+        self.assertEqual((changed['refresh'], changed['overdue']), ('ai', False))
         self.due(key)
+        self.assertTrue(self.ben.get(path)['overdue'])
         request = json.loads(self.tool('next_question', wait=0)[1])
         self.assertIsNone(request['repository'])
         self.assertEqual((request['key'], request['original'], request['display']['html']),
@@ -188,7 +194,9 @@ class Mcp(ScratchCase):
         self.assertFalse(self.tool('save_widget', key=key, content=content)[0])
         self.assertTrue(self.tool('answer', id=request['id'], text='Updated', usage={'cost_usd': -1})[0])
         self.assertEqual(self.ben.get(path)['state'], 'working')
-        self.assertFalse(self.tool('answer', id=request['id'], text='With labels.', usage={'cost_usd': 0.01})[0])
+        receipt = json.loads(self.tool('answer', id=request['id'], text='With labels.', usage={'cost_usd': 0.01})[1])
+        self.assertEqual(receipt['cost']['cost_usd'], 0.01)
+        self.assertFalse(self.ben.get(path)['overdue'])
         self.assertEqual(self.ben.get(path)['cost']['cost_usd'], 0.04)
         self.assertEqual(self.ben.get(path)['history'], [])
 
@@ -256,6 +264,23 @@ class Mcp(ScratchCase):
             self.assertEqual((number['label'], number['value'], number['delta']['text'], rows['rows']), ('Issues', '0', '−1', []))
         self.assertEqual(self.ann.send('POST', path, dict(update, data=data))['cost_usd'], 0)
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
+
+    def test_an_overdue_data_feed_never_starts_a_model(self):
+        saved = json.loads(self.tool('save_widget', title='Reviews', content='<b>{{n}}</b>', data={'n': 1}, data_minutes=20)[1])
+        key = saved['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        self.assertNotIn('warning', saved)
+        self.assertEqual((saved['refresh'], saved['overdue'], saved['update_cost_usd']), ('data', False, 0))
+        for args in ({'data_minutes': -1}, {'data_minutes': True}, {'data_minutes': 5, 'refresh_minutes': 1}):
+            self.assertTrue(self.tool('save_widget', key=key, **args)[0])
+        with closing(sqlite3.connect(self.scratch.data / 'coconut.sqlite3', isolation_level=None)) as db:
+            db.execute("UPDATE sessions SET shown_at='2025-01-01T00:00:00Z' WHERE id=?", (key,))
+        widget = json.loads(self.tool('bento')[1])['widgets'][0]
+        self.assertTrue(widget['overdue'])
+        self.assertTrue(widget['due_at'].startswith('2025-01-01T00:20:00'))
+        self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
+        self.assertFalse(self.tool('set_data', key=key, data={'n': 2})[0])
+        self.assertFalse(self.ann.get('/v1/sessions/' + key)['overdue'])
 
     def test_webhook_is_an_explicit_write_only_address_of_one_widget(self):
         scratch = self.scratch

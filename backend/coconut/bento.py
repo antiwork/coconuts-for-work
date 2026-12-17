@@ -4,7 +4,7 @@ import json
 from urllib.parse import unquote
 
 from .service_base import ServiceError, now, require_text
-from .sessions import NO_ANSWER, NO_SESSION, SAVE_FIELDS, Sessions
+from .sessions import NO_ANSWER, NO_SESSION, SAVE_FIELDS, Sessions, freshness
 from .view_as import OTHER_SPACE
 from .widgets import SIZES
 
@@ -99,7 +99,7 @@ class Bento(Sessions):
         view['cost'] = self.session_cost(company, ident)
         if item['data']:
             view['data'] = json.loads(item['data'])
-        view['refresh_minutes'] = item['refresh_minutes']
+        view.update(freshness(item))
         return view
 
     def _bento_write(self, method: str, company: str, member: str, rest: list[str], data: dict) -> dict:

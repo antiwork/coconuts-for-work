@@ -113,8 +113,9 @@ extension TeamTool {
                 else { throw TeamFailure("Pipe the JSON fields of save_widget into this command.") }
                 let data = try await call("POST", route, ["member": command.member, "save": fields])
                 let result = try Self.object(data)
-                return TeamOutput(lines: [command.json ? try AgentTool.text(data) :
-                    "Widget \(result["key"] ?? "") of \(command.member) is \(result["state"] ?? "")."])
+                if command.json { return TeamOutput(lines: [try AgentTool.text(data)]) }
+                return TeamOutput(lines: ["Widget \(result["key"] ?? "") of \(command.member) is \(result["state"] ?? "").",
+                                          result["warning"] as? String].compactMap { $0 })
             }
             if let change = command.change, let session = command.sessions.first {
                 let data: Data, line: String
@@ -180,7 +181,14 @@ extension TeamTool {
                 return ", " + estimate + SpendCommand.amount(cost) + partial
             } ?? ""
             let title = widget["title"] as? String ?? id
-            lines.append("\(title) (\(id))\(by)\(repo), \(widget["state"] as? String ?? "?")\(spent), \(widget["size"] as? String ?? "medium"), as of \(widget["as_of"] as? String ?? "?")")
+            let refresh: String
+            switch widget["refresh"] as? String {
+            case "ai": refresh = "AI every \(widget["refresh_minutes"] ?? "?") min"
+            case "data": refresh = "Data · Free"
+            default: refresh = "By hand"
+            }
+            let due = widget["overdue"] as? Bool == true ? " · Overdue" : ""
+            lines.append("\(title) (\(id))\(by)\(repo), \(widget["state"] as? String ?? "?")\(spent), \(refresh)\(due), \(widget["size"] as? String ?? "medium"), as of \(widget["as_of"] as? String ?? "?")")
             let display = widget["display"] as? [String: Any]
             for tile in display?["tiles"] as? [[String: Any]] ?? [] {
                 let value = [tile["value"], tile["unit"], tile["note"]].compactMap { $0 as? String }.joined(separator: " ")

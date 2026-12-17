@@ -7,6 +7,7 @@ without it skips them, and test_e2e_core.py covers the same routes there.
 """
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -391,13 +392,28 @@ esac
         widgets = self.scratch.tool_json('member', 'widgets', 'Ann')['widgets']
         self.assertEqual(next(w['size'] for w in widgets if w['id'] == 'product'), 'large')
         _, widget = self.save(self.ann, 'Anything due?', 'Nothing.', refresh_minutes=15)
-        self.assertFalse(self.scratch.tool_json('status')['waiting'])
+        status = self.scratch.tool_json('status')
+        self.assertFalse(status['waiting'])
+        self.assertTrue(status['scheduled'])
+        self.assertIn('coconuts agent on', status['warning'])
+        self.assertIn('coconuts agent on', tool('status').stdout)
+        self.assertIn('coconuts agent on', tool('setup').stdout)
+        self.assertIn('AI every 15 min', tool('member', 'widgets', 'Ann').stdout)
+        with open(self.scratch.data / 'answer.lock', 'a') as job:
+            os.lockf(job.fileno(), os.F_TLOCK, 0)
+            running = self.scratch.tool_json('status')
+            self.assertTrue(running['answering'])
+            self.assertNotIn('warning', running)
+            self.assertNotIn('warning', self.ann.send('POST', '/v1/sessions/display', {'key': widget['id'], 'refresh_minutes': 15}))
         self.due(widget['id'])
         self.assertTrue(self.scratch.tool_json('status')['waiting'])
-        self.assertIn('coconuts agent on', tool('status').stdout)
+        self.assertIn('overdue', tool('status').stdout)
+        self.assertIn('AI every 15 min · Overdue', tool('member', 'widgets', 'Ann').stdout)
         tool('mcp', '--wait')
         self.assertEqual(self.scratch.answer(self.home, 'Two.')['question'], 'Anything due?')
         self.assertFalse(self.scratch.tool_json('status')['waiting'])
+        self.ann.send('POST', '/v1/sessions/display', {'key': widget['id'], 'refresh_minutes': 0})
+        self.assertFalse(self.scratch.tool_json('status')['scheduled'])
 
     def test_setup_preserves_a_disabled_or_unreadable_client_and_other_scopes(self):
         for name, config in [('claude', 'Scope: Project config\nCommand: coconuts\nArgs: mcp\n'),
@@ -480,7 +496,10 @@ esac
 
     def test_setup_registers_the_client_and_the_job_runs_in_the_agent_folder(self):
         tool = self.scratch.tool
+        self.save(self.ann, 'Reviews', '', content='<b>{{n}}</b>', data={'n': 2}, data_minutes=60)
         setup = tool('setup').stdout
+        self.assertNotIn('coconuts agent on', setup)
+        self.assertIn('Data · Free', tool('member', 'widgets', 'Ann').stdout)
         self.assertIn('Claude Code: connected', setup)
         self.assertIn('Codex: connected', setup)
         self.assertIn('coconuts member invite <name>', setup.splitlines()[-1])
