@@ -33,7 +33,8 @@ a schedule. Everyone who added it gets the same update.
   to the top priority when there is one, or lets you retry a lost connection.
 - Under the question, tap **Select repository** to choose a GitHub repository.
   Choose **No repository** to clear it. If the Mac lists none, only the field and send button appear.
-  The browser uses its own select, iPhone uses an action sheet and Android uses the app menu.
+  It opens the pop-up of the platform (`app/lib/popup.tsx`): a select in a browser, a SwiftUI menu on
+  iPhone and a Material menu on Android.
 - `GET /v1/team/rooms/<company>/repos` lists the company’s repositories. `POST /v1/bento` with
   `text` and an optional `repo` (`owner/name`) creates the widget. The session keeps that choice
   for changes and refreshes. `GET /v1/sessions/<id>` opens a member’s session
