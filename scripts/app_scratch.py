@@ -7,8 +7,7 @@ It starts, in one temporary folder and on this machine only:
   agent Juno and its starter sessions;
 - the real relay Worker of `relay/`, with `wrangler dev`, on 127.0.0.1;
 - the real tunnel sidecar of the Mac (scripts/tunnel-sidecar.swift), registered with that relay;
-- a small control server, which gives a pairing link of a member and answers a pairing code of the phone, and
-  stands in for GitHub with three repositories of acme, the owner of the repository of the company.
+- a local control server for pairing a member and saving widgets as their MCP client.
 
 So the app pairs through the same relay code, the same Noise handshake and the same service as a person's phone
 does. Nothing here reads or writes outside the temporary folder, and nothing reaches a relay of a deployment.
@@ -50,9 +49,6 @@ SIDECAR_SOURCES = [ROOT / 'scripts/tunnel-sidecar.swift', ROOT / 'tunnel/Noise.s
                    ROOT / 'tunnel/TunnelFrames.swift', ROOT / 'scripts/tunnel-events.swift']
 MAC_NAME = 'Mac of Acme'
 COMPANY, AGENT = 'Acme', 'Juno'
-REPOS = [{'full_name': 'acme/shop', 'private': True, 'archived': False, 'pushed_at': '2026-12-15T10:00:00Z'},
-         {'full_name': 'acme/site', 'private': False, 'archived': False, 'pushed_at': '2026-12-14T10:00:00Z'},
-         {'full_name': 'acme/books', 'private': True, 'archived': False, 'pushed_at': '2026-12-01T10:00:00Z'}]
 
 
 def sidecar_binary() -> Path:
@@ -108,7 +104,6 @@ class Stack:
         self.home = home
         agent = scratch.mac('POST', '/v1/team/bots', {'name': AGENT, 'home': home})['bot']['id']
         scratch.mac('POST', f'/v1/team/rooms/{self.room}/bots', {'bot_id': agent})
-        (Path(home) / 'github.json').write_text(json.dumps({'repository': REPOS[1]['full_name']}))
 
     def spawn(self, command: list[str], cwd: Path, log: str, env: dict) -> None:
         output = open(self.scratch.base / log, 'wb')
@@ -163,19 +158,13 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                 elif parts.path == '/code':
                     stack.answer_code(query['code'], member)
                     body = 'sent\n'
-                elif parts.path == '/answer':
-                    result = stack.scratch.answer(stack.home, 'From all stores.',
-                        {'model': 'test', 'harness': 'test', 'input_tokens': 50, 'cost_usd': 0.02}, 'Sales today',
-                        {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': query['value']}]})
-                    body = result['key']
                 elif parts.path == '/save':
-                    where = {'key': query['key']} if 'key' in query else {'member': member, 'title': 'Open issues'}
-                    result = Server(stack.scratch.data, stack.home, member).run('save_widget', {
-                        **where, 'content': {'tiles': [{'label': 'Open', 'value': query['value']}]},
-                        'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}})
-                    body = result['key']
-                elif parts.path.startswith(('/github/user/repos', '/github/orgs/acme/repos')):
-                    body = json.dumps(REPOS)
+                    where = {'key': query['key']} if 'key' in query else {
+                        'title': query.get('title', 'Open issues'), 'question': query.get('question', 'Count open issues')}
+                    change = {'working': True} if 'working' in query else {
+                        'content': {'tiles': [{'kind': query.get('kind', 'stat'), 'label': 'Open', 'value': query['value']}]},
+                        'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}}
+                    body = Server(stack.scratch.data, stack.home, member).run('save_widget', {**where, **change})['key']
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms
                     body = json.dumps(stack.scratch.mac('GET', query['path'])) + '\n'
@@ -204,7 +193,6 @@ def main() -> None:
     args = parser.parse_args()
     if shutil.which('swiftc') is None or shutil.which('npx') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
-    os.environ['COCONUT_GITHUB_API'] = f'http://127.0.0.1:{args.control_port}/github'
     stack = Stack(args.relay_port)
     server = serve(stack, args.control_port)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))

@@ -24,26 +24,24 @@ widgets, even after adding someone else’s widget.
 
 ## From a request to a display
 
-1. `POST /v1/bento` with `{"text":"Watch open issues"}` creates a session and its first question
-   together. Its ID goes first on the member’s bento. It is working while it has an unanswered question.
-2. The company’s MCP client claims one question with `next_question`. It gets the original request, recent changes
-   and the previous display. Only one question can be open per session.
-3. `save_widget` stages the display for that request. `answer` publishes it with a short line, records
-   usage and wakes paired devices. A failure leaves the previous display and its time intact.
-4. A change on `POST /v1/sessions/<id>` queues work for the same ID. The member who asked can change it.
-   Each member can see it. The last five completed requests and answers stay with the session.
-5. Without an app request, `save_widget` with a member and title creates a ready session directly.
-   With a key it refreshes the display in place. A refresh interval makes the session eligible for
-   `next_question` when due. Background refreshes leave the member’s request history alone.
+1. A member asks Claude Code or Codex for a widget. Its MCP client calls `save_widget` with the title,
+   question and `working: true`. The service puts the new session first on that member’s bento.
+2. The same client gathers the data and calls `save_widget` with the returned key, content and measured
+   usage. It can also create a ready widget in one call or change just the fields it names.
+3. The service wakes the paired devices. The app reads the bento and opens a session with
+   `GET /v1/sessions/<id>`. It accepts no words for the agent.
+4. Only a scheduled refresh can become due. The company’s MCP client claims one with
+   `next_question` and receives the original request, previous display and any earlier history.
+   `save_widget` stages the display for that claim. `answer` publishes it with the line and usage.
+   A failed refresh keeps the previous display and time. A refresh leaves the original question intact.
 
-A waiting request survives a restart. A claim expires after 30 minutes or on a service restart.
-A signed update stops new claims and waits for claimed work to finish before stopping the service.
-An interrupted request fails visibly. A client can make a new request without replaying the old one.
+A pending display expires after 30 minutes or on a service restart. An interrupted run fails visibly.
+A signed update stops new claims and waits for current work to finish before stopping the service.
 
 ## Data on the Mac
 
-`sessions.py` keeps `sessions`, `questions` and `bentos` in the service’s SQLite database. A member’s
-bento is a list of IDs. `bento.py` keeps the company’s sessions in the list and lets the member move them.
+`sessions.py` keeps `sessions`, `questions`, `bentos` and `bento_sizes` in the service’s SQLite database. A member’s
+bento is an ordered list of IDs with personal size choices. `bento.py` keeps the company’s sessions in the list and lets the member move them.
 Adding another member’s widget adds a reference. Removing it from a bento leaves the session intact.
 Earlier tables stay on disk. The service ignores separate records from previous versions.
 

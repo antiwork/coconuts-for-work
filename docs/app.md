@@ -1,20 +1,17 @@
 # The app
 
-Ask a question and the answer stays as a widget. **Ask** creates a working
-widget on the bento at once. Open it to see the display at full size, its last update, who asked and
-what the session cost. **Reply** updates the same widget. The agent can leave a line below the
-display. Earlier requests sit below it.
-
-A member makes and refreshes widgets with [Claude Code or Codex](mcp.md) on their computer.
-A scheduled refresh runs on the company’s Mac. Everyone who added the widget gets the same update.
+Make widgets in [Claude Code or Codex](mcp.md). They appear on your bento as the agent works.
+Tap a widget to see the full display, the last update, the author, cost and what was asked.
+The app never calls a model. A scheduled refresh runs on the company’s Mac.
+Everyone who added the widget gets the same update.
 
 `app/` is the Expo app for iPhone, Android and the web.
 
 | File | What |
 |---|---|
-| `App.tsx` | Pairing, bento, full-size widget, drag, fields and the juggling loader |
+| `App.tsx` | Pairing, bento, full-size widget, drag and the juggling loader |
 | `lib/invite.tsx` | The two steps in an invite and the command to pair a computer |
-| `mcp.ts`, `connect.sh` | The member’s MCP server and installer |
+| `mcp.ts`, `lib/member.ts`, `../scripts/connect.py` | The member’s MCP server and installer |
 | `lib/data.ts` | Session data and requests to the service |
 | `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
@@ -32,14 +29,9 @@ A scheduled refresh runs on the company’s Mac. Everyone who added the widget g
 - `GET /v1/bento` reads the member’s ordered sessions. Finance, Product and Support are company
   sessions. Active sessions shows work in progress. AI spend shows recent costs. The top band links
   to the top priority when there is one, or lets you retry a lost connection.
-- Under the question, tap **Select repository** to choose a GitHub repository.
-  Choose **No repository** to clear it. If the Mac lists none, only the field and send button appear.
-  It opens the pop-up of the platform (`app/lib/popup.tsx`): a select in a browser, a SwiftUI menu on
-  iPhone and a Material menu on Android.
-- `GET /v1/team/rooms/<company>/repos` lists the company’s repositories. `POST /v1/bento` with
-  `text` and an optional `repo` (`owner/name`) creates the widget. The session keeps that choice
-  for changes and refreshes. `GET /v1/sessions/<id>` opens a member’s session
-  with its recent questions and answers. The same path takes a change with `POST` and `text`.
+- `GET /v1/sessions/<id>` opens the widget with its original request and any earlier history.
+  Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
+  bento has only the company’s widgets, or hold the empty space at the bottom at any time.
 - Tiles render directly. For HTML, the Mac sends a PNG from `GET /v1/sessions/<id>/picture`.
   A failed refresh keeps the last good display and its time. The member who asked can try again.
 - Tap another member’s name to see their bento. Use **Add to my bento** to keep a session by ID
@@ -72,7 +64,7 @@ build with that path.
 
 `npm run typecheck` and `npm test` in `app/` check the Expo client, pairing, encrypted notifications,
 the bento and the Home Screen data. `npm run journey` pairs a browser with a scratch Mac using the real
-local relay and Swift tunnel. It checks requests with and without a repository, the working widget, the display and a change. It also
+local relay and Swift tunnel. It checks a widget made in MCP, the working state, a change and the full display. It also
 checks that dragging survives a reload and another device, then pairs the bundled MCP server from
 an invite and from a phone. The installer runs in a temporary home with stand-in clients. It needs Xcode, Chrome, Node 22 and
 `npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.
@@ -82,7 +74,7 @@ an invite and from a phone. The installer runs in a temporary home with stand-in
 `python3 scripts/store_media.py --out out/store` makes the App Preview video and the screenshots for a store, from the
 scratch company Acme and nothing else. It starts a scratch Mac (`scripts/app_scratch.py`), fills Ann’s bento with
 made-up numbers, builds the release app for a simulator and pairs it. Then the simulator records one story, driven by
-Maestro: Ann asks a question, the agent works, the answer lands as a widget, she opens it and asks for a change.
+Maestro. Ann sees a widget arrive through MCP and opens it as the figures change.
 The video is that recording, cut to the story and sized for an App Preview with a silent sound track. A story longer
 than 30 seconds plays faster by what it takes, and by no more than half. `--kind ipad` does the same on an iPad.
 It needs Xcode, Node 22, Maestro, ffmpeg and `npm ci` in `relay/` and `app/`. It sends nothing to a store.

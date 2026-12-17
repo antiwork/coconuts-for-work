@@ -11,12 +11,15 @@ coconuts member invite Ben
 ```
 
 Setup registers `coconuts mcp` with each installed client for this user. It offers to enable pairing
-and automatic answers. To reconnect or disconnect, run `coconuts mcp install` or `coconuts mcp remove`.
+and scheduled widget refreshes. To reconnect or disconnect, run `coconuts mcp install` or `coconuts mcp remove`.
 
-`coconuts agent on` waits locally without calling a model. It starts Claude Code, or Codex if that’s
-the only connected client, when a request or refresh is due. Choose with `coconuts agent on codex`.
+`coconuts agent on` waits locally without calling a model. It starts a client only for a scheduled
+refresh. It uses Claude Code by default if connected, or Codex otherwise. To choose Codex explicitly,
+run `coconuts agent on codex`.
 Use `coconuts status` to check and `coconuts agent off` to stop. Give the client only the read access
-it needs. Only the company’s agent can take a request with `next_question` and finish it with `answer`.
+it needs. Only the company’s agent can take a scheduled refresh with `next_question`. It stages
+the display with `save_widget`, then finishes with `answer` and measured usage. Neither the app nor a
+direct save queues a question for this job. Making a widget in your client works with the job off.
 
 ## On your computer
 

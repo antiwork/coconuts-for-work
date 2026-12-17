@@ -1,11 +1,3 @@
-// The journey of a new member, in the web build of the app against a scratch Mac (scripts/app_scratch.py): pair by a
-// link and by the code of the phone, see the bento, ask the agent, open the session that the question started, and
-// go back to the bento. The scratch Mac is the real service, the real relay Worker and the real Swift tunnel, so this
-// needs a Mac with Xcode, Node and Google Chrome (docs/app.md, "Tests").
-//
-//   npm run journey                 # in app/; JOURNEY_RELAY_PORT and JOURNEY_CONTROL_PORT change the ports
-//
-// On a failure the screen of each page is in JOURNEY_OUT (a temporary folder when unset).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
@@ -15,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { computer } from './computer';
 
 const APP = resolve(import.meta.dirname, '..');
@@ -108,41 +100,34 @@ async function newPage(): Promise<Page> {
   return page;
 }
 
-async function useBento(page: Page, question: string): Promise<void> {
-  const field = page.getByPlaceholder(/^Ask /);
-  const close = page.getByTestId('session-close');
-  const full = page.getByTestId('full-widget');
-  await field.waitFor({ timeout: 60_000 });
-  assert.equal(await page.getByTestId('company').count(), 0);
-  await field.fill(question);
-  await page.getByRole('button', { name: 'Ask', exact: true }).click();
-  const working = page.locator('[data-testid^="widget-ask:"]', { hasText: question });
-  await working.getByText(/Working…/).waitFor();
-  assert.equal(await close.count(), 0);
-  const id = await control('/answer?value=42');
+async function useBento(page: Page, member: string) {
+  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await page.getByText('Make widgets in Claude Code or Codex').waitFor();
+  await page.getByRole('button', { name: 'Connect Claude Code or Codex' }).waitFor();
+  assert.equal(await page.getByRole('textbox').count(), 0);
+  assert.equal(await page.getByRole('combobox').count(), 0);
+  const id = await control(`/save?member=${member}&working=true`);
   const widget = page.getByTestId(`widget-${id}`);
+  await widget.getByText(/Working…/).waitFor();
+  const save = (value: number) => control(`/save?member=${member}&key=${encodeURIComponent(id)}&value=${value}`);
+  assert.equal(await save(42), id);
   await widget.getByText('42', { exact: true }).waitFor();
   await widget.click();
-  await full.getByText('From all stores.').waitFor();
-  await full.getByText(/Asked by .* · \$0.02/).waitFor();
+  const full = page.getByTestId('full-widget');
+  await full.getByText('Across all repositories.').waitFor();
+  await full.getByText(/Asked by .* · \$0.01/).waitFor();
   await full.getByText(/^Updated /).waitFor();
-  assert.equal(await page.getByRole('textbox').count(), 1);
-  await page.getByTestId('questions').getByText(question, { exact: true }).waitFor();
-  const edit = page.getByPlaceholder('Reply');
-  await edit.fill('Exclude refunds');
-  await page.getByRole('button', { name: 'Reply', exact: true }).click();
-  await full.getByText('Working…').waitFor();
-  assert.equal(await control('/answer?value=39'), id);
+  await page.getByTestId('questions').getByText('Count open issues', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('textbox').count(), 0);
+  assert.equal(await save(39), id);
   await full.getByText('39', { exact: true }).waitFor();
-  await full.getByText(/\$0.04/).waitFor();
-  await page.getByTestId('questions').getByText('Exclude refunds').waitFor();
+  await full.getByText(/\$0.02/).waitFor();
+  const close = page.getByTestId('session-close');
   await close.click();
-  await field.waitFor();
   await widget.getByText('39', { exact: true }).waitFor();
   await widget.click();
   await full.getByText('39', { exact: true }).waitFor();
   await close.click();
-  await field.waitFor();
 }
 
 async function journey(name: string, steps: (page: Page) => Promise<void>): Promise<void> {
@@ -170,9 +155,17 @@ after(async () => {
   if (scratch?.pid && scratch.exitCode === null) process.kill(-scratch.pid, 'SIGTERM');
 });
 
-test('pair by a link, watch sales, change the widget and reopen it', { timeout: 180_000 }, () => journey('link', async (page) => {
+async function painted(label: string, value: Locator, start: number) {
+  const frame = await value.screenshot({ timeout: 5000 });
+  const ms = Math.round(performance.now() - start);
+  assert.ok(frame.length > 100);
+  console.log(`save_widget to ${label} pixels: ${ms} ms`);
+  assert.ok(ms < 2000, `The ${label} took ${ms} ms to update.`);
+}
+
+test('pair by a link, watch a widget made in MCP and open it at full size', { timeout: 180_000 }, () => journey('link', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Ann'));
-  await useBento(page, 'How many sales came in today?');
+  await useBento(page, 'Ann');
 }));
 
 test('one invite pairs the app and a member MCP server, and another member can see the result', { timeout: 180_000 }, () => journey('invite', async (page) => {
@@ -190,22 +183,32 @@ test('one invite pairs the app and a member MCP server, and another member can s
   assert.ok(!command.includes(invite.split('/').at(-2)!));
   assert.ok(command.endsWith('/setup#connect/' + invite.split('/').pop()));
   await page.getByRole('button', { name: 'Open my bento' }).click();
-  await page.getByTestId('ask').waitFor();
+  await page.getByTestId('widget-finance').waitFor();
   const other = await newPage();
   try {
     await other.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Jay'));
-    await other.getByTestId('ask').waitFor();
+    await other.getByTestId('widget-finance').waitFor();
     await computer(command, async (call) => {
-      const started = await call('save_widget', { title: 'Open issues', question: 'Count open issues', working: true });
-      await page.getByTestId(`widget-${started.key}`).getByText('Working…').waitFor();
-      const saved = await call('save_widget', { key: started.key, line: 'Across all repositories.',
+      let start = performance.now();
+      const { key } = await call('save_widget', { title: 'Open issues', question: 'Count open issues', working: true });
+      const id = `widget-${key}`;
+      const widget = page.getByTestId(id);
+      const full = other.getByTestId('full-widget');
+      await painted('working', widget.getByText(/Working…/), start);
+      assert.equal(await other.getByTestId(id).count(), 0);
+      await other.getByTestId('widget-sessions').click();
+      await full.getByText('Working…').waitFor();
+      start = performance.now();
+      const saved = await call('save_widget', { key, line: 'Across all repositories.',
         content: { tiles: [{ kind: 'hero', label: 'Open', value: '18' }] }, usage: { cost_usd: 0.03 }, refresh_minutes: 30 });
-      const { key } = saved;
       assert.equal(saved.cost.cost_usd, 0.03);
-      await page.getByTestId(`widget-${key}`).getByText('18', { exact: true }).waitFor();
-      await other.getByTestId('person-Ivy').click();
-      await other.getByTestId(`widget-${key}`).click();
-      await other.getByTestId('full-widget').getByText(/Asked by Ivy · \$0.03/).waitFor();
+      await Promise.all([painted('bento', widget.getByText('18', { exact: true }), start),
+        painted('active session', full.getByText('18', { exact: true }), start)]);
+      await full.getByText(/Asked by Ivy · \$0.03/).waitFor();
+      assert.equal(await other.getByRole('textbox').count(), 0);
+      await other.getByRole('button', { name: 'Add to my bento' }).click();
+      await other.getByTestId(id).getByText('18', { exact: true }).waitFor();
+      assert.deepEqual(await serviceOrder('Jay'), [key]);
       assert.equal((await call('bento')).me.name, 'Ivy');
       assert.equal((await call('bento', { member: 'Jay' })).member_name, 'Jay');
       await assert.rejects(call('bento', { member: ['Jay'] }));
@@ -225,10 +228,17 @@ test('one invite pairs the app and a member MCP server, and another member can s
       await call('save_widget', { key, title: 'Open issues today', line: 'All repositories', refresh_minutes: 0 });
       const updated = (await call('bento')).widgets.find((item: { id: string }) => item.id === key);
       assert.deepEqual([updated.title, updated.line, updated.refresh_minutes, updated.cost.turns], ['Open issues today', 'All repositories', 0, 1]);
-      const changed = await call('save_widget', { key, content: '<h1>17</h1>', usage: { cost_usd: 0.01 } });
+      await widget.click();
+      const opened = page.getByTestId('full-widget');
+      await opened.getByText('All repositories', { exact: true }).waitFor();
+      start = performance.now();
+      const changed = await call('save_widget', { key, content: { tiles: [{ kind: 'hero', label: 'Open', value: '17' }] },
+        usage: { cost_usd: 0.01 } });
       assert.equal(changed.cost.cost_usd, 0.04);
+      await Promise.all([painted('open session', opened.getByText('17', { exact: true }), start),
+        painted('shared bento', other.getByTestId(id).getByText('17', { exact: true }), start)]);
       assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);
-      await other.getByTestId('full-widget').getByText(/Asked by Ivy · \$0.04/).waitFor();
+      await opened.getByText(/Asked by Ivy · \$0.04/).waitFor();
     });
   } finally {
     await other.context().close();
@@ -275,7 +285,7 @@ test('a phone shares only the computer step and the invite can be read without s
 test('a paired browser connects one more device of the same member', { timeout: 180_000 }, () => journey('connect', async (page) => {
   const invite = await control(`/invite?member=Kim&web=${encodeURIComponent(site)}`);
   await page.getByPlaceholder('Or paste a pairing link').fill(invite);
-  await page.getByTestId('ask').waitFor();
+  await page.getByTestId('widget-finance').waitFor();
   await page.getByTestId('space').scrollIntoViewIfNeeded();
   await page.getByTestId('space').click({ delay: 850 });
   await page.getByTestId('menu-Connect Claude Code or Codex').click();
@@ -291,82 +301,23 @@ test('a paired browser connects one more device of the same member', { timeout: 
   });
 }));
 
-test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => journey('repo', async (page) => {
-  await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Fay'));
-  await page.getByTestId('ask').waitFor({ timeout: 60_000 });
-  const select = page.getByTestId('repo-select');
-  await select.waitFor({ state: 'attached', timeout: 30_000 });
-  assert.equal(await page.getByTestId('repo-name').textContent(), 'Select repository');
-  assert.deepEqual(await select.locator('option').evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value)),
-    ['', 'acme/shop', 'acme/site', 'acme/books']);
-  await select.selectOption('acme/site');
-  await select.selectOption('');
-  assert.equal(await page.getByTestId('repo-name').textContent(), 'Select repository');
-  await select.selectOption('acme/shop');
-  assert.equal(await page.getByTestId('repo-name').textContent(), 'shop');
-  mkdirSync(OUT, { recursive: true });
-  await page.screenshot({ path: join(OUT, 'repos.png') });
-  await useBento(page, 'Which issues are open in the shop?');
-  assert.equal((await serviceWidgets('Fay'))[0].repo, 'acme/shop');
-}));
-
 test('pair by code and watch a widget update in place', { timeout: 180_000 }, () => journey('code', async (page) => {
   const command = (await page.getByTestId('pair-code').textContent({ timeout: 30_000 })) ?? '';
   const code = /coconuts member pair (\S+) /.exec(command)?.[1];
   assert.ok(code, `No code on the pairing screen: ${command}`);
   await control(`/code?code=${encodeURIComponent(code)}&member=Bob`);
-  await useBento(page, 'Which product sold best this week?');
+  await useBento(page, 'Bob');
   await page.getByTestId('person-Ann').click();
-  await page.getByText('Sales today', { exact: true }).click();
+  await page.getByText('Open issues', { exact: true }).click();
   await page.getByTestId('full-widget').getByText(/Asked by Ann/).waitFor();
-  assert.equal(await page.getByPlaceholder('Reply').count(), 0);
+  assert.equal(await page.getByRole('textbox').count(), 0);
   await page.getByRole('button', { name: 'Add to my bento' }).click();
-  await page.getByPlaceholder(/^Ask /).waitFor();
-  await page.getByText('Sales today', { exact: true }).nth(1).waitFor();
+  await page.getByTestId('widget-finance').waitFor();
+  await page.getByText('Open issues', { exact: true }).nth(1).waitFor();
   assert.equal((await serviceOrder('Bob')).length, 2);
 }));
 
-test('share a working widget, then see a refresh from MCP on both bentos', { timeout: 180_000 }, () => journey('shared', async (page) => {
-  const other = await newPage();
-  try {
-    for (const [device, name] of [[page, 'Dana'], [other, 'Eli']] as const) {
-      await device.getByPlaceholder('Or paste a pairing link').fill(await control(`/link?member=${name}`));
-      await device.getByTestId('ask').waitFor({ timeout: 60_000 });
-    }
-    const saved = await control('/save?member=Dana&value=17');
-    const widget = page.getByTestId(`widget-${saved}`);
-    await widget.getByText('17', { exact: true }).waitFor();
-    assert.equal(await other.getByTestId(`widget-${saved}`).count(), 0);
-    await other.getByTestId('person-Dana').click();
-    await other.getByTestId(`widget-${saved}`).click();
-    const full = other.getByTestId('full-widget');
-    await full.getByText(/Asked by Dana · \$0.01/).waitFor();
-    await other.getByRole('button', { name: 'Add to my bento' }).click();
-    await other.getByTestId('ask').waitFor();
-    await other.getByTestId(`widget-${saved}`).click();
-    assert.equal(await control(`/save?key=${encodeURIComponent(saved)}&member=Dana&value=12`), saved);
-    await full.getByText('12', { exact: true }).waitFor();
-    await full.getByText(/Asked by Dana · \$0.02/).waitFor();
-    await widget.getByText('12', { exact: true }).waitFor();
-    await other.getByTestId('session-close').click();
-
-    await page.getByTestId('ask').fill('Watch gross sales');
-    await page.getByTestId('ask-send').click();
-    await other.getByTestId('widget-sessions').click();
-    await full.getByText('Working…').waitFor();
-    const id = await control('/answer?value=87');
-    await full.getByText('87', { exact: true }).waitFor();
-    assert.equal(await other.getByPlaceholder('Reply').count(), 0);
-    await other.getByRole('button', { name: 'Add to my bento' }).click();
-    await other.getByTestId(`widget-${id}`).getByText('87', { exact: true }).waitFor();
-    assert.deepEqual(await serviceOrder('Eli'), [saved, id]);
-  } finally {
-    await other.context().close();
-  }
-}));
-
-// The sessions that a question started on the bento of a member, in the order of the service.
-async function serviceWidgets(name: string): Promise<{ id: string; repo?: string | null }[]> {
+async function serviceWidgets(name: string): Promise<{ id: string; size: string }[]> {
   const room = (JSON.parse(await control('/mac?path=/v1/team/rooms')).rooms as { room: string; state: string }[]).find((r) => r.state === 'active')!.room;
   const found = JSON.parse(await control(`/mac?path=${encodeURIComponent(`/v1/team/rooms/${room}/widgets?member=${name}`)}`));
   return found.widgets;
@@ -376,7 +327,6 @@ async function serviceOrder(name: string): Promise<string[]> {
   return (await serviceWidgets(name)).map((w) => w.id).filter((id) => id.startsWith('ask:'));
 }
 
-// Where each widget of a question stands on the screen.
 async function places(page: Page): Promise<Record<string, string>> {
   const all = page.locator('[data-testid^="widget-ask:"]');
   await all.first().waitFor({ timeout: 60_000 });
@@ -392,13 +342,11 @@ async function places(page: Page): Promise<Record<string, string>> {
 
 test('drag a session to another place: the order stays after a restart and on a second device', { timeout: 240_000 }, () => journey('drag', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Cy'));
-  await page.getByTestId('ask').waitFor({ timeout: 60_000 });
-  for (const question of ['First question of Cy', 'Second question of Cy', 'Third question of Cy']) {
-    await page.getByTestId('ask').fill(question);
-    await page.getByTestId('ask-send').click();
-    await page.locator('[data-testid^="widget-ask:"]', { hasText: question }).waitFor();
+  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  for (const value of [14, 15, 16]) {
+    const id = await control(`/save?member=Cy&title=Review+${value}&value=${value}&kind=hero`);
+    await page.getByTestId(`widget-${id}`).getByText(String(value), { exact: true }).waitFor();
   }
-  await page.locator('[data-testid^="widget-ask:"]', { hasText: 'Third question of Cy' }).first().waitFor({ timeout: 30_000 });
   const before = await serviceOrder('Cy');
   assert.equal(before.length, 3, `The bento of Cy: ${before}`);
   // Hold the first session of the bento, then drag it onto the last one.

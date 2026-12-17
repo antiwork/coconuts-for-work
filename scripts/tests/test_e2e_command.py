@@ -96,12 +96,8 @@ class Command(ScratchCase):
         self.assertEqual(self.ann.get('/v1/sessions/' + key)['line'], 'Two open')
 
     def test_the_operator_reads_and_arranges_the_bento_of_a_member(self):
-        """The bento through the command: a member asks on the phone, `coconuts member widgets`
-        show the session, `member widgets add`, `order` and `remove` arrange a bento. No form of the command asks."""
-        asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What sold this week?'})['widget']
-        self.scratch.answer(self.home, 'It is in the widget.')
-        wait_for(lambda: [item for item in self.ann.get(f'{self.base}/widgets')['widgets']
-                          if item['id'] == asked['id'] and item['state'] == 'ready'], 'the answer')
+        asked = self.ann.send('POST', '/v1/sessions/display', {'title': 'What sold this week?',
+                               'content': {'tiles': [{'label': 'Books', 'value': '16'}]}})
         text = self.scratch.tool('member', 'widgets', 'Ann').stdout
         self.assertIn(f'What sold this week? ({asked["id"]}), asked by Ann, ready', text)
         # The operator adds the session of Ann to the bento of Ben and moves it to the front. Sessions is pinned:
@@ -147,23 +143,22 @@ class Command(ScratchCase):
         for old in ['feature.chat_costs', 'feature.group_chats']:
             self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', old, 'on', check=False).returncode, 0)
 
-    def test_a_session_asked_in_a_repository_of_the_company_names_it(self):
+    def test_an_existing_scheduled_session_keeps_its_company_repository(self):
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'project.shop', 'Shop', check=False).returncode, 0)
         self.assertNotIn('projects', self.ann.get(f'{self.base}/settings')['settings'])
         self.scratch.tool('github', 'use', 'acme/site', '--folder', self.home)
         self.addCleanup((Path(self.home) / 'github.json').unlink)
         self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'other/shop'}), 400)
-        asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'acme/shop'})['widget']
-        self.assertEqual(asked['repo'], 'acme/shop')
+        _, asked = self.save(self.ann, 'What is open?', 'One issue.', refresh_minutes=30)
+        self.due(asked['id'], 'acme/shop')
         self.assertEqual(self.scratch.answer(self.home, 'Two issues.')['repository'], 'acme/shop')
         self.assertIn('asked by Ann, in the repository acme/shop, ready', self.scratch.tool('member', 'widgets', 'Ann').stdout)
-        self.ann.send('DELETE', f'{self.base}/widgets/{asked["id"]}')
 
     def test_the_spend_of_the_command_agrees_with_the_phone(self):
         """Decision 6 through the command: after a turn, `coconuts spend --by turn --json` gives the same total of
         the day as the spend route of the phone, and `coconuts spend --json` counts the turn under its agent."""
         before = self.ann.get(f'{self.base}/spend?range=day&tz=0')['total']
-        path, widget = self.ask(self.ann, 'What did the day cost?', 'One cent.', PRICED)
+        path, widget = self.save(self.ann, 'What did the day cost?', 'One cent.', PRICED)
         self.assertEqual(self.ann.get(path)['cost']['cost_usd'], 0.0123)
         phone = self.ann.get(f'{self.base}/spend?range=day&tz=0')['total']
         command = self.scratch.tool_json('spend', '--by', 'turn', '--range', 'day', '--tz', '0')['total']
@@ -257,7 +252,7 @@ esac
         self.assertEqual(tool('mcp', 'remove', check=False).returncode, 1)
         self.assertEqual(other.read_text(), 'command: another')
 
-    def test_mcp_finds_the_company_and_the_wait_takes_no_request(self):
+    def test_mcp_finds_the_company_and_wait_leaves_the_refresh_due(self):
         tool = self.scratch.tool
         init = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'}
         read = {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'bento', 'arguments': {'member': 'Ann'}}}
@@ -271,7 +266,9 @@ esac
         self.assertFalse(json.loads(result.stdout)['result']['isError'])
         widgets = self.scratch.tool_json('member', 'widgets', 'Ann')['widgets']
         self.assertEqual(next(w['size'] for w in widgets if w['id'] == 'product'), 'large')
-        self.ann.send('POST', '/v1/bento', {'text': 'Anything due?'})
+        _, widget = self.save(self.ann, 'Anything due?', 'Nothing.', refresh_minutes=15)
+        self.assertFalse(self.scratch.tool_json('status')['waiting'])
+        self.due(widget['id'])
         self.assertTrue(self.scratch.tool_json('status')['waiting'])
         self.assertIn('coconuts agent on', tool('status').stdout)
         tool('mcp', '--wait')
@@ -366,10 +363,12 @@ esac
         self.assertIn('already connected', tool('setup').stdout)
         self.assertFalse(self.scratch.tool_json('status')['answering'])
         for name, flag in [('claude', '--permission-mode dontAsk'), ('codex', '--sandbox read-only')]:
-            self.ann.send('POST', '/v1/bento', {'text': 'What is open?'})
+            _, widget = self.save(self.ann, 'What is open?', 'One issue.', refresh_minutes=5)
+            self.due(widget['id'])
             lines = tool('answer', str(self.bin / name)).stdout.splitlines()
             self.assertEqual(Path(lines[0]).resolve(), Path(self.home).resolve())
             self.assertIn(flag, lines[1])
+            self.assertIn('scheduled widget refresh', lines[1])
             self.assertIn('next_question', lines[1])
             self.scratch.answer(self.home, 'Two issues.')
         tool('mcp', 'remove')

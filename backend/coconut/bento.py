@@ -67,12 +67,12 @@ class Bento(Sessions):
     def _sizes(self, company, member):
         return dict(self.db.execute('SELECT session, size FROM bento_sizes WHERE company=? AND member=?', (company, member)))
 
-    def _create_session(self, company: str, member: str, ident: str, question: str, repo: str | None = None) -> None:
+    def _create_session(self, company: str, member: str, ident: str, question: str) -> None:
         title = question.splitlines()[0].strip()
         if len(title) > 72:
             title = title[:71].rstrip() + '…'
-        self.db.execute('''INSERT INTO sessions (company, id, title, question, member, asked_at, repo)
-                           VALUES (?, ?, ?, ?, ?, ?, ?)''', (company, ident, title, question, member, now(), repo))
+        self.db.execute('''INSERT INTO sessions (company, id, title, question, member, asked_at)
+                           VALUES (?, ?, ?, ?, ?, ?)''', (company, ident, title, question, member, now()))
         self._keep_bento(company, member, [ident, *self.bento_of(company, member)])
 
     def _bento_session(self, company: str, ident: str) -> dict:
@@ -164,14 +164,10 @@ class Bento(Sessions):
             return self._phone_replay(member, repeat, method, path, data, lambda: self.save_display(data, place))
         if parts[:2] == ['v1', 'sessions'] and len(parts) >= 3:
             ident = unquote(parts[2])
-            if len(parts) == 3:
-                if method == 'GET':
-                    with self.lock:
-                        view = self._bento_session(company, ident)
-                        return dict(view, size=self._sizes(company, member).get(ident, view['size']), history=self._history(company, ident))
-                if method != 'POST' or set(data) != {'text'}:
-                    raise ServiceError(400, 'Give the change as text.')
-                return self._request_display(company, member, data, repeat, ident)
+            if len(parts) == 3 and method == 'GET':
+                with self.lock:
+                    view = self._bento_session(company, ident)
+                    return dict(view, size=self._sizes(company, member).get(ident, view['size']), history=self._history(company, ident))
             if parts[3:] == ['picture'] and method == 'GET':
                 return self.widget_picture(company, member, dict(data, session=ident))
         if parts[:2] == ['v1', 'bento'] and len(parts) <= 3:
@@ -193,6 +189,4 @@ class Bento(Sessions):
             return super().phone_request(method, path, data, place, repeat)
         if 'member' in data:
             raise ServiceError(400, 'A phone changes only the bento of its own member.')
-        if method == 'POST' and not rest and 'text' in data and set(data) <= {'text', 'repo'}:
-            return {'widget': self._request_display(company, member, data, repeat)}
         return self._bento_write(method, company, member, rest, data)

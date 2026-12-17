@@ -18,7 +18,7 @@ coconuts member invite Ben
 ```
 
 Setup connects each installed client. Allow pairing when asked. Choose whether the Mac should start
-a client to answer requests and refresh widgets. Waiting costs nothing. Answers can cost money.
+a client when a widget is due for a scheduled refresh. Waiting costs nothing. Refreshes can cost money.
 Keep the Mac awake and use `coconuts status` to check it. See [MCP](mcp.md) for the controls.
 
 ## One invite per member

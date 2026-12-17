@@ -162,13 +162,12 @@ class Widgets:
     _widget_drawing = threading.Lock()
 
     def _widget_sessions(self, company: str, member: str) -> dict:
-        rows = self.db.execute('''SELECT s.id, s.title, s.member, q.started_at FROM questions q
+        rows = self.db.execute('''SELECT s.id, s.title, s.member FROM questions q
             JOIN sessions s ON s.company=q.company AND s.id=q.session
             WHERE s.company=? AND q.answer IS NULL ORDER BY q.rowid''', (company,))
-        items = [{'id': ident, 'title': title, 'state': 'working' if started else 'waiting',
-                  **({'member': owner} if owner != member else {})} for ident, title, owner, started in rows]
-        working = sum(item['state'] == 'working' for item in items)
-        return {'working': working, 'waiting': len(items) - working, 'items': items}
+        items = [{'id': ident, 'title': title, 'state': 'working',
+                  **({'member': owner} if owner != member else {})} for ident, title, owner in rows]
+        return {'working': len(items), 'waiting': 0, 'items': items}
 
     def _widget_spend(self, space: str, member: str, offset=None) -> dict | None:
         """The AI spend of the company for a widget: the sums of today and of the last 7 days, and their tiles. None

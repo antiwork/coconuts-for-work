@@ -2,9 +2,9 @@
 """The store video and the store screenshots of the app, made by one command (docs/app.md, "Store media").
 
 It starts a scratch Mac (scripts/app_scratch.py) with the made-up company Acme, fills the bento of the member Ann with
-made-up numbers, builds the release app for a simulator against that Mac, pairs it, and then plays one story while the
-simulator records its screen: Ann asks a question, the agent works, the answer lands as a widget, Ann opens it and asks
-for a change. The same run takes the screenshots. Nothing here reads a real company, and nothing is sent to a store.
+made-up numbers, builds the release app for a simulator against that Mac, pairs it, and records a story. Ann sees a widget
+arrive through MCP and opens it as the figures change. The same run takes the screenshots. Nothing here reads a
+real company, and nothing is sent to a store.
 
     python3 scripts/store_media.py --out out/store                       # iPhone 6.9"
     python3 scripts/store_media.py --out out/store --device 'iPad Pro 13-inch (M5)' --kind ipad
@@ -31,8 +31,7 @@ from coconut.mcp import Server
 
 APP = ROOT / 'app'
 MEMBER = 'Ann'
-QUESTION, CHANGE = 'How many sales came in today?', 'Leave out refunds'
-THINKS = 2.5    # seconds that the agent of the story works on a question
+QUESTION = 'How many sales came in today?'
 BEAT = 1.2      # seconds that the story rests on a screen (the flow calls /beat)
 LONGEST = 30    # seconds: the longest App Preview that Apple takes
 # The size of an App Preview and the least size of a screenshot, by the kind of device.
@@ -114,7 +113,8 @@ class Story:
     and /beat to rest on a screen."""
 
     def __init__(self, stack: Stack):
-        self.stack, self.marks, self.failure = stack, [], None
+        self.agent = Server(stack.scratch.data, stack.home, MEMBER)
+        self.key, self.marks = None, []
         story = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -124,6 +124,14 @@ class Story:
             def do_GET(self):
                 if self.path == '/beat':
                     time.sleep(BEAT)
+                elif self.path == '/start':
+                    story.key = story.agent.run('save_widget', {'title': 'Sales today', 'question': QUESTION,
+                                                                  'working': True})['key']
+                elif self.path in ('/first', '/change'):
+                    line, value, bars = ANSWERS[int(self.path == '/change')]
+                    story.agent.run('save_widget', {
+                        'key': story.key, 'line': line, 'usage': {'cost_usd': 0.03},
+                        'content': {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': value, 'bars': bars}]}})
                 else:
                     story.marks.append(time.monotonic())
                 self.send_response(200)
@@ -134,21 +142,6 @@ class Story:
         self.server.daemon_threads = True
         self.url = f'http://127.0.0.1:{self.server.server_address[1]}/mark'
         threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': .1}, daemon=True).start()
-
-    def answer(self) -> None:
-        scratch, home = self.stack.scratch, self.stack.home
-        try:
-            for line, value, bars in ANSWERS:
-                request = scratch.take(home, 120)
-                time.sleep(THINKS)
-                scratch.mac('POST', '/v1/sessions/display', {
-                    'home': home, 'id': request['id'], 'key': request['key'], 'title': 'Sales today',
-                    'content': {'tiles': [{'kind': 'hero', 'label': 'Sales today', 'value': value, 'bars': bars}]}})
-                scratch.mac('POST', '/v1/sessions/answer', {
-                    'home': home, 'id': request['id'], 'text': line,
-                    'usage': {'model': 'test', 'harness': 'test', 'input_tokens': 900, 'cost_usd': 0.03}})
-        except Exception as error:  # noqa: BLE001 - the main thread says what failed
-            self.failure = error
 
 
 def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[Path, Path]:
@@ -162,13 +155,15 @@ def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[P
 - tapOn: "Or paste a pairing link"
 - inputText: "{link}"
 - extendedWaitUntil:
-    visible:
-      id: "ask"
+    visible: "(?s).*Pull requests to review.*"
     timeout: 60000
 - waitForAnimationToEnd
 ''')
     story = folder / 'story.yaml'
-    beat = f"- evalScript: ${{http.get('{mark.replace('/mark', '/beat')}').status}}\n"
+    def step(name):
+        return f"- evalScript: ${{http.get('{mark.replace('/mark', '/' + name)}').status}}\n"
+
+    beat = step('beat')
     wait = '''- extendedWaitUntil:
     visible: "(?s).*%s.*"
     timeout: 30000
@@ -180,34 +175,24 @@ def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[P
     end: "50%, 22%"
     duration: 500
 - waitForAnimationToEnd
-- takeScreenshot: {kind}-2-pages
+- takeScreenshot: {kind}-2-company
 {beat}- swipe:
     start: "50%, 30%"
     end: "50%, 80%"
     duration: 400
-- tapOn:
-    id: "ask"
-- inputText: "{QUESTION}"
-- takeScreenshot: {kind}-3-ask
-- tapOn:
-    id: "ask-send"
-{wait % 'Sales today'}{beat}- tapOn: "(?s).*Sales today.*"
+{step('start')}{wait % 'Sales today'}- takeScreenshot: {kind}-3-working
+{beat}{step('first')}{wait % ANSWERS[0][1]}{beat}- tapOn: "(?s).*Sales today.*"
 - extendedWaitUntil:
     visible:
       id: "full-widget"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: {kind}-4-widget
-- tapOn:
-    id: "ask"
-- inputText: "{CHANGE}"
-- tapOn:
-    id: "ask-send"
-{wait % ANSWERS[1][1]}{beat}- takeScreenshot: {kind}-5-change
+{step('change')}{wait % ANSWERS[1][1]}{beat}- takeScreenshot: {kind}-5-change
 - tapOn:
     id: "session-close"
 - waitForAnimationToEnd
-- takeScreenshot: {kind}-6-answer
+- takeScreenshot: {kind}-6-bento
 {beat}- evalScript: ${{http.get('{mark}').status}}
 ''')
     return pair, story
@@ -283,16 +268,14 @@ def main() -> None:
             if 'Recording started' in line:
                 break
         began = time.monotonic()
-        agent = threading.Thread(target=story.answer, daemon=True)
-        agent.start()
         maestro(udid, flow, work / 'story.log')
         time.sleep(1)
         ended = time.monotonic()
         recorder.send_signal(signal.SIGINT)
         recorder.wait(30)
         recorder = None
-        if story.failure or len(story.marks) != 2:
-            raise SystemExit(f'The story did not end: {story.failure or "a mark is missing"}')
+        if len(story.marks) != 2:
+            raise SystemExit('The story did not finish recording.')
         first, last = story.marks
         video = out / f'{args.kind}-preview.mp4'
         # The clock of the recording is not the clock of this script: a simulator that draws slowly stretches it.

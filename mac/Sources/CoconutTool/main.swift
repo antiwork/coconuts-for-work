@@ -116,15 +116,15 @@ let commands = [
                     Serve Claude Code or Codex on standard input and output. Changes use the member
                     named at startup, by default the name given to setup company --you.
           mcp --wait
-                    Wait locally for a request or a due refresh without taking it.
+                    Wait locally for a scheduled refresh without taking it.
           mcp install|remove
                     Connect or disconnect the server in each installed client for this user.
         """, example: "coconuts mcp install", flags: ["--wait"], arguments: 0...1),
     Command(name: "agent", text: """
           agent on [claude|codex]
-                    Start a registered client only when a request or a refresh is due. This can spend money.
+                    Start a registered client only when a scheduled widget refresh is due. This can spend money.
           agent off
-                    Stop the answering job and remove its LaunchAgent.
+                    Stop the scheduled refresh job and remove its LaunchAgent.
           agent new <name> [--home <path>] [--json]
                     Declare an agent for the agent folder that it stands for. Without --home, the service takes its
                     own agent folder. --json prints the answer of the service as JSON: the new agent in bot.
@@ -160,7 +160,7 @@ let commands = [
     Command(name: "setup", text: """
           setup [--json] [--github]
                     Check the Mac, company and agent. Connect Claude Code and Codex, offer to start the
-                    answering job, and show how to invite a person. --json only reads the setup.
+                    scheduled refresh job, and show how to invite a person. --json only reads the setup.
                     --github also asks gh who is signed in.
                     When the service does not answer, the company and the agent are "unknown", the next step is
                     unknown, and the command exits with 1.
@@ -205,7 +205,7 @@ let commands = [
         """, example: "coconuts install-source --if-needed", flags: ["--if-needed"], appOnly: true),
     Command(name: "answer", text: """
           answer <client path>
-                    Wait for work and start the client once. The answering LaunchAgent runs this command.
+                    Wait for a due refresh and start the client once. The refresh LaunchAgent runs this command.
         """, example: "coconuts agent on", arguments: 1...1, appOnly: true),
     Command(name: "service", text: """
           service   Run the Coconuts service. Its LaunchAgent uses this command.
@@ -1072,9 +1072,9 @@ case "status":
         StatusText.lines(version: appVersion(), preferences: UpdatePreferences(), status: status, team: team)
             .forEach { print($0) }
         print("MCP: " + (registered.isEmpty ? "not registered. Run coconuts mcp install." : registered.joined(separator: ", ")))
-        print("Answering job: " + (report.answering ? "running" : "off"))
+        print("Scheduled widget refreshes: " + (report.answering ? "running" : "off"))
         if report.waiting == true && (!report.answering || registered.isEmpty) {
-            print("A request is waiting. Run " + (registered.isEmpty ? "coconuts mcp install, then " : "") + "coconuts agent on.")
+            print("A widget refresh is due. Run " + (registered.isEmpty ? "coconuts mcp install, then " : "") + "coconuts agent on.")
         }
     }
 case "setup":

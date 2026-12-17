@@ -6,19 +6,21 @@ Run `coconuts` on the company’s Mac. The installed command is
 | Task | Command |
 | --- | --- |
 | Check the Mac, company and agent folder | `coconuts setup --json` |
-| Check the service, relay, updates, MCP clients and answering job | `coconuts status` |
+| Check the service, relay, updates, MCP clients and refresh job | `coconuts status` |
 | Make a company and its agent | `coconuts setup company --you Ann --company Acme --agent Juno` |
-| Connect the installed clients and offer automatic answers | `coconuts setup` |
+| Connect the installed clients and offer scheduled refreshes | `coconuts setup` |
 | Connect or disconnect the company’s MCP server | `coconuts mcp install`, `coconuts mcp remove` |
-| Start or stop automatic answers and refreshes | `coconuts agent on`, `coconuts agent off` |
+| Start or stop scheduled widget refreshes | `coconuts agent on`, `coconuts agent off` |
 | Invite a member to get the app and connect a computer | `coconuts member invite Ben` |
 | List companies | `coconuts company` |
 | Check the company’s features | `coconuts company settings` |
 | Check the GitHub account | `coconuts github status` |
-| Set the repository whose owner supplies the [repository list](repos.md) | `coconuts github use acme/site` |
+| Set the company’s [GitHub repository](repos.md) | `coconuts github use acme/site` |
 | List members and paired devices | `coconuts member` |
 | See who viewed another bento | `coconuts member views` |
-| Read a bento, session IDs and each session’s chosen `repo` | `coconuts member widgets Ann --json` |
+| Read a bento, session IDs and sizes | `coconuts member widgets Ann --json` |
+| Save a widget from JSON on standard input | `coconuts member widgets save Ann` |
+| Resize a widget | `coconuts member widgets resize Ann <session ID> --size medium` |
 | Add an existing widget | `coconuts member widgets add Ann <session ID>` |
 | Move a widget to the top | `coconuts member widgets order Ann <session ID>` |
 | Remove a member-added widget | `coconuts member widgets remove Ann <session ID>` |

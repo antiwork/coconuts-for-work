@@ -59,17 +59,6 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
 
 export const loadSession = (mac: Mac, id: string): Promise<Session> => mac.get(pathOf(id));
 
-export const loadRepos = async (mac: Mac, companyId: string): Promise<string[]> => {
-  const listed = await mac.get<{ repos: { repo: string }[] }>(`/v1/team/rooms/${enc(companyId)}/repos`);
-  return listed.repos.map((item) => item.repo);
-};
-
-export const ask = async (mac: Mac, words: string, repo: string | null = null): Promise<Session> =>
-  (await mac.send<{ widget: Session }>('POST', '/v1/bento', { text: words, ...(repo ? { repo } : {}) })).widget;
-
-export const changeSession = (mac: Mac, id: string, words: string): Promise<Session> =>
-  mac.send('POST', pathOf(id), { text: words });
-
 export const add = (mac: Mac, id: string): Promise<unknown> => mac.send('POST', '/v1/bento', { add: id });
 export const remove = (mac: Mac, id: string): Promise<unknown> => mac.send('DELETE', `/v1/bento/${enc(id)}`, {});
 

@@ -62,8 +62,8 @@ class Company(ScratchCase):
         finally:
             self.scratch.token = token
 
-    def test_a_member_writes_and_the_agent_answers(self):
-        path, widget = self.ask(self.ann, 'What did we ship this week?', 'The log of releases.', PRICED)
+    def test_a_members_widget_carries_the_cost_of_the_run(self):
+        path, widget = self.save(self.ann, 'What did we ship this week?', 'The log of releases.', PRICED)
         self.assertEqual(self.ben.get(path), widget)
         self.assertEqual(widget['cost']['tokens'], 1200)
         row = self.ann.get(f'{self.base}/spend?range=day&tz=0')['turns'][0]
@@ -82,12 +82,12 @@ class Company(ScratchCase):
         self.assertEqual([w['id'] for w in self.ben.get('/v1/bento')['widgets']], order)
 
     def test_anyone_can_see_what_anyone_else_sees(self):
-        path, widget = self.ask(self.ann, 'The words of Ann.', 'An answer for Ann.')
+        path, widget = self.save(self.ann, 'The words of Ann.', 'An answer for Ann.')
         look = self.ben.get('/v1/bento?member=' + self.ann.member)
         self.assertEqual((look['member_name'], look['viewer']), ('Ann', self.ben.member))
         self.assertEqual(look['widgets'][0]['id'], widget['id'])
-        self.assertEqual(self.ben.get(path)['history'], [{'question': 'The words of Ann.', 'answer': 'An answer for Ann.'}])
-        self.assertEqual(self.ben.status('POST', path, {'text': 'In the name of Ann.'}), 403)
+        self.assertEqual((self.ben.get(path)['question'], self.ben.get(path)['line']), ('The words of Ann.', 'An answer for Ann.'))
+        self.assertEqual(self.ben.status('POST', path, {'text': 'In the name of Ann.'}), 404)
         self.assertEqual(self.ben.status('POST', '/v1/bento', {'member': self.ann.member, 'text': 'More'}), 400)
         self.assertEqual(self.ann.get(path), widget)
         for body in ({'features': {'private_chats': True}}, {'private_chats': True}):
@@ -102,10 +102,10 @@ class Company(ScratchCase):
         self.assertEqual(self.ben.status('PUT', f'{self.base}/view-as/{self.ann.member}', {}), 405)
 
     def test_a_widget_shows_the_sessions_of_the_company_to_each_member(self):
-        widget = self.ann.send('POST', '/v1/bento', {'text': 'The words of Ann.'})['widget']
+        widget = self.ann.send('POST', '/v1/sessions/display', {'title': 'The words of Ann.', 'working': True})
         self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + widget['id'])
         mine = self.ann.get('/v1/bento')['sessions']
-        self.assertEqual((mine['working'], mine['waiting'], len(mine['items'])), (0, 1, 1))
+        self.assertEqual((mine['working'], mine['waiting'], len(mine['items'])), (1, 0, 1))
         self.assertEqual(mine['items'][0]['id'], widget['id'])
         other = self.ben.get('/v1/bento')
         self.assertEqual(other['sessions']['items'][0]['member'], self.ann.member)
@@ -116,91 +116,48 @@ class Company(ScratchCase):
         self.assertEqual(finance['display']['tiles'][0]['kind'], 'hero')
         self.assertEqual(other['top_priority']['state'], 'signed_out')
         self.assertEqual(self.ben.status('GET', '/v1/sessions/finance/picture?size=small'), 404)
-        self.scratch.answer(self.home, 'An answer.')
+        self.ann.send('POST', '/v1/sessions/display', {'key': widget['id'], 'content': '<h1>Done</h1>'})
         wait_for(lambda: not self.ann.get(f'{self.base}/widgets')['sessions']['items'], 'the end of the session')
         self.assertEqual(self.ben.status('POST', f'{self.base}/widgets/picture', {}), 405)
-
-    def harness(self, reply: str, display: str | None = None, outcome: str = 'success', usage: dict | None = None) -> dict:
-        return self.scratch.answer(self.home, reply or 'The agent could not finish.', usage, 'Sales this week',
-                                   {'tiles': [{'kind': 'hero', 'label': 'Sold this week', 'value': display}]},
-                                   failed=outcome != 'success')
 
     def asked(self, phone, member: str | None = None) -> list[dict]:
         read = phone.get(f'{self.base}/widgets' + (f'?member={member}' if member else ''))
         return [widget for widget in read['widgets'] if widget['kind'] == 'asked']
 
-    def test_the_answer_stays_as_one_widget_and_a_change_reaches_both_bentos(self):
-        """Decisions 2, 3, 5 and 6. A session keeps its display, short history and cost for each member."""
-        question = {'text': 'What sold this week?\nBy product.'}
-        key = '5a1c1e2e-0000-4000-8000-00000000a5c1'
-        widget = self.ann.send('POST', '/v1/bento', question, key=key)['widget']
-        ident = widget['id']
-        path = '/v1/sessions/' + ident
-        self.assertEqual((widget['state'], widget['title'], widget['display'], widget['shown_at']),
-                         ('working', 'What sold this week?', None, None))
-        self.assertEqual(self.ann.send('POST', '/v1/bento', question, key=key)['widget']['id'], ident)
-        self.assertEqual([item['id'] for item in self.asked(self.ann)], [ident])
-        self.assertEqual(self.ann.get('/v1/bento')['widgets'][0]['id'], ident)
-        turn = self.harness('Sales by product.', '$1,204', usage=PRICED)
-        self.assertEqual((turn['question'], turn['asked_by'], turn['key']), (question['text'], 'Ann', ident))
+    def test_a_shared_widget_updates_both_bentos_and_outlives_removal_from_one(self):
+        title = 'Sales this week'
+        question = 'What sold this week?\nBy product.'
+        def sales(value):
+            return {'tiles': [{'kind': 'hero', 'label': 'Sold this week', 'value': value}]}
 
-        def ready():
-            def read():
-                found = self.ann.get(path)
-                return found if found['state'] == 'ready' else None
-            return wait_for(read, 'the updated widget')
-
-        first = ready()
-        self.assertEqual((first['title'], first['picture'], first['size'], first['line']),
-                         ('Sales this week', False, 'medium', 'Sales by product.'))
+        path, first = self.save(self.ann, title, 'Sales by product.', PRICED, question=question, content=sales('$1,204'))
+        ident = first['id']
+        self.assertEqual((first['title'], first['question'], first['size']), (title, question, 'medium'))
         self.assertEqual((first['display']['tiles'][0]['value'], first['cost']['cost_usd'], first['cost']['turns']),
                          ('$1,204', 0.0123, 1))
-        self.assertGreaterEqual(first['shown_at'], widget['asked_at'])
+        self.assertGreaterEqual(first['shown_at'], first['asked_at'])
         self.assertEqual(self.asked(self.ben), [])
         self.assertEqual(self.asked(self.ben, self.ann.member), self.asked(self.ann))
         self.assertEqual(self.ben.get(path), first)
-        self.assertEqual(self.ben.status('POST', path, {'text': 'As Ann?'}), 403)
+        self.assertEqual(self.ben.status('POST', '/v1/sessions/display', {'key': ident, 'title': 'As Ann?'}), 403)
         self.assertEqual(self.ben.send('POST', '/v1/bento', {'add': ident})['added'], ident)
+        self.addCleanup(self.ben.send, 'DELETE', '/v1/bento/' + ident)
         self.assertEqual(self.ben.status('POST', '/v1/bento', {'add': 'ask:' + '0' * 32}), 404)
-        changed = self.ann.send('POST', path, {'text': 'Without refunds.'})
+        self.ann.send('POST', '/v1/sessions/display', {'key': ident, 'working': True})
+        changed = self.ben.get(path)
         self.assertEqual((changed['state'], changed['shown_at']), ('working', first['shown_at']))
-        self.assertEqual(self.harness('Without refunds now.', '$1,150')['key'], ident)
-        second = ready()
-        self.assertEqual(second['history'], [{'question': question['text'], 'answer': 'Sales by product.'},
-                                             {'question': 'Without refunds.', 'answer': 'Without refunds now.'}])
+        self.ann.send('POST', '/v1/sessions/display', {'key': ident, 'line': 'Without refunds.', 'content': sales('$1,150')})
+        second = self.ben.get(path)
         self.assertEqual(second['display']['tiles'][0]['value'], '$1,150')
         self.assertGreater(second['shown_at'], first['shown_at'])
         self.assertEqual(self.asked(self.ben), self.asked(self.ann))
-        self.scratch.mac('POST', '/v1/sessions/display', {
-            'home': self.home, 'key': ident, 'title': 'Sales this week', 'content': '<h1>Sold $1,300</h1>'})
-        self.assertTrue(self.ben.get(path)['picture'])
-        self.assertIsNone(turn['repository'])
-        self.assertIsNone(first['repo'])
-        config = Path(self.home) / 'github.json'
-        config.write_text(json.dumps({'repository': 'acme/site'}))
-        self.addCleanup(config.unlink)
-        for body in ({'text': 'More', 'repo': 'other/shop'}, {'text': 'More', 'agent': self.agent},
-                     {}, {'text': ''}, {'text': 'More', 'member': self.ben.member}):
-            self.assertEqual(self.ann.status('POST', '/v1/bento', body), 400, body)
-        failed = self.ann.send('POST', '/v1/bento', {'text': 'And last week?', 'repo': 'acme/shop'})['widget']
-        self.assertEqual(failed['repo'], 'acme/shop')
-        self.assertEqual(self.harness('', outcome='error')['repository'], 'acme/shop')
-        reason = wait_for(lambda: [item.get('reason') for item in self.asked(self.ann) if item['id'] == failed['id']
-                                   and item['state'] == 'failed'], 'the session of the turn that failed')[0]
-        self.assertIn('could not finish', reason)
-        self.assertEqual(self.ben.status('DELETE', '/v1/bento/' + failed['id']), 404)
         self.assertEqual(self.ann.status('PUT', '/v1/bento', {'order': [], 'member': self.ben.member}), 400)
-        self.ann.send('DELETE', '/v1/bento/' + failed['id'])
         self.ann.send('DELETE', '/v1/bento/' + ident)
         self.assertEqual((self.asked(self.ann), [item['id'] for item in self.asked(self.ben)]), ([], [ident]))
-        self.ann.send('POST', path, {'text': 'In euros.'})
-        self.assertEqual(self.harness('In euros now.', '€1,060')['key'], ident)
-        self.assertEqual(ready()['display']['tiles'][0]['value'], '€1,060')
+        self.ann.send('POST', '/v1/sessions/display', {'key': ident, 'content': sales('€1,060')})
         self.assertEqual(self.asked(self.ben)[0]['display']['tiles'][0]['value'], '€1,060')
         self.scratch.mac('POST', f'{self.base}/widgets', {'member': 'Ann', 'add': ident})
         self.assertEqual(self.scratch.mac_status('POST', f'{self.base}/widgets', {'member': 'Ann', 'text': 'As Ann?'}), 400)
-        for phone in (self.ann, self.ben):
-            self.scratch.mac('DELETE', f'{self.base}/widgets/{ident}', {'member': phone.name})
 
     def test_a_phone_of_another_company_sees_nothing_of_this_one(self):
         """Decision 5 has a border: the company. A phone of a member of another company on the same Mac gets 403 for
@@ -251,7 +208,7 @@ class Money(ScratchCase):
         # Finance before the turns. The service keeps an answer of the spend for a minute, or until the next turn.
         day = f'{self.base}/spend?range=day&tz=0'
         before = self.ann.get(day)['total']
-        path, widget = self.ask(self.ann, 'How much did the week cost?', 'About one cent.', PRICED)
+        path, widget = self.save(self.ann, 'How much did the week cost?', 'About one cent.', PRICED)
         row = self.ann.get(day)['turns'][0]
         self.assertEqual((row['cost_usd'], row['estimated']), (0.0123, False), 'A reply shows its cost in dollars.')
         # The read right after a turn has that turn: no wait for a kept answer to grow old.
@@ -262,7 +219,7 @@ class Money(ScratchCase):
         self.assertEqual((usage['cost_usd'], usage['cost_known'], usage['tokens']), (0.0123, True, 1200),
                          'A session shows the sum of its turns.')
         # A second member, and a model that no price list knows.
-        other, free = self.ask(self.ben, 'Try the new model.', 'Done, with the new model.', UNPRICED)
+        other, free = self.save(self.ben, 'Try the new model.', 'Done, with the new model.', UNPRICED)
         self.assertEqual(free['cost']['no_price_turns'], 1)
         self.assertFalse(self.ben.get(other)['cost']['cost_known'])
         # Finance, read again after the second turn.

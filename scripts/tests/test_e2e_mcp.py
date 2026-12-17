@@ -1,7 +1,3 @@
-"""End to end: an MCP client takes a question of a company, saves its widget and answers it (backend/coconut/mcp.py).
-
-The test starts `python -m coconut.mcp` as Claude Code or Codex would, and speaks MCP to it on its standard input and
-output. The service is the real one of a scratch Mac."""
 import json
 from pathlib import Path
 import subprocess
@@ -40,7 +36,7 @@ class Mcp(ScratchCase):
         result = self.rpc('tools/call', {'name': name, 'arguments': arguments})['result']
         return result['isError'], result['content'][0]['text']
 
-    def test_a_client_takes_a_question_saves_its_widget_and_answers(self):
+    def test_a_client_takes_one_scheduled_refresh_saves_and_answers(self):
         started = self.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}})['result']
         self.assertEqual(started['serverInfo']['name'], 'coconuts')
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
@@ -49,12 +45,15 @@ class Mcp(ScratchCase):
         config = Path(self.home) / 'github.json'
         config.write_text(json.dumps({'repository': 'acme/site'}))
         self.addCleanup(config.unlink)
-        widget = self.ann.send('POST', '/v1/bento', {'text': 'What grew this week?', 'repo': 'acme/shop'})['widget']
+        _, widget = self.save(self.ann, 'What grew this week?', 'Growth last week.', refresh_minutes=30)
+        self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
+        self.due(widget['id'], 'acme/shop')
         subprocess.run([*self.server.args, '--wait'], env=self.scratch.environment, cwd=BACKEND, check=True, timeout=5)
         failed, text = self.tool('next_question', wait=20)
         self.assertFalse(failed, text)
         question = json.loads(text)
         self.assertEqual((question['question'], question['asked_by']), ('What grew this week?', 'Ann'))
+        self.assertTrue(question['refresh'])
         self.assertEqual(question['repository'], 'acme/shop')
         key = question['key']
         self.assertIn(key, question['rules'])
@@ -95,7 +94,8 @@ class Mcp(ScratchCase):
         self.assertGreater(updated['shown_at'], widget['shown_at'])
         self.assertEqual(updated['history'], [])
         self.assertEqual(sum(w['id'] == key for w in self.ann.get('/v1/bento')['widgets']), 1)
-        self.ann.send('POST', path, {'text': 'Also show labels.'})
+        self.assertFalse(self.tool('save_widget', key=key, refresh_minutes=15)[0])
+        self.due(key)
         request = json.loads(self.tool('next_question', wait=0)[1])
         self.assertIsNone(request['repository'])
         self.assertEqual((request['key'], request['original'], request['display']['html']),
@@ -105,7 +105,7 @@ class Mcp(ScratchCase):
         self.assertEqual(self.ben.get(path)['state'], 'working')
         self.assertFalse(self.tool('answer', id=request['id'], text='With labels.', usage={'cost_usd': 0.01})[0])
         self.assertEqual(self.ben.get(path)['cost']['cost_usd'], 0.04)
-        self.assertEqual(self.ben.get(path)['history'], [{'question': 'Also show labels.', 'answer': 'With labels.'}])
+        self.assertEqual(self.ben.get(path)['history'], [])
 
     def test_a_paired_member_can_save_only_their_own_widget_and_the_cost_follows_it(self):
         path = '/v1/sessions/display'
@@ -131,9 +131,12 @@ class Mcp(ScratchCase):
         self.assertEqual(refreshed['cost']['cost_usd'], 0.04)
         seen = self.ben.get('/v1/sessions/' + key)
         self.assertEqual((seen['picture'], seen['cost'], seen['refresh_minutes']), (True, refreshed['cost'], 15))
-        self.ann.send('POST', '/v1/sessions/' + key, {'text': 'What changed?'})
+        self.due(key)
+        request = self.scratch.take(self.home)
         self.assertEqual(self.ann.status('POST', path, change), 409)
-        self.assertEqual(self.scratch.answer(self.home, 'One closed.')['key'], key)
+        self.assertEqual(request['key'], key)
+        self.scratch.mac('POST', '/v1/sessions/answer', {'home': self.home, 'id': request['id'], 'failed': True,
+                                                        'text': 'Source unavailable.'})
 
     def test_a_widget_appears_before_the_data_and_edits_keep_the_display_and_cost(self):
         failed, saved = self.tool('save_widget', title='Reviews', question='Track open reviews', working=True)

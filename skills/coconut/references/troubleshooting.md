@@ -42,12 +42,11 @@ Read `tunnel.log` and `tunnel-error.log` for more details.
 
 ## A widget stays working
 
-Read `coconuts setup --json` for the company and agent folder. Check `coconuts status` for a connected
-MCP client and the answering job. Use `coconuts mcp install` to connect installed clients. With the
-operator’s approval, `coconuts agent on` starts automatic answers, which can spend money.
-A client that claimed a request must save the widget
-and call `answer` on the same connection. Check `coconuts member widgets <member>` before asking again.
-A failed change leaves the last good display in place.
+If you started the widget with `working: true`, finish it with `save_widget` and the returned key.
+For a scheduled refresh, check `coconuts status` on the company’s Mac. Use `coconuts mcp install`
+to connect installed clients. With the operator’s approval, `coconuts agent on` enables scheduled
+refreshes, which can spend money. A client that claimed a refresh must save the widget
+and call `answer` on the same connection. A failed refresh keeps the last good display.
 
 ## An update failed
 

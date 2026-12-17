@@ -7,7 +7,6 @@ from secrets import token_hex
 
 from . import org_repos
 from .service_base import ServiceError, now, require_text, uid
-from .team_phones import checked_key
 from .team_store import unicode_text
 from .widgets import display_of
 
@@ -28,10 +27,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_question ON questions(company, session) WH
 CREATE INDEX IF NOT EXISTS history ON questions(company, session);
 '''
 NO_SESSION = 'This company has no such session.'
-NO_ANSWER = 'The agent could not finish. Ask for a change to try again.'
-NO_QUESTION = 'This question is no longer waiting for an answer.'
+NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.'
+NO_QUESTION = 'This widget has no matching refresh in progress.'
 SAVE_FIELDS = {'key', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'working'}
-LIMIT = 5
 TIMEOUT = 30 * 60
 
 
@@ -81,38 +79,6 @@ class Sessions:
             '''SELECT question, answer FROM questions WHERE company=? AND session=? AND answer IS NOT NULL
                ORDER BY rowid''', (company, ident))]
 
-    def _request_display(self, company, member, data, repeat, ident=None):
-        question = text(data, 'text', 16000)
-        repo = data.get('repo')
-        checked_key(repeat)
-        with self.transaction():
-            if repeat:
-                saved = self.db.execute('''SELECT q.session, q.question, s.repo FROM questions q JOIN sessions s
-                    ON s.company=q.company AND s.id=q.session WHERE q.company=? AND s.member=? AND q.repeat=?''',
-                                        (company, member, repeat)).fetchone()
-                if saved:
-                    same_target = saved[2] == repo if ident is None else saved[0] == ident
-                    if saved[1] != question or not same_target:
-                        raise ServiceError(409, 'This request ID was already used.')
-                    return self._bento_session(company, saved[0])
-            if not self._team_live_agents(company):
-                raise ServiceError(409, 'Add the agent to the company first.')
-            if ident is None:
-                if repo is not None and not org_repos.allowed(repo, self.github_owner(company)):
-                    raise ServiceError(400, 'Choose a GitHub repository of this company as owner/name, or none.')
-                ident = 'ask:' + token_hex(16)
-                self._create_session(company, member, ident, question, repo)
-            elif self._session(company, ident)['member'] != member:
-                raise ServiceError(403, 'Only the member who asked can change this widget.')
-            if self._working(company, ident):
-                raise ServiceError(409, 'The agent is still working on this widget.')
-            self.db.execute('INSERT INTO questions(id, company, session, question, repeat) VALUES (?,?,?,?,?)',
-                            (uid(), company, ident, question, repeat or None))
-            self.questions.notify_all()
-            result = self._bento_session(company, ident)
-        self._phones_tell(room=company)
-        return result
-
     def _working(self, company, ident):
         return self.db.execute('SELECT id, started_at FROM questions WHERE company=? AND session=? AND answer IS NULL',
                                (company, ident)).fetchone()
@@ -134,21 +100,15 @@ class Sessions:
         return self._phone_spend(company, None, {'range': data.get('range', 'week')})
 
     def _waiting(self, company):
-        row = self.db.execute('''SELECT id, session, question FROM questions
-            WHERE company=? AND answer IS NULL AND started_at IS NULL ORDER BY rowid LIMIT 1''',
-                              (company,)).fetchone()
-        if row:
-            return row, None
-        due = self.db.execute('''SELECT id, question, title FROM sessions s WHERE company=?
+        return self.db.execute('''SELECT id, question, title FROM sessions s WHERE company=?
             AND next_refresh<=? AND NOT EXISTS (SELECT 1 FROM questions WHERE company=s.company
             AND session=s.id AND answer IS NULL) AND (member IS NULL OR EXISTS
             (SELECT 1 FROM bentos b, json_each(b.sessions) j WHERE b.company=s.company AND j.value=s.id))
             ORDER BY next_refresh LIMIT 1''', (company, time.time())).fetchone()
-        return None, due
 
     def waiting(self, companies):
         with self.lock:
-            return any(any(self._waiting(company['room'])) for company in companies if company['state'] == 'active')
+            return any(self._waiting(company['room']) for company in companies if company['state'] == 'active')
 
     def next_question(self, data):
         wait = data.get('wait', 25)
@@ -159,26 +119,23 @@ class Sessions:
             while not self.stopping.is_set() and not self._draining:
                 _, company = self._agent_company(data)
                 with self.transaction():
-                    row, due = self._waiting(company)
-                    if row or due:
+                    due = self._waiting(company)
+                    if due:
                         if data.get('peek'):
                             return {'ready': True}
-                        if due:
-                            row = uid(), due[0], due[1] or due[2]
-                            self.db.execute('INSERT INTO questions(id,company,session,question,scheduled) VALUES (?,?,?,?,1)',
-                                            (row[0], company, *row[1:]))
-                        request, ident, question = row
-                        self.db.execute('UPDATE questions SET started_at=? WHERE id=?', (time.time(), request))
+                        request, ident, question = uid(), due[0], due[1] or due[2]
+                        self.db.execute('''INSERT INTO questions(id,company,session,question,scheduled,started_at)
+                                         VALUES (?,?,?,?,1,?)''', (request, company, ident, question, time.time()))
                         item = self._session(company, ident)
                         view = self._bento_session(company, ident)
                         repo = item['repo']
-                        if repo and not org_repos.allowed(repo, self.github_owner(company)):
+                        if repo and not org_repos.of_owner(repo, self.github_owner(company)):
                             repo = None
                         self._phones_tell(room=company)
                         return {'id': request, 'key': ident, 'session': item['title'], 'question': question,
                                 'repository': repo,
                                 'asked_by': view.get('by', {}).get('name'), 'original': item['question'],
-                                'refresh': bool(due), 'refresh_minutes': item['refresh_minutes'],
+                                'refresh': True, 'refresh_minutes': item['refresh_minutes'],
                                 'history': self._history(company, ident),
                                 'display': json.loads(item['display']) if item['display'] else None,
                                 'rules': f'Update this widget with save_widget using the key `{ident}`. '
@@ -281,11 +238,11 @@ class Sessions:
             raise ServiceError(400, 'Give failed as true or false.')
         with self.transaction():
             agent, company = self._agent_company(data)
-            row = self.db.execute('''SELECT session, started_at, pending, scheduled FROM questions
-                WHERE company=? AND id=? AND answer IS NULL AND started_at IS NOT NULL''', (company, request)).fetchone()
+            row = self.db.execute('''SELECT session, started_at, pending FROM questions
+                WHERE company=? AND id=? AND scheduled=1 AND answer IS NULL AND started_at IS NOT NULL''', (company, request)).fetchone()
             if not row:
                 raise ServiceError(409, NO_QUESTION)
-            ident, started, pending, scheduled = row
+            ident, started, pending = row
             member = self._session(company, ident)['member']
             if failed:
                 self._failed(company, ident, line)
@@ -294,30 +251,26 @@ class Sessions:
             else:
                 self._show(company, ident, json.loads(pending), line)
             self.record_session_usage(agent, company, ident, request, started, member, data.get('usage'))
-            self._finish(company, ident, request, line)
+            self.db.execute('DELETE FROM questions WHERE id=?', (request,))
         self._phones_tell(room=company)
-        if member and not scheduled:
-            self._notify_session(company, member, ident, request)
         return {'answered': True}
 
     def _failed(self, company, ident, reason):
         self.db.execute('''UPDATE sessions SET reason=?, next_refresh=CASE WHEN refresh_minutes>0
             THEN ? + refresh_minutes*60 END WHERE company=? AND id=?''', (reason, time.time(), company, ident))
 
-    def _finish(self, company, ident, request, line):
-        self.db.execute('UPDATE questions SET answer=?, pending=NULL WHERE id=?', (line, request))
-        self.db.execute('''DELETE FROM questions WHERE company=? AND session=? AND (scheduled OR rowid NOT IN
-            (SELECT rowid FROM questions WHERE company=? AND session=? AND scheduled=0 ORDER BY rowid DESC LIMIT ?))''',
-                        (company, ident, company, ident, LIMIT))
-
     def _expire_questions(self, before):
         with self.lock:
-            rows = self.db.execute('''SELECT company, session, id FROM questions WHERE answer IS NULL AND started_at<=?''',
+            rows = self.db.execute('''SELECT company, session, id, scheduled FROM questions
+                                   WHERE answer IS NULL AND (started_at IS NULL OR started_at<=?)''',
                                    (before,)).fetchall()
             if rows:
                 with self.transaction():
-                    for company, ident, request in rows:
+                    for company, ident, request, scheduled in rows:
                         self._failed(company, ident, NO_ANSWER)
-                        self._finish(company, ident, request, NO_ANSWER)
-                for company, _, _ in rows:
+                        if scheduled or request.startswith('making:'):
+                            self.db.execute('DELETE FROM questions WHERE id=?', (request,))
+                        else:
+                            self.db.execute('UPDATE questions SET answer=?, pending=NULL WHERE id=?', (NO_ANSWER, request))
+                for company, _, _, _ in rows:
                     self._phones_tell(room=company)

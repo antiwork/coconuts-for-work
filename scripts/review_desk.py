@@ -2,17 +2,16 @@
 """The desk of the review Mac: it gives each App Review person a pairing link (docs/review-instance.md).
 
   review_desk.py run    --data <folder>   Serve the requests of the review desk of the relay, until stopped.
-  review_desk.py once   --data <folder>   One pass: the widgets, the removals, one question and one short poll.
+  review_desk.py once   --data <folder>   One pass: the widgets, the removals and one short poll.
   review_desk.py widgets --data <folder>  Save the sample widgets now.
   review_desk.py prune  --data <folder>   Remove the old members now.
   review_desk.py token  --data <folder>   Make the host token in <folder>/host-token, and print its SHA-256.
   review_desk.py hash                     Ask for the review password, and print its SHA-256.
 
 The review Mac has no open port. So the desk asks the relay for work (relay/src/review.js): a long poll gives it the
-requests of the people, and it answers each one with a link of `coconut pair-link <member> <space> --json`. Each link
-makes a new member with a bento. The desk fills Finance, Product and Support with sample numbers once a day, answers
-each question of a reviewer with a sample widget that says so, and removes members that nobody used for some time.
-No model runs on the review Mac: on the Mac of a company, Claude Code or Codex answers through MCP.
+requests of the people, and it answers each one with a link of `coconuts member invite <member> <company> --json`. Each link
+makes a new member with a bento. The desk fills Finance, Product and Support with sample numbers once a day
+and removes inactive members. No model runs on the review Mac.
 
 The folder has three files. `desk.json` has the settings (SETTINGS below; `space` and `agent_home` are required).
 `host-token` has the token for the relay, with mode 0600. The desk writes `state.json`. The script uses only the
@@ -21,6 +20,7 @@ standard library. It prints no link and no token.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from contextlib import closing
 from pathlib import Path
 import argparse
 import getpass
@@ -31,7 +31,6 @@ import secrets
 import sqlite3
 import subprocess
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -88,10 +87,6 @@ WIDGETS = {
         {'label': 'Unassigned', 'value': '2'},
         {'label': 'Closed · 24 hours', 'value': '36', 'tone': 'good'}]),
 }
-# What the desk answers to each question of a reviewer.
-SAMPLE_LINE = ('A sample answer of the review Mac, with made-up figures. On the Mac of a company, its agent answers '
-               'with the data of the company.')
-SAMPLE_TILES = [{'kind': 'hero', 'label': 'Sample answer', 'value': '42', 'bars': [3, 5, 4, 7, 6, 8, 9]}]
 USER_AGENT = 'coconut-review-desk'
 
 
@@ -221,7 +216,7 @@ class Desk:
         The store is read only, and a store that does not read leaves the two times of `coconut phones`."""
         times = [member.get('created_at')] + [phone.get('paired_at') for phone in member.get('phones', [])]
         try:
-            with sqlite3.connect(f"file:{self.store / 'coconut.sqlite3'}?mode=ro", uri=True, timeout=5) as db:
+            with closing(sqlite3.connect(f"file:{self.store / 'coconut.sqlite3'}?mode=ro", uri=True, timeout=5)) as db:
                 times.append(db.execute('SELECT MAX(asked_at) FROM sessions WHERE member=?',
                                         (member['member'],)).fetchone()[0])
         except sqlite3.Error:
@@ -251,36 +246,11 @@ class Desk:
         self.remove(never, 'no phone paired')
         self.remove(old, f"unused for {self.settings['expire_hours']} hours")
 
-    # The sample widgets and the sample answers.
-
-    def session(self, route: str, body: dict) -> dict:
-        """One call of the agent of the review company, as its MCP server sends it (backend/coconut/mcp.py)."""
-        return self.service('POST', '/v1/sessions/' + route, dict(body, home=os.path.realpath(self.home)))
-
     def widgets(self) -> None:
         for key, (line, tiles) in WIDGETS.items():
-            self.session('display', {'key': key, 'content': {'tiles': tiles}, 'line': line})
+            self.service('POST', '/v1/sessions/display', {'home': os.path.realpath(self.home), 'key': key,
+                                                           'content': {'tiles': tiles}, 'line': line})
         say(f'Saved {len(WIDGETS)} sample widgets.')
-
-    def answer(self, wait: int = POLL_SECONDS) -> bool:
-        """Take one question of a reviewer, if one waits, and answer it with the sample widget."""
-        request = self.session('next', {'wait': wait})
-        if not request.get('id'):
-            return False
-        self.session('display', {'id': request['id'], 'key': request['key'], 'title': request['session'],
-                                 'content': {'tiles': SAMPLE_TILES}})
-        self.session('answer', {'id': request['id'], 'text': SAMPLE_LINE})
-        say('Answered a question with the sample widget.')
-        return True
-
-    def answers(self) -> None:
-        """Answer questions until the desk stops. A service that is down gets a pause."""
-        while True:
-            try:
-                self.answer()
-            except (RuntimeError, OSError, ValueError, KeyError) as error:
-                say(f'answer: {error}')
-                time.sleep(30)
 
     # The relay.
 
@@ -338,7 +308,6 @@ class Desk:
 
     def run(self) -> None:
         say(f"The desk serves the company {self.settings['space']} through {self.settings['broker']}.")
-        threading.Thread(target=self.answers, daemon=True).start()
         pause, chores_at = 5, 0.0
         while True:
             if self.clock() - chores_at >= 60:
@@ -395,7 +364,6 @@ def main() -> None:
         desk.prune(True)
     else:
         desk.chores(force=True)
-        desk.answer(wait=0)
         desk.serve(wait=1)
 
 
