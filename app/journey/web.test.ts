@@ -103,13 +103,13 @@ async function newPage(): Promise<Page> {
 }
 
 async function useBento(page: Page, question: string): Promise<void> {
-  const field = page.getByPlaceholder('What do you want to watch?');
+  const field = page.getByPlaceholder(/^Ask /);
   const close = page.getByTestId('session-close');
   const full = page.getByTestId('full-widget');
   await field.waitFor({ timeout: 60_000 });
   assert.equal(await page.getByTestId('company').count(), 0);
   await field.fill(question);
-  await page.getByRole('button', { name: 'Watch' }).click();
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
   const working = page.locator('[data-testid^="widget-ask:"]', { hasText: question });
   await working.getByText(/Working…/).waitFor();
   assert.equal(await close.count(), 0);
@@ -122,9 +122,9 @@ async function useBento(page: Page, question: string): Promise<void> {
   await full.getByText(/^Updated /).waitFor();
   assert.equal(await page.getByRole('textbox').count(), 1);
   await page.getByTestId('questions').getByText(question, { exact: true }).waitFor();
-  const edit = page.getByPlaceholder('Change this');
+  const edit = page.getByPlaceholder('Reply');
   await edit.fill('Exclude refunds');
-  await page.getByRole('button', { name: 'Apply' }).click();
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
   await full.getByText('Working…').waitFor();
   assert.equal(await control('/answer?value=39'), id);
   await full.getByText('39', { exact: true }).waitFor();
@@ -197,9 +197,9 @@ test('pair by code and watch a widget update in place', { timeout: 180_000 }, ()
   await page.getByTestId('person-Ann').click();
   await page.getByText('Sales today', { exact: true }).click();
   await page.getByTestId('full-widget').getByText(/Asked by Ann/).waitFor();
-  assert.equal(await page.getByPlaceholder('Change this').count(), 0);
+  assert.equal(await page.getByPlaceholder('Reply').count(), 0);
   await page.getByRole('button', { name: 'Add to my bento' }).click();
-  await page.getByPlaceholder('What do you want to watch?').waitFor();
+  await page.getByPlaceholder(/^Ask /).waitFor();
   await page.getByText('Sales today', { exact: true }).nth(1).waitFor();
   assert.equal((await serviceOrder('Bob')).length, 2);
 }));
@@ -234,7 +234,7 @@ test('share a working widget, then see a refresh from MCP on both bentos', { tim
     await full.getByText('Working…').waitFor();
     const id = await control('/answer?value=87');
     await full.getByText('87', { exact: true }).waitFor();
-    assert.equal(await other.getByPlaceholder('Change this').count(), 0);
+    assert.equal(await other.getByPlaceholder('Reply').count(), 0);
     await other.getByRole('button', { name: 'Add to my bento' }).click();
     await other.getByTestId(`widget-${id}`).getByText('87', { exact: true }).waitFor();
     assert.deepEqual(await serviceOrder('Eli'), [saved, id]);

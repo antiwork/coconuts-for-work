@@ -2,7 +2,7 @@
 
 **Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.**
 
-Tell Coconuts what to watch. The answer stays as a widget on your bento and your Home Screen. It keeps itself fresh and shows what it cost. It runs on the company’s Mac with the company’s access.
+Ask Coconuts a question. The answer stays as a widget on your bento and your Home Screen. It keeps itself fresh and shows what it cost. It runs on the company’s Mac with the company’s access.
 
 - **Now** the work of a business is in GitHub. Watch it from a phone or a Mac. The agent is Claude Code or Codex, through MCP.
 - **Next, in 2027,** a GitHub alternative for businesses. Code, accounting and support in one place.

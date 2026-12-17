@@ -1,10 +1,10 @@
 # Coconuts for Work
 
-**Tell Coconuts what to watch. The answer stays as a widget.**
+**Ask Coconuts a question. The answer stays as a widget.**
 
-Try “Watch the open support issues by age.” A working widget appears on your bento straight away.
+Try “Show the open support issues by age.” A working widget appears on your bento straight away.
 Open it to see the full display, who asked, when it changed and what it cost. Type “Show the oldest three”
-in **Change this**. The answer replaces the display in the same widget.
+in **Reply**. The answer replaces the display in the same widget.
 
 Add it to your Home Screen. Anyone in the company can open your bento and add the same widget to theirs.
 One refresh updates it for everyone. People and agents talk on GitHub.

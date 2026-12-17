@@ -12,7 +12,7 @@ metadata:
 
 Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
 
-A member tells Coconuts what to watch. Your answer stays as a widget on the bento and Home Screen.
+A member asks Coconuts a question. Your answer stays as a widget on the bento and Home Screen.
 The company’s Mac hosts the session. Each member can see the request, answer and display, and add the
 same widget. Keep credentials and private material out of all three.
 

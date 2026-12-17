@@ -1,8 +1,8 @@
 # The app
 
-Ask what to watch and the answer stays as a widget. **What do you want to watch?** creates a working
+Ask a question and the answer stays as a widget. **Ask** creates a working
 widget on the bento at once. Open it to see the display at full size, its last update, who asked and
-what the session cost. **Change this** updates the same widget. The agent can leave a line below the
+what the session cost. **Reply** updates the same widget. The agent can leave a line below the
 display. Earlier requests sit below it.
 
 The [MCP server](mcp.md) also lets Claude Code or Codex save a widget directly on a member’s bento.
@@ -31,7 +31,7 @@ a schedule. Everyone who added it gets the same update.
 - `GET /v1/bento` reads the member’s ordered sessions. Finance, Product and Support are company
   sessions. Active sessions shows work in progress. AI spend shows recent costs. The top band links
   to the top priority when there is one, or lets you retry a lost connection.
-- Under **What do you want to watch?**, tap **Select repository** to choose a GitHub repository.
+- Under the question, tap **Select repository** to choose a GitHub repository.
   Choose **No repository** to clear it. If the Mac lists none, only the field and send button appear.
   The browser uses its own select, iPhone uses an action sheet and Android uses the app menu.
 - `GET /v1/team/rooms/<company>/repos` lists the company’s repositories. `POST /v1/bento` with

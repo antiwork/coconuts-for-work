@@ -503,7 +503,7 @@ function RepoSelect({ repos, value, onChange, onMenu }: { repos: string[]; value
 
 function Ask({ draft, placeholder, onSend, bottom, select }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number; select?: React.ReactNode }) {
   const t = useTheme();
-  const action = draft === 'ask' ? 'Watch' : 'Apply';
+  const action = draft === 'ask' ? 'Ask' : 'Reply';
   const [drafts, setDrafts] = React.useContext(Drafts)!;
   const { words, busy, failure } = drafts[draft] ?? emptyDraft;
   const update = (change: Partial<Draft>) => setDrafts((all) => ({
@@ -598,7 +598,7 @@ function Expanded({ mac, bento, session: opened, onChange, onAdd, onClose }: {
           </View>
         </View>
         {by?.member === bento.me.id && (
-          <Ask draft={id} placeholder="Change this" bottom={0} onSend={async (words) => onChange(await changeSession(mac, id, words))} />
+          <Ask draft={id} placeholder="Reply" bottom={0} onSend={async (words) => onChange(await changeSession(mac, id, words))} />
         )}
         {!session.pinned && (!listed || bento.of.id !== bento.me.id) && (
           <Pressable accessibilityRole="button" onPress={onAdd} style={{ backgroundColor: t.mine, borderRadius: 24, padding: 14, alignItems: 'center' }}>
@@ -858,14 +858,14 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         )}
         {bento === null && failure === '' && <Juggle fill />}
         {bento !== null && bento.sessions.length === 0 && (
-          <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Tell us what to watch. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
+          <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
         {bento !== null && <Grid key={bento.of.id} sessions={bento.sessions.filter((s) => s.id !== 'top-priority')} onOpen={openSession} drag={drag} />}
         <Pressable testID="space" accessibilityLabel="This phone" onLongPress={unpair} style={{ flexGrow: 1, minHeight: 96 }} />
       </Animated.ScrollView>
       {bento !== null && mine && bento.agent && !open && (
         <Ask
-          draft="ask" placeholder="What do you want to watch?" bottom={insets.bottom}
+          draft="ask" placeholder={`Ask ${bento.agent.name}`} bottom={insets.bottom}
           select={repos.length > 0 ? <RepoSelect repos={repos} value={repo} onChange={setRepo} onMenu={setMenu} /> : undefined}
           onSend={async (words) => {
             const made = await ask(mac, words, repo);
