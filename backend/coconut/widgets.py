@@ -191,6 +191,7 @@ class Widgets:
             if row is None or name is None:
                 raise ServiceError(404, NO_SPACE if row is None else NOT_ONE.format(member))
             sessions = self._widget_sessions(space, member)
+        view.update(self.company_words(space))
         at, top = now(), self.github_top(viewer or member)
         spend = self._widget_spend(space, member, offset)
         active = sessions['items']

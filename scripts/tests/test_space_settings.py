@@ -52,6 +52,14 @@ class Routes(unittest.TestCase):
     def phone(self, method, path, data=None):
         return self.service.phone_request(method, BASE + path, data or {}, (ROOM, ANN))
 
+    def test_an_unreadable_file_survives_a_change_to_the_vision(self):
+        self.file.parent.mkdir(parents=True)
+        self.file.write_text('{"vision":')
+        with self.assertRaises(ServiceError) as refused:
+            self.tool('PUT', {'vision': 'Faster delivery'})
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual(self.file.read_text(), '{"vision":')
+
     def test_a_space_without_a_file_has_the_defaults_and_no_read_writes_one(self):
         got = self.tool('GET')
         self.assertEqual((got['settings'], got['defaults']), (DEFAULTS, DEFAULTS))

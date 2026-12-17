@@ -111,6 +111,22 @@ class Command(ScratchCase):
         self.assertNotIn(asked['id'], [w['id'] for w in self.scratch.tool_json('member', 'widgets', 'Ann')['widgets']])
         self.assertNotEqual(self.scratch.tool('member', 'widgets', 'remove', 'Ann', asked['id'], check=False).returncode, 0)
 
+    def test_company_settings_keep_vision_values_and_switches_together(self):
+        """Decision 10. An operator can change either text without resetting the other settings."""
+        self.set('feature.release_log', 'off')
+        self.set('vision', 'Faster delivery', 'values', 'Be honest')
+        self.set('values', 'Keep promises')
+        settings = self.scratch.tool_json('company', 'settings')['settings']
+        self.assertFalse(settings['features']['release_log'])
+        self.assertEqual((settings['vision'], settings['values']), ('Faster delivery', 'Keep promises'))
+        self.assertIn('Vision: Faster delivery', self.scratch.tool('company', 'settings').stdout)
+        self.assertEqual(self.scratch.tool_json('member', 'widgets', 'Ann')['values'], 'Keep promises')
+        self.assertNotIn('values', self.set('values', '')['settings'])
+        self.scratch.tool('company', 'settings', 'set', 'vision', '--', '--help')
+        self.assertEqual(self.ann.get('/v1/bento')['vision'], '--help')
+        self.scratch.tool('company', 'settings', 'reset')
+        self.assertNotIn('vision', self.ben.get('/v1/bento'))
+
     def test_the_operator_reads_who_looked_as_whom(self):
         """Decision 5 through the command: after a member looks at the app as another member, `coconuts member
         views` shows the line."""

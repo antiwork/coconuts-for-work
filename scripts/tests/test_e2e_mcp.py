@@ -40,11 +40,34 @@ class Mcp(ScratchCase):
         result = self.rpc('tools/call', {'name': name, 'arguments': arguments})['result']
         return result['isError'], result['content'][0]['text']
 
+    def test_the_company_gives_each_member_its_vision_and_values(self):
+        """Decisions 7 and 10. The company sets its own words through MCP. Each member sees them."""
+        self.assertIn('company_settings', {tool['name'] for tool in self.rpc('tools/list')['result']['tools']})
+        self.addCleanup(self.reset_settings)
+        before = self.ann.get('/v1/bento')
+        self.assertNotIn('vision', before)
+        words = {'vision': 'Help shops ship orders in a day.', 'values': 'Show the work.\nOwn the result.'}
+        failed, text = self.tool('company_settings', **words)
+        self.assertFalse(failed, text)
+        self.assertEqual(json.loads(text)['room'], self.room)
+        for change in ({'company': 'Other', 'vision': 'Elsewhere'}, {'vision': 'x', 'values': ['x']},
+                       {'values': 'x' * 1001}, {'vision': 'x\ud800'}, {'vision': '\x1b[2J'}, {'features': {}}):
+            self.assertTrue(self.tool('company_settings', **change)[0])
+        self.assertGreaterEqual(self.ann.status('PUT', self.base + '/settings', {'vision': 'No'}), 400)
+        for result in (json.loads(self.tool('company_settings')[1])['settings'],
+                       json.loads(self.tool('bento', member='Ann')[1]), self.ben.get('/v1/bento')):
+            self.assertEqual({name: result[name] for name in words}, words)
+        self.assertFalse(self.tool('company_settings', vision='')[0])
+        after = self.ann.get('/v1/bento')
+        self.assertNotIn('vision', after)
+        self.assertEqual(after['values'], words['values'])
+        self.assertEqual([w['id'] for w in after['widgets']], [w['id'] for w in before['widgets']])
+
     def test_a_client_takes_a_question_saves_its_widget_and_answers(self):
         started = self.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}})['result']
         self.assertEqual(started['serverInfo']['name'], 'coconuts')
-        self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
-                         ['next_question', 'answer', 'save_widget', 'bento', 'spend'])
+        tools = {tool['name'] for tool in self.rpc('tools/list')['result']['tools']}
+        self.assertLessEqual({'next_question', 'answer', 'save_widget', 'bento', 'spend'}, tools)
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
         config = Path(self.home) / 'github.json'
         config.write_text(json.dumps({'repository': 'acme/site'}))
