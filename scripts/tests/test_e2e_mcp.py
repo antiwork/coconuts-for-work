@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -97,6 +98,28 @@ class Mcp(ScratchCase):
         self.assertFalse(self.tool('spend', range='day')[0])
         self.assertEqual(self.rpc('tools/call', {'name': 'none', 'arguments': {}})['error']['code'], -32602)
 
+
+    def test_the_client_records_work_outside_a_widget_once(self):
+        """Decisions 6 and 7. A measured run reaches AI spend on both phones, even with no price for the model."""
+        self.assertIn('record_usage', {tool['name'] for tool in self.rpc('tools/list')['result']['tools']})
+        now = int(time.time())
+        report = dict(client='codex', model='example', run='checks-114', started_at=now, ended_at=now, cost_usd=0.38)
+        path = f'{self.base}/spend?range=week'
+        before = self.ann.get(path)['total']
+        for change in ({'company': 'Other'}, {'home': '/wrong'}, {'cost_usd': -1}, {'cost_usd': True},
+                       {'cost_usd': None}, {'ended_at': now - 1}, {'input_tokens': 0.5}):
+            self.assertTrue(self.tool('record_usage', **(report | change))[0], change)
+        for recorded in (True, False):
+            failed, text = self.tool('record_usage', **report)
+            self.assertFalse(failed, text)
+            self.assertEqual(json.loads(text), {'run': report['run'], 'recorded': recorded})
+        self.assertTrue(self.tool('record_usage', **dict(report, cost_usd=0.39))[0])
+        total = json.loads(self.tool('spend', range='week')[1])['total']
+        self.assertEqual(total, self.ann.get(path)['total'])
+        self.assertEqual(total, self.ben.get(path)['total'])
+        self.assertEqual(total['turns'], before['turns'] + 1)
+        self.assertAlmostEqual(total['known_usd'], before['known_usd'] + 0.38)
+        self.assertEqual(total['no_price_turns'], before['no_price_turns'])
 
     def test_a_client_can_create_and_refresh_a_shared_widget_without_an_app_question(self):
         content = {'tiles': [{'kind': 'hero', 'label': 'Open issues', 'value': '12'}]}

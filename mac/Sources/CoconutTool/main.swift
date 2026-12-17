@@ -125,7 +125,7 @@ let commands = [
     Command(name: "spend", text: """
           spend [--days <N>] [--json]
                     Print the spend of the agents of this Mac for the last N days (1 to 42, 7 when not given) as
-                    JSON with totals for each agent, model, harness and starter.
+                    JSON with totals for each agent, model, client and starter.
                     The answer is JSON with and without --json.
           spend --by hour|day|agent|session|model|kind|turn [--range day|week|month] [--tz <minutes>] [--json]
                     Print the spend over time as a table: the total with its change, its estimate and its pace, then
@@ -136,13 +136,13 @@ let commands = [
                     With --json, the one object of the service.
         """, example: "coconuts spend --by session --range week", flags: nil),
     Command(name: "usage", text: """
-          usage record --agent <name or ID> --harness <name> --model <ID> [--provider <name>] --input <N>
-                    --output <N> --cache-read <N> --cache-write <N> [--reasoning <N>] --started <Unix seconds>
-                    --ended <Unix seconds> --run <ID of the run> [--session <text>] [--json]
-                    Record one run of the agent so its cost appears in spend.
-                    Give each run its own ID. Repeating the same run changes nothing.
-        """, example: "coconuts usage record --agent Juno --harness codex --model <ID> --input 20 --output 10 "
-            + "--cache-read 0 --cache-write 0 --started <start> --ended <end> --run <ID>",
+          usage record --agent <name or ID> [--company <name or ID>] --client <name> --model <ID> [--provider <name>]
+                    [--cost-usd <dollars>] [--input <N>] [--output <N>] [--cache-read <N>] [--cache-write <N>]
+                    [--reasoning <N>] --started <Unix seconds> --ended <Unix seconds> --run <ID> [--session <text>] [--json]
+                    Record the measured cost or token counts of one run outside a widget. Give --company when the
+                    agent serves more than one. Give each run its own ID. Repeating the same run changes nothing.
+        """, example: "coconuts usage record --agent Juno --client codex --model <ID> --cost-usd 0.38 "
+            + "--started <start> --ended <end> --run <ID>",
             flags: nil),
     Command(name: "setup", text: """
           setup [--json] [--github]
