@@ -202,7 +202,10 @@ class Company(ScratchCase):
         company come as displays, a board with its tiles. A session ends with its turn."""
         chat = self.agent_chat(self.ann)
         self.ann.send('POST', chat + '/messages', {'text': 'The words of Ann.'})
-        mine = wait_for(lambda: self.ann.get(f'{self.base}/widgets')['sessions'], 'the session of Ann')
+        # The service takes the turn on its own thread a moment after the message: the session waits, then works.
+        # Wait for the state that stays, so that each later read has the same session.
+        mine = wait_for(lambda: (lambda sessions: sessions if sessions['working'] else None)(
+            self.ann.get(f'{self.base}/widgets')['sessions']), 'the session of Ann at work')
         self.assertEqual((mine['working'] + mine['waiting'], len(mine['items'])), (1, 1))
         own = mine['items'][0]
         self.assertEqual((own['kind'], own['private'], own['agent']), ('direct', False, self.AGENT))
