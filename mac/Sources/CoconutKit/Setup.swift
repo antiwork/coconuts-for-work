@@ -311,6 +311,7 @@ extension TeamPhones {
 public struct PairLink: Equatable, Sendable {
     public let link: String
     public let secret: String
+    public let computer: String?
     /// Unix seconds. The link works once, until then.
     public let expires: Double
 
@@ -348,7 +349,7 @@ public struct PairLink: Equatable, Sendable {
               let secret = setup["secret"] as? String else {
             throw Failure.refused(said.split(whereSeparator: \.isNewline).last.map(String.init))
         }
-        return PairLink(link: link, secret: secret, expires: expires)
+        return PairLink(link: link, secret: secret, computer: fields["computer"] as? String, expires: expires)
     }
 
     public var code: PairingQR? { PairingQR(link) }
@@ -368,7 +369,9 @@ public struct PairLink: Equatable, Sendable {
     public func isOver(now: Date = Date()) -> Bool { now.timeIntervalSince1970 >= expires + 5 }
 
     /// True when the phone that got this link paired.
-    public func isUsed(install: Install) -> Bool { pairingSecretUsed(install: install, secret: secret) == true }
+    public func isUsed(install: Install) -> Bool {
+        [secret, computer].compactMap { $0 }.contains { pairingSecretUsed(install: install, secret: $0) == true }
+    }
 }
 
 // The space

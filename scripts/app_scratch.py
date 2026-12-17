@@ -115,26 +115,17 @@ class Stack:
         self.children.append(subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=output,
                                               stderr=subprocess.STDOUT, start_new_session=True))
 
-    def setup(self, member: str) -> dict:
-        """A version 2 setup for the phone of a member: what scripts/pairing.py makes on a Mac, with a made-up name
-        of the Mac in place of the name of this one."""
-        scratch = self.scratch
-        route = json.loads((scratch.data / 'tunnel/route.json').read_text())
-        def ask(who: str) -> subprocess.CompletedProcess:
-            return subprocess.run([sys.executable, '-m', 'coconut', '--data-dir', str(scratch.data), '--pair',
-                                   '--tunnel', '--member', who, '--team', self.room], cwd=ROOT / 'backend',
-                                  env=scratch.environment, capture_output=True, text=True)
-        result = ask(member)
-        # One more phone of a member that has one: the service wants the ID of the member in place of the name.
-        known = re.search(r'member ID ([^\s.]+)', result.stderr)
-        if result.returncode and known:
-            result = ask(known.group(1))
-        if result.returncode:
-            raise RuntimeError(f'No pairing for {member}: {(result.stderr.strip() or result.stdout.strip())[-160:]}')
-        secret, expires = result.stdout.split()
-        pairing.save_ticket(scratch.data, secret, int(expires))
-        return pairing.validate(dict(version=2, relay=route['relay'], route=route['route'], mac_key=route['mac_key'],
-                                     secret=secret, expires=int(expires), name=MAC_NAME))
+    def setup(self, member: str, web=None) -> dict:
+        def make(who):
+            return pairing.member_setup(self.scratch.data, MAC_NAME, who, self.room, web=web, invite=bool(web))
+
+        try:
+            return make(member)
+        except pairing.ServiceError as error:
+            known = re.search(r'member ID ([a-f0-9]{64})', str(error))
+            if not known:
+                raise
+            return make(known.group(1))
 
     def answer_code(self, code: str, member: str) -> None:
         """Seal a setup into the box of a pairing code of the phone, as `coconuts member pair <code> <name>` does.
@@ -167,6 +158,8 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
             try:
                 if parts.path == '/link':
                     body = pairing.link(stack.setup(member)) + '\n'
+                elif parts.path == '/invite':
+                    body = stack.setup(member, query['web'])['link']
                 elif parts.path == '/code':
                     stack.answer_code(query['code'], member)
                     body = 'sent\n'

@@ -76,7 +76,7 @@ let commands = [
         """, example: "printf '%s\\n' '<the invite link>' | coconuts company join", flags: nil),
     Command(name: "member", text: """
           member [--json]
-                    Print each phone member of the companies of this Mac, with the member ID and the ID of each phone.
+                    Print each member with the member ID and the ID of each paired phone, browser or MCP client.
           member views [--company <name or ID>] [--json]
                     Print who looked at the app as which member of the company, and when, the newest first. Each
                     member of a company can see what another member sees, and the log has one line for each hour
@@ -92,11 +92,10 @@ let commands = [
                                  [--appearance light|dark] [--company <name or ID>]
                     Save a picture of an HTML display. The default size is medium in light mode.
           member invite <name> [<company>] [--of <member ID>] [--json]
-                    With the phones on: make a one-time pairing link for a phone of this member, and show it as a QR
-                    code. The camera of the phone reads the code and opens Coconuts, which pairs. Prints the link,
-                    the code, the path of a PNG of the code and the expiry, then waits until the phone pairs. The
-                    link works once, for ten minutes: give it only to that member. A new name makes a new member.
-                    For one more phone of a member, give its member ID as <name>. <company> names the company when
+                    Invite one person to get the app and connect Claude Code or Codex. The link and QR code
+                    pair one device per step for ten minutes. Share them only with that person.
+                    A new name makes a new member. For another device, give the member ID as <name>.
+                    The command waits for the first device to pair. <company> names the company when
                     the Mac has more than one. --of with the member ID of a member of the company with a Mac links a
                     new member to that person: the phone is that person in the member list, in place of a second
                     member. --json prints the link, the PNG path and the expiry as JSON and does not wait.
@@ -104,8 +103,8 @@ let commands = [
                     Pair the phone showing this code. The member can add and change widgets.
                     <name>, <company> and --of are as in member invite.
                     --json prints no progress: it waits, then prints paired and member as JSON.
-          member remove <phone ID or member ID> [--json]
-                    Remove one phone, or a member with all of its phones. The phone says at once that it is no
+          member remove <device ID or member ID> [--json]
+                    Remove one device, or a member with all of their devices. The phone says at once that it is no
                     longer paired, also after the phones go off and on.
         """, example: "coconuts member invite <name>", flags: nil),
     Command(name: "mcp", text: """
@@ -701,21 +700,22 @@ func pairLink(launch: Launch, json: Bool) -> Never {
     }
     if let code {
         print(code.terminal())
-        print("Point the camera of the phone at the code. It opens Coconuts, which pairs.")
+        print(made.computer == nil ? "Scan to pair this phone." : "Scan or open the link to get the app and connect Claude Code or Codex.")
     }
     print("Link: \(link)")
     if let png { print("PNG of the code: \(png)") }
-    let minutes = max(1, Int((expires - Date().timeIntervalSince1970) / 60))
-    print("The link works once, for \(minutes) minutes. Waiting for the phone to pair.")
+    let minutes = max(1, Int(ceil((expires - Date().timeIntervalSince1970) / 60)))
+    let uses = made.computer == nil ? "The link works once" : "Each step works once"
+    print("\(uses) for \(minutes) minutes. Waiting for a device to pair.")
     fflush(stdout)
     while !made.isOver() {
         if made.isUsed(install: install) {
-            print("The phone is paired with this Mac.")
+            print("A device is paired with this Mac.")
             exit(0)
         }
         sleep(1)
     }
-    fail("No phone paired before the link expired. Run coconuts member invite again.")
+    fail("No device paired before the link expired. Run coconuts member invite again.")
 }
 
 /// Send a new setup to the rendezvous box of the iPhone's code, then wait until that iPhone pairs. The lines are plain

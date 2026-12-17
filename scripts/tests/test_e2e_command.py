@@ -8,12 +8,14 @@ without it skips them, and test_e2e_core.py covers the same routes there.
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import BACKEND, ScratchCase, need_tool, wait_for  # noqa: E402
+from e2e_support import BACKEND, Phone, Refused, ScratchCase, need_tool, request, wait_for  # noqa: E402
 
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
@@ -254,6 +256,58 @@ esac
         tool('mcp', '--wait')
         self.assertEqual(self.scratch.answer(self.home, 'Two.')['question'], 'Anything due?')
         self.assertFalse(self.scratch.tool_json('status')['waiting'])
+
+    def test_one_invite_pairs_two_devices_and_only_the_same_member_can_pair_another(self):
+        sys.path.insert(0, str(BACKEND))
+        from coconut.pairing_link import read_link
+        scratch = self.scratch
+        for script in ['host.py', 'pairing.py']:
+            shutil.copy(BACKEND.parent / 'scripts' / script, scratch.install / 'scripts')
+        name = self.bin / 'scutil'
+        name.write_text('#!/bin/sh\necho "Mac of Acme"\n')
+        name.chmod(0o700)
+        folder = scratch.data / 'tunnel'
+        folder.mkdir(exist_ok=True)
+        (folder / 'route.json').write_text(json.dumps({'relay': scratch.relay.url, 'route': '1' * 64, 'mac_key': 'A' * 43}))
+        invite = scratch.tool_json('member', 'invite', 'Ada')
+        web = json.loads(Path(scratch.environment['COCONUTS_COMPANY']).read_text())['app_updates']['url']
+        self.assertTrue(invite['link'].startswith(web + '/#invite/'))
+        app, computer = [read_link('coconut://pair/' + token) for token in invite['link'].split('/')[-2:]]
+        self.assertNotEqual(app['secret'], computer['secret'])
+        self.assertEqual(len(list((folder / 'tickets').glob('*.json'))), 2)
+        self.assertEqual(Path(invite['png']).stat().st_mode & 0o777, 0o600)
+        self.addCleanup(Path(invite['png']).unlink)
+
+        def pair(setup, device, peer):
+            reply = request(scratch.tunnel_port, 'POST', '/v1/pair', {'code': setup['secret'], 'device_name': device},
+                            {'X-Coconut-Peer': peer * 64})
+            return Phone(scratch, 'Ada', peer * 64, reply['token'])
+
+        mcp = pair(computer, 'Coconuts MCP', 'a')
+        phone = pair(app, 'Phone', 'b')
+        own = phone.get('/v1/bento')['me']
+        self.assertEqual(mcp.get('/v1/bento')['me'], own)
+        self.assertEqual(phone.status('POST', '/v1/device/invite', {'member': self.ann.member}), 400)
+        before = int(time.time())
+        fresh = phone.send('POST', '/v1/device/invite', {})
+        self.assertTrue(before + 600 <= fresh['expires'] <= time.time() + 600)
+        setup = read_link(fresh['link'])
+        self.assertEqual(setup['expires'], fresh['expires'])
+        self.assertEqual(pair(setup, 'Computer', 'c').get('/v1/bento')['me'], own)
+        with self.assertRaises(Refused) as used:
+            pair(setup, 'Replay', 'd')
+        self.assertEqual(used.exception.status, 401)
+        row = next(r for r in scratch.tool_json('member')['members'] if r['member'] == own['id'])
+        device = next(d for d in row['phones'] if d['name'] == 'Coconuts MCP')
+        self.assertIn(device['id'], scratch.tool('member').stdout)
+        scratch.tool('member', 'remove', device['id'])
+        self.assertEqual(mcp.status('POST', '/v1/device/invite', {}), 401)
+        unused = read_link(phone.send('POST', '/v1/device/invite', {})['link'])
+        scratch.tool('member', 'remove', own['id'])
+        self.assertEqual(phone.status('POST', '/v1/device/invite', {}), 401)
+        with self.assertRaises(Refused) as revoked:
+            pair(unused, 'Revoked', 'e')
+        self.assertEqual(revoked.exception.status, 401)
 
     def test_setup_registers_the_client_and_the_job_runs_in_the_agent_folder(self):
         tool = self.scratch.tool

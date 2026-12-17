@@ -360,10 +360,10 @@ def main(argv=None):
             parser.error('Give --pair --tunnel --member <name>: a member pairs only a phone, through the tunnel.')
         from .team_phones import phone_pairing
         try:
-            code, expires, note = phone_pairing(args.data_dir, args.member, args.team, of=args.of)
+            codes, note = phone_pairing(args.data_dir, args.member, args.team, of=args.of)
             if note:
                 print(note, file=sys.stderr)
-            print(code, expires)
+            print(*codes[0])
         except ServiceError as error:
             parser.error(str(error))
         return

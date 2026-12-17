@@ -155,8 +155,8 @@ def main(arguments: list[str]) -> int:
             for item in [] if args.json else listed:
                 print(f"{item['name']} ({item['team'] or 'a company that this Mac left'}), member ID {item['member']}")
                 for phone in item['phones'] or [{'id': None}]:
-                    print(f"  phone {phone['id']}: {phone['name']}, paired {phone['paired_at']}" if phone['id']
-                          else '  no phone')
+                    print(f"  device {phone['id']}: {phone['name']}, paired {phone['paired_at']}" if phone['id']
+                          else '  no device')
             if not listed and not args.json:
                 print('This Mac has no phone member.')
             return 0
@@ -169,7 +169,7 @@ def main(arguments: list[str]) -> int:
     if args.json:
         print(json.dumps(result))
     else:
-        what = 'the member' if result['removed'] == 'member' else 'a phone of'
+        what = 'the member' if result['removed'] == 'member' else 'a device of'
         print(f"Removed {what} {result['name']}. Deleted rows: "
               + ', '.join(f'{table} {count}' for table, count in result['deleted'].items()) + '.')
         if result['removed'] == 'member':
