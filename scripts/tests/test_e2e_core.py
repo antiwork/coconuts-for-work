@@ -90,7 +90,6 @@ class Company(ScratchCase):
         self.assertEqual(self.ben.status('POST', path, {'text': 'In the name of Ann.'}), 403)
         self.assertEqual(self.ben.status('POST', '/v1/bento', {'member': self.ann.member, 'text': 'More'}), 400)
         self.assertEqual(self.ann.get(path), widget)
-        # The company has no switch that closes a chat.
         for body in ({'features': {'private_chats': True}}, {'private_chats': True}):
             self.assertEqual(self.scratch.mac_status('PUT', f'{self.base}/settings', body), 400, body)
         # Managing up: Ann sees what Ben sees, too.
@@ -199,7 +198,7 @@ class Company(ScratchCase):
 
     def test_a_phone_of_another_company_sees_nothing_of_this_one(self):
         """Decision 5 has a border: the company. A phone of a member of another company on the same Mac gets 403 for
-        the view, and reads no preference, setting, chat or spend of this company."""
+        the view, and reads no setting, widget or spend of this company."""
         other = self.scratch.company('Globex')['room']
         agent = self.scratch.mac('POST', '/v1/team/bots', {'name': 'Hal', 'home': str(self.scratch.home / 'globex')})
         self.scratch.mac('POST', f'/v1/team/rooms/{other}/bots', {'bot_id': agent['bot']['id']})
@@ -208,23 +207,23 @@ class Company(ScratchCase):
         for method, path in (('POST', f'{self.base}/view-as'), ('GET', f'{self.base}/view-as/{self.ann.member}'),
                              ('GET', f'{self.base}/view-as')):
             self.assertEqual(eve.status(method, path, {'member': self.ann.member} if method == 'POST' else None), 403, path)
-        for path in (f'{self.base}/prefs', f'{self.base}/settings', f'{self.base}/spend?range=day&tz=0',
-                     self.agent_chat(self.ann) + '/messages'):
+        key = self.scratch.mac('POST', '/v1/sessions/display', {'home': self.home, 'member': 'Ann',
+            'title': 'Issues', 'content': '<h1>Open issues</h1>'})['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        self.assertEqual(eve.status('POST', '/v1/bento', {'add': key}), 404)
+        self.assertEqual(eve.status('GET', '/v1/sessions/' + key), 404)
+        for path in (f'{self.base}/widgets', f'{self.base}/settings', f'{self.base}/spend?range=day&tz=0',
+                     f'/v1/bento?member={self.ann.member}'):
             self.assertGreaterEqual(eve.status('GET', path), 400, path)
         self.assertNotIn('Acme', json.dumps(eve.get('/v1/team/rooms')))
 
     def test_a_switch_that_is_off_answers_as_an_older_mac(self):
-        """Core flow, the feature switches of the company: with `ai_spend`, `group_chats` and `chat_costs` off, the
-        phone routes answer as a Mac from before each part (404, 409 and no group fields), so an app of any age shows
-        none of it. The operator still reads the spend."""
-        chat = self.agent_chat(self.ann)
-        self.assertEqual(self.ann.status('GET', chat + '/usage'), 200)
-        off = {'ai_spend': False, 'group_chats': False, 'chat_costs': False}
+        off = {'ai_spend': False}
         self.scratch.mac('PUT', f'{self.base}/settings', {'features': off})
         features = self.ann.get(f'{self.base}/settings')['settings']['features']
         self.assertEqual({name: features[name] for name in off}, off)
         self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=day&tz=0'), 404)
-        self.assertEqual(self.ann.status('GET', chat + '/usage'), 404)
+        self.assertNotIn('spend', [item['id'] for item in self.ann.get('/v1/bento')['widgets']])
         self.assertEqual(self.scratch.mac_status('GET', '/v1/agents/spend?range=day&tz=0'), 200)
         # On again, each part is back.
         self.reset_settings()
@@ -272,7 +271,7 @@ class Money(ScratchCase):
                          'Finance shows the spend by the hour.')
         self.assertEqual(self.ann.get(f'{self.base}/spend?range=week&tz=0')['bucket'], 'day',
                          'Finance shows the spend by the day.')
-        rows = sorted((row['kind'], row.get('member_name') or '') for row in spend['chats'])
+        rows = sorted((row['kind'], row.get('member_name') or '') for row in spend['sessions'])
         self.assertEqual(rows, [('session', 'Ann'), ('session', 'Ben')])
         self.assertEqual([turn['cost_usd'] for turn in spend['turns'] if turn['cost_usd']], [0.0123],
                          'Finance lists the single turns.')

@@ -12,12 +12,10 @@ from .service_base import ServiceError
 
 NAME = 'settings.json'
 LIMIT = 16 * 1024
-DEFAULTS = {'features': {'ai_spend': True, 'group_chats': True, 'chat_costs': True, 'release_log': True}}
+DEFAULTS = {'features': {'ai_spend': True, 'release_log': True}}
 SPACE_ID = re.compile(r'[a-f0-9]{64}')
 NO_SPACE = 'This Mac is in no company with this ID.'
 SPEND_OFF = 'The AI spend is off in this company.'
-COSTS_OFF = 'The costs of a chat are off in this company.'
-GROUPS_OFF = 'Group chats are off in this company. The operator of the Mac turns them on with coconuts company settings.'
 # One writer at a time: a change reads the file and writes it whole.
 _LOCK = threading.Lock()
 
@@ -127,14 +125,6 @@ class SpaceSettings:
             self._phones_tell(room=space)
         return answer
 
-    def _phone_space(self, space: dict, member: str) -> dict:
-        view = super()._phone_space(space, member)
-        if not self.space_feature(space['room'], 'group_chats'):
-            # As a Mac from before the group chats: an app that reads neither field shows no group chat.
-            view.pop('groups', None)
-            view.pop('group_people', None)
-        return view
-
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = '') -> dict:
         parts = path.strip('/').split('/')
         space = place[0]
@@ -143,9 +133,4 @@ class SpaceSettings:
                 return self.space_settings(space)
             if parts[4:] == ['spend'] and method == 'GET' and not self.space_feature(space, 'ai_spend'):
                 raise ServiceError(404, SPEND_OFF)
-            if parts[4:] == ['groups'] and method == 'POST' and not self.space_feature(space, 'group_chats'):
-                raise ServiceError(409, GROUPS_OFF)
-            if len(parts) == 7 and parts[6] == 'usage' and method == 'GET' and parts[4] in ('directs', 'groups') \
-                    and not self.space_feature(space, 'chat_costs'):
-                raise ServiceError(404, COSTS_OFF)
         return super().phone_request(method, path, data, place, repeat)

@@ -34,7 +34,7 @@ class ViewAs(unittest.TestCase):
         return self.service.phone_request(method, path, data or {}, (room, member))
 
     def test_a_member_views_another_member_and_each_hour_of_looking_is_a_line(self):
-        """Inside a company nothing is closed between its members: a view needs no start, it has each chat of the
+        """Inside a company nothing is closed between its members: a view needs no start, it has each session of the
         member, and the log records who looked."""
         got = self.phone('GET', f'{BASE}/view-as/{BEN}')
         self.assertEqual((got['member'], got['name']), (BEN, 'Ben'))
@@ -53,8 +53,8 @@ class ViewAs(unittest.TestCase):
         log = Path(self.root) / 'spaces' / ROOM / 'view-as.log'
         self.assertEqual((len(log.read_text().splitlines()), log.stat().st_mode & 0o777), (3, 0o600))
 
-    def test_no_switch_closes_a_chat_inside_a_company(self):
-        self.assertFalse(hasattr(view_as, 'INCLUDE_PRIVATE_CHATS'))
+    def test_no_switch_closes_a_session_inside_a_company(self):
+        self.assertEqual(self.phone('GET', f'{BASE}/view-as/{BEN}')['widgets'][0]['id'], 'product')
         with self.assertRaises(ServiceError) as refused:
             self.service.team_request('PUT', BASE + '/settings', {'features': {'private_chats': True}})
         self.assertEqual(refused.exception.status, 400)
@@ -82,7 +82,7 @@ class ViewAs(unittest.TestCase):
             with self.assertRaises(ServiceError) as refused:
                 self.phone('POST', BASE + '/view-as', {'member': member})
             self.assertEqual(refused.exception.status, status, member)
-        for path in (f'{BASE}/view-as/{eve}', f'{BASE}/view-as/{eve}/directs/t-x/messages'):
+        for path in (f'{BASE}/view-as/{eve}',):
             with self.assertRaises(ServiceError) as refused:
                 self.phone('GET', path)
             self.assertEqual(refused.exception.status, 404)

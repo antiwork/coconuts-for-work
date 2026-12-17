@@ -5,7 +5,7 @@ then the app).
 These tests need the command of `cd mac && swift build --product CoconutTool`, so they run on a Mac. A machine
 without it skips them, and test_e2e_core.py covers the same routes there. No test runs a form of the command that
 starts Python from the install or talks to the relay of a deployment (member, member invite, member pair,
-agent connect-chat, settings phones, status, update, setup).
+settings phones, status, update).
 """
 import json
 from pathlib import Path
@@ -33,8 +33,6 @@ class Command(ScratchCase):
         cls.agent = tool('agent', 'new', cls.AGENT, '--home', cls.home)['bot']['id']
         added = tool('agent', 'add', cls.AGENT)
         assert (added['in_space'], added['space']['name']) == (True, cls.COMPANY), added
-        # `coconuts agent connect-chat --confirm` starts Python from the install and then sends this one route.
-        cls.scratch.mac('PATCH', f'/v1/team/bots/{cls.agent}', {'chat': True})
 
     def setUp(self):
         self.addCleanup(self.scratch.tool, 'company', 'settings', 'reset')
@@ -53,6 +51,13 @@ class Command(ScratchCase):
         text = self.scratch.tool('company').stdout
         self.assertIn('Company: Acme', text)
         self.assertIn('Juno', text)
+
+    def test_setup_company_reuses_its_folder_and_agent(self):
+        result = self.scratch.tool_json('setup', 'company', '--company', self.COMPANY, '--agent', self.AGENT,
+                                        '--folder', self.home, '--relay', self.scratch.relay.url)
+        self.assertEqual(result['made'], [])
+        self.assertEqual(result['space']['id'], self.room)
+        self.assertEqual(Path(result['folder']).resolve(), Path(self.home).resolve())
 
     def test_the_operator_reads_what_the_widgets_of_a_member_show(self):
         """The widgets through the command: `coconuts member widgets <member>` prints what the Home Screen widgets of
@@ -120,13 +125,11 @@ class Command(ScratchCase):
     def test_the_switches_of_the_command_reach_the_phone(self):
         """Core flow, the feature switches through the command: `coconuts company settings set feature.<name> off`
         makes the phone routes answer as an older Mac, and `on` brings each part back."""
-        chat = self.agent_chat(self.ann)
-        self.set('feature.ai_spend', 'off', 'feature.group_chats', 'off', 'feature.chat_costs', 'off')
-        self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=week&tz=0'), 404)
-        self.assertEqual(self.ann.status('GET', chat + '/usage'), 404)
-        self.set('feature.ai_spend', 'on', 'feature.group_chats', 'on', 'feature.chat_costs', 'on')
-        self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=week&tz=0'), 200)
-        self.assertEqual(self.ann.status('GET', chat + '/usage'), 200)
+        for enable, status in (('off', 404), ('on', 200)):
+            self.set('feature.ai_spend', enable)
+            self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=week&tz=0'), status)
+        for old in ['feature.chat_costs', 'feature.group_chats']:
+            self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', old, 'on', check=False).returncode, 0)
 
     def test_a_company_has_no_projects_and_an_ask_names_no_repository(self):
         """A company has no projects and a question names no repository (the owner, 2026-12-16): `coconuts company
@@ -147,6 +150,9 @@ class Command(ScratchCase):
         self.assertEqual((command['cost_usd'], command['turns']), (0.0123, before['turns'] + 1))
         self.assertIn('$0.01', self.scratch.tool('spend', '--by', 'day', '--tz', '0').stdout,
                       'The table of the command shows dollars.')
+        rows = self.scratch.tool_json('spend', '--by', 'session', '--range', 'day', '--tz', '0')['sessions']
+        self.assertEqual(next(row['cost_usd'] for row in rows if row['key'].endswith(widget['id'])), 0.0123)
+        self.assertIn('Ann', self.scratch.tool('spend', '--by', 'session').stdout)
         days = self.scratch.tool_json('spend', '--days', '1')
         self.assertIn('Juno', json.dumps(days))
 

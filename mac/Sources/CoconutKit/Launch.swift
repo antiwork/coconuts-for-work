@@ -64,15 +64,6 @@ public struct Launch: Equatable {
                       environment: environment, directory: install.root, standardOutput: nil, standardError: nil)
     }
 
-    /// `coconuts agent connect-chat` and `disconnect-chat`: scripts/team_chat.py, which sets whether an agent answers in
-    /// the team chat, in a process of its own. The output goes to the terminal.
-    public static func teamChat(install: Install, python: URL, environment: [String: String],
-                                arguments: [String]) -> Launch {
-        Launch(executable: python,
-               arguments: [python.path, install.root.appendingPathComponent("scripts/team_chat.py").path] + arguments,
-               environment: environment, directory: install.root, standardOutput: nil, standardError: nil)
-    }
-
     /// `coconuts member [remove <ID>]`: backend/coconut/team_phone_admin.py lists the phone members
     /// and their phones, or removes one phone or one member. It writes the store directly, so it also works while the
     /// service is stopped.

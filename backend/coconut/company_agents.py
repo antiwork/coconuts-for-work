@@ -1,35 +1,26 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from secrets import token_hex
 
 from .service_base import ServiceError
 from .team_relay import TeamRelayError
 from .team_store import ACTIVE, MEMBER_LIMITS, unicode_text
-from .team_sync import INACTIVE, TEAM_EVENT
+from .team_sync import INACTIVE
 
-TEAM_ID = re.compile(r't-([a-f0-9]{64})-([a-f0-9]{32})')
 
 def team_id(room: str, entry: str) -> str:
     return f't-{room}-{entry}'
 
 
-def team_ids(value) -> tuple[str, str] | None:
-    match = TEAM_ID.fullmatch(value) if isinstance(value, str) else None
-    return match.groups() if match else None
-
-
-def bot_entry(bot: dict, open: bool = False) -> dict:
+def bot_entry(bot: dict) -> dict:
     fields = {'kind': 'bot'}
     for name, limit in MEMBER_LIMITS.items():
         value = bot.get(name)
         value = value if isinstance(value, str) else ''
         fields[name] = ''.join('�' if '\ud800' <= character <= '\udfff' else character
                                for character in value[:limit])
-    if open:
-        fields['open'] = fields['direct'] = True
     return fields
 
 
@@ -50,9 +41,11 @@ class CompanyAgents:
             space = self.team_store.room(room_id)
             if space is None:
                 raise ServiceError(404, 'This Mac is not in this company.')
+            if self._team_live_agents(room_id).keys() - {bot_id}:
+                raise ServiceError(409, 'This company already has an agent.')
             Path(agent['home']).mkdir(mode=0o700, parents=True, exist_ok=True)
             if self.team_store.share(room_id, bot_id, token_hex(16)):
-                self._event(TEAM_EVENT, {'team': room_id})
+                self._phones_tell(room=room_id)
         self.team_wake()
         return self._team_answer(room_id)
 
@@ -61,7 +54,7 @@ class CompanyAgents:
         self._team_space(room_id)
         with self.transaction():
             if self.team_store.unshare(room_id, bot_id):
-                self._event(TEAM_EVENT, {'team': room_id})
+                self._phones_tell(room=room_id)
         self.team_wake()
         return self._team_answer(room_id)
 
@@ -84,14 +77,14 @@ class CompanyAgents:
             return []
         names = {member['member']: member['name'] for member in members}
         agents = [dict(id=team_id(space['room'], row['entry']), name=row['name'], avatar=row['avatar'], color=row['color'],
-                     member=row['member'], member_name=names[row['member']], this_mac=False, open=bool(row['open']))
+                     member=row['member'], member_name=names[row['member']], this_mac=False)
                 for row in self.team_store.bots(space['room']) if row['member'] in names]
         if space['member'] in names:
             for bot_id, (entry, agent) in self._team_live_agents(space['room']).items():
                 fields = bot_entry(agent)
                 agents.append(dict(id=team_id(space['room'], entry), name=fields['name'], avatar=fields['avatar'],
                                  color=fields['color'], member=space['member'], member_name=names[space['member']],
-                                 this_mac=True, bot_id=bot_id, open=agent.get('chat') is True))
+                                 this_mac=True, bot_id=bot_id))
         # The agents follow the order of the members, then their names.
         order = {member: index for index, member in enumerate(names)}
         return sorted(agents, key=lambda agent: (order[agent['member']], agent['name'], agent['id']))
@@ -102,7 +95,7 @@ class CompanyAgents:
             if company is None or company['state'] != ACTIVE:
                 return
             written = self.team_store.written(room_id, company['member'])
-            wanted = {entry: bot_entry(agent, agent.get('chat') is True)
+            wanted = {entry: bot_entry(agent)
                       for entry, agent in self._team_live_agents(room_id).values()}
         for entry in written.keys() - wanted.keys():
             wanted[entry] = {'kind': 'delete'}

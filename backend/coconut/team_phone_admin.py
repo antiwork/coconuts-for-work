@@ -1,23 +1,3 @@
-"""`coconuts member`: list the phone members and their phones, and remove one phone or one member.
-
-The command writes the store directly, so it works while the service runs or is stopped, and with the setting
-`team-phones` on or off. A removal takes effect at once: the service reads the device of each request from the store
-(team_phones.phone_member), so the token of a removed phone answers 401 on the next request, also after the setting
-goes off and on again.
-
-- `remove <device ID>` deletes the row of that phone in `devices`, with its push rows (team_phone_push.py). The member
-  and the other phones of the member stay.
-- `remove <member ID>` deletes the member: the rows of its phones in `devices` with their push rows, its unused codes in
-  `pairing`, and its row in `team_phones`. Its chat stays in `team_directs`, and its name in `team_names`, as the record
-  of what the agent was told. Nobody can read that chat again: a new pairing makes a new member
-  (team_phones.phone_pairing).
-
-When no phone of this Mac has the key of a removed phone any more, the command takes the key out of the list of the
-relay sidecar and adds the hash of its relay token to <data>/tunnel/revoked.json (forget_peers). The sidecar starts
-again and asks the relay to remove each token in that file (scripts/tunnel-sidecar.swift). The relay ends the open
-sockets of that phone with `revoked` and refuses its token after it, so the app forgets the pairing and shows its
-pairing screen.
-"""
 from __future__ import annotations
 
 import argparse
@@ -89,6 +69,8 @@ def remove(db, target: str) -> dict:
         member = next((item for item in listed if item['member'] == target), None)
         if member is not None:
             forget_push(db, 'member', target)
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bentos'").fetchone():
+                db.execute('DELETE FROM bentos WHERE member=?', (target,))
             deleted = {'devices': db.execute('DELETE FROM devices WHERE member=?', (target,)).rowcount,
                        'pairing': db.execute('DELETE FROM pairing WHERE member=?', (target,)).rowcount,
                        'team_phones': db.execute('DELETE FROM team_phones WHERE member=?', (target,)).rowcount}
@@ -96,6 +78,8 @@ def remove(db, target: str) -> dict:
         elif any(phone['id'] == target for item in listed for phone in item['phones']):
             owner = next(item for item in listed if any(phone['id'] == target for phone in item['phones']))
             forget_push(db, 'id', target)
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bentos'").fetchone():
+                db.execute('DELETE FROM bentos WHERE member=?', (target,))
             deleted = {'devices': db.execute('DELETE FROM devices WHERE id=?', (target,)).rowcount}
             result = {'removed': 'phone', 'device': target, 'member': owner['member'], 'name': owner['name'],
                       'deleted': deleted}
@@ -189,5 +173,5 @@ def main(arguments: list[str]) -> int:
         print(f"Removed {what} {result['name']}. Deleted rows: "
               + ', '.join(f'{table} {count}' for table, count in result['deleted'].items()) + '.')
         if result['removed'] == 'member':
-            print('The chat of the member stays in the store. A new pairing makes a new member.')
+            print('Shared widgets stay on other members’ bentos. A new pairing makes a new member.')
     return 0

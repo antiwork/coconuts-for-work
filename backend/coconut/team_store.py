@@ -1,16 +1,12 @@
 from __future__ import annotations
 
 import base64
-from contextlib import contextmanager
-from datetime import datetime, timezone
 import json
 import logging
 import re
-import time
 import unicodedata
 
-from .team_asks import ask_fields
-from .team_relay import HEX32, HEX64, number
+from .team_relay import HEX64, number
 
 log = logging.getLogger(__name__)
 
@@ -33,42 +29,13 @@ CREATE TABLE IF NOT EXISTS team_shares (room TEXT NOT NULL, bot TEXT NOT NULL, e
 CREATE TABLE IF NOT EXISTS team_bots (room TEXT NOT NULL, entry TEXT NOT NULL, member TEXT NOT NULL,
     name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, open INTEGER NOT NULL DEFAULT 0,
     direct INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (room, entry));
-CREATE TABLE IF NOT EXISTS team_messages (room TEXT NOT NULL, entry TEXT NOT NULL, first INTEGER NOT NULL,
-    member TEXT NOT NULL, bot TEXT, text TEXT NOT NULL, reply_to TEXT, mentions TEXT NOT NULL, created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL, edited INTEGER NOT NULL, chat TEXT, PRIMARY KEY (room, entry));
 CREATE TABLE IF NOT EXISTS team_names (room TEXT NOT NULL, entry TEXT NOT NULL, member TEXT NOT NULL,
     kind TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (room, entry));
 CREATE INDEX IF NOT EXISTS team_names_member ON team_names (room, member, kind);
-CREATE TABLE IF NOT EXISTS team_reads (room TEXT PRIMARY KEY, first INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS team_triggers (number INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL,
-    bot TEXT NOT NULL, entry TEXT NOT NULL, started INTEGER NOT NULL DEFAULT 0, UNIQUE (room, bot, entry));
-CREATE TABLE IF NOT EXISTS team_agent_mail (number INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL,
-    bot TEXT NOT NULL, entry TEXT NOT NULL, UNIQUE (room, bot, entry));
-CREATE TABLE IF NOT EXISTS team_directs (room TEXT NOT NULL, entry TEXT NOT NULL, first INTEGER NOT NULL,
-    writer TEXT NOT NULL, member TEXT NOT NULL, text TEXT NOT NULL, reply_to TEXT, created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL, edited INTEGER NOT NULL, bot TEXT, page TEXT, PRIMARY KEY (room, entry));
-CREATE TABLE IF NOT EXISTS team_direct_threads (room TEXT NOT NULL, member TEXT NOT NULL, bot TEXT NOT NULL,
-    thread TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, archived INTEGER, PRIMARY KEY (room, member, bot, thread));
-CREATE TABLE IF NOT EXISTS team_direct_reads (room TEXT NOT NULL, member TEXT NOT NULL, first INTEGER NOT NULL,
-    PRIMARY KEY (room, member));
-CREATE TABLE IF NOT EXISTS team_bot_direct_reads (room TEXT NOT NULL, bot TEXT NOT NULL, first INTEGER NOT NULL,
-    PRIMARY KEY (room, bot));
-CREATE TABLE IF NOT EXISTS team_marks (mark TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS team_direct_waits (room TEXT NOT NULL, entry TEXT NOT NULL, PRIMARY KEY (room, entry));
 CREATE TABLE IF NOT EXISTS team_removed (room TEXT NOT NULL, member TEXT NOT NULL, entry TEXT NOT NULL,
     PRIMARY KEY (room, member));
 CREATE TABLE IF NOT EXISTS team_invites (room TEXT NOT NULL, hash TEXT NOT NULL, expires INTEGER NOT NULL,
     PRIMARY KEY (room, hash));
-CREATE TABLE IF NOT EXISTS team_erased (room TEXT NOT NULL, entry TEXT NOT NULL, PRIMARY KEY (room, entry));
-CREATE TABLE IF NOT EXISTS team_chats (room TEXT NOT NULL, entry TEXT NOT NULL, first INTEGER NOT NULL,
-    name TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (room, entry));
-CREATE TABLE IF NOT EXISTS team_chat_reads (room TEXT NOT NULL, chat TEXT NOT NULL, first INTEGER NOT NULL,
-    PRIMARY KEY (room, chat));
-CREATE TABLE IF NOT EXISTS team_thread_reads (room TEXT NOT NULL, chat TEXT NOT NULL, thread TEXT NOT NULL,
-    first INTEGER NOT NULL, PRIMARY KEY (room, chat, thread));
-CREATE TABLE IF NOT EXISTS team_chat_mutes (room TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY (room, chat));
-CREATE TABLE IF NOT EXISTS team_chat_pins (room TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY (room, chat));
-CREATE TABLE IF NOT EXISTS team_direct_pins (room TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY (room, chat));
 -- The entries of one kind and one member of a room in the order of `at`.
 CREATE INDEX IF NOT EXISTS team_entries_kind ON team_entries (room, kind, member, at);
 -- A store from before team_names gets the names that it shows now. A later accept keeps them current.
@@ -85,81 +52,13 @@ TABLES = ('team_rooms', 'team_entries', 'team_members', 'team_pending', 'team_sh
           'team_reactions')
 # The reactions are gone (the owner, 2026-12-16). The empty table stays, so a store of an older version and a new one
 # have the same tables.
-REACTIONS_TABLE = '''CREATE TABLE team_reactions (room TEXT NOT NULL, entry TEXT NOT NULL, message TEXT NOT NULL,
-    member TEXT NOT NULL, emoji TEXT NOT NULL, seq INTEGER NOT NULL, peer TEXT, bot TEXT, PRIMARY KEY (room, entry))'''
 ROOM_FIELDS = ('room', 'relay', 'name', 'member', 'admin', 'state', 'epoch', 'seq', 'profile', 'created_at',
                'notifications')
 ENTRY_FIELDS = ('id', 'seq', 'first', 'member', 'kind', 'rev', 'at', 'kept', 'payload')
 MEMBER_FIELDS = ('member', 'name', 'avatar', 'color', 'agreement', 'entry', 'bot_only', 'direct')
 PENDING_FIELDS = ('id', 'seq', 'first', 'member', 'at', 'kept', 'body', 'reason')
 TEAM_BOT = ('entry', 'member', 'name', 'avatar', 'color', 'open', 'direct')
-# What a direct chat of the phone gets for a message. TeamStore.directs reads these rows. `member` is the other
-# member of the chat, and `writer` is the member that wrote the message. `bot` is the entry ID of the `bot` entry of a
-# chat with an agent, or null for a chat of two people. `page` is the entry ID of the page that a message is about.
-DIRECT_FIELDS = ('entry', 'first', 'writer', 'member', 'member_name', 'text', 'reply_to', 'created_at', 'updated_at',
-                 'edited', 'bot', 'bot_name', 'page', 'preview', 'thread', 'ask', 'answer')
-# The conversation of a direct message with an agent: its `thread` while a row of team_direct_threads says that the person
-# of the chat started that conversation, else null (the original conversation). The check runs at read time, so the
-# order in which the entries come does not count, and the removal of the first message keeps the conversation.
-THREAD_OF = '''(SELECT t.thread FROM team_direct_threads t WHERE t.room=d.room AND t.member=d.member AND t.bot=d.bot
-    AND t.thread=d.thread AND t.thread!='')'''
-# The read position of the conversation of a message: 0 without a row.
-THREAD_READ = f'''COALESCE((SELECT t.read FROM team_direct_threads t WHERE t.room=d.room AND t.member=d.member
-    AND t.bot=d.bot AND t.thread=COALESCE({THREAD_OF}, '')), 0)'''
-# A direct message with `bot` shows only while `bot` names a `bot` entry of the member of the chat that the store showed
-# once (team_names). The `bot` entry can come after the message, so the check runs at read time.
-SHOWN_DIRECT = '''(d.bot IS NULL OR EXISTS (SELECT 1 FROM team_names b WHERE b.room=d.room AND b.entry=d.bot
-    AND b.kind='bot' AND b.member=d.member))'''
-# A message of a direct chat with an agent of this Mac shows only while `bot` names a `bot`
-# entry of this Mac that the store showed once (team_names).
-OWN_BOT_DIRECT = '''EXISTS (SELECT 1 FROM team_names b JOIN team_rooms r ON r.room=b.room WHERE b.room=d.room
-    AND b.entry=d.bot AND b.kind='bot' AND b.member=r.member)'''
-# The event of each transaction that changes a direct chat of two people: `{"team": <room>, "member": <other member>}`.
-# GET /v1/updates then has `team_directs_changed`.
-DIRECTS_EVENT = 'team_directs.updated'
-# The event of each transaction that changes a direct chat with an agent: `{"team": <room>, "bot": <team agent ID>}`.
-# GET /v1/updates then has `team_bot_directs_changed`.
-BOT_DIRECTS_EVENT = 'team_bot_directs.updated'
-# The prefix of a mark in `team_marks` for a space whose rows the open of the store corrected, until its event goes out.
-CORRECTED_MARK = 'corrected:'
-# The prefix of a mark in `team_marks` for a direct message that Coconut wrote in its person's seat, while its trigger
-# waits or runs.
-SEAT_MARK = 'seat:'
-# The mark in `team_marks` of the first start of the version in which a reply in words leaves a question open, with its
-# time. The card code of an older Mac of the space still reads it, so a new store writes it too; this version reads it
-# nowhere.
-WORDS_MARK = 'words-open:'
-# The repair of the marks at a start (TeamStore._read_marks_again) reads a kept `member` or `bot` payload only up to this
-# size. An honest one has at most some kilobytes: four short text fields of at most 80 code points and a key.
-MAX_MARK_PAYLOAD = 1 << 20
-# The longest wait of that repair, and of the event after it, for the write lock of another connection. A write of the
-# service lasts some milliseconds, and the next start tries again, so a start never waits long for it.
-MARK_WAIT_MS = 1000
-# The limits of a `message` entry, in Unicode code points and in entry IDs.
-MAX_TEXT = 16000
-# The limits of the texts of a link preview, in Unicode code points (docs/team-log.md, "Link previews").
-MAX_PREVIEW_URL = 2000
-MAX_PREVIEW_TITLE = 200
-MAX_PREVIEW_SITE = 100
-PREVIEW_LIMITS = {'url': MAX_PREVIEW_URL, 'title': MAX_PREVIEW_TITLE, 'site': MAX_PREVIEW_SITE}
-# A message queues a turn of an agent, or notifies the phone of a person, only while it is younger than this when this
-# Mac accepts it. An older message is history, for example the log that a Mac reads after it joins. The turn can start
-# later (team_turns.START_SECONDS).
-TRIGGER_SECONDS = 3600
-# At most this many triggers wait for one agent in one space. A member can mention the agent again later.
-MAX_WAITING = 8
-TRIGGER_FIELDS = ('number', 'room', 'bot', 'entry', 'started', 'runs')
-# The chat of a trigger `t` in which its turns run one at a time (TeamTurns): each conversation of each direct chat
-# (`direct:<member>:<thread>`, an empty thread for the original one). Other chats run at once. A trigger of a message of
-# the Team chat, of a version before 2026-12-04, has `chats`: its turn finds no direct message and drops it.
-TRIGGER_CHAT = f'''COALESCE((SELECT 'direct:' || d.member || ':' || COALESCE({THREAD_OF}, '') FROM team_directs d
-    WHERE d.room=t.room AND d.entry=t.entry), 'chats')'''
-# With the group chats of phone members (team_groups.py): a trigger of a message of a group chat has `group:<group>`.
-GROUP_TRIGGER_CHAT = f'''COALESCE((SELECT 'group:' || g.grp FROM team_group_messages g WHERE g.room=t.room
-    AND g.entry=t.entry), {TRIGGER_CHAT})'''
-# The end date of a page as documents.end_time writes it.
 
-# The states of a space on this Mac.
 JOINING = 'joining'  # The Mac has its keys, and the relay did not answer the join yet.
 ACTIVE = 'active'    # The Mac is a member and copies the log.
 REMOVED = 'removed'  # The relay no longer knows the token of this Mac. The copy of the log stays.
@@ -192,21 +91,6 @@ MAX_BOX = 1024
 MAX_EPOCH = 2 ** 32 - 1
 # The kinds of the kept entries that a Mac writes again with the space key of a new epoch (TeamEpochs).
 WRITTEN_AGAIN = ('member', 'bot', 'page', 'chat', 'member_chat', 'notice', 'seen', 'usage')
-# Notices of a space (docs/team-log.md, "Notices"): the four kinds, the most code points of a text, the most active
-# notices of a space, and the most notices that one `seen` entry names.
-NOTICE_TYPES = ('announcement', 'status', 'rule', 'deadline')
-MAX_NOTICE_TEXT = 500
-MAX_SEEN = 200
-# A time of a notice: UTC text such as 2026-11-20T17:00:00Z, at most this long.
-MAX_NOTICE_TIME = 40
-# The usage that a person's Mac shares for the leaderboard (docs/team-log.md, "Usage"): the most days of one entry, the
-# whole numbers of a day, and the highest spend of a day that a reader takes.
-MAX_USAGE_DAYS = 90
-USAGE_COUNTS = ('turns', 'model_calls', 'tool_calls', 'working_seconds', 'input_tokens', 'output_tokens',
-                'cache_read_tokens', 'cache_write_tokens', 'reasoning_tokens')
-MAX_USAGE_COUNT = 2 ** 53 - 1
-MAX_USAGE_COST = 1e9
-USAGE_DAY = re.compile(r'\d{4}-\d\d-\d\d')
 
 
 def unicode_text(value) -> bool:
@@ -253,14 +137,6 @@ def profile_fields(fields: dict) -> dict | None:
 
 
 def bot_fields(fields: dict) -> dict | None:
-    """The profile of a `bot` payload and its marks `open` and `direct`, or None when a field of the profile does not
-    fit.
-
-    `open` is true only for the JSON value true: a team-only Mac writes it for an agent that answers each member of the
-    space. A missing field and each other value are false, so a value that does not fit hides no agent. A reader trusts
-    the mark only for the list of the agents that a member can name in the chat. The mark `direct` (the agent answers
-    direct messages) follows the same rule.
-    """
     result = profile_fields(fields)
     return dict(result, open=fields.get('open') is True, direct=fields.get('direct') is True) if result else None
 
@@ -276,189 +152,6 @@ def member_fields(fields: dict) -> dict | None:
         return None
     return dict(result, agreement=agreement, bot_only=fields.get('bot_only') is True,
                 direct=fields.get('direct') is True)
-
-
-def relay_time(at: int) -> str | None:
-    """The `at` of the relay (milliseconds since 1970) as the UTC text of a local page, or None when the time
-    is past the year 9999. The relay sends a whole number up to 2^53 - 1, and Python has no date that late."""
-    try:
-        moment = datetime.fromtimestamp(at / 1000, timezone.utc)
-    except (ValueError, OverflowError, OSError):
-        return None
-    return moment.isoformat(timespec='microseconds').replace('+00:00', 'Z')
-
-
-def entry_id(value) -> bool:
-    """True when a value of JSON is an entry ID: 32 lowercase hex characters."""
-    return isinstance(value, str) and HEX32.fullmatch(value) is not None
-
-
-def preview_fields(value, text: str) -> dict | None:
-    """The link preview of a message (docs/team-log.md, "Link previews"), or None when it is absent or does not fit.
-
-    The preview is an object with exactly `url`, `title` and `site`. Each is a str of at most its limit in
-    PREVIEW_LIMITS, as sent, and of valid Unicode text without a line break. `title` and `site` are not empty after a
-    trim, and the result has them trimmed. `url` is not empty, starts with `http://` or `https://`, and `text` contains
-    it exactly. A preview that does not fit never makes its message invalid: the message shows without it.
-
-    Another member can write a preview of up to 1 MiB, so the cheap checks come first: the count of the keys, then the
-    type and the length of each value. Each later step reads at most PREVIEW_LIMITS code points of a value. The search
-    of `url` in `text` reads a url of at most MAX_PREVIEW_URL code points in a text that its reader limits to
-    MAX_TEXT code points.
-    """
-    if not isinstance(value, dict) or len(value) != len(PREVIEW_LIMITS) or any(
-            name not in value for name in PREVIEW_LIMITS):
-        return None
-    if not all(isinstance(value[name], str) and len(value[name]) <= limit for name, limit in PREVIEW_LIMITS.items()):
-        return None
-    if not all(unicode_text(value[name]) and value[name].splitlines() == [value[name]] for name in PREVIEW_LIMITS):
-        return None
-    url, title, site = value['url'], value['title'].strip(), value['site'].strip()
-    if not (url and title and site) or not url.startswith(('http://', 'https://')) or url not in text:
-        return None
-    return dict(url=url, title=title, site=site)
-
-
-def stored_preview(preview: dict | None) -> str | None:
-    """The text of the column `preview` for a checked preview, or None."""
-    return json.dumps(preview, ensure_ascii=False) if preview else None
-
-
-def preview_view(stored: str | None) -> dict | None:
-    """The `preview` of a message view: the object of the column `preview`, or None."""
-    return json.loads(stored) if stored else None
-
-
-def notice_time(value) -> str | None:
-    """A time of a notice as UTC text, or None when it is absent or does not read as a time with a zone."""
-    if not isinstance(value, str) or not 0 < len(value) <= MAX_NOTICE_TIME:
-        return None
-    try:
-        moment = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    except ValueError:
-        return None
-    if moment.tzinfo is None:
-        return None
-    return moment.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
-
-
-def notice_fields(fields: dict) -> dict | None:
-    """The fields of a `notice` payload, or None when they do not fit (docs/team-log.md, "Notices"). `type` is one of
-    NOTICE_TYPES, `text` has 1 to MAX_NOTICE_TEXT code points, `posted_at` is the time of the first write, `ends_at` is
-    an optional time after which the notice is no longer active, and `closed` is true when its author closed it. A
-    reader takes null as an absent field."""
-    kind, text = fields.get('type'), fields.get('text')
-    if kind not in NOTICE_TYPES or not unicode_text(text) or not 0 < len(text) <= MAX_NOTICE_TEXT:
-        return None
-    posted = notice_time(fields.get('posted_at'))
-    if posted is None:
-        return None
-    ends = fields.get('ends_at')
-    if ends is not None and notice_time(ends) is None:
-        return None
-    closed = fields.get('closed')
-    if closed is not None and type(closed) is not bool:
-        return None
-    return dict(type=kind, text=text, posted_at=posted, ends_at=notice_time(ends) if ends is not None else None,
-                closed=bool(closed))
-
-
-def seen_fields(fields: dict) -> dict | None:
-    """The notices that a `seen` payload names, or None when it does not fit: a list of at most MAX_SEEN entry IDs."""
-    notices = fields.get('notices')
-    if not isinstance(notices, list) or len(notices) > MAX_SEEN or not all(entry_id(item) for item in notices):
-        return None
-    return dict(notices=list(dict.fromkeys(notices)))
-
-
-def usage_day(value) -> dict | None:
-    """One day of a `usage` payload with each number, or None when it does not fit: `day` is a date as 2026-11-22, each
-    of USAGE_COUNTS is a whole number from 0 to MAX_USAGE_COUNT or absent (0), and `cost_usd` is a number from 0 to
-    MAX_USAGE_COST or absent (0). A reader leaves other fields out."""
-    if not isinstance(value, dict) or not isinstance(value.get('day'), str) or not USAGE_DAY.fullmatch(value['day']):
-        return None
-    try:
-        datetime.strptime(value['day'], '%Y-%m-%d')
-    except ValueError:
-        return None
-    day = {'day': value['day']}
-    for field in USAGE_COUNTS:
-        count = value.get(field, 0)
-        if type(count) is not int or not 0 <= count <= MAX_USAGE_COUNT:
-            return None
-        day[field] = count
-    cost = value.get('cost_usd', 0)
-    if type(cost) not in (int, float) or not 0 <= cost <= MAX_USAGE_COST:
-        return None
-    day['cost_usd'] = float(cost)
-    return day
-
-
-def usage_fields(fields: dict) -> dict | None:
-    """The days of a `usage` payload, the oldest first, or None when they do not fit (docs/team-log.md, "Usage"): a list
-    of at most MAX_USAGE_DAYS days of usage_day, each date once, and `cost_known` true, false or absent."""
-    days, known = fields.get('days'), fields.get('cost_known', False)
-    if not isinstance(days, list) or len(days) > MAX_USAGE_DAYS or type(known) is not bool:
-        return None
-    checked = []
-    for value in days:
-        day = usage_day(value)
-        if day is None:
-            return None
-        checked.append(day)
-    if len({day['day'] for day in checked}) != len(checked):
-        return None
-    return dict(days=sorted(checked, key=lambda day: day['day']), cost_known=known)
-
-
-def direct_fields(plaintext, to: str, page: bool = False) -> dict | None:
-    """What a direct chat shows of the plaintext of a box, or None when it does not fit.
-
-    The plaintext is one JSON object in UTF-8. `to` must name the member that the caller expects: this Mac for a
-    message of another member, or the other member for an own message. `text` has 1 to MAX_TEXT code points of valid
-    Unicode text, and `reply_to` is an entry ID or absent. A reader takes null as an absent field and ignores a field
-    that it does not know.
-
-    `bot` is the entry ID of the `bot` entry of a chat with an agent, or absent for a chat of two people. With `page`, the
-    reader also takes the field `page`: the entry ID of the page that a message of the person is about. A reader
-    ignores `page` in a box without `bot` and in a message of the Mac of the agent, so a person's Mac reads it only in
-    an own message. `preview` is the link preview of preview_fields, or None. `ask` is the question of an agent for
-    the person of the chat (team_asks.py), only in a box with `bot`, or None. `thread` is the conversation of a message
-    with `bot` (an entry ID), and `answer` the option of an old question (before 2026-12-10) that a message of the
-    person answers, or None. `by` is "coconut" in a box with `bot` that the Coconut agent of the writer's Mac wrote for
-    its person (an older Mac), or None.
-    """
-    fields = box_fields(plaintext, to)
-    if fields is None:
-        return None
-    text, reply_to = fields.get('text'), fields.get('reply_to')
-    if not unicode_text(text) or not 0 < len(text) <= MAX_TEXT:
-        return None
-    agent = fields.get('bot')
-    about = fields.get('page') if page and agent is not None else None
-    if any(value is not None and not entry_id(value) for value in (reply_to, agent, about)):
-        return None
-    thread, answer = (fields.get('thread'), fields.get('answer')) if agent is not None else (None, None)
-    return dict(text=text, reply_to=reply_to, bot=agent, page=about, preview=preview_fields(fields.get('preview'), text),
-                ask=ask_fields(fields.get('ask')) if agent is not None else None,
-                thread=thread if entry_id(thread) else None,
-                answer=answer if unicode_text(answer) and 0 < len(answer) <= MAX_TEXT else None,
-                by='coconut' if agent is not None and fields.get('by') == 'coconut' else None)
-
-
-def thread_key(row: dict) -> str | None:
-    """The conversation of a stored direct message for direct_read_position: None for a chat of two people, an empty
-    text for the original conversation of a chat with an agent."""
-    return None if row['bot'] is None else row['thread'] or ''
-
-
-def box_fields(plaintext, to: str) -> dict | None:
-    """The JSON object of the plaintext of a box when its `to` names `to`, else None."""
-    try:
-        fields = json.loads(bytes(plaintext).decode('utf-8'))
-    except (TypeError, ValueError, RecursionError):
-        return None
-    return fields if isinstance(fields, dict) and isinstance(fields.get('to'), str) and fields['to'] == to else None
 
 
 def remove_fields(fields: dict) -> dict | None:
@@ -507,8 +200,7 @@ def key_fields(fields: dict, epoch) -> dict | None:
     return dict(epoch=new, agreement=agreement, boxes=boxes)
 
 
-SHOWN = {'member': member_fields, 'bot': bot_fields, 'remove': remove_fields,
-         'notice': notice_fields, 'seen': seen_fields, 'usage': usage_fields}
+SHOWN = {'member': member_fields, 'bot': bot_fields, 'remove': remove_fields}
 
 
 def same_name(first: str, second: str) -> bool:
@@ -551,37 +243,11 @@ def read_entry(opened: dict) -> dict:
 
 
 class TeamStore:
-    # True with the phones of the members on (team_phones.py): then `team_directs` also holds the chats of phone
-    # members, which are on this Mac only.
-    phones = False
-    # True while the store has the tables of the group chats of phone members (team_groups.py).
-    groups = False
-
     def __init__(self, db):
         self.db = db
-        # The spaces whose Library rows `accept` changed, and the spaces whose members or space agents it changed. TeamSync
-        # tells the phone and empties each set.
-        self.touched: set[str] = set()
         self.changed: set[str] = set()
-        # The service sets `answers` (team_turns.py): its agents answer in the direct chats. `triggered` has the
-        # spaces with a new trigger, and TeamSync wakes the turns. The clock is the wall clock, as the `at` of the relay.
-        self.answers = False
-        self.triggered: set[str] = set()
-        # The direct chats that `accept` changed, as (space, other member), and the fresh direct messages of the other
-        # members by space (_note_direct_fresh). TeamSync tells the phone and empties both.
-        self.directed: set[tuple[str, str]] = set()
-        # The direct chats with an agent that `accept` changed, as (space, entry ID of the `bot` entry).
-        self.bot_directed: set[tuple[str, str]] = set()
-        self.fresh_directs: dict[str, list[str]] = {}
-        # The fresh notices of the other members by space (_note_notice_fresh). TeamSync gives them to the push code.
-        self.fresh_notices: dict[str, list[str]] = {}
-        self.clock = time.time
 
     def migrate(self) -> None:
-        """Add the columns that a store of an older version lacks. A space of that version has its notifications on.
-        The marks of a `bot` row and a `member` row come from their kept entries (_read_marks_again). The tables of the
-        Team chat get their columns too, so a store of any version has one form, but no pass reads their entries
-        again: a space has no chat of people since 2026-12-04."""
         if 'open' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_bots)')}:
             self.db.execute('ALTER TABLE team_bots ADD COLUMN open INTEGER NOT NULL DEFAULT 0')
         if 'bot_only' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_members)')}:
@@ -594,139 +260,8 @@ class TeamStore:
         # Each body of an older version has epoch 0, because no Mac changed a space key before this column.
         if 'epoch' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_entries)')}:
             self.db.execute('ALTER TABLE team_entries ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0')
-        for column in ('chat', 'thread'):
-            if column not in {row[1] for row in self.db.execute('PRAGMA table_info(team_messages)')}:
-                self.db.execute(f'ALTER TABLE team_messages ADD COLUMN {column} TEXT')
-        # A `bot` row of an older version gets its mark `direct` from its kept entry (_read_marks_again).
         if 'direct' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_bots)')}:
             self.db.execute('ALTER TABLE team_bots ADD COLUMN direct INTEGER NOT NULL DEFAULT 0')
-        # Each direct message of an older version is a message of a chat of two people.
-        columns = {row[1] for row in self.db.execute('PRAGMA table_info(team_directs)')}
-        # `ask` is the question of an agent as JSON (team_asks.py). No older version wrote one in a box.
-        # `thread` and `answer` are the conversation and the chosen option of a message of a chat with an agent.
-        for column in ('bot', 'page', 'ask', 'thread', 'answer'):
-            if column not in columns:
-                self.db.execute(f'ALTER TABLE team_directs ADD COLUMN {column} TEXT')
-        # One index on the space, the member, the agent and `first` gives a page, the unread count and the newest message
-        # of each direct chat. It takes the place of the index of an older version without the agent.
-        self.db.execute('DROP INDEX IF EXISTS team_directs_order')
-        self.db.execute('CREATE INDEX IF NOT EXISTS team_directs_chat ON team_directs (room, member, bot, first)')
-        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='team_reactions'").fetchone():
-            self.db.execute(REACTIONS_TABLE)
-        # The link preview of a message as JSON (preview_fields), or null. Only `migrate` adds the column, also to a new
-        # store. No version before this column writes a preview, so no stored entry needs a second read: a preview
-        # that another Mac wrote before this Mac had the column stays out until an edit of its message.
-        for table in ('team_messages', 'team_directs'):
-            if 'preview' not in {row[1] for row in self.db.execute(f'PRAGMA table_info({table})')}:
-                self.db.execute(f'ALTER TABLE {table} ADD COLUMN preview TEXT')
-        self.db.execute("INSERT INTO team_marks (mark) SELECT ? || strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE NOT EXISTS "
-                        '(SELECT 1 FROM team_marks WHERE substr(mark, 1, 11)=?)', (WORDS_MARK, WORDS_MARK))
-        columns ={row[1] for row in self.db.execute('PRAGMA table_info(team_messages)')}
-        for column, kind in (('alert_type', 'TEXT'), ('alert_level', 'TEXT'), ('alert_key', 'TEXT'),
-                             ('alert_resolved', 'INTEGER')):
-            if column not in columns:
-                self.db.execute(f'ALTER TABLE team_messages ADD COLUMN {column} {kind}')
-        if 'runs' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_triggers)')}:
-            self.db.execute('ALTER TABLE team_triggers ADD COLUMN runs INTEGER NOT NULL DEFAULT 0')
-        # A trigger that an older version started had one run. This version counts each run as it starts it, so the
-        # update is safe at each start, also after a stop between the two statements.
-        self.db.execute('UPDATE team_triggers SET runs=1 WHERE started=1 AND runs=0')
-        self._read_marks_again()
-
-    def _read_marks_again(self) -> None:
-        """Set `bot_only` and `direct` of each member row, and `open` and `direct` of each agent row, from the kept entry
-        of the row. The mark `direct` of a member and the mark `direct` of an agent have the same name, so each kind of row
-        reads its own fields: member_fields for a member row, bot_fields for an agent row.
-
-        A service of an older version kept the entries with their marks in rows without a column for a mark, and each
-        column came with the value 0. The other Mac does not write its entry again, so without this step a team-only
-        Mac shows as a person, and its agents as agents that answer nobody.
-
-        The step is a best effort: it must never stop or slow a start. Each error ends it with one log line, and the
-        next start tries again. It reads one row at a time, each payload as bytes, so one damaged row does not stop the
-        read. It reads each payload with `stored_fields`, the reader of `accept`, and no JSON function of SQLite: such
-        a function refuses some JSON that Python reads. A row whose entry does not read, or is over MAX_MARK_PAYLOAD
-        bytes, keeps its marks with a log line. So does a row without its kept entry. Only when a row is wrong does it
-        write, and it waits at most MARK_WAIT_MS for the write lock.
-
-        The space of a corrected row goes into `changed`, and into `team_marks` in the same savepoint, so the event for
-        the phone (`corrected_rooms`) is not lost when the service stops before it can send it."""
-        try:
-            changes = self._wrong_marks()
-            if changes:
-                with self.short_wait():
-                    self._write_marks(changes)
-                self.changed.update(space for _, space, _, _ in changes)
-        except Exception as error:
-            log.warning('coconut.team_log: the start did not read the marks of the members and bots again (%s). The '
-                        'next start tries again.', type(error).__name__)
-
-    def _wrong_marks(self) -> list[tuple[str, str, str, tuple[int, int]]]:
-        """Each member row and agent row whose marks differ from its kept entry: (kind, space, key, marks). The key is the
-        member ID of a member row and the entry ID of an agent row: the primary key of the row in its space.
-
-        CROSS JOIN keeps the order of the tables: SQLite walks the few rows of the members and agents and finds each entry
-        by its key. It does not walk each entry of the store."""
-        blob = 'CAST(e.payload AS BLOB)'
-        read = f'length({blob}), CASE WHEN length({blob}) <= {MAX_MARK_PAYLOAD} THEN {blob} END'
-        cursor = self.db.execute(f"""SELECT 'member', m.room, m.entry, m.member, m.bot_only, m.direct, {read}
-                FROM team_members m CROSS JOIN team_entries e ON e.room=m.room AND e.id=m.entry AND e.kind='member'
-            UNION ALL SELECT 'bot', b.room, b.entry, b.entry, b.open, b.direct, {read}
-                FROM team_bots b CROSS JOIN team_entries e ON e.room=b.room AND e.id=b.entry AND e.kind='bot'""")
-        changes = []
-        for kind, space, entry, key, first, second, size, payload in cursor:
-            fields = stored_fields(kind, payload) if payload is not None else None
-            if fields is None:
-                log.warning('coconut.team_log room %s: the kept %s entry %s (%d bytes) does not read, so its row keeps '
-                            'its marks.', space[:8], kind, entry[:8], size or 0)
-                continue
-            marks = (int(fields['bot_only']), int(fields['direct'])) if kind == 'member' else (int(fields['open']), int(fields['direct']))
-            if marks != (first, second):
-                changes.append((kind, space, key, marks))
-        return changes
-
-    def _write_marks(self, changes: list[tuple[str, str, str, tuple[int, int]]]) -> None:
-        self.db.execute('SAVEPOINT team_marks_again')
-        try:
-            for kind, space, key, (first, second) in changes:
-                if kind == 'member':
-                    self.db.execute('UPDATE team_members SET bot_only=?, direct=? WHERE room=? AND member=?',
-                                    (first, second, space, key))
-                else:
-                    self.db.execute('UPDATE team_bots SET open=?, direct=? WHERE room=? AND entry=?',
-                                    (first, second, space, key))
-            self.db.executemany('INSERT OR IGNORE INTO team_marks (mark) VALUES (?)',
-                                [(CORRECTED_MARK + space,) for space in {space for _, space, _, _ in changes}])
-        except BaseException:
-            self.db.execute('ROLLBACK TO team_marks_again')
-            self.db.execute('RELEASE team_marks_again')
-            raise
-        self.db.execute('RELEASE team_marks_again')
-
-    @contextmanager
-    def short_wait(self):
-        """Wait at most MARK_WAIT_MS for a lock of another connection, then give the old bound back."""
-        before = self.db.execute('PRAGMA busy_timeout').fetchone()[0]
-        self.db.execute(f'PRAGMA busy_timeout={MARK_WAIT_MS}')
-        try:
-            yield
-        finally:
-            self.db.execute(f'PRAGMA busy_timeout={int(before)}')
-
-    def corrected_waiting(self) -> bool:
-        """True when a corrected space waits for its event. A read only: it takes no lock."""
-        return self.db.execute('SELECT 1 FROM team_marks WHERE substr(mark, 1, ?)=? LIMIT 1',
-                               (len(CORRECTED_MARK), CORRECTED_MARK)).fetchone() is not None
-
-    def corrected_rooms(self) -> list[str]:
-        """The spaces whose rows _read_marks_again corrected and whose event did not go out yet. The marks go, and each
-        space that this Mac still has goes into `changed`. The caller holds the transaction and tells the phone."""
-        marks = [row[0] for row in self.db.execute('SELECT mark FROM team_marks WHERE substr(mark, 1, ?)=?',
-                                                   (len(CORRECTED_MARK), CORRECTED_MARK))]
-        self.db.executemany('DELETE FROM team_marks WHERE mark=?', [(mark,) for mark in marks])
-        spaces = sorted(space for space in (mark[len(CORRECTED_MARK):] for mark in marks) if self.room(space))
-        self.changed.update(spaces)
-        return spaces
 
     def _rows(self, fields, query, values=()) -> list[dict]:
         return [dict(zip(fields, row)) for row in self.db.execute(query, values).fetchall()]
@@ -765,17 +300,13 @@ class TeamStore:
                 self.db.execute(f'DELETE FROM {table} WHERE member IN (SELECT member FROM team_phones WHERE room=?)',
                                 (room,))
             self.db.execute('DELETE FROM team_phones WHERE room=?', (room,))
-            # The group chats of before 2026-12-16, when this Mac still has their tables.
-            for table in ('team_groups', 'team_group_members', 'team_group_messages'):
-                if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                    self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
-        for table in ('team_file_pieces', 'team_message_files', 'team_file_drafts'):
-            if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
-        for table in ('sessions', 'bentos'):
+        tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for table in ('sessions', 'questions', 'bentos'):
             self.db.execute(f'DELETE FROM {table} WHERE company=?', (room,))
-        for table in TABLES:
-            self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
+        for table in (*TABLES, 'team_file_pieces', 'team_message_files', 'team_file_drafts',
+                      'team_groups', 'team_group_members', 'team_group_messages'):
+            if table in tables:
+                self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
 
     # Entries and members
 
@@ -842,7 +373,8 @@ class TeamStore:
         if existing:
             if existing['seq'] == entry['seq']:
                 if existing['at'] != entry['at']:
-                    self._relay_time(room['room'], existing, entry['at'])
+                    self.db.execute('UPDATE team_entries SET at=? WHERE room=? AND id=?',
+                                    (entry['at'], room['room'], existing['id']))
                 return SAME, None
             if existing['member'] != entry['member']:
                 return REFUSED, 'member'
@@ -866,65 +398,24 @@ class TeamStore:
                         (room['room'], entry['id'], entry['seq']))
         # A Mac writes its kept entries again with the space key of a new epoch (TeamEpochs). Such a write has the
         # fields of the write that the store has, and it changes nothing that a person sees: the rows, the times and
-        # the names stay, and no event goes to the phone. Only the version of a page, the `rev`, moves.
+        # the names stay, and no event goes to the phone.
         if existing and existing['kind'] == fields['kind'] and fields['kind'] in WRITTEN_AGAIN and same_fields(
                 existing['payload'], fields):
             return STORED, None
         kinds = {fields['kind'], existing['kind'] if existing else None}
         other = entry['member'] != room['member']
-        # A space has no chat of people since 2026-12-04. So an entry of the Team chat or of a named chat (`message`,
-        # `chat`, `member_chat`, `erase`, `reaction`, `typing`, `file`) of an older Mac goes into the store as an entry
-        # of an unknown kind (rule 5): nothing shows it, and the sync position moves on.
-        # A direct message shows only with `direct`: what TeamSync found in its box before the transaction. A write
-        # without it, for example a box that no longer opens, or a `delete` over it, removes the message.
-        if 'direct' in kinds:
-            self._direct_changed(room['room'], self._show_direct(
-                room['room'], entry, fields['rev'], opened.get('direct') if fields['kind'] == 'direct' else None))
-            # A new write or a `delete` ends the wait of an earlier write. A new write that must wait waits again.
-            self.db.execute('DELETE FROM team_direct_waits WHERE room=? AND entry=?', (room['room'], entry['id']))
-            if fields['kind'] == 'direct' and opened.get('wait'):
-                self.db.execute('INSERT INTO team_direct_waits (room, entry) VALUES (?, ?)', (room['room'], entry['id']))
-        # A trigger is the first write of a direct message of another member to an agent of this Mac. A later write is an
-        # edit, and a message that waited for its key is history. A message of the Team chat or of a named chat starts
-        # no turn: a space has no such chat since 2026-12-04, and agents of different Macs no longer write there.
-        if (self.answers and existing is None and other and fields['kind'] == 'direct' and fields['rev'] == 1
-                and opened.get('direct')):
-            self._queue_direct_trigger(room, entry, opened['direct'])
-        # A notice, or the notices that a member has seen, changes the board of the space. Both are read from the store
-        # each time (notices, seen), so they keep no table of their own.
-        if kinds & {'notice', 'seen'}:
-            self.changed.add(room['room'])
-        # A `remove` entry of the admin takes a member out. Rule 4 checked the writer above.
         if 'remove' in kinds:
             self._show_removal(room, entry, shown if fields['kind'] == 'remove' else None)
         if 'member' in kinds:
             self.show_member(room['room'], entry['member'], (entry['id'], shown) if fields['kind'] == 'member' else None)
-            if not other and fields['kind'] == 'member':
-                if shown:
-                    self._follow_profile(room['room'], shown)
-                # The chat of a Mac that joins starts at its own `member` entry, so the history before the join does
-                # not count as unread. A later write of the entry keeps its `first`, and the position only moves on.
-                self.db.execute('INSERT OR IGNORE INTO team_reads (room, first) VALUES (?, ?)',
-                                (room['room'], entry['first']))
-            # The Library shows an agent only while its member is in the list, and it names that member.
-            if other and self.db.execute('SELECT 1 FROM team_bots WHERE room=? AND member=? LIMIT 1',
-                                         (room['room'], entry['member'])).fetchone():
-                self.touched.add(room['room'])
-        # The Space screen shows the agents of the other members. It takes the own agents from the shares of this Mac.
-        if other and 'bot' in kinds:
-            self.changed.add(room['room'])
+            if not other and fields['kind'] == 'member' and shown:
+                self._follow_profile(room['room'], shown)
         if 'bot' in kinds:
             if fields['kind'] == 'bot':
                 self._show_agent(room['room'], entry, fields if not other else shown)
             else:
                 self.db.execute('DELETE FROM team_bots WHERE room=? AND entry=?', (room['room'], entry['id']))
-            if other:
-                self.touched.add(room['room'])
-        # The last step, so a failure of an earlier step leaves no note of an entry that the savepoint takes back.
-        if existing is None and fields['kind'] == 'direct' and fields['rev'] == 1 and other and opened.get('direct'):
-            self._note_direct_fresh(room, entry)
-        if existing is None and fields['kind'] == 'notice' and other and shown:
-            self._note_notice_fresh(room, entry)
+            self.changed.add(room['room'])
         return STORED, None
 
     def _follow_profile(self, space: str, shown: dict) -> None:
@@ -989,47 +480,13 @@ class TeamStore:
                                 (space, member, fields['name'], fields['avatar'], fields['color'], fields['agreement'], entry,
                                  int(fields.get('bot_only') is True), int(fields.get('direct') is True)))
                 # A member has one name: the one of the entry that the list shows.
-                if self.db.execute("DELETE FROM team_names WHERE room=? AND member=? AND kind='member' AND entry!=?",
-                                   (space, member, entry)).rowcount:
-                    self._names_changed(space, member)
+                self.db.execute("DELETE FROM team_names WHERE room=? AND member=? AND kind='member' AND entry!=?",
+                                (space, member, entry))
                 self._name(space, entry, member, 'member', fields['name'])
                 return
         self.db.execute('DELETE FROM team_members WHERE room=? AND member=?', (space, member))
 
-    def notices(self, room: str) -> list[dict]:
-        """The notices of the space that fit, the newest first: `entry`, `member` (the author), `first`, the time of the
-        newest write in `updated_at`, and the fields of notice_fields."""
-        rows = self.db.execute("SELECT id, member, first, at, payload FROM team_entries WHERE room=? AND kind='notice' "
-                               'ORDER BY first DESC', (room,)).fetchall()
-        notices = []
-        for entry, member, first, at, payload in rows:
-            fields = stored_fields('notice', payload)
-            if fields is not None:
-                notices.append(dict(fields, entry=entry, member=member, first=first, updated_at=relay_time(at)))
-        return notices
-
-    def seen(self, room: str) -> dict[str, set[str]]:
-        """The notices that each member has seen, by member: the newest `seen` entry of each member counts."""
-        seen: dict[str, set[str]] = {}
-        for member, payload in self.db.execute(
-                "SELECT member, payload FROM team_entries WHERE room=? AND kind='seen' ORDER BY seq", (room,)):
-            fields = stored_fields('seen', payload)
-            if fields is not None:
-                seen[member] = set(fields['notices'])
-        return seen
-
     def _show_removal(self, space: dict, entry: dict, removal: dict | None) -> None:
-        """Apply a `remove` entry of the admin, or a write over one (docs/team-log.md, "Member removal").
-
-        `removal` is what read_entry found valid, or None for an entry that does not fit and for a write of another kind
-        over a `remove` entry. The relay deleted the kept entries of the removed member, and no `delete` entry comes for
-        them, so this entry is the only sign. The member leaves the member list, so its agents, its pages and the Library
-        rows of these hide by the rules that exist. Its names in `team_names` stay for the history, and a direct chat
-        with it becomes read-only. A turn of its message checks the member list.
-
-        A removal of the admin or of this Mac changes nothing: the admin cannot be removed, and the relay tells this
-        Mac by a refusal of its token.
-        """
         room_id = space['room']
         members = {row[0] for row in self.db.execute('SELECT member FROM team_removed WHERE room=? AND entry=?',
                                                       (room_id, entry['id']))}
@@ -1039,7 +496,6 @@ class TeamStore:
                             (room_id, removal['member'], entry['id']))
             members.add(removal['member'])
             # The turn thread checks each waiting and running turn, and stops the turn of a member that is out.
-            self.triggered.add(room_id)
             # A Mac that reads the space after the removal gets no `member` entry of the member, because the relay
             # deleted it, but it gets the messages. The name of the entry names them. A name that this Mac showed wins.
             name = removal['name']
@@ -1048,8 +504,6 @@ class TeamStore:
         for member in sorted(members):
             self.show_member(room_id, member)
             # The Library shows an agent only while its member is in the list.
-            if self.db.execute('SELECT 1 FROM team_bots WHERE room=? AND member=? LIMIT 1', (room_id, member)).fetchone():
-                self.touched.add(room_id)
 
     def removed(self, room: str, member: str) -> bool:
         """True when a `remove` entry of the admin took the member out of the space."""
@@ -1091,7 +545,7 @@ class TeamStore:
             JOIN team_entries e ON e.room=m.room AND e.id=m.entry WHERE m.room=?''', (room,)).fetchall())
 
     def older_entries(self, room: str, member: str, epoch: int, limit: int) -> list[dict]:
-        """The kept `member`, `bot` and `page` entries of `member` with a body of an epoch before `epoch`, in the
+        """The kept entries of `member` with a body of an epoch before `epoch`, in the
         order of the log, at most `limit`. This Mac writes them again with the space key of `epoch`."""
         return self._rows(('id', 'payload'), f'''SELECT id, payload FROM team_entries WHERE room=? AND member=?
             AND kept=1 AND kind IN ({", ".join("?" * len(WRITTEN_AGAIN))}) AND epoch<? ORDER BY seq LIMIT ?''',
@@ -1132,246 +586,12 @@ class TeamStore:
         self._name(space, entry['id'], entry['member'], 'bot', profile['name'])
 
     def _name(self, space: str, entry: str, member: str, kind: str, name: str) -> None:
-        """Keep the name that the store shows for a member or an agent. No `delete` entry removes it (see team_names).
-
-        The upsert changes a row only when a value is new, so its row count tells whether the row is new or changed.
-        A same name changes nothing and adds no event.
-        """
-        if self.db.execute('''INSERT INTO team_names (room, entry, member, kind, name) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (room, entry) DO UPDATE SET member=excluded.member, kind=excluded.kind, name=excluded.name
-            WHERE team_names.member!=excluded.member OR team_names.kind!=excluded.kind
-                OR team_names.name!=excluded.name''', (space, entry, member, kind, name)).rowcount:
-            self._names_changed(space, member if kind == 'member' else None)
-            if kind == 'bot':
-                # The name of an agent decides whether a phone of a member lists it (team_phones._phone_names), and the
-                # Space screen shows it, so a new or changed name is a change of the space (TEAM_EVENT).
-                self.changed.add(space)
-            # A chat with an agent shows its messages once the `bot` entry comes, and it names the agent.
-            if kind == 'bot' and self.db.execute('SELECT 1 FROM team_directs WHERE room=? AND bot=? LIMIT 1',
-                                                 (space, entry)).fetchone():
-                self.bot_directed.add((space, entry))
-
-    def _names_changed(self, space: str, member: str | None = None) -> None:
-        """A direct chat names its other member, so a new name of `member` changes that chat."""
-        if member and self.db.execute('SELECT 1 FROM team_directs WHERE room=? AND member=? AND bot IS NULL LIMIT 1',
-                                      (space, member)).fetchone():
-            self.directed.add((space, member))
-
-    def _relay_time(self, space: str, existing: dict, at: int) -> None:
-        """Take the time of the relay for a write that the store has with another time.
-
-        This Mac stores its own write at once, with the clock of this Mac, because the answer of a write has no time.
-        The read of the same write gives the time of the relay. Each Mac shows the time of the relay in the chat, so
-        the clock of one Mac does not change what the others see.
-        """
-        self.db.execute('UPDATE team_entries SET at=? WHERE room=? AND id=?', (at, space, existing['id']))
-        old, new = relay_time(existing['at']), relay_time(at)
-        if existing['kind'] != 'direct' or new is None:
-            return
-        if not self.db.execute('''UPDATE team_directs SET created_at=CASE WHEN created_at=? THEN ? ELSE created_at END,
-                updated_at=? WHERE room=? AND entry=? AND updated_at=?''',
-                               (old, new, new, space, existing['id'], old)).rowcount:
-            return
-        chat = self.db.execute('SELECT member, bot FROM team_directs WHERE room=? AND entry=?',
-                               (space, existing['id'])).fetchone()
-        self._direct_changed(space, {tuple(chat)})
-
-    def _show_direct(self, space: str, entry: dict, rev: int, direct: dict | None) -> set[tuple[str, str | None]]:
-        """Set the row of a `direct` entry, or remove it. `direct` is what the box gave this Mac: the other member of
-        the chat, the text, the reply, the agent and the page. It is None for a box that does not open for this Mac or
-        does not fit, and for a `delete` entry over a direct message. Return the chats that changed, each as the other
-        member and the agent (None for a chat of two people).
-
-        The times follow the rule of a message: `created_at` is the `at` of the first write that this Mac saw, and
-        `updated_at` the `at` of this write. A message is edited when its `rev` is over 1.
-        """
-        before = self.db.execute('SELECT member, bot FROM team_directs WHERE room=? AND entry=?',
-                                 (space, entry['id'])).fetchone()
-        changed = {tuple(before)} if before else set()
-        # A row of a phone member is never an entry of the log: an entry of the log with its ID changes nothing.
-        if before and self.phones and self.db.execute('SELECT 1 FROM team_phones WHERE member=?',
-                                                      (before[0],)).fetchone():
-            return set()
-        at = relay_time(entry['at'])
-        if direct is None or at is None:
-            self.db.execute('DELETE FROM team_directs WHERE room=? AND entry=?', (space, entry['id']))
-            return changed
-        agent, page, ask, thread = direct.get('bot'), direct.get('page'), direct.get('ask'), direct.get('thread')
-        self.db.execute('''INSERT INTO team_directs (room, entry, first, writer, member, text, reply_to, created_at,
-            updated_at, edited, bot, page, preview, ask, thread, answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (room, entry) DO UPDATE SET first=excluded.first, writer=excluded.writer, member=excluded.member, text=excluded.text,
-            reply_to=excluded.reply_to, updated_at=excluded.updated_at, edited=excluded.edited, bot=excluded.bot,
-            page=excluded.page, preview=excluded.preview, ask=excluded.ask, thread=excluded.thread, answer=excluded.answer''',
-                        (space, entry['id'], entry['first'], entry['member'], direct['member'], direct['text'],
-                         direct['reply_to'], at, at, int(rev > 1), agent, page, stored_preview(direct.get('preview')),
-                         json.dumps(ask) if ask else None, thread, direct.get('answer')))
-        # Only the person starts a conversation: its ID is the entry ID of its first message, and each message of the
-        # person in it names it. Each message of the person counts, so a removal or a late read of the first message
-        # loses nothing. The person is this Mac on a person's Mac, and the other member on a Mac for a team only. A
-        # message of the agent only joins a conversation of the person (THREAD_OF).
-        own = entry['member'] == self.db.execute('SELECT member FROM team_rooms WHERE room=?', (space,)).fetchone()[0]
-        if agent is not None and thread is not None and own != self.answers:
-            self.db.execute('INSERT OR IGNORE INTO team_direct_threads (room, member, bot, thread) VALUES (?, ?, ?, ?)',
-                            (space, direct['member'], agent, thread))
-        return changed | {(direct['member'], agent)}
-
-    def _direct_changed(self, space: str, chats) -> None:
-        """Note the direct chats that changed, each as the other member and the agent (None for a chat of two people),
-        for the event of each kind of chat (TeamSync._team_tell)."""
-        for member, agent in chats:
-            if agent is None:
-                self.directed.add((space, member))
-            else:
-                self.bot_directed.add((space, agent))
-
-    def _note_direct_fresh(self, space: dict, entry: dict) -> None:
-        """Note a direct message of another member that can notify the phone of the person (docs/team-log.md,
-        "Notifications of a direct message").
-
-        The caller checked that this is the first write of a direct message of another member that this Mac sees, and
-        that its box opened for this Mac. The message also shows now, is under TRIGGER_SECONDS old, and is after the
-        read position of its chat.
-        """
-        if self.clock() * 1000 - entry['at'] >= TRIGGER_SECONDS * 1000:
-            return
-        row = self.direct(space['room'], entry['id'])
-        if row is None or entry['first'] <= self.direct_read_position(space['room'], row['member'], row['bot'],
-                                                                      thread_key(row)):
-            return
-        self.fresh_directs.setdefault(space['room'], []).append(entry['id'])
-
-    def _note_notice_fresh(self, space: dict, entry: dict) -> None:
-        """Note a new notice of another member that can notify the phone of the person. Like a message, it is under
-        TRIGGER_SECONDS old, and the space has a read position, so the board that a Mac reads after a join notifies
-        nothing."""
-        if self.clock() * 1000 - entry['at'] >= TRIGGER_SECONDS * 1000:
-            return
-        if self.db.execute('SELECT 1 FROM team_reads WHERE room=?', (space['room'],)).fetchone() is None:
-            return
-        self.fresh_notices.setdefault(space['room'], []).append(entry['id'])
-
-    def notice(self, room: str, entry: str) -> dict | None:
-        """One notice of the space that fits, as `notices` gives it, with the name of its author in `member_name`
-        (None when the store has no name), or None."""
-        found = next((notice for notice in self.notices(room) if notice['entry'] == entry), None)
-        if found is None:
-            return None
-        row = self.db.execute("SELECT name FROM team_names WHERE room=? AND member=? AND kind='member'",
-                              (room, found['member'])).fetchone()
-        return dict(found, member_name=row[0] if row else None)
-
-    # The triggers of the agents of this Mac
-
-    def _queue_direct_trigger(self, space: dict, entry: dict, direct: dict) -> None:
-        """Queue a turn for the agent of this Mac that a direct message names (docs/team-log.md, "The Mac with no
-        person", rule 3). The box opened for this Mac, so `to` names it. The message is under TRIGGER_SECONDS old, its
-        member is in the member list, and its `bot` is the `bot` entry of an agent of this Mac that answers in the space.
-        A direct message names an agent by its `bot` entry only."""
-        room_id = space['room']
-        if direct['bot'] is None or self.clock() * 1000 - entry['at'] >= TRIGGER_SECONDS * 1000:
-            return
-        if self.member(room_id, entry['member']) is None:
-            return
-        for agent, share in self.answering(room_id):
-            if share == direct['bot']:
-                self._queue(room_id, agent, entry['id'])
-                if direct.get('by') == 'coconut':
-                    self.db.execute('INSERT OR IGNORE INTO team_marks (mark) VALUES (?)',
-                                    (f'{SEAT_MARK}{room_id}:{entry["id"]}',))
-
-    def _queue(self, room_id: str, agent: str, entry: str) -> None:
-        """Add a trigger of an agent. The direct chats share the bound of MAX_WAITING triggers that wait for one agent in
-        one space. Over it, the agent skips the message, with a log line and no text."""
-        if self.full(room_id, agent):
-            log.warning('coconut.team_log room %s: the bot %s has %d messages that wait, so it skips the entry %s.',
-                        room_id[:8], agent, MAX_WAITING, entry)
-            return
-        if self.db.execute('INSERT OR IGNORE INTO team_triggers (room, bot, entry) VALUES (?, ?, ?)',
-                           (room_id, agent, entry)).rowcount:
-            self.triggered.add(room_id)
-
-    def full(self, room_id: str, bot: str) -> bool:
-        """The agent has MAX_WAITING triggers that wait in the space, so _queue skips a new message."""
-        return self.db.execute('SELECT COUNT(*) FROM team_triggers WHERE room=? AND bot=? AND started=0',
-                               (room_id, bot)).fetchone()[0] >= MAX_WAITING
-
-    def answering(self, room: str) -> list[tuple[str, str]]:
-        """The agents of this Mac that answer in the chat of the space, each with the entry ID of its `bot` entry: shared
-        with the space, not archived, and with their chat connected. The `bots` table holds the records."""
-        return self.db.execute('''SELECT s.bot, s.entry FROM team_shares s JOIN bots b ON b.id=s.bot
-            WHERE s.room=? AND json_extract(b.data, '$.chat')=1 AND COALESCE(json_extract(b.data, '$.archived'), 0)=0
-            ORDER BY s.bot''', (room,)).fetchall()
-
-    @property
-    def trigger_chat(self) -> str:
-        """The SQL of the chat of a trigger `t`: TRIGGER_CHAT, or GROUP_TRIGGER_CHAT while the store has the tables of
-        the group chats (`groups`)."""
-        return GROUP_TRIGGER_CHAT if self.groups else TRIGGER_CHAT
-
-    def next_trigger(self, room: str, bot: str, chat: str) -> dict | None:
-        """The oldest trigger of the agent in the space and in the chat `chat` (TRIGGER_CHAT) whose turn did not begin."""
-        rows = self._rows(TRIGGER_FIELDS, f'''SELECT {", ".join(TRIGGER_FIELDS)} FROM team_triggers t
-            WHERE room=? AND bot=? AND started=0 AND {self.trigger_chat}=? ORDER BY number LIMIT 1''', (room, bot, chat))
-        return rows[0] if rows else None
-
-    def waiting(self) -> list[tuple[str, str, str]]:
-        """Each space, agent and chat (TRIGGER_CHAT) with a trigger whose turn did not begin, in the order of their oldest
-        trigger."""
-        return [tuple(row) for row in self.db.execute(f'''SELECT room, bot, {self.trigger_chat} AS chat FROM team_triggers t
-            WHERE started=0 GROUP BY room, bot, chat ORDER BY MIN(number)''')]
-
-    def started_triggers(self) -> list[dict]:
-        """The triggers whose turn began and did not end: the service stopped in their turn."""
-        return self._rows(TRIGGER_FIELDS, f'SELECT {", ".join(TRIGGER_FIELDS)} FROM team_triggers WHERE started=1 '
-                                          'ORDER BY number')
-
-    def start_trigger(self, number: int) -> None:
-        self.db.execute('UPDATE team_triggers SET started=1, runs=runs+1 WHERE number=?', (number,))
-
-    def again_trigger(self, number: int) -> None:
-        """Queue a started trigger again in its place: a restart stopped its run (TeamTurns._turns_recover, _turns_run_one)."""
-        self.db.execute('UPDATE team_triggers SET started=0 WHERE number=?', (number,))
-
-    def drop_trigger(self, number: int) -> None:
-        """Delete a trigger, and the seat marks of the triggers that are gone, whichever way they went."""
-        self.db.execute('DELETE FROM team_triggers WHERE number=?', (number,))
-        self.db.execute("DELETE FROM team_marks WHERE substr(mark, 1, 5)=? AND substr(mark, 6) NOT IN "
-                        "(SELECT room || ':' || entry FROM team_triggers)", (SEAT_MARK,))
-
-    def seated(self, room: str, entry: str) -> bool:
-        """True for a direct message that Coconut wrote in its person's seat (SEAT_MARK)."""
-        mark = f'{SEAT_MARK}{room}:{entry}'
-        return self.db.execute('SELECT 1 FROM team_marks WHERE mark=?', (mark,)).fetchone() is not None
-
-    # The direct chats of the agents of this Mac. The member of such a chat is the person, and its `bot` is a
-    # `bot` entry of this Mac, so SHOWN_DIRECT does not hold here: OWN_BOT_DIRECT does.
-
-    def bot_direct(self, room: str, entry: str) -> dict | None:
-        """One message of a direct chat of a person with an agent of this Mac, or None."""
-        rows = self._rows(DIRECT_FIELDS, self._direct_sql('d.entry=?', OWN_BOT_DIRECT), (room, entry))
-        return rows[0] if rows else None
-
-    def bot_context(self, room: str, member: str, bot: str, first: int, limit: int, thread: str | None = None
-                    ) -> list[dict]:
-        """The messages of one conversation (`thread`, None for the original one) of the direct chat of `member` with a
-        agent of this Mac (its `bot` entry ID) before `first` and after the newest message of the agent there, at most
-        `limit`, oldest first."""
-        last = self.db.execute(f'''SELECT MAX(d.first) FROM team_directs d JOIN team_rooms r ON r.room=d.room
-            WHERE d.room=? AND d.member=? AND d.bot=? AND d.writer=r.member AND {THREAD_OF} IS ?''',
-                               (room, member, bot, thread)).fetchone()[0]
-        rows = self._rows(DIRECT_FIELDS, self._direct_sql(
-            f'd.member=? AND d.bot=? AND {THREAD_OF} IS ? AND d.first<? AND d.first>? ORDER BY d.first DESC LIMIT ?',
-            OWN_BOT_DIRECT), (room, member, bot, thread, first, last or 0, limit))
-        return rows[::-1]
-
-    # What this Mac shares
+        self.db.execute('''INSERT INTO team_names (room, entry, member, kind, name) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (room, entry) DO UPDATE SET member=excluded.member, kind=excluded.kind, name=excluded.name''',
+                        (space, entry, member, kind, name))
 
     def shares(self, room: str) -> dict[str, str]:
-        """The agents of this Mac that author a page in the space, each with the entry ID of its `bot` entry."""
         return dict(self.db.execute('SELECT bot, entry FROM team_shares WHERE room=? ORDER BY bot', (room,)).fetchall())
-
-    def shared(self, bot: str) -> bool:
-        return self.db.execute('SELECT 1 FROM team_shares WHERE bot=? LIMIT 1', (bot,)).fetchone() is not None
 
     def rooms_of(self, bot: str) -> list[str]:
         """The spaces that this Mac shares the agent with."""
@@ -1393,103 +613,9 @@ class TeamStore:
                             **({'open': True} if opened else {}), **({'direct': True} if direct else {}))
                 for entry, name, avatar, color, opened, direct in rows}
 
-    def shows(self, room: str) -> bool:
-        """True when the Library shows something of the space now: an agent of another member."""
-        return self.db.execute('''SELECT 1 FROM team_bots b JOIN team_rooms r ON r.room=b.room
-            WHERE b.room=? AND b.member!=r.member LIMIT 1''', (room,)).fetchone() is not None
-
     def bots(self, room: str) -> list[dict]:
         """The valid `bot` entries of the other members of the space, for the Space screen."""
         return self._rows(TEAM_BOT, '''SELECT b.entry, b.member, b.name, b.avatar, b.color, b.open, b.direct
             FROM team_bots b
             JOIN team_rooms r ON r.room=b.room WHERE b.room=? AND b.member!=r.member ORDER BY b.name, b.entry''',
                           (room,))
-
-    # Direct messages
-
-    def direct_waits(self, room: str) -> list[dict]:
-        """The waiting `direct` entries of the space, as rows of `team_entries`, in the order of the log."""
-        return self._rows(ENTRY_FIELDS, f'''SELECT {", ".join("e." + name for name in ENTRY_FIELDS)} FROM team_entries e
-            JOIN team_direct_waits w ON w.room=e.room AND w.entry=e.id WHERE e.room=? ORDER BY e.seq''', (room,))
-
-    def end_wait(self, room: str, entry: dict, direct: dict | None) -> None:
-        """End the wait of a `direct` entry after its last try. `direct` is what its box gave this Mac: a message or
-        None. A message that shows now is history: it changes its chat and notifies
-        nothing. A newer write of the entry since the try has its own wait, so this one changes nothing then."""
-        current = self.entry(room, entry['id'])
-        if current is None or current['seq'] != entry['seq']:
-            return
-        if not self.db.execute('DELETE FROM team_direct_waits WHERE room=? AND entry=?', (room, entry['id'])).rowcount:
-            return
-        self._direct_changed(room, self._show_direct(room, entry, entry['rev'], direct))
-
-    def direct(self, room: str, entry: str) -> dict | None:
-        """One direct message that this Mac shows, or None."""
-        rows = self._rows(DIRECT_FIELDS, self._direct_sql('d.entry=?'), (room, entry))
-        return rows[0] if rows else None
-
-    # A direct chat is the other member and the agent: None for a chat of two people, or the entry ID of the `bot` entry
-    # of a chat with an agent. Each query reads only the messages of its own chat (`d.bot IS ?`), and a message with `bot`
-    # shows only by the rule of SHOWN_DIRECT.
-
-    def directs(self, room: str, member: str, before: int | None = None, limit: int = 50,
-                bot: str | None = None, thread: str | None = None) -> list[dict]:
-        """The messages of one direct chat before the `first` of `before`, newest first, at most `limit`. A page with
-        `before` has `d.first<?` as a plain term, so the index team_directs_chat starts there. With `thread`, only the
-        messages of one conversation: an empty text is the original one."""
-        if thread is not None:
-            return self._rows(DIRECT_FIELDS, self._direct_sql(
-                f'''d.member=? AND d.bot IS ? AND COALESCE({THREAD_OF}, '')=? AND d.first<?
-                ORDER BY d.first DESC LIMIT ?'''), (room, member, bot, thread, before or 2 ** 62, limit))
-        if before is None:
-            return self._rows(DIRECT_FIELDS, self._direct_sql(
-                'd.member=? AND d.bot IS ? ORDER BY d.first DESC LIMIT ?'), (room, member, bot, limit))
-        return self._rows(DIRECT_FIELDS, self._direct_sql(
-            'd.member=? AND d.bot IS ? AND d.first<? ORDER BY d.first DESC LIMIT ?'),
-                          (room, member, bot, before, limit))
-
-    def directs_of(self, room: str, member: str, entries, bot: str | None = None) -> dict[str, dict]:
-        """The messages of these entry IDs in one direct chat, by entry ID, in one query."""
-        rows = self._rows(DIRECT_FIELDS, self._direct_sql(
-            'd.member=? AND d.bot IS ? AND d.entry IN (SELECT value FROM json_each(?))'),
-                          (room, member, bot, json.dumps(sorted(set(entries)))))
-        return {row['entry']: row for row in rows}
-
-    @staticmethod
-    def _direct_sql(where: str, shown: str = SHOWN_DIRECT) -> str:
-        # The name of the other member and of the agent is the last one that the store showed, also after a `delete`
-        # (team_names).
-        return f'''SELECT d.entry, d.first, d.writer, d.member, n.name, d.text, d.reply_to, d.created_at, d.updated_at,
-            d.edited, d.bot, k.name, d.page, d.preview, {THREAD_OF}, d.ask, d.answer FROM team_directs d
-            LEFT JOIN team_names n ON n.room=d.room AND n.member=d.member AND n.kind='member'
-            LEFT JOIN team_names k ON k.room=d.room AND k.entry=d.bot AND k.kind='bot'
-            WHERE d.room=? AND {shown} AND {where}'''
-
-    def direct_read_position(self, room: str, member: str, bot: str | None = None, thread: str | None = None) -> int:
-        """The `first` of the newest message that the person read in one direct chat. It starts at 0, so each message
-        that arrives counts as unread. A chat with an agent keeps its position in team_bot_direct_reads. With `thread`
-        (an empty text for the original conversation), the position of that conversation of a chat with an agent: the
-        higher of the position of the chat and its own."""
-        if bot is not None and thread is not None:
-            row = self.db.execute('SELECT read FROM team_direct_threads WHERE room=? AND member=? AND bot=? AND thread=?',
-                                  (room, member, bot, thread)).fetchone()
-            return max(row[0] if row else 0, self.direct_read_position(room, member, bot))
-        if bot is not None:
-            row = self.db.execute('SELECT first FROM team_bot_direct_reads WHERE room=? AND bot=?',
-                                  (room, bot)).fetchone()
-        else:
-            row = self.db.execute('SELECT first FROM team_direct_reads WHERE room=? AND member=?',
-                                  (room, member)).fetchone()
-        return row[0] if row else 0
-
-    # The conversations of a direct chat with an agent (docs/team-log.md, "Conversations with an agent"). `thread` is the
-    # entry ID of the first message of a conversation that the person started, or an empty text for the original one.
-
-    def direct_threads(self, room: str, member: str, bot: str) -> list[tuple[str, int | None]]:
-        """The conversations of a chat with an agent, each as (thread, archive mark): the original one first, then each
-        one that the person started."""
-        rows = dict(self.db.execute('''SELECT thread, archived FROM team_direct_threads WHERE room=? AND member=?
-            AND bot=? ORDER BY thread''', (room, member, bot)).fetchall())
-        return [('', rows.pop('', None)), *rows.items()]
-
-    # The Library of the phone

@@ -72,19 +72,16 @@ struct AgentSpaceReport: Encodable {
     var changed: Bool
 }
 
-/// `coconuts setup company --json`: the space, its agent and the folder of the agent, whether the chat of the agent is
-/// on, and the steps that this run did (space, agent, add, chat). A step that found its thing already is not in `made`.
 struct SpaceSetupReport: Encodable {
     var space: SpaceReport
     var agent: String
     var folder: String
-    var chat: Bool
     var made: [String]
 }
 
 extension SpaceSetup.Result {
     public func json() throws -> TeamOutput {
-        try .json(SpaceSetupReport(space: SpaceReport(id: room, name: space), agent: agent, folder: folder, chat: chat,
+        try .json(SpaceSetupReport(space: SpaceReport(id: room, name: space), agent: agent, folder: folder,
                                    made: made.map(\.rawValue)))
     }
 }

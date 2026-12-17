@@ -63,42 +63,6 @@ class ViewAs:
             return self._view_start(space, viewer, member)['seconds']
         return int(remaining)
 
-    def _view_chat(self, space: str, viewer: str, member: str, kind: str, chat: str, what: str, data: dict) -> dict:
-        """A chat of another member of the space, as that member reads it."""
-        self._view_seen(space, viewer, member)
-        if kind == 'directs' and what in ('messages', 'threads', 'usage'):
-            share = self._phone_share(space, chat)
-            answer = (self._phone_threads(space, member, share) if what == 'threads'
-                      else getattr(self, '_phone_' + what)(space, member, share, data))
-        else:
-            raise ServiceError(404, 'A view has the messages, the threads and the usage of a chat with an agent, '
-                                    'and the messages of a group chat.')
-        with self.lock:
-            name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()
-        return {**answer, 'member': member, 'name': name[0] if name else ''}
-
-    def _view(self, space: str, viewer: str, member: str) -> dict:
-        self._view_seen(space, viewer, member)
-        with self.lock:
-            row = self.team_store.room(space)
-            name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()
-            if row is None or name is None:
-                raise ServiceError(404, NO_MEMBER)
-            directs = self._phone_space(row, member).get('bot_directs', [])
-            groups = []
-        chats = []
-        for chat in directs:
-            last = chat['last_message']
-            chats.append({'kind': 'direct', 'private': False, 'at': last['created_at'], 'id': chat['bot'],
-                          'name': chat['bot_name'], 'line': last['text']})
-        for group in groups:
-            last = group['last_message']
-            at = (last or group)['created_at']
-            chats.append({'kind': 'group', 'private': False, 'at': at, 'id': group['id'], 'name': group['name'],
-                          'line': last['text'] if last else ''})
-        chats.sort(key=lambda chat: chat['at'], reverse=True)
-        return {'room': space, 'member': member, 'name': name[0], 'chats': chats}
-
     def _team_route(self, method: str, path: str, data: dict) -> dict:
         parts = path.strip('/').split('/')[2:]
         if len(parts) != 3 or parts[0] != 'rooms' or parts[2] != 'view-as' or method != 'GET':
@@ -124,7 +88,6 @@ class ViewAs:
         if parts[4:] == ['view-as'] and method == 'POST':
             return self._view_start(space, member, data.get('member') if isinstance(data, dict) else None)
         if len(parts) == 6 and parts[4] == 'view-as' and method == 'GET':
-            return self._view(space, member, parts[5])
-        if len(parts) == 9 and method == 'GET':
-            return self._view_chat(space, member, parts[5], parts[6], parts[7], parts[8], data)
+            view = self.widget_glance(space, parts[5], member)
+            return dict(view, name=view['member_name'])
         raise ServiceError(405, 'A view of a member only reads.')

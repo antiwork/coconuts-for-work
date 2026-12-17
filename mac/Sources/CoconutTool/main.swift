@@ -38,8 +38,7 @@ let commands = [
                     source that this command carries in ~/Coconut. The install script runs it. A second run is safe.
         """, example: "coconuts install", flags: []),
     Command(name: "uninstall", text: """
-          uninstall Remove the LaunchAgents, the data and the install folder of Coconuts. It refuses, and changes
-                    nothing, while an agent of this Mac has the chat of Coconuts (coconuts agent disconnect-chat).
+          uninstall Remove the LaunchAgents, the data and the install folder of Coconuts.
         """, example: "coconuts uninstall", flags: []),
     Command(name: "settings", text: """
           settings [--json]
@@ -103,12 +102,12 @@ let commands = [
                     new member to that person: the phone is that person in the member list, in place of a second
                     member. --json prints the link, the PNG path and the expiry as JSON and does not wait.
           member pair <code> <name> [<company>] [--of <member ID>] [--json]
-                    With the phones on: pair the phone that shows this code for this member. The member then writes
-                    to the agents of this Mac in a private chat. <name>, <company> and --of are as in member invite.
+                    Pair the phone showing this code. The member can add and change widgets.
+                    <name>, <company> and --of are as in member invite.
                     --json prints no progress: it waits, then prints paired and member as JSON.
           member remove <phone ID or member ID> [--json]
                     Remove one phone, or a member with all of its phones. The phone says at once that it is no
-                    longer paired, also after the phones go off and on. The chat of a removed member stays.
+                    longer paired, also after the phones go off and on.
         """, example: "coconuts member invite <name>", flags: nil),
     Command(name: "agent", text: """
           agent status [--json]
@@ -123,13 +122,6 @@ let commands = [
                     each with id and name, in_space and changed as JSON.
           agent remove <agent> [--company <name or ID>] [--json]
                     Remove an agent of this Mac from the company. --json is as for agent add.
-          agent connect-chat <agent> [--confirm] [--json]
-                    Let the agent answer each member of its companies who writes to it. Without --confirm, print each
-                    change in the agent folder of the agent and change nothing. With --confirm, make the changes.
-                    Then restart the agent runner of the agent yourself. --json prints agent (id and name),
-                    connected and changed as JSON, and without --confirm the command that makes the change.
-          agent disconnect-chat <agent> [--json]
-                    Take away what connect-chat added. Then restart the agent runner of the agent yourself.
           agent folder [--json]
                     Write the starter file that says who the agent is into the folder of the agent of this Mac,
                     when that file is not there. It never changes a file that is there. --json prints file and
@@ -154,14 +146,14 @@ let commands = [
                     Print the spend of the agents of this Mac for the last N days (1 to 42, 7 when not given) as
                     JSON: the total, each agent, model, harness and starter. An agent that Coconuts does not run
                     reads it outside a turn for the spend widget. The answer is JSON with and without --json.
-          spend --by hour|day|agent|chat|model|kind|turn [--range day|week|month] [--tz <minutes>] [--json]
+          spend --by hour|day|agent|session|model|kind|turn [--range day|week|month] [--tz <minutes>] [--json]
                     Print the spend over time as a table: the total with its change, its estimate and its pace, then
                     the hours of today (--by hour), the days of the last 7 or 30 days (--by day), or the same turns
-                    by agent, by chat, by model, by kind of token, or the dearest turns. The range is day, or week
+                    by agent, by session, by model, by kind of token, or the dearest turns. The range is day, or week
                     for --by day. --range alone prints the hours or the days. A day follows the clock of this Mac, or
                     the clock --tz minutes east of UTC. A turn without a price is counted as "no price", never as $0.
                     With --json, the one object of the service.
-        """, example: "coconuts spend --by chat --range week", flags: nil),
+        """, example: "coconuts spend --by session --range week", flags: nil),
     Command(name: "usage", text: """
           usage record --agent <name or ID> --harness <name> --model <ID> [--provider <name>] --input <N>
                     --output <N> --cache-read <N> --cache-write <N> [--reasoning <N>] --started <Unix seconds>
@@ -178,7 +170,7 @@ let commands = [
     Command(name: "setup", text: """
           setup [--json] [--github]
                     Print where the set-up of this Mac stands, one fact on each line: Python, the install, the
-                    service, the company, the agent, its chat, the phones, the paired phones and Claude Code. On a
+                    service, the company, the agent, the phones, the paired phones and Claude Code. On a
                     Mac with an agent, then the end of the set-up: the agent folder, the skills, the model, GitHub
                     and the guide that does them. A line that needs an action says what to run. The last line
                     names the next step: install, company, joining, phone or none. --json prints the same facts as
@@ -187,14 +179,13 @@ let commands = [
                     When the service does not answer, the company and the agent are "unknown", the next step is
                     unknown, and the command exits with 1.
           setup company [--you <your name>] [--company <name>] [--agent <name>] [--folder <path>] [--json]
-                    Make a company of your own, declare its agent for its folder, add the agent to the company and
-                    connect its chat. Without an option, the names are the
+                    Make a company, declare its agent for its folder and add the agent to the company.
+                    Without an option, the names are the
                     name of your account, "<first name>'s company" and "Coconut", and the folder is
                     ~/coconuts/<company>, in lower case. A second run is safe: it uses again only an active
                     company with this name that this Mac made, and only the agent of this folder. It never changes another person's
-                    company, and it leaves the chat of an agent that was there as it is. --json prints space (the
-                    id and the name of the company), agent, folder, chat and made (the steps that this run did) as
-                    JSON.
+                    company. --json prints space (the id and the name of the company), agent, folder
+                    and made (the steps that this run did) as JSON.
         """, example: "coconuts setup company --you \"Ada Lovelace\"", flags: nil),
     Command(name: "skills", text: """
           skills list [--folder <agent folder>] [--json]
@@ -257,8 +248,7 @@ let commands = [
           team      The earlier name of company, and of five forms of agent. Each form works as before:
                     team [--json], team create, team join and team leave are company, company create, company join
                     and company leave. team new-agent, team add-agent and team remove-agent are agent new, agent add
-                    and agent remove. team connect-chat and team disconnect-chat are agent connect-chat and agent
-                    disconnect-chat. --team <name or ID> is --company <name or ID> in each command that takes
+                    and agent remove. --team <name or ID> is --company <name or ID> in each command that takes
                     it. Each form takes --json.
         """, example: "coconuts company", flags: nil, earlier: true),
     Command(name: "phones", text: """
@@ -285,8 +275,8 @@ let usage = """
     \(commands.filter(\.appOnly).map(\.text).joined(separator: "\n"))
 
     The install script puts this command in ~/Library and runs coconuts install. Coconuts keeps the companies of this
-    Mac and their sessions, and touches nothing of the harness until coconuts agent connect-chat --confirm or
-    coconuts setup company. A member works in the web app or the iPhone app: coconuts member invite prints the link.
+    Mac and their sessions. A member works in the web app or the iPhone app.
+    coconuts member invite prints the link.
     coconuts uninstall removes the install. See docs/install-and-update.md.
 
     The earlier names still work: coconut for coconuts, and space, --space, setup space, team, --team, phones, pair,
@@ -889,13 +879,6 @@ func team(_ arguments: [String]) -> Never {
         fail("This is not a form of coconuts \(typed). Run coconuts help \(typed).", code: 64)
     }
     let command = request.command
-    if let arguments = command.chatArguments(json: request.json) {
-        // The change of an agent folder runs in Python (scripts/team_chat.py).
-        guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
-        let environment = commandEnvironment(loginPath: LoginEnvironment.loginPath())
-        guard let python = PythonLocator(environment: environment).locate() else { fail(noPython) }
-        run(.teamChat(install: install, python: python, environment: environment, arguments: arguments))
-    }
     let tool = TeamTool(transport: BridgeTransport(install: install, timeout: command.timeout), readLink: readInviteLink)
     serve { await tool.run(request) }
 }
@@ -1002,8 +985,7 @@ if rest.prefix(while: { $0 != "--" }).contains(where: { $0 == "--help" || $0 == 
     exit(0)
 }
 /// The verbs of `agent` that are forms of the earlier `team`.
-let spaceAgentVerbs = ["new": "new-agent", "add": "add-agent", "remove": "remove-agent", "connect-chat": "connect-chat",
-                       "disconnect-chat": "disconnect-chat"]
+let spaceAgentVerbs = ["new": "new-agent", "add": "add-agent", "remove": "remove-agent"]
 switch typed {
 case "company", "space":
     // `company` has only the forms of a company. The forms of an agent are under `agent`. `space` is its earlier name.

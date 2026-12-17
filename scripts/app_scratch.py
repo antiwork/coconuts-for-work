@@ -102,7 +102,6 @@ class Stack:
         self.home = home
         agent = scratch.mac('POST', '/v1/team/bots', {'name': AGENT, 'home': home})['bot']['id']
         scratch.mac('POST', f'/v1/team/rooms/{self.room}/bots', {'bot_id': agent})
-        scratch.mac('PATCH', f'/v1/team/bots/{agent}', {'chat': True})
 
     def spawn(self, command: list[str], cwd: Path, log: str, env: dict) -> None:
         output = open(self.scratch.base / log, 'wb')

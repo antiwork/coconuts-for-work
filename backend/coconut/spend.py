@@ -1,17 +1,3 @@
-"""The AI spend of a space over time: `GET /v1/team/rooms/<room>/spend` for the phone of a member, and
-`GET /v1/agents/spend` for a tool of this Mac (`coconuts spend --range`).
-
-It reads the rows of turn_usage (usage.py) of two periods in one query: the period that the answer shows and the
-equal period before it. It gives the facts and does the sums: the total with what the harness gave and what the price
-file estimates, the buckets over time, and the same turns by agent, by chat, by model and by kind of token, with the
-dearest turns. A turn without a price for its model is counted as such (`no_price_turns`), never as $0. The words of
-a screen are the work of the app.
-
-What a member sees (the owner, 2026-12-06: each member of a space of the Mac may see its spend): every sum of the
-space, chat by chat. Nothing is private inside a company (VISION.md, 5), so a conversation of another member is a row
-as the own one is, with its title and with `member` and `member_name`, and a group chat is a row with its title for
-each member of the space.
-"""
 from __future__ import annotations
 
 import contextlib
@@ -21,9 +7,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-from .decide import MODEL_CALLS
 from .service_base import ServiceError
-from .usage import TOKEN_FIELDS, _price_of, _prices, priced
+from .usage import MODEL_CALLS, TOKEN_FIELDS, member_names, _price_of, _prices, priced
 
 # The step of a bucket in seconds and the number of buckets of each range. A day is the hours of today, a week the
 # last 7 days with today, a month the last 30 days with today.
@@ -31,8 +16,8 @@ RANGES = {'day': (3600, 24), 'week': (86400, 7), 'month': (86400, 30)}
 # The columns that a report needs. `totals`, the counters of a harness session, stays in the table.
 COLUMNS = ('turn_id, bot_id, chat_id, harness, model, provider, ' + ', '.join(TOKEN_FIELDS)
            + ', cost_usd, started_at, ended_at, starter')
-# The dearest turns, the chats and the models of one answer.
-TOP_TURNS, MAX_CHATS, MAX_MODELS = 12, 30, 20
+# The dearest turns, the sessions and the models of one answer.
+TOP_TURNS, MAX_SESSIONS, MAX_MODELS = 12, 30, 20
 # An answer is kept this long, or until the next turn is recorded (Usage.usage_wrote): a screen that opens twice in a
 # minute reads the table once, and the read after a turn has that turn.
 CACHE_SECONDS = 60
@@ -45,7 +30,7 @@ def checked(range_name, offset) -> tuple[str, int | None]:
     """The range and the offset of a request: `range` is day, week or month (day when it is not given), and `tz` is
     the minutes that the clock of the reader is east of UTC, from -840 to 840 (None: the zone of this Mac)."""
     name = 'day' if range_name in (None, '') else range_name
-    if name not in RANGES:
+    if not isinstance(name, str) or name not in RANGES:
         raise ServiceError(400, 'range must be day, week or month.')
     if offset in (None, ''):
         return name, None
@@ -111,16 +96,6 @@ def _ranked(items, total: float, limit: int | None = None) -> list[dict]:
 
 
 def spend(runs: list[dict], root, range_name: str, now: float, offset: int, place) -> dict:
-    """The spend of one range. `runs` are rows of turn_usage from the start of the period before the range on
-    (rows_since). `place(run)` is the chat of a row as the reader may see it, or None for a row that does not count:
-    a dict with `key` (rows with one key are one row of `chats`), `kind`, `agent` (the key of a row of `agents`),
-    `agent_name`, and what names the chat (`title`, `bot`, `thread`, `group`, `member_name`).
-
-    A turn counts in the bucket of its start. `before_usd` is the whole period before the range, and
-    `before_to_now_usd` that period up to the same point as now, which `change` (a percent) compares with. `pace`
-    is a projection, not a fact: for a day the total of today at the rate so far (None in the first three hours), for
-    a week or a month the spend of 30 days at the rate of the range. The rate counts from the first recorded turn when
-    the record starts inside the range."""
     start, end, step, count = window(range_name, now, offset)
     span = end - start
     given = {run['turn_id'] for run in runs if run['cost_usd'] is not None}
@@ -129,7 +104,7 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
     total = dict(_sum(), known_usd=0.0, estimated_usd=0.0, before_to_now_usd=0.0, no_price_tokens=0)
     buckets = [dict(start=start + index * step, cost_usd=0.0, before_usd=0.0, turns=0, no_price_turns=0)
                for index in range(count)]
-    agents, chats, models, work = {}, {}, {}, {}
+    agents, sessions, models, work = {}, {}, {}, {}
     kinds = {field: dict(kind=field[:-len('_tokens')], tokens=0, cost_usd=0.0) for field in KINDS}
     top, first = [], None
     for run in runs:
@@ -143,31 +118,29 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
         cost, model = run['cost_usd'], run['model'] or ''
         run['estimated'] = cost is not None and run['turn_id'] not in given
         agent = agents.setdefault(seen['agent'], dict(_sum(), id=seen['agent'], name=seen['agent_name']))
-        chat = chats.get(seen['key'])
-        if chat is None:
-            chat = chats[seen['key']] = dict(_sum(), **{name: value for name, value in seen.items()
+        session = sessions.get(seen['key'])
+        if session is None:
+            session = sessions[seen['key']] = dict(_sum(), **{name: value for name, value in seen.items()
                                                         if name not in ('agent', 'agent_name')},
                                              agent=seen['agent_name'],
-                                             chats=set(),
                                              split={field: 0.0 for field in KINDS})
         by_model = models.setdefault(model, dict(_sum(), model=model, output_tokens=0))
         kind = work.setdefault(seen['kind'], dict(_sum(), kind=seen['kind']))
         if at < start:
             if cost is not None:
-                for item in (total, agent, chat, by_model, kind, buckets[int((at - (start - span)) // step)]):
+                for item in (total, agent, session, by_model, kind, buckets[int((at - (start - span)) // step)]):
                     item['before_usd'] += cost
                 if at < now - span:
                     total['before_to_now_usd'] += cost
             continue
         tokens = sum(run[field] or 0 for field in KINDS)
-        for item in (total, agent, chat, by_model, kind):
+        for item in (total, agent, session, by_model, kind):
             _add(item, run, tokens)
-        chat['chats'].add(run['chat_id'])
         by_model['output_tokens'] += run['output_tokens'] or 0
         bucket = buckets[min(count - 1, int((at - start) // step))]
         bucket['turns'] += 1
         # What each kind of token paid, at the prices of today and in the measure of the cost of the turn, as the
-        # cost of a chat has it (usage.chat_costs).
+        # cost of a session has it (usage.session_costs).
         price = _price_of(prices, run)
         parts = {field: (run[field] or 0) * price[field] / 1_000_000 for field in KINDS} if price else {}
         scale = cost / sum(parts.values()) if cost and sum(parts.values()) > 0 else None
@@ -176,7 +149,7 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
             kinds[field]['tokens'] += run[field] or 0
             if split:
                 kinds[field]['cost_usd'] += split[field]
-                chat['split'][field] += split[field]
+                session['split'][field] += split[field]
         if cost is None:
             bucket['no_price_turns'] += 1
             total['no_price_tokens'] += tokens
@@ -200,16 +173,13 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
     turns = []
     for _, _, (cost_usd, _, run, seen, split) in sorted(top, reverse=True):
         turns.append(dict(
-            chat=seen['key'], kind=seen['kind'], agent=seen['agent_name'],
-            **{name: seen[name] for name in ('title', 'bot', 'thread', 'group', 'member', 'member_name') if name in seen},
+            session=seen['key'], kind=seen['kind'], agent=seen['agent_name'],
+            **{name: seen[name] for name in ('title', 'member', 'member_name') if name in seen},
             cost_usd=round(cost_usd, 4), estimated=run['estimated'], model=run['model'] or '',
             seconds=round(max(0.0, run['ended_at'] - run['started_at'])), started_at=run['started_at'],
             **{field: run[field] or 0 for field in TOKEN_FIELDS},
             split=None if split is None else {field: round(value, 4) for field, value in split.items()}))
-    listed = _ranked(chats.values(), cost, MAX_CHATS)
-    for chat in listed:
-        # How many chats one row stands for (the runs of the helpers of an agent).
-        chat['chats'] = len(chat.pop('chats'))
+    listed = _ranked(sessions.values(), cost, MAX_SESSIONS)
     return dict(
         range=range_name, bucket='hour' if step == 3600 else 'day', utc_offset_minutes=offset, start=start, end=end,
         now=now,
@@ -220,18 +190,11 @@ def spend(runs: list[dict], root, range_name: str, now: float, offset: int, plac
                    change=round(100 * (cost - before) / before) if before > 0 else None, pace=pace),
         buckets=[dict(bucket, cost_usd=round(bucket['cost_usd'], 4), before_usd=round(bucket['before_usd'], 4))
                  for bucket in buckets],
-        agents=_ranked(agents.values(), cost), chats=listed, chat_count=len(chats),
+        agents=_ranked(agents.values(), cost), sessions=listed, session_count=len(sessions),
         models=_ranked(models.values(), cost, MAX_MODELS),
         kinds=[dict(kind, cost_usd=round(kind['cost_usd'], 4),
                     share=round(100 * kind['cost_usd'] / cost) if cost > 0 else None) for kind in kinds.values()],
         work=_ranked(work.values(), cost), turns=turns)
-
-
-def _chat_parts(run: dict) -> list[str]:
-    """The parts of the chat ID of a row after the ID of its agent: `team`, the space, `direct` and the member (and
-    the conversation), or `group` and the group (team_turns.chat_id); `work` and the name of an outside run."""
-    bot, chat = run['bot_id'], run['chat_id'] or ''
-    return chat[len(bot) + 1:].split(':') if chat.startswith(bot + ':') else []
 
 
 class Spend:
@@ -268,80 +231,41 @@ class Spend:
                     cache[key] = (current, answer, writes)
         return answer
 
-    def spend_report(self, range_name=None, offset=None, now: float | None = None) -> dict:
-        """GET /v1/agents/spend?range=day|week|month&tz=<minutes east of UTC> for a tool of this Mac (`coconuts spend
-        --range`): the spend of every agent of this Mac, as `spend` gives it. A chat of a member has the name of the
-        member (`member_name`), and no chat has a title: an agent that answers one member reads this answer too."""
-        from .usage import member_names
+    def _place(self, company=None):
+        from .company_agents import team_id
         with self.lock:
             names = {bot['id']: bot['name'] for bot in self._all('bots') if not bot.get('chat_of')}
             people = member_names(self.db)
+            shares = self.team_store.shares(company) if company else {}
+            members = {p['member'] for p in (*self.team_store.members(company), *self._team_phone_members(company))} if company else set()
+            titles = dict(self.db.execute('SELECT id, title FROM sessions WHERE company=?', (company,))) if company else {}
 
         def place(run):
-            bot, parts = run['bot_id'], _chat_parts(run)
-            if bot in MODEL_CALLS:
-                return dict(key=f'coconuts:{bot}', kind='coconuts', agent='coconuts', agent_name='Coconuts', title=bot)
-            base = dict(agent=bot, agent_name=names.get(bot, bot))
-            if run['chat_id'].startswith('session:'):
-                return dict(base, key=run['chat_id'], kind='session', member_name=people.get(run['starter']))
-            if len(parts) >= 4 and parts[0] == 'team' and parts[2] == 'group':
-                return dict(base, key=run['chat_id'], kind='group')
-            if len(parts) >= 4 and parts[0] == 'team' and parts[2] == 'direct':
-                return dict(base, key=run['chat_id'], kind='direct', member_name=people.get(parts[3]),
-                            thread=parts[4] if len(parts) > 4 else 'main')
-            return dict(base, key=f'work:{bot}', kind='work')
-        return self._spend(('mac',), range_name, offset, place, now)
-
-    def _phone_spend(self, space: str, member: str, data: dict, now: float | None = None) -> dict:
-        """GET /v1/team/rooms/<room>/spend?range=day|week|month&tz=<minutes east of UTC> for the phone of a member:
-        the spend of the agents that this Mac shares with the space, as `spend` gives it. A row of `chats` is `direct`
-        (a conversation with an agent: `bot`, `thread`, `title`; one of another member also has `member` and
-        `member_name`), `group` (a group chat of the space: `group`, `title`), `work` (the runs outside a chat of one
-        agent) or `coconuts` (the model calls of Coconuts for the members of the space: titles, suggestions)."""
-        from .company_agents import team_id
-        from .usage import member_names
-        with self.lock:
-            people = member_names(self.db)
-            row = self.team_store.room(space)
-            shares = self.team_store.shares(space)
-            names = self._phone_names(row) if row else {}
-            members = {person['member'] for person in (*self.team_store.members(space),
-                                                         *self._team_phone_members(space))}
-            titles_by_id = dict(self.db.execute('SELECT id, title FROM sessions WHERE company=?', (space,)))
-            titles = {(who, share, thread): title for who, share, thread, title in self.db.execute(
-                'SELECT member, bot, thread, title FROM team_direct_threads WHERE room=?', (space,))}
-            groups = dict(self.db.execute('SELECT id, name FROM team_groups WHERE room=?', (space,)).fetchall()) \
-                if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='team_groups'").fetchone() else {}
-
-        def place(run):
-            bot, parts = run['bot_id'], _chat_parts(run)
-            if bot in MODEL_CALLS:
-                return dict(key=f'coconuts:{bot}', kind='coconuts', agent='coconuts', agent_name='Coconuts',
-                            title=bot) if run['starter'] in members else None
-            share = shares.get(bot)
-            if share is None:
+            agent, owner, key = run['bot_id'], run['starter'], run['chat_id']
+            if agent in MODEL_CALLS:
+                if company and owner not in members:
+                    return None
+                return dict(key=f'coconuts:{agent}', kind='coconuts', agent='coconuts', agent_name='Coconuts', title=agent)
+            if company and agent not in shares:
                 return None
-            base = dict(agent=team_id(space, share), agent_name=names.get(share) or 'Agent')
-            if run['chat_id'].startswith('session:'):
-                _, company, ident = run['chat_id'].split(':', 2)
-                if company != space:
+            who = team_id(company, shares[agent]) if company else agent
+            base = dict(agent=who, agent_name=names.get(agent) or 'Agent')
+            if key.startswith('session:'):
+                _, scope, ident = key.split(':', 2)
+                if company and scope != company:
                     return None
-                return dict(base, key=ident, kind='session', title=titles_by_id.get(ident),
-                            member_name=people.get(run['starter']))
-            if parts[:1] == ['team']:
-                if len(parts) < 4 or parts[1] != space:
+                return dict(base, key=ident if company else key, kind='session', member=owner,
+                            member_name=people.get(owner), title=titles.get(ident))
+            if key.startswith(f'{agent}:team:'):
+                parts = key.split(':')
+                if company and parts[2] != company:
                     return None
-                if parts[2] == 'group':
-                    # A group chat that is gone keeps its row, with no title, so the sums stay whole.
-                    return dict(base, key=f'group:{parts[3]}', kind='group', group=parts[3],
-                                title=groups.get(parts[3]))
-                if parts[2] == 'direct':
-                    who, thread = parts[3], parts[4] if len(parts) > 4 else ''
-                    chat = dict(base, key=f'direct:{base["agent"]}:{thread or "main"}', kind='direct',
-                                bot=base['agent'], thread=thread or 'main',
-                                title=titles.get((who, share, thread)) or None)
-                    # The key and the fields of the own conversation stay as they were; one of another member says whose.
-                    return chat if who == member else dict(chat, key=f'{chat["key"]}:{who}', member=who,
-                                                           member_name=people.get(who))
-            return dict(base, key=f'work:{base["agent"]}', kind='work')
-        return dict(room=space, **self._spend(('space', space, member), data.get('range'), data.get('tz'), place, now))
+                return dict(base, key=key, kind='session', member=owner, member_name=people.get(owner))
+            return dict(base, key=f'work:{who}', kind='work')
+        return place
+
+    def spend_report(self, range_name=None, offset=None, now: float | None = None) -> dict:
+        return self._spend(('mac',), range_name, offset, self._place(), now)
+
+    def _phone_spend(self, space: str, member: str | None, data: dict, now: float | None = None) -> dict:
+        return dict(room=space, **self._spend(('company', space), data.get('range'), data.get('tz'), self._place(space), now))

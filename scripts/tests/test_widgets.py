@@ -98,24 +98,21 @@ class Routes(unittest.TestCase):
     def test_the_spend_of_the_agents_is_a_widget_of_each_member(self):
         """Money is in view (VISION.md, 6): what the agents spent today and in the last 7 days, as tiles."""
         import time
-        from coconut.team_turns import chat_id
-        thread = 'f' * 32
         with self.service.transaction():
             db = self.service.db
             db.execute('INSERT INTO bots (id, data) VALUES (?, ?)',
-                       ('agent1', json.dumps({'id': 'agent1', 'name': 'Juno', 'chat': True, 'home': self.root + '/home'})))
+                       ('agent1', json.dumps({'id': 'agent1', 'name': 'Juno', 'home': self.root + '/home'})))
             db.execute('INSERT INTO team_shares (room, bot, entry) VALUES (?, ?, ?)', (ROOM, 'agent1', 'c' * 64))
             db.execute("INSERT INTO team_names (room, entry, member, kind, name) VALUES (?, ?, ?, 'bot', 'Juno')",
                        (ROOM, 'c' * 64, MAC))
-            db.execute('INSERT INTO team_direct_threads (room, member, bot, thread, title) VALUES (?, ?, ?, ?, ?)',
-                       (ROOM, BEN, 'c' * 64, thread, 'Refunds of the week'))
+            self.service._create_session(ROOM, BEN, 'refunds', 'Refunds of the week')
             at = time.time() - 2 * 86400
-            for turn, chat, cost in (('one', chat_id(ROOM, 'agent1', BEN, thread), 1234.5), ('two', chat_id(ROOM, 'agent1', ANN), 0.004),
+            for turn, session, cost in (('one', f'session:{ROOM}:refunds', 1234.5), ('two', f'session:{ROOM}:sales', 0.004),
                                      ('three', 'agent1:work:helper-1', None)):
                 db.execute('INSERT INTO turn_usage (turn_id, bot_id, chat_id, harness, model, provider, input_tokens, '
                            'output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, started_at, '
-                           "ended_at, starter) VALUES (?, ?, ?, 'mote', 'none', '', 10, 5, 0, 0, 0, ?, ?, ?, ?)",
-                           (turn, 'agent1', chat, cost, at, at + 9, ANN))
+                           "ended_at, starter) VALUES (?, ?, ?, 'test', 'none', '', 10, 5, 0, 0, 0, ?, ?, ?, ?)",
+                           (turn, 'agent1', session, cost, at, at + 9, ANN))
         self.show()
         got = self.phone('GET', BASE + '/widgets', {'tz': '0'})
         widget = next(widget for widget in got['widgets'] if widget['id'] == 'spend')
@@ -123,14 +120,14 @@ class Routes(unittest.TestCase):
                          ('spend', 'AI spend', True, 'ready'))
         self.assertEqual(got['spend']['week'], {'cost_usd': 1234.504, 'turns': 3, 'no_price_turns': 1, 'change': None})
         self.assertEqual(got['spend']['today'], {'cost_usd': 0.0, 'turns': 0, 'no_price_turns': 0, 'change': None})
-        today, week, chats = widget['display']['tiles']
+        today, week, sessions = widget['display']['tiles']
         self.assertEqual((today['kind'], today['label'], today['value'], today['note'], len(today['bars']), max(today['bars'])),
                          ('hero', 'AI spend today', '$0', '0 turns', 7, 1234.504))
         self.assertNotIn('delta', today)
         self.assertEqual((week['label'], week['value'], week['note']), ('Last 7 days', '$1,235', '3 turns, 1 with no price'))
         # Nothing is private inside a company: the session of Ben has its title on the widget of Ann.
-        self.assertEqual([(row['title'], row['detail']) for row in chats['rows']],
-                         [('Refunds of the week', '$1,235 · 1 turn'), ('Juno', '<$0.01 · 1 turn'),
+        self.assertEqual([(row['title'], row['detail']) for row in sessions['rows']],
+                         [('Refunds of the week', '$1,235 · 1 turn'), ('Juno with Ann', '<$0.01 · 1 turn'),
                           ('Juno: work outside a session', 'no price · 1 turn')])
         # Each member has the same sums, the operator reads them for a member, and a company can turn the spend off.
         self.assertEqual(self.phone('GET', BASE + '/widgets', {'tz': '0'}, BEN)['spend'], got['spend'])
@@ -145,7 +142,7 @@ class Routes(unittest.TestCase):
     def test_the_tiles_of_the_spend_say_the_change_and_which_way_is_good(self):
         total = {'cost_usd': 12.0, 'turns': 1, 'no_price_turns': 0, 'change': 50}
         less = dict(total, change=-20)
-        tiles = widgets.spend_tiles({'total': total}, {'total': less, 'buckets': [{'cost_usd': 1.0}, {'cost_usd': 12.0}], 'chats': []})
+        tiles = widgets.spend_tiles({'total': total}, {'total': less, 'buckets': [{'cost_usd': 1.0}, {'cost_usd': 12.0}], 'sessions': []})
         self.assertEqual(tiles[0]['delta'], {'text': '50%', 'up': False, 'rise': True, 'label': 'vs yesterday at this hour'})
         self.assertEqual(tiles[1]['delta'], {'text': '20%', 'up': True, 'rise': False, 'label': 'vs the 7 days before'})
         self.assertEqual((tiles[0]['note'], tiles[0]['bars'], tiles[2]['count'], tiles[2]['empty']), ('1 turn', [1.0, 12.0], 0, 'No turn yet'))

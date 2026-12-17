@@ -1,10 +1,3 @@
-"""Usage of each agent by day, read from the rows of TURN_USAGE.
-
-Each row is one turn or one model call: the `usage` of a `done` event of the gateway (record_gateway_usage), a run that
-`coconuts usage record` reports (record_outside_run), or a model call of Coconuts (decide.MODEL_CALLS). It has the tokens,
-the model, and the cost when the harness gives one (an estimate). A row without a cost gets an estimate from the price
-file (PRICES) when a report reads it. Coconuts opens no session store of a harness: the store of a harness is a copy.
-"""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
@@ -19,7 +12,8 @@ from urllib.parse import unquote
 
 from .profiles import ProfileError, read_regular
 from .service_base import OWN, WORK_CHAT
-from .decide import MODEL_CALLS
+
+MODEL_CALLS = ('decide', 'title')
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 90
@@ -95,15 +89,10 @@ def _price_of(prices: dict, run: dict) -> dict | None:
 
 
 def named(runs: list[dict]) -> list[dict]:
-    """The rows, each one without a model with the model and the provider of the turn of the same chat and harness
-    nearest before it, else nearest after it. mote names its model when a session starts, so a later turn of the
-    session comes without one, and such a turn had no price: its reply showed tokens in place of dollars. A chat runs
-    on one model unless a person changes it, so this is an estimate, as each cost from the price file is. A row whose
-    chat has no model at all stays as it is."""
-    chats: dict = {}
+    sessions: dict = {}
     for run in sorted(runs, key=lambda run: run['started_at']):
-        chats.setdefault((run.get('chat_id'), run.get('harness')), []).append(run)
-    for rows in chats.values():
+        sessions.setdefault((run.get('chat_id'), run.get('harness')), []).append(run)
+    for rows in sessions.values():
         known = None
         for run in rows:
             if run['model']:
@@ -132,45 +121,12 @@ def priced(runs: list[dict], root) -> list[dict]:
     return runs
 
 
-# The newest turns of a chat that chat_costs lists. The totals count each turn.
-CHAT_TURNS = 100
-# A reply of a turn is written from a little before the start of the turn (the clocks of two threads) to a little after
-# its end (the last message, then the `done` with the usage).
-REPLY_BEFORE, REPLY_AFTER = 2.0, 10.0
-
-
-def chat_costs(runs: list[dict], replies: list[tuple[str, float]], root) -> dict:
-    """What one chat cost, for the app: the total, and each turn with the reply that it wrote. `runs` are the rows of
-    turn_usage of the chat (runs_of), and `replies` the messages of the agent in it, each with its entry ID and the
-    Unix time of its writing. The reply of a turn is its last message; a turn that wrote none (only a file, or a turn
-    that failed) has `message` None and counts in the total. A cost that the harness did not give is an estimate
-    from the price file (priced), marked `estimated`; without a price it is None, and `cost_known` of the chat is false
-    when no turn has a cost. `split` of a turn is its cost by kind of token. A turn that names no model takes the
-    model of its chat (named)."""
-    given, prices = {run['turn_id'] for run in runs if run['cost_usd'] is not None}, _prices(root)
-    runs = sorted(priced(runs, root), key=lambda run: run['ended_at'])
-    replies, taken, turns = sorted(replies, key=lambda reply: reply[1]), set(), []
-    for run, after in zip(runs, [*runs[1:], None]):
-        # The turns of a chat run one after another: a reply from the start of the next turn on is of that turn.
-        until = min(run['ended_at'] + REPLY_AFTER, after['started_at'] if after else math.inf)
-        wrote = [entry for entry, at in replies if run['started_at'] - REPLY_BEFORE <= at <= until
-                 and entry not in taken and (after is None or at < after['started_at'])]
-        taken.update(wrote)
-        cost = run['cost_usd']
-        # What each kind of token paid, at the prices of today and in the measure of the cost of the turn, so a person
-        # sees what to change. None without a price.
-        price = _price_of(prices, run)
-        parts = {field: run[field] * price[field] / 1_000_000 for field in TOKEN_FIELDS} if price else {}
-        scale = cost / sum(parts.values()) if cost and sum(parts.values()) > 0 else None
-        turns.append(dict(split=None if scale is None else {field: round(part * scale, 4) for field, part in parts.items()}, **dict(message=wrote[-1] if wrote else None, cost_usd=None if cost is None else round(cost, 4),
-                          estimated=cost is not None and run['turn_id'] not in given, model=run['model'],
-                          **{field: run[field] for field in TOKEN_FIELDS},
-                          seconds=round(max(0.0, run['ended_at'] - run['started_at'])), ended_at=run['ended_at'])))
-    known = [turn['cost_usd'] for turn in turns if turn['cost_usd'] is not None]
-    return dict(cost_usd=round(sum(known), 4), cost_known=bool(known),
-                cost_estimated=any(turn['estimated'] for turn in turns),
-                tokens=sum(turn[field] for turn in turns for field in TOKEN_FIELDS if field != 'reasoning_tokens'),
-                turns=turns[-CHAT_TURNS:], turn_count=len(turns))
+def session_costs(runs: list[dict], root) -> dict:
+    given = sum(run['cost_usd'] is not None for run in runs)
+    costs = [run['cost_usd'] for run in priced(runs, root) if run['cost_usd'] is not None]
+    return dict(cost_usd=round(sum(costs), 4), cost_known=bool(costs), cost_estimated=len(costs) > given,
+                turns=len(runs), no_price_turns=len(runs) - len(costs),
+                tokens=sum(run[field] for run in runs for field in TOKEN_FIELDS if field != 'reasoning_tokens'))
 
 
 def _columns(db, table):
@@ -276,19 +232,8 @@ def _report(result, models, cost_known, cost_exact):
                 cost_known=cost_known, cost_estimated=cost_known and not cost_exact)
 
 
-def runs_of(db, bot_id, chat_id=None, since=0.0) -> list[dict]:
-    """The rows of turn_usage of an agent, or of one chat of it, that started at `since` or later."""
-    query, values = 'SELECT * FROM turn_usage WHERE bot_id=? AND started_at>=?', (bot_id, since)
-    if chat_id is not None:
-        query, values = query + ' AND chat_id=?', values + (chat_id,)
-    cursor = db.execute(query, values)
-    names = [column[0] for column in cursor.description]
-    return [dict(zip(names, row)) for row in cursor]
-
-
-def runs_of_chat(db, chat_id: str) -> list[dict]:
-    """The rows of turn_usage of one chat, whichever agent the rows count under."""
-    cursor = db.execute('SELECT * FROM turn_usage WHERE chat_id=?', (chat_id,))
+def runs_of(db, bot_id, since=0.0) -> list[dict]:
+    cursor = db.execute('SELECT * FROM turn_usage WHERE bot_id=? AND started_at>=?', (bot_id, since))
     names = [column[0] for column in cursor.description]
     return [dict(zip(names, row)) for row in cursor]
 
@@ -320,10 +265,8 @@ def _less(now: dict, before: dict) -> dict:
                         for name, model in now['models'].items()})
 
 
-# The fields of the `usage` of a `done` event of the gateway (record_gateway_usage).
 # The bounds of one report: far above one turn, low enough that the sums of a report stay exact.
 MAX_TOKENS, MAX_COST = 10 ** 12, 1_000_000
-GATEWAY_USAGE = {'harness', 'model', 'provider', 'session', 'total', 'resumed', 'cost_usd', *TOKEN_FIELDS}
 
 
 def checked_usage(data, known: set) -> dict:
@@ -349,9 +292,6 @@ def checked_usage(data, known: set) -> dict:
 
 
 class UsageRecord:
-    """The rows of turn_usage: `record_turn_usage`, `record_gateway_usage` and `record_outside_run`. A model call of
-    Coconuts writes its own row (decide.record)."""
-
     def record_session_usage(self, agent, company, ident, request, started, member, data):
         from .service_base import ServiceError
         data = {} if data is None else data
@@ -368,39 +308,25 @@ class UsageRecord:
         self.usage_wrote()
 
     def session_cost(self, company, ident):
-        runs = runs_of_chat(self.db, f'session:{company}:{ident}')
-        if not runs:
-            return None
-        spent = chat_costs(runs, [], self.root)
-        return {key: spent[key] for key in ('cost_usd', 'cost_known', 'cost_estimated', 'tokens')} | {
-            'turns': spent['turn_count'], 'no_price_turns': sum(run['cost_usd'] is None for run in runs)}
+        cursor = self.db.execute('SELECT * FROM turn_usage WHERE chat_id=?', (f'session:{company}:{ident}',))
+        names = [column[0] for column in cursor.description]
+        runs = [dict(zip(names, row)) for row in cursor]
+        return session_costs(runs, self.root) if runs else None
 
     def record_turn_usage(self, turn_id: str, chat_id: str, harness: str, spent: dict, started_at: float,
                           ended_at: float | None = None, starter: str = '') -> bool:
-        """Keep the usage of one turn that a plugin of a harness ran (gateway_bridge.py), or of one outside run
-        (record_outside_run), once for each turn. A turn without tokens and without a cost writes nothing. A fault here never stops a
-        turn. `starter` is the starter of the run (TURN_USAGE).
-
-        With `total`, the harness reported the totals of its session `session`, not of the turn. The row then keeps
-        those totals, and its numbers are the change since the last row of that session. A session that Coconuts started
-        has no earlier usage. A resumed session without such a row began before Coconuts kept its usage, so what its turn
-        added is unknown: the row keeps the totals as the base of the next turn and counts no tokens and no cost. A
-        total below the last one (a session that lost its totals) counts zero and becomes the new base. The model of the
-        turn is the model that added the most cost, then the most tokens, in the turn. True when this call wrote the row."""
         now = _numbers(spent)
         if not any(now[field] for field in TOKEN_FIELDS) and now['cost_usd'] is None:
             return False
         try:
             with self.transaction():
-                # The chat of an outside run is `<bot>:work:<name>` (record_outside_run), and a chat of a space is
-                # `<bot>:team:...` (team_turns.chat_id). An ID of an agent has no `:`.
-                chat = self._get('bots', chat_id.split(':', 1)[0])
-                bot_id, part, totals = chat.get('chat_of') or chat['id'], now, None
+                agent = self._get('bots', chat_id.split(':', 1)[0])
+                bot_id, part, totals = agent['id'], now, None
                 if spent.get('total'):
                     totals = json.dumps(now)
                     # The base is the highest stored totals, not the newest row: the counters of a session only grow,
                     # and a turn can commit after a later turn. A turn below a stored total so counts zero. Two agents,
-                    # or two chats of one agent, can have a session of one name, so the base is of this chat.
+                    # or two runs of one agent, can have a session of one name.
                     stored = [json.loads(row[0]) for row in self.db.execute(
                         'SELECT totals FROM turn_usage WHERE harness=? AND session=? AND bot_id=? AND chat_id=? '
                         'AND totals IS NOT NULL', (harness, spent.get('session'), bot_id, chat_id))]
@@ -435,19 +361,6 @@ class UsageRecord:
             self._usage_writes = getattr(self, '_usage_writes', 0) + 1
             self.__dict__.pop('_usage_cache', None)
 
-    def record_gateway_usage(self, turn_id: str, chat_id: str, starter: str, data, started_at: float) -> None:
-        """The `usage` of a `done` event of the gateway (gateway_bridge.GatewayBridge.event), with the fields of
-        GATEWAY_USAGE, as a runner passes them to record_turn_usage. `harness` names the harness. A bad object loses
-        the row, never the turn."""
-        try:
-            checked_usage(data, GATEWAY_USAGE)
-            if not isinstance(data.get('harness'), str) or not data['harness'].strip():
-                raise ValueError('Name the harness.')
-        except ValueError as error:
-            LOG.warning('The usage of gateway turn %s was not kept: %s', turn_id, error)
-            return
-        self.record_turn_usage(turn_id, chat_id, data['harness'], data, started_at, starter=starter)
-
     def _usage_agent(self, ref: str) -> tuple[str, str]:
         """The ID and the name of the agent that a path names: by ID, else by name, as `coconuts agent` shows it (case and
         canonical form of the text do not matter). Several agents can have one name, for example a deleted one and a
@@ -479,18 +392,6 @@ class UsageRecord:
         return found[0]
 
     def record_outside_run(self, ref: str, data) -> dict:
-        """`POST /v1/agents/<name or ID>/usage` (`coconuts usage record`): the usage of one run that Coconuts did not
-        start, for example a helper `mote` that a script of the agent starts. It is a bridge: when Coconuts starts helpers through
-        its runner, the runner records them, and this route goes.
-
-        The row goes through record_turn_usage, so the prices, the report and coconut_read_usage count it as any turn.
-        Its chat is `<agent>:work:helper-<run>`, or `helper-<session>` with `total`, so a resumed session finds its
-        base (record_turn_usage): it counts under the agent, and in no chat of the app. Its numbers are
-        those of the run alone, so it keeps no `totals`, unless `total` is true: then they are the counters of the whole
-        session `session`, as mote keeps them, and the row counts what they added since the last row of that session (a
-        session that a script resumed). `run` is the key: the same run a second time changes nothing, and the same run
-        with other numbers or another agent is a conflict. A script, not a person, starts the run, so its starter is
-        `system`. A row of an earlier build keeps '', and a repeat compares no starter."""
         from .service_base import ServiceError
         try:
             tokens = checked_usage(data, {'harness', 'model', 'provider', 'run', 'session', 'total', 'started_at',

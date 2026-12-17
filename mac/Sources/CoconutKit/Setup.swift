@@ -479,7 +479,7 @@ public enum SpaceSetup {
     }
 
     public enum Step: String, CaseIterable, Sendable {
-        case space, agent, add, chat
+        case space, agent, add
     }
 
     public struct Result: Equatable, Sendable {
@@ -489,8 +489,6 @@ public enum SpaceSetup {
         public var folder: String
         /// The steps that this run did. A step that found its thing already is not in it.
         public var made: [Step]
-        /// True when the chat of the agent is on now.
-        public var chat = true
 
         /// The lines of `coconuts setup company`: one for each step, with "already" for a step that had nothing to do.
         public var lines: [String] {
@@ -501,47 +499,10 @@ public enum SpaceSetup {
                      "The agent \(agent) is already declared for the folder \(folder)."),
                 line(.add, "The agent \(agent) is in \(space) now.",
                      "The agent \(agent) is already in \(space)."),
-                made.contains(.chat) ? "The chat of \(agent) is connected."
-                    : chat ? "The chat of \(agent) is already connected."
-                    : "The chat of \(agent) is off, and this command left it off. To turn it on, run: coconuts agent "
-                        + "connect-chat \(TeamTool.shellWord(agent)) --confirm",
             ]
         }
     }
 
-    /// Turn the chat of an agent of this Mac on, as `coconuts agent connect-chat <agent> --confirm` does: it runs
-    /// scripts/team_chat.py, which holds the lock of the agent and refuses the data folder of an old full install.
-    /// A failure is a TeamFailure with the last line of the script.
-    public static func connectChat(agent: String, install: Install, python: URL, environment: [String: String]) throws {
-        let launch = Launch.teamChat(install: install, python: python, environment: environment,
-                                     arguments: ["connect", agent, "--confirm", "--data-dir", install.data.path])
-        let process = Process()
-        process.executableURL = launch.executable
-        process.arguments = Array(launch.arguments.dropFirst())
-        process.environment = launch.environment
-        process.currentDirectoryURL = launch.directory
-        let errors = Pipe()
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = errors
-        do { try process.run() } catch { throw TeamFailure("Coconuts could not start Python.") }
-        let text = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let line = text.split(separator: "\n").last.map(String.init)
-            throw TeamFailure(line ?? "Coconuts could not turn the chat on. Try again.")
-        }
-    }
-
-    /// Make the space, declare the agent for its folder, add the agent to the space, and connect its chat. A second
-    /// run after a failure is safe, and a run never takes a thing that the person did not make here:
-    /// - the space: only an active space with exactly this name of which this Mac is the admin is used again. Else the
-    ///   run makes a new space, also on a Mac that is a member of the space of another person;
-    /// - the agent: only the agent of this folder is used again. An agent with this name for another folder stops the
-    ///   run before it changes anything;
-    /// - the chat: the same change as `coconuts agent connect-chat <agent> --confirm` (scripts/team_chat.py), only for
-    ///   an agent that this run declared. An agent that was there keeps its chat as it is.
-    /// `progress` gets each step before it starts. A failure is a TeamFailure with the text of the service.
     public static func run(_ names: Names, transport: TeamTransport, relay: String? = nil,
                            fileManager: FileManager = .default,
                            progress: @Sendable (Step) -> Void = { _ in }) async throws -> Result {
@@ -568,7 +529,10 @@ public enum SpaceSetup {
         }
         // The service keeps the real path of a folder.
         let real = folder.resolvingSymlinksInPath().path
-        func ours(_ bot: TeamServiceStatus.Bots.Bot) -> Bool { bot.home == real || bot.home == folder.path }
+        func ours(_ bot: TeamServiceStatus.Bots.Bot) -> Bool {
+            guard let home = bot.home else { return false }
+            return home == folder.path || URL(fileURLWithPath: home).resolvingSymlinksInPath().path == real
+        }
         var listed = try await bots()
         if let other = listed.first(where: { !ours($0) && $0.name.caseInsensitiveCompare(agentName) == .orderedSame }) {
             throw TeamFailure("This Mac already has an agent with the name \(other.name), for the folder "
@@ -611,15 +575,8 @@ public enum SpaceSetup {
             made.append(.add)
         }
 
-        progress(.chat)
-        // Only an agent that this run declared gets its chat. A person turned the chat of an earlier agent off.
-        if made.contains(.agent), bot.chat != true {
-            _ = try await tool.call("PATCH", "/v1/team/bots/\(tool.path(id))", ["chat": true])
-            made.append(.chat)
-        }
         room.name = room.name.isEmpty ? spaceName : room.name
-        return Result(space: room.name, room: room.room, agent: bot.name, folder: bot.home ?? folder.path, made: made,
-                      chat: bot.chat == true || made.contains(.chat))
+        return Result(space: room.name, room: room.room, agent: bot.name, folder: bot.home ?? folder.path, made: made)
     }
 }
 
@@ -678,7 +635,6 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
     public var otherAgent: String?
     public var otherAgentMember: String?
     public var agentFolder: String?
-    public var chat: Bool
     /// The state of the space: active, or joining while this Mac waits for its join.
     public var spaceState: String?
     /// True while the agent runner of the agent takes its messages.
@@ -713,13 +669,13 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
         return outsideAdapter ? "outside" : runner?.takesKey == true ? "key" : "login"
     }
     public var finished: Bool { folderReady && skillsReady && modelReady && github.ready }
-    /// True when something on this Mac answers a chat of the agent: an outside adapter, or the runner with a harness
+    /// True when something on this Mac answers for the agent: an outside adapter, or the runner with a harness
     /// that can answer. A runner that nobody could read counts as before: connected is enough.
     public var answers: Bool { agentRunner && (outsideAdapter || runner?.canAnswer ?? true) }
 
     public init(python: String?, install: String, installed: Bool, service: Status.Service, space: String? = nil,
                 room: String? = nil, member: String? = nil, memberName: String? = nil, agent: String? = nil,
-                agentFolder: String? = nil, chat: Bool, phonesOn: Bool, phoneMembers: [TeamPhones.Member],
+                agentFolder: String? = nil, phonesOn: Bool, phoneMembers: [TeamPhones.Member],
                 claudeCode: String?) {
         self.python = python
         self.install = install
@@ -731,7 +687,6 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
         self.memberName = memberName
         self.agent = agent
         self.agentFolder = agentFolder
-        self.chat = chat
         self.phonesOn = phonesOn
         self.phoneMembers = phoneMembers
         self.claudeCode = claudeCode
@@ -742,7 +697,7 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
     /// The first step that is not complete. Only an active space counts. A Mac in a space without an agent of its
     /// own is complete, when another Mac runs the agent of the space or when the space is of another person: its own
     /// space is a choice (`coconuts setup company`), not a missing step. Only a space of which this Mac is the admin,
-    /// with no agent at all, is a set-up that stopped. A chat that is off is a choice too, and it is no step.
+    /// with no agent at all, is a set-up that stopped.
     public var step: Step {
         if !installed || service == .notInstalled || service == .stopped { return .install }
         if unread != nil { return .unknown }
@@ -758,7 +713,7 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
     public var nextStep: String { step == .done ? "none" : step == .space ? "company" : step.rawValue }
 
     enum CodingKeys: String, CodingKey {
-        case python, install, installed, service, space, room, member, agent, chat
+        case python, install, installed, service, space, room, member, agent
         case memberName = "member_name", agentFolder = "agent_folder", phonesOn = "phones_on"
         case phoneMembers = "phone_members", claudeCode = "claude_code", pairedPhones = "paired_phones"
         case step = "next_step", agentRunner = "agent_runner", admin, unread, spaceState = "space_state"
@@ -785,7 +740,6 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
         try container.encode(otherAgentMember, forKey: .otherAgentMember)
         try container.encode(spaceState, forKey: .spaceState)
         try container.encode(agentFolder, forKey: .agentFolder)
-        try container.encode(chat, forKey: .chat)
         try container.encode(agentRunner, forKey: .agentRunner)
         try container.encode(admin, forKey: .admin)
         try container.encode(unread, forKey: .unread)
@@ -821,7 +775,7 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
         let healthy = await StatusReader.checkHealth(url: StatusReader.healthURL(install: install))
         let service = StatusReader(install: install).read(healthy: healthy).service
         var status = SetupStatus(python: python?.path, install: install.root.path, installed: install.isInstalled(),
-                                 service: service, chat: false, phonesOn: TeamPhones.isOn(install: install),
+                                 service: service, phonesOn: TeamPhones.isOn(install: install),
                                  phoneMembers: TeamPhones.members(install: install), claudeCode: claudeCode?.path)
         status.github = github
         let guide = SetupGuide.file(install: install)
@@ -857,7 +811,6 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
             status.agent = bot.name
             status.agentID = bot.id
             status.agentFolder = bot.home
-            status.chat = bot.chat ?? false
             status.agentRunner = bot.adapter ?? false
             status.outsideAdapter = bot.outside ?? false
         } else if room?.isAdmin == true, let other = room?.bots.first(where: { !$0.thisMac }) {
@@ -886,7 +839,6 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
     /// The lines of `coconuts setup`: one fact on each line, and a line that needs an action says what to run.
     public func lines() -> [String] {
         let word = TeamTool.shellWord
-        let noAgent = otherAgent != nil ? "The agent runs on another Mac." : "This Mac has no agent."
         // Each line has its own type, so the compiler checks one small expression at a time: one array of them all
         // was more than the Swift of an older image could type-check.
         let pythonLine: String = python.map { "Python: \($0)" } ?? "Python: not found. \(PythonLocator.missingLine)"
@@ -919,33 +871,12 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
         } else {
             agentLine = "Agent: none. To make a company of your own with an agent, run: coconuts setup company"
         }
-        let chatState: String
-        if unread != nil {
-            chatState = "unknown"
-        } else if agent == nil {
-            chatState = "none. \(noAgent)"
-        } else {
-            chatState = chat ? "on" : "off. Run: coconuts agent connect-chat \(word(agent ?? "")) --confirm"
-        }
-        let runnerState: String
-        if unread != nil {
-            runnerState = "unknown"
-        } else if agent == nil {
-            runnerState = "none. \(noAgent)"
-        } else if agentRunner {
-            runnerState = answers ? "connected" : "connected, and it cannot answer yet. See the line Model."
-        } else if chat {
-            runnerState = "not connected. Nothing on this Mac answers a chat of the agent."
-        } else {
-            runnerState = "not connected, and the chat of the agent is off. Nothing on this Mac answers a chat of the agent."
-        }
         let phonesLine: String = "Phones: " + (phonesOn ? "on" : "off. Run: coconuts settings phones on")
         let pairedLine: String = pairedPhones > 0 ? "Paired phones: \(pairedPhones)"
             : "Paired phones: none. Run: coconuts member invite <your name>"
         let claudeLine: String = claudeCode.map { "\(ClaudeCode.found): \($0)" } ?? "\(ClaudeCode.missing)."
         let first: [String] = [pythonLine, installLine, serviceLine, companyLine, agentLine,
-                               "Chat of the agent: " + chatState, "Agent runner: " + runnerState, phonesLine,
-                               pairedLine, claudeLine]
+                               phonesLine, pairedLine, claudeLine]
         let last: [String] = ["Next step: \(nextStep)"]
         return first + finishLines + last
     }

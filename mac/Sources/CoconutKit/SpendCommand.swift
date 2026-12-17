@@ -4,7 +4,7 @@ import Foundation
 /// (backend/coconut/spend.py, spend_report), as a table for a person or as the one JSON object of the service with
 /// `--json`. `coconuts spend [--days N]` (UsageRecord.swift) stays as it is.
 public struct SpendCommand: Equatable, Sendable {
-    public enum Part: String, Sendable, CaseIterable { case hour, day, agent, chat, model, kind, turn }
+    public enum Part: String, Sendable, CaseIterable { case hour, day, agent, session, model, kind, turn }
 
     public var part: Part?
     public var range: String
@@ -100,19 +100,15 @@ public struct SpendCommand: Equatable, Sendable {
         offset == 0 ? "UTC" : String(format: "UTC%@%d:%02d", offset < 0 ? "-" : "+", abs(offset) / 60, abs(offset) % 60)
     }
 
-    /// What a row of `chats` or `turns` is called: a chat of a member by the name of the member, the runs outside a
-    /// chat as background work. The service gives no title of a chat to a tool.
-    static func chatName(_ row: [String: Any]) -> String {
+    static func sessionName(_ row: [String: Any]) -> String {
         let agent = row["agent"] as? String ?? ""
         switch row["kind"] as? String {
-        case "direct":
-            let thread = row["thread"] as? String ?? "main"
-            return "\(agent) with \(row["member_name"] as? String ?? "a member")"
-                + (thread == "main" ? "" : " (\(thread.prefix(6)))")
-        case "group": return "\(agent) in a group chat (\((row["chat"] as? String ?? row["key"] as? String ?? "").suffix(6)))"
-        case "coconuts": return "Coconuts: \(row["title"] as? String ?? "model calls")"
-        case "private": return "Private chats"
-        default: return "\(agent): background work"
+        case "session":
+            let key = row["session"] as? String ?? row["key"] as? String ?? ""
+            let title = row["title"] as? String ?? row["member_name"] as? String ?? agent
+            return "\(title) (\(key.suffix(8)))"
+        case "coconuts": return "Earlier model calls"
+        default: return "\(agent), background work"
         }
     }
 
@@ -164,14 +160,14 @@ public struct SpendCommand: Equatable, Sendable {
                 [$0["name"] as? String ?? "", Self.money($0["cost_usd"]), share($0), Self.count($0["turns"]),
                  Self.count($0["tokens"]), Self.money($0["before_usd"]), Self.note($0)]
             })
-        case .chat:
-            lines += Self.table(["Chat", "Spend", "Share", "Turns", "Cache writes", "Output", ""], rows("chats").map {
+        case .session:
+            lines += Self.table(["Session", "Spend", "Share", "Turns", "Cache writes", "Output", ""], rows("sessions").map {
                 let split = $0["split"] as? [String: Any] ?? [:]
-                return [Self.chatName($0), Self.money($0["cost_usd"]), share($0), Self.count($0["turns"]),
+                return [Self.sessionName($0), Self.money($0["cost_usd"]), share($0), Self.count($0["turns"]),
                         Self.money(split["cache_write_tokens"]), Self.money(split["output_tokens"]), Self.note($0)]
             })
-            let listed = rows("chats").count, all = (answer["chat_count"] as? NSNumber)?.intValue ?? listed
-            if all > listed { lines.append("The \(listed) dearest of \(all) chats.") }
+            let listed = rows("sessions").count, all = (answer["session_count"] as? NSNumber)?.intValue ?? listed
+            if all > listed { lines.append("The \(listed) dearest of \(all) sessions.") }
         case .model:
             lines += Self.table(["Model", "Spend", "Share", "Turns", "Tokens", "Before", ""], rows("models").map {
                 let model = $0["model"] as? String ?? ""
@@ -187,7 +183,7 @@ public struct SpendCommand: Equatable, Sendable {
         case .turn:
             lines += Self.table(["Turn", "When", "Model", "Spend", "Input", "Output", "Cache reads", "Cache writes"],
                                 rows("turns").map {
-                [Self.chatName($0), Self.time($0["started_at"], offset, range == "day" ? "HH:mm" : "MMM d HH:mm"),
+                [Self.sessionName($0), Self.time($0["started_at"], offset, range == "day" ? "HH:mm" : "MMM d HH:mm"),
                  $0["model"] as? String ?? "", Self.money($0["cost_usd"]) + ($0["estimated"] as? Bool == true ? "~" : ""),
                  Self.count($0["input_tokens"]), Self.count($0["output_tokens"]), Self.count($0["cache_read_tokens"]),
                  Self.count($0["cache_write_tokens"])]

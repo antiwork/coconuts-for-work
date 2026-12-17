@@ -15,14 +15,13 @@ import unicodedata
 from . import company
 from . import team_keys
 from .team_helper import TeamFormatError, TeamHelper, TeamHelperError
-from .team_directs import TeamDirects, member_id
 from .team_epochs import TeamEpochs
 from .team_keys import ROOM_ID, TeamKeysError
 from .company_agents import CompanyAgents
 from .team_relay import HEX64, TeamRelay, TeamRelayError, relay_origin
 from .team_socket import TeamSocket
 from .team_store import ACTIVE, JOINING, MAX_TICKET_SECONDS, MEMBER_LIMITS, SCHEMA, TeamStore, unicode_text
-from .team_sync import INACTIVE, ROOM_ERRORS, TEAM_EVENT, TeamSync, member_payload, room_error, utc_now
+from .team_sync import INACTIVE, ROOM_ERRORS, TeamSync, member_payload, room_error, utc_now
 
 __all__ = ['SCHEMA', 'Team']
 
@@ -47,11 +46,6 @@ REPLY_LIMIT = 256
 REMOVAL_LABEL = b'coconut room remove'
 # The clock of the saved answers.
 clock = time.monotonic
-# The answer of each route of a chat of people (_team_route).
-GONE_CHAT = 'A company has no chat of people: write to people in Messages, and to an agent in its direct chat.'
-# The parts of a route after `/v1/team/rooms/<room>` that served the Team chat and the named chats.
-GONE_PARTS = ('messages', 'threads', 'files', 'read', 'typing', 'chats', 'pin')
-
 log = logging.getLogger(__name__)
 
 
@@ -66,7 +60,7 @@ def checked_name(value, noun: str, *, person: bool, limit: int = MAX_NAME) -> st
     The name of a person (`person`) goes only into a sealed `member` entry, so no rule of the helper applies. It can
     have an emoji with a joiner. It has no control character, no line break, no lone surrogate, no format character
     outside EMOJI_FORMAT, and no space at its start or end. A name with a character that this Python does not know
-    yet, for example a new emoji, is valid. The name of a chat follows the rule of a person, with its own `limit`.
+    yet, for example a new emoji, is valid.
     """
     from .service_base import ServiceError
     if not isinstance(value, str) or not value:
@@ -145,7 +139,7 @@ def team_errors():
         raise ServiceError(status, room_error(error)) from None
 
 
-class Team(TeamSync, TeamSocket, CompanyAgents, TeamDirects, TeamEpochs):
+class Team(TeamSync, TeamSocket, CompanyAgents, TeamEpochs):
     """The spaces of this Mac: the routes of the tools, and the thread that copies each log."""
 
     def _init_team(self):
@@ -165,28 +159,8 @@ class Team(TeamSync, TeamSocket, CompanyAgents, TeamDirects, TeamEpochs):
         self._init_team_epochs()
 
     def _start_team(self):
-        self._team_tell_corrected()
         self._start_team_sync()
         self._start_team_socket()
-
-    def _team_tell_corrected(self):
-        """The open of the store can correct the rows of a space (TeamStore._read_marks_again). An app that is open
-        gets one event for each such space and reads the space again. The store keeps each such space until this step
-        (TeamStore.corrected_rooms), because the push code does not exist yet when the store opens. A stop before
-        this step sends the event at the next start.
-
-        The step must not stop or slow a start: it takes the write lock only when a space waits, and it waits at most
-        MARK_WAIT_MS for it. Each error leaves the marks for the next start, with one log line. An app that connects
-        reads the spaces anyway, so a late event only delays an open app."""
-        if not self.team_store.corrected_waiting():
-            return
-        try:
-            with self.team_store.short_wait(), self.transaction():
-                for space in self.team_store.corrected_rooms():
-                    self._team_tell(space)
-        except Exception as error:
-            log.warning('coconut.team_log: the start did not tell the phone of the corrected rooms (%s). The next start '
-                        'tries again.', type(error).__name__)
 
     def _close_team(self):
         self._close_team_socket()
@@ -216,15 +190,9 @@ class Team(TeamSync, TeamSocket, CompanyAgents, TeamDirects, TeamEpochs):
     def _team_route(self, method: str, path: str, data: dict) -> dict:
         """Serve one route."""
         from .service_base import ServiceError
-        from .team_directs import TEAM_ONLY
         parts = path.strip('/').split('/')[2:]
         if parts == ['rooms'] and method == 'GET':
             return self.team_rooms()
-        if len(parts) >= 3 and parts[0] == 'rooms' and (
-                parts[2] in GONE_PARTS or parts[2] == 'directs' and len(parts) >= 4 and member_id(parts[3])):
-            raise ServiceError(410, GONE_CHAT)
-        if len(parts) >= 5 and parts[0] == 'rooms' and parts[2] == 'directs':
-            raise ServiceError(409, TEAM_ONLY)
         if parts == ['rooms'] and method == 'POST':
             return self.team_create(data)
         if parts == ['join'] and method == 'POST':
@@ -277,12 +245,8 @@ class Team(TeamSync, TeamSocket, CompanyAgents, TeamDirects, TeamEpochs):
                 'member': space['member'], 'admin': space['admin'], 'is_admin': is_admin,
                 # Each member of an active space invites (team_invite). The app shows Invite only with this field.
                 'can_invite': space['state'] == ACTIVE, 'epoch': space['epoch'],
-                # A space has no chat of people, so no message to delete. An older app reads the field.
-                'can_delete_messages': False,
                 'created_at': space['created_at'], 'members': members,
                 'bots': self._team_agents(space, members),
-                # A space has no chat of people (GONE_CHAT). An older app reads these fields, and shows no chat.
-                'chats': [], 'can_make_chats': False, 'can_manage_chats': False,
                 'sync': {'seq': space['seq'], 'entries': entries, 'waiting': waiting,
                          'synced_at': status.get('synced_at'), 'error': status.get('error'), 'refused': refused,
                          'socket': self.team_socket_open(space['room'])}}
@@ -331,7 +295,7 @@ class Team(TeamSync, TeamSocket, CompanyAgents, TeamDirects, TeamEpochs):
                     room=room_id, relay=relay, name=name, member=made['member'], admin=made['member'], state=ACTIVE,
                     epoch=0, profile=json.dumps(dict(profile, entry=token_hex(16), agreement=made['agreement'])),
                     created_at=utc_now())
-                self._event(TEAM_EVENT, {'team': room_id})
+                self._phones_tell(room=room_id)
         self._team_first_write(room_id)
         return self._team_answer(room_id)
 
@@ -418,7 +382,7 @@ class Team(TeamSync, TeamSocket, CompanyAgents, TeamDirects, TeamEpochs):
                         room=room_id, relay=relay, name=invite['name'], member=made['member'], admin='', state=JOINING,
                         epoch=0, profile=json.dumps(dict(profile, entry=token_hex(16), agreement=made['agreement'])),
                         created_at=utc_now())
-                    self._event(TEAM_EVENT, {'team': room_id})
+                    self._phones_tell(room=room_id)
             elif space['relay'] != relay:
                 # The relay of the earlier join can have taken the join, so the member token of this Mac is valid
                 # there. The token goes to no other relay.
@@ -476,7 +440,7 @@ class Team(TeamSync, TeamSocket, CompanyAgents, TeamDirects, TeamEpochs):
                 self.team_store.update_room(
                     room_id, state=ACTIVE, admin=opened['admin'], name=opened['name'], epoch=opened['epoch'],
                     profile=json.dumps(dict(json.loads(space['profile']), **profile)))
-                self._event(TEAM_EVENT, {'team': room_id})
+                self._phones_tell(room=room_id)
         self._team_first_write(room_id)
         return self._team_answer(room_id)
 
@@ -700,11 +664,7 @@ class Team(TeamSync, TeamSocket, CompanyAgents, TeamDirects, TeamEpochs):
     def _team_forget(self, room_id: str) -> None:
         """Delete what this Mac has of a space: the rows of the store first, then the key file."""
         with self.transaction():
-            # The agents and the pages of the space go from the Library, and the shared pages of this Mac lose the space,
-            # so the phone reads the list again.
-            if self.team_store.shows(room_id):
-                self._event('document.updated', {'team': room_id})
-            self._event(TEAM_EVENT, {'team': room_id})
+            self._phones_tell(room=room_id)
             self.team_store.remove_room(room_id)
         team_keys.remove(self.root, room_id)
         for state in (self._team_failures, self._team_status, self._team_announced, self._team_locks,

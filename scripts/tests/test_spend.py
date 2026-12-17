@@ -12,7 +12,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 from coconut.service import Service  # noqa: E402
 from coconut.service_base import ServiceError  # noqa: E402
 from coconut.spend import checked, spend, window  # noqa: E402
-from coconut.team_turns import chat_id  # noqa: E402
 from coconut.usage import TOKEN_FIELDS  # noqa: E402
 
 # 2026-12-10 12:00:00 UTC.
@@ -21,8 +20,8 @@ DAY = 86400
 PRICES = ('{"models": [{"model": "m", "provider": "*", "input": 2, "output": 10, "cache_read": 1, "cache_write": 4}]}')
 
 
-def run(turn, at, cost=None, model='m', chat='a:work:helper-1', bot='a', seconds=30, starter='system', **tokens):
-    return dict({field: 0 for field in TOKEN_FIELDS}, turn_id=turn, bot_id=bot, chat_id=chat, harness='mote',
+def run(turn, at, cost=None, model='m', session='a:work:helper-1', bot='a', seconds=30, starter='system', **tokens):
+    return dict({field: 0 for field in TOKEN_FIELDS}, turn_id=turn, bot_id=bot, chat_id=session, harness='test',
                 model=model, provider='', cost_usd=cost, started_at=at, ended_at=at + seconds, starter=starter, **tokens)
 
 
@@ -120,13 +119,13 @@ class SpendSums(unittest.TestCase):
         self.assertEqual([kinds[name]['cost_usd'] for name in ('input', 'output', 'cache_read', 'cache_write')],
                          [2.0, 0.5, 0.5, 2.0])
         self.assertEqual(sum(kind['share'] for kind in report['kinds']), 100)
-        self.assertEqual(report['chats'][0]['split']['cache_write_tokens'], 2.0)
+        self.assertEqual(report['sessions'][0]['split']['cache_write_tokens'], 2.0)
         self.assertEqual(report['turns'][0]['split']['input_tokens'], 2.0)
 
     def test_an_empty_space_has_zero_and_every_bucket(self):
         report = spend([], self.root, 'month', NOON, 0, one)
         self.assertEqual((report['total']['cost_usd'], report['total']['turns'], report['total']['pace']), (0.0, 0, None))
-        self.assertEqual((len(report['buckets']), report['agents'], report['chats'], report['turns']), (30, [], [], []))
+        self.assertEqual((len(report['buckets']), report['agents'], report['sessions'], report['turns']), (30, [], [], []))
         self.assertEqual([kind['share'] for kind in report['kinds']], [None] * 4)
 
     def test_the_dearest_turns_come_first_and_a_row_that_does_not_count_is_left_out(self):
@@ -152,7 +151,6 @@ class MemberView(unittest.TestCase):
         self.service = Service(self.root, phones=True)
         self.addCleanup(self.service.close)
         db = self.service.db
-        self.group, self.hidden, self.thread = 'd' * 32, 'e' * 32, 'f' * 32
         with self.service.transaction():
             db.execute('''INSERT INTO team_rooms (room, relay, name, member, admin, state, epoch, profile, created_at)
                 VALUES (?, '', 'Acme', ?, ?, 'active', 0, '{}', '2026-12-10T00:00:00Z')''', (ROOM, MAC, MAC))
@@ -160,69 +158,48 @@ class MemberView(unittest.TestCase):
                 db.execute("INSERT INTO team_phones (room, member, name, created_at) VALUES (?, ?, ?, '')",
                            (ROOM, member, name))
             db.execute('INSERT INTO bots (id, data) VALUES (?, ?)',
-                       ('agent1', json.dumps({'id': 'agent1', 'name': 'Juno', 'chat': True, 'home': self.root + '/home'})))
+                       ('agent1', json.dumps({'id': 'agent1', 'name': 'Juno', 'home': self.root + '/home'})))
             db.execute('INSERT INTO bots (id, data) VALUES (?, ?)',
                        ('agent2', json.dumps({'id': 'agent2', 'name': 'Not shared', 'home': self.root + '/other'})))
             db.execute('INSERT INTO team_shares (room, bot, entry) VALUES (?, ?, ?)', (ROOM, 'agent1', SHARE))
             db.execute("INSERT INTO team_names (room, entry, member, kind, name) VALUES (?, ?, ?, 'bot', 'Juno')",
                        (ROOM, SHARE, MAC))
-            db.execute('''INSERT INTO team_direct_threads (room, member, bot, thread, title) VALUES (?, ?, ?, ?, ?)''',
-                       (ROOM, ANN, SHARE, self.thread, 'Refund policy'))
-            db.execute('''INSERT INTO team_direct_threads (room, member, bot, thread, title) VALUES (?, ?, ?, ?, ?)''',
-                       (ROOM, BEN, SHARE, 'f' * 31 + '0', 'A secret of Ben'))
-            # A Mac from before 2026-12-16 still has the group chats and their turns.
-            db.execute('CREATE TABLE team_groups (room TEXT, id TEXT, name TEXT, creator TEXT, bot TEXT, created_at TEXT)')
-            db.execute('CREATE TABLE team_group_members (room TEXT, grp TEXT, member TEXT)')
-            for group, name, members in ((self.group, 'Launch', (ANN, BEN)), (self.hidden, 'Only Ben', (BEN,))):
-                db.execute("INSERT INTO team_groups (room, id, name, creator, bot, created_at) VALUES (?, ?, ?, ?, ?, '')",
-                           (ROOM, group, name, BEN, SHARE))
-                for member in members:
-                    db.execute('INSERT INTO team_group_members (room, grp, member) VALUES (?, ?, ?)', (ROOM, group, member))
+            for key, name, member in (('refunds', 'Refund policy', ANN), ('replies', 'Replies due', BEN)):
+                self.service._create_session(ROOM, member, key, name)
             rows = [
-                ('own', chat_id(ROOM, 'agent1', ANN, self.thread), 'agent1', ANN, 1.0),
-                ('own-main', chat_id(ROOM, 'agent1', ANN), 'agent1', ANN, 0.5),
-                ('bens', chat_id(ROOM, 'agent1', BEN, 'f' * 31 + '0'), 'agent1', BEN, 4.0),
-                ('group', chat_id(ROOM, 'agent1', self.group, group=self.group), 'agent1', BEN, 2.0),
-                ('hidden-group', chat_id(ROOM, 'agent1', self.hidden, group=self.hidden), 'agent1', BEN, 8.0),
+                ('own', f'session:{ROOM}:refunds', 'agent1', ANN, 1.0),
+                ('own-main', f'agent1:team:{ROOM}:direct:{ANN}', 'agent1', ANN, 0.5),
+                ('bens', f'session:{ROOM}:replies', 'agent1', BEN, 4.0),
+                ('group', f'agent1:team:{ROOM}:group:launch', 'agent1', BEN, 2.0),
+                ('hidden-group', f'agent1:team:{ROOM}:group:earlier', 'agent1', BEN, 8.0),
                 ('helper', 'agent1:work:helper-9', 'agent1', 'system', 16.0),
-                ('other-space', chat_id('9' * 64, 'agent1', ANN), 'agent1', ANN, 32.0),
+                ('other-space', 'session:' + '9' * 64 + ':refunds', 'agent1', ANN, 32.0),
                 ('not-shared', 'agent2:work:helper-1', 'agent2', 'system', 64.0),
                 ('title-ann', 'title', 'title', ANN, 0.25),
                 ('title-stranger', 'title', 'title', '7' * 64, 128.0)]
-            for turn, chat, bot, starter, cost in rows:
+            for turn, session, bot, starter, cost in rows:
                 db.execute('INSERT INTO turn_usage (turn_id, bot_id, chat_id, harness, model, provider, input_tokens, '
                            'output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, started_at, '
-                           "ended_at, starter) VALUES (?, ?, ?, 'mote', 'm', '', 10, 5, 0, 0, 0, ?, ?, ?, ?)",
-                           (turn, bot, chat, cost, NOON - 600, NOON - 590, starter))
+                           "ended_at, starter) VALUES (?, ?, ?, 'test', 'm', '', 10, 5, 0, 0, 0, ?, ?, ?, ?)",
+                           (turn, bot, session, cost, NOON - 600, NOON - 590, starter))
 
     def ask(self, member, **query):
         return self.service._phone_spend(ROOM, member, query, now=NOON)
 
-    def test_a_member_sees_the_sums_of_the_space_and_each_chat_of_each_member_by_its_name(self):
+    def test_a_member_sees_the_total_including_older_usage_and_each_session_by_name(self):
         report = self.ask(ANN, range='day', tz='0')
         self.assertEqual(report['room'], ROOM)
         self.assertEqual(report['total']['cost_usd'], 1.0 + 0.5 + 4.0 + 2.0 + 8.0 + 16.0 + 0.25)
-        chats = {chat['key']: chat for chat in report['chats']}
-        bens = f'direct:{AGENT}:{"f" * 31}0:{BEN}'
-        self.assertEqual(set(chats), {f'direct:{AGENT}:{self.thread}', f'direct:{AGENT}:main', f'group:{self.group}',
-                                      bens, f'group:{self.hidden}', f'work:{AGENT}', 'coconuts:title'})
-        own = chats[f'direct:{AGENT}:{self.thread}']
-        self.assertEqual((own['title'], own['bot'], own['thread'], own['cost_usd']), ('Refund policy', AGENT, self.thread, 1.0))
-        self.assertFalse({'member', 'member_name'} & set(own), 'The row of the own chat is as it was.')
-        self.assertEqual(chats[f'group:{self.group}']['title'], 'Launch')
-        # Nothing is private inside a company: the chat of another member is a row with its title and whose it is,
-        # and a group chat that the reader is not in is a row with its name.
-        other = chats[bens]
+        sessions = {item['key']: item for item in report['sessions']}
+        self.assertEqual(len(sessions), 7)
+        own = sessions['refunds']
+        self.assertEqual((own['title'], own['member'], own['cost_usd']), ('Refund policy', ANN, 1.0))
+        other = sessions['replies']
         self.assertEqual((other['kind'], other['title'], other['member'], other['member_name'], other['agent'],
-                          other['thread'], other['cost_usd'], other['turns'], other['chats']),
-                         ('direct', 'A secret of Ben', BEN, 'Ben', 'Juno', 'f' * 31 + '0', 4.0, 1, 1))
-        group = chats[f'group:{self.hidden}']
-        self.assertEqual((group['title'], group['cost_usd'], group['chats']), ('Only Ben', 8.0, 1))
-        self.assertNotIn('private', {chat['kind'] for chat in report['chats']} | {turn['kind'] for turn in report['turns']})
-        turn = next(turn for turn in report['turns'] if turn['chat'] == bens)
+                          other['cost_usd'], other['turns']), ('session', 'Replies due', BEN, 'Ben', 'Juno', 4.0, 1))
+        turn = next(turn for turn in report['turns'] if turn['session'] == 'replies')
         self.assertEqual((turn['title'], turn['member'], turn['member_name'], turn['cost_usd']),
-                         ('A secret of Ben', BEN, 'Ben', 4.0))
-        # Still outside: an agent that the space does not have, and another space.
+                         ('Replies due', BEN, 'Ben', 4.0))
         self.assertNotIn('Not shared', json.dumps(report))
         self.assertEqual([(agent['name'], agent['cost_usd']) for agent in report['agents']],
                          [('Juno', 31.5), ('Coconuts', 0.25)])
@@ -230,10 +207,8 @@ class MemberView(unittest.TestCase):
     def test_the_other_member_sees_the_same_total_and_the_same_names(self):
         report = self.ask(BEN, range='day', tz='0')
         self.assertEqual(report['total']['cost_usd'], self.ask(ANN, range='day', tz='0')['total']['cost_usd'])
-        titles = {chat.get('title') for chat in report['chats']}
-        self.assertTrue({'A secret of Ben', 'Only Ben', 'Launch', 'Refund policy'} <= titles)
-        whose = {chat['title']: chat.get('member_name') for chat in report['chats'] if chat['kind'] == 'direct'}
-        self.assertEqual((whose['Refund policy'], whose['A secret of Ben']), ('Ann', None))
+        whose = {item['title']: item.get('member_name') for item in report['sessions'] if item.get('title')}
+        self.assertEqual((whose['Refund policy'], whose['Replies due']), ('Ann', 'Ben'))
 
     def test_the_route_of_the_phone_answers_only_for_its_space(self):
         path = f'/v1/team/rooms/{ROOM}/spend'
@@ -253,8 +228,8 @@ class MemberView(unittest.TestCase):
                 self.service.db.execute(
                     'INSERT INTO turn_usage (turn_id, bot_id, chat_id, harness, model, provider, input_tokens, '
                     'output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, started_at, '
-                    "ended_at, starter) VALUES (?, 'agent1', ?, 'mote', 'm', '', 10, 5, 0, 0, 0, ?, ?, ?, ?)",
-                    (turn, chat_id(ROOM, 'agent1', ANN), cost, time.time() - 2, time.time() - 1, ANN))
+                    "ended_at, starter) VALUES (?, 'agent1', ?, 'test', 'm', '', 10, 5, 0, 0, 0, ?, ?, ?, ?)",
+                    (turn, f'session:{ROOM}:refunds', cost, time.time() - 2, time.time() - 1, ANN))
 
         def total(member=ANN):
             return self.service._phone_spend(ROOM, member, {'range': 'month', 'tz': '0'})['total']['cost_usd']
@@ -273,9 +248,9 @@ class MemberView(unittest.TestCase):
     def test_the_tool_of_the_mac_sees_every_agent_with_the_member_and_no_title(self):
         report = self.service.spend_report('day', '0', now=NOON)
         self.assertEqual(report['total']['cost_usd'], 1.0 + 0.5 + 4.0 + 2.0 + 8.0 + 16.0 + 32.0 + 64.0 + 0.25 + 128.0)
-        names = {chat.get('member_name') for chat in report['chats'] if chat['kind'] == 'direct'}
+        names = {session.get('member_name') for session in report['sessions'] if session['kind'] == 'session'}
         self.assertEqual(names, {'Ann', 'Ben'})
-        self.assertNotIn('A secret of Ben', json.dumps(report))
+        self.assertNotIn('Replies due', json.dumps(report))
 
 
 if __name__ == '__main__':

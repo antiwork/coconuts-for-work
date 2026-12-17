@@ -58,12 +58,12 @@ def spend_tiles(day: dict, week: dict) -> list[dict]:
         return None if percent is None or percent == 0 else {'text': f'{min(abs(percent), 999)}%', 'up': percent < 0,
                                                              'rise': percent > 0, 'label': label}
 
-    def name(chat):
-        if chat['kind'] == 'work':
-            return f'{chat["agent"]}: work outside a session'
-        if chat['kind'] == 'coconuts':
-            return 'Coconuts: titles and suggestions'
-        return chat.get('title') or (chat.get('member_name') and f'{chat["agent"]} with {chat["member_name"]}') or chat['agent']
+    def name(session):
+        if session['kind'] == 'work':
+            return f'{session["agent"]}: work outside a session'
+        if session['kind'] == 'coconuts':
+            return 'Earlier model calls'
+        return session.get('title') or (session.get('member_name') and f'{session["agent"]} with {session["member_name"]}') or session['agent']
     today, seven = day['total'], week['total']
     tiles = [{'kind': 'hero', 'label': 'AI spend today', 'value': money(today['cost_usd']), 'note': turns(today),
               'delta': change(today, 'vs yesterday at this hour'),
@@ -72,10 +72,10 @@ def spend_tiles(day: dict, week: dict) -> list[dict]:
               'delta': change(seven, 'vs the 7 days before')},
              {'kind': 'list', 'label': 'Where it went, 7 days', 'empty': {'title': 'No turn yet'},
               # A session whose turns have no price says so: it is never $0 (spend.py).
-              'rows': [{'title': name(chat), 'detail': ('no price' if chat['no_price_turns'] >= chat['turns']
-                                                        else money(chat['cost_usd'])) + ' · ' + turns(chat).split(',')[0]}
-                       for chat in week['chats'] if chat['turns']]}]
-    return [_tile(ident, tile) for ident, tile in zip(('today', 'week', 'chats'), tiles)]
+              'rows': [{'title': name(session), 'detail': ('no price' if session['no_price_turns'] >= session['turns']
+                                                        else money(session['cost_usd'])) + ' · ' + turns(session).split(',')[0]}
+                       for session in week['sessions'] if session['turns']]}]
+    return [_tile(ident, tile) for ident, tile in zip(('today', 'week', 'sessions'), tiles)]
 
 
 def _patched(tile, edit):
@@ -289,8 +289,9 @@ class Widgets:
         with self.lock:
             if self.team_store.room(space) is None:
                 raise ServiceError(404, NO_SPACE)
-            people = self.db.execute('SELECT member, name FROM team_phones WHERE room=?', (space,)).fetchall()
-        named = [member for member, name in people if isinstance(wanted, str) and wanted.strip() in (member, name)]
+            people = self._team_phone_members(space)
+        named = [person['member'] for person in people
+                 if isinstance(wanted, str) and wanted.strip() in (person['member'], person['name'])]
         if len(named) != 1:
             raise ServiceError(409, NOT_ONE.format(wanted))
         return named[0]

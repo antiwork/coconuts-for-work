@@ -230,13 +230,10 @@ class Scratch:
         self.data.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.home.mkdir()
         # The command asks only whether this file is there (Install.isInstalled). No test runs it: a command that
-        # starts Python from the install (member, agent connect-chat) is not part of these tests.
+        # starts Python from the install (member) is not part of these tests.
         (self.install / 'scripts').mkdir()
         (self.install / 'scripts/host.py').write_text('# A scratch install of the end to end tests.\n')
-        # The settings that the service reads at its start: the phones on (team_phones.SETTING), and no runner
-        # (runner.SETTING), because the test is the harness.
         (self.data / 'team-phones').write_text('')
-        (self.data / 'harness').write_text('off\n')
         helper = self.base / 'team-helper'
         named = os.environ.get(HELPER_VARIABLE)
         if named:
@@ -412,7 +409,7 @@ def forbidden_names(text: str) -> list[str]:
 
 
 class ScratchCase(unittest.TestCase):
-    """One scratch service for the tests of a class, with the company Acme, its agent Juno, whose chat is connected,
+    """One scratch service for the tests of a class, with the company Acme, its agent Juno,
     and the phones of two members, Ann and Ben. Each test leaves the settings of the company as it found them.
 
     When the tests of the class end, what the service and the command printed is read for the name of a real company
@@ -433,14 +430,13 @@ class ScratchCase(unittest.TestCase):
 
     @classmethod
     def make_company(cls):
-        """Make the company, declare its agent for its folder, add the agent and connect its chat: the steps of
+        """Make the company, declare its agent for its folder, add the agent with the steps of
         `coconuts setup company`, as the routes that the command sends."""
         scratch = cls.scratch
         cls.room = scratch.company(cls.COMPANY)['room']
         cls.home = str(scratch.home / 'coconuts' / cls.COMPANY.lower())
         cls.agent = scratch.mac('POST', '/v1/team/bots', {'name': cls.AGENT, 'home': cls.home})['bot']['id']
         scratch.mac('POST', f'/v1/team/rooms/{cls.room}/bots', {'bot_id': cls.agent})
-        scratch.mac('PATCH', f'/v1/team/bots/{cls.agent}', {'chat': True})
 
     @classmethod
     def tearDownClass(cls):
@@ -461,12 +457,6 @@ class ScratchCase(unittest.TestCase):
         rooms = phone.get('/v1/team/rooms')['rooms']
         self.assertEqual(len(rooms), 1, 'A phone reads the one company of its member.')
         return rooms[0]
-
-    def agent_chat(self, phone: Phone) -> str:
-        """The route of the direct chat of a member with the agent of the company."""
-        agents = self.space(phone)['bots']
-        self.assertEqual([agent['name'] for agent in agents], [self.AGENT], 'The phone shows the agent that answers.')
-        return f'{self.base}/directs/{agents[0]["id"]}'
 
     def ask(self, phone, text: str, reply: str, usage: dict | None = None):
         widget = phone.send('POST', '/v1/bento', {'text': text})['widget']
