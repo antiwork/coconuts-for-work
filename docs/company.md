@@ -57,6 +57,7 @@ The file describes two things, and a company fills in one or both.
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, and where `/iphone` sends a person for the iPhone app. |
 | `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. See [the connector](#hosted-connector). |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
+| `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
 | `cloudflare_account_id` | The account of the Workers. |
 
 
@@ -152,6 +153,34 @@ byte. It fails when a value of the example company is left in what the tool read
 
 A plain
 `wrangler deploy` reads the example company, which names an account that does not exist, and fails.
+
+## The store links of the site
+
+The page of `site/` claims no store. As it is committed, and for a company file without `stores`, it names no store,
+has no link to `/iphone` and says nothing of a review or a test: a missing link does not say where an app stands. Its
+first button is "Set up your Mac". `/iphone` stays as a redirect to `site.iphone_url`, for links that are out already.
+
+Add a link on the day that its store shows the app to everyone. Then build and deploy the site again.
+
+```json
+"stores": {
+  "app_store_url": "https://apps.apple.com/app/id1234567890",
+  "google_play_url": "https://play.google.com/store/apps/details?id=com.acme.coconuts"
+}
+```
+
+| Link | What the site does with it |
+|---|---|
+| `stores.app_store_url` | A button says "Download on the App Store", and a computer shows the QR code. `/iphone` goes to this page instead of `site.iphone_url`. |
+| `stores.google_play_url` | A button says "Get it on Google Play" and goes to `/android`, a redirect to this page. Without the link the site has no `/android`. The package of the link must be `bundle_ids.phone`. |
+
+Each link switches alone. The schema checks the shape of a link: an App Store address that ends in the id of an app,
+and a Google Play address with one package. It does not check that the store shows the app. The QR code is the picture
+`site/qr.svg` of `/iphone` of one site: a company with another site draws its own before it adds the link.
+
+In `site/index.html`, a part for a company with a link is inside one comment (`<!--app-store:` to `:app-store-->`),
+and a part for a company without it stands between `<!--no-app-store-->` and `<!--/no-app-store-->`. `STORES` of
+`scripts/company_site.py` names the parts. A build fails when the page lost a part or one of its marks.
 
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
 `COMPANY_APPLE_TEAM_ID` and `COMPANY_DEVELOPER_ID` from the step.

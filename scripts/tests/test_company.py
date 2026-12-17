@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,12 @@ def other():
 def server():
     """The file of a company that runs its own Macs with the apps of a publisher: the relay, and nothing else."""
     return {'relay': {'url': 'https://relay.globex.test'}}
+
+
+def stores():
+    """The pages of the apps of a company whose apps are public in both stores."""
+    return {'app_store_url': 'https://apps.apple.com/app/id1122334455',
+            'google_play_url': 'https://play.google.com/store/apps/details?id=org.globex.work'}
 
 
 class Source(unittest.TestCase):
@@ -90,6 +97,32 @@ class Schema(unittest.TestCase):
         # A line break at the end would break the line of $GITHUB_ENV that carries the value.
         self.assertTrue(self.problems(lambda value: value.update(publisher='Globex Corporation\n')))
         self.assertTrue(self.problems(lambda value: value.update(apple_team_id='Z9Y8X7W6V5\n')))
+
+    def test_a_store_link_is_a_page_of_its_store(self):
+        self.assertEqual(self.problems(lambda value: value.update(stores=stores())), [])
+        self.assertEqual(self.problems(lambda value: value.update(stores={})), [])
+        self.assertEqual(self.problems(lambda value: value.update(
+            stores={'app_store_url': 'https://apps.apple.com/us/app/work/id9876543210?pt=1&ct=site'})), [])
+        # A link to a test of the app is no page of a store: the site would say that the app is there.
+        self.assertIn('company.stores.app_store_url does not match', self.problems(
+            lambda value: value.update(stores={'app_store_url': 'https://testflight.apple.com/join/Globex00'}))[0])
+        self.assertIn('company.stores.google_play_url does not match', self.problems(
+            lambda value: value.update(stores={'google_play_url': 'https://play.google.com/apps/internaltest/4701'}))[0])
+        self.assertEqual(self.problems(lambda value: value.update(
+            stores={'google_play_url': stores()['google_play_url'] + '&hl=en_US&gl=US'})), [])
+        # A page of the store that is not the page of an app, and a package that is none.
+        for url in ('https://apps.apple.com/garbage', 'https://apps.apple.com/us/developer/globex/id42',
+                    'https://apps.apple.com/app/work', 'https://apps.apple.com/app/id'):
+            self.assertIn('company.stores.app_store_url does not match', self.problems(
+                lambda value: value.update(stores={'app_store_url': url}))[0], url)
+        for package in ('..', 'work', 'org.9lives', 'org.globex.work&id=org.other.app', 'org.globex.work '):
+            self.assertIn('company.stores.google_play_url does not match', self.problems(lambda value: value.update(
+                stores={'google_play_url': f'https://play.google.com/store/apps/details?id={package}'}))[0], package)
+        # A space or a line break would write a second rule into _redirects.
+        for url in ('https://apps.apple.com/app/id1 https://elsewhere.test 301', 'https://apps.apple.com/app/id1\n/x /y'):
+            self.assertTrue(self.problems(lambda value: value.update(stores={'app_store_url': url})), url)
+        self.assertEqual(self.problems(lambda value: value.update(stores={'other_url': 'https://store.globex.test'})),
+                         ['company.stores.other_url is not a known key'])
 
     def test_a_file_that_does_not_fit_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -492,6 +525,72 @@ class Rendered(unittest.TestCase):
             self.assertEqual(company.read(site / 'server.json')['relay'], server()['relay'])
             for name in ('index.html', 'privacy.html', '_redirects', 'server.json', 'wrangler.toml'):
                 self.assertNotIn('acme', (site / name).read_text().lower().replace('acme.workcoconut', ''), name)
+
+    def test_the_site_shows_a_store_only_for_a_company_with_its_link(self):
+        import company_site
+        app_store, google_play = 'href="/iphone">Download on the App Store</a>', 'href="/android">Get it on Google Play</a>'
+        sections = [f'id="{name}"' for name in ('main', 'how', 'teams', 'mac', 'open', 'get')]
+
+        def shown(page):
+            """What a browser reads: the page without its comments, line by line."""
+            return [line for line in re.sub(r'<!--.*?-->', '', page, flags=re.DOTALL).splitlines() if line.strip()]
+        # The committed page is the one of a company with no app in a store: it names no store, sends nobody to
+        # /iphone, and says nothing of a review or a test, which a missing link does not prove.
+        committed = '\n'.join(shown((ROOT / 'site/index.html').read_text()))
+        self.assertNotRegex(committed, 'App Store|Google Play|/android|/iphone|qr.svg|not public yet')
+        with tempfile.TemporaryDirectory() as folder:
+            def build(name, **more):
+                site = company_site.build(Path(folder) / name, {**other(), **more}).parent
+                page = (site / 'index.html').read_text()
+                # No part is left for a browser to skip, and no mark of one. Each section is still there.
+                self.assertNotRegex(page, r'(app-store|google-play)(:|-->)', name)
+                self.assertEqual([section for section in sections if page.count(section) != 1], [], name)
+                # Each address of the page leads somewhere: a file, a redirect, a place on the page.
+                redirects = (site / '_redirects').read_text()
+                routes = {'/', '/privacy'} | {line.split()[0] for line in redirects.splitlines()}
+                for file in ('index.html', 'privacy.html'):
+                    text = (site / file).read_text()
+                    named = set(re.findall(r'(?:src|href|poster)="(/[^"#]*)"', text)) - routes
+                    self.assertEqual([path for path in sorted(named) if not (site / path[1:]).is_file()], [], (name, file))
+                    places = set(re.findall(r'href="#([^"]+)"', text))
+                    self.assertEqual([place for place in sorted(places) if f'id="{place}"' not in text], [], (name, file))
+                return page, redirects
+            page, redirects = build('none')
+            self.assertEqual('\n'.join(shown(page)), committed.replace('https://www.acme.example', 'https://work.globex.test'))
+            self.assertNotIn('/android', redirects)
+            page, redirects = build('both', stores=stores())
+            self.assertEqual((page.count(app_store), page.count(google_play), page.count('src="/qr.svg"')), (2, 2, 1))
+            self.assertNotIn('Read about the app', page)
+            # /iphone, which the QR code names too, follows the app into the store.
+            self.assertEqual(redirects, '/iphone https://apps.apple.com/app/id1122334455 302\n'
+                             '/android https://play.google.com/store/apps/details?id=org.globex.work 302\n'
+                             '/install https://updates.globex.test/install 302\n')
+            page, redirects = build('android', stores={'google_play_url': stores()['google_play_url']})
+            self.assertEqual((page.count(google_play), page.count('Read about the app')), (2, 1))
+            self.assertNotRegex(page, 'App Store|/iphone|qr.svg')
+            self.assertTrue(redirects.startswith('/iphone https://apps.apple.com/app/id9876543210 302\n/android '))
+            page, redirects = build('iphone', stores={'app_store_url': stores()['app_store_url']})
+            self.assertEqual((page.count(app_store), page.count('src="/qr.svg"')), (2, 1))
+            self.assertNotRegex(page, 'Google Play|/android|Read about the app')
+            self.assertNotIn('/android', redirects)
+            # A link to the app of another company is refused: Google Play shows an app by its package.
+            with self.assertRaisesRegex(company.CompanyError, 'names the package org.other.app'):
+                build('other', stores={'google_play_url': 'https://play.google.com/store/apps/details?id=org.other.app'})
+
+    def test_a_page_that_lost_a_mark_of_a_store_fails_the_build(self):
+        import company_site
+        page = (ROOT / 'site/index.html').read_text()
+        with self.assertRaisesRegex(company.CompanyError, 'has no part for google-play'):
+            company_site.store_parts(page.replace('<!--google-play:', '<!--'), other())
+        # One lost mark would let the next part of the same store end the first, and cut the page between them.
+        for mark in ('<!--app-store:', ':app-store-->', '<!--google-play:', ':google-play-->', '<!--no-app-store-->',
+                     '<!--/no-app-store-->'):
+            self.assertGreater(page.count(mark), 1, mark)
+            for lost in (page.replace(mark, '', 1), ''.join(page.rsplit(mark, 1))):
+                for stores_of in ({}, stores()):
+                    with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing', msg=mark):
+                        company_site.store_parts(lost, {**other(), 'stores': stores_of})
+        self.assertEqual(set(company_site.STORES), {'app-store', 'google-play'})
 
     def test_the_site_of_the_example_company_is_never_deployed(self):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/company_site.py'), 'deploy', '--output',

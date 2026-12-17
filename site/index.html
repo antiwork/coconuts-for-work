@@ -3,35 +3,105 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#d0efea">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#d0efea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1c1a" media="(prefers-color-scheme: dark)">
 <title>Coconuts for Work</title>
-<meta name="description" content="Coconuts: run your business on GitHub, with an agent built in, on your own Mac.">
+<meta name="description" content="Coconuts is the app to run your business on GitHub, with an agent built in. Make a widget in Claude Code or Codex and see it on your phone. It runs on your own Mac.">
+<link rel="canonical" href="https://www.acme.example/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://www.acme.example/">
 <meta property="og:title" content="Coconuts for Work">
 <meta property="og:description" content="Run your business on GitHub, with an agent built in.">
 <meta property="og:image" content="https://www.acme.example/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Coconuts for Work: a bento of widgets on an iPhone.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="/coconut.png">
 <link rel="apple-touch-icon" href="/coconut.png">
 <style>
-  * { box-sizing: border-box; margin: 0; }
-  html, body { height: 100%; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
-    background: radial-gradient(110% 90% at 32% 42%, #e6f7f4, #d0efea 58%, #bfe4dd);
-    color: #271910; -webkit-font-smoothing: antialiased;
+  /* The page has no script. Its colors: mint, a dark brown ink and a brown button. In the dark, mint on a dark green. */
+  :root {
+    --canvas: #d0efea; --glow: #e6f7f4; --card: #fff; --ink: #271910; --soft: #5c4a3c;
+    --accent: #845d40; --on-accent: #fff; --label: #6f4c33; --chip: #eef8f6; --focus: #271910; --edge: rgba(39, 25, 16, .5);
+    --deep: #271910; --on-deep: #e6f7f4; --on-deep-soft: #bcd6d0; --deep-card: rgba(230, 247, 244, .08);
+    --code: #1f140d; --on-code: #e6f7f4; --code-key: #9fdacf;
+    --shadow: 0 1px 0 rgba(39, 25, 16, .04), 0 22px 44px -26px rgba(18, 70, 62, .45);
+    --gutter: 24px;
   }
-  a { color: inherit; }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --canvas: #0f1c1a; --glow: #1a3530; --card: #172825; --ink: #ecf7f5; --soft: #a9c3bd;
+      --accent: #d0efea; --on-accent: #10201d; --label: #9fdacf; --chip: #1f3632; --focus: #d0efea; --edge: rgba(208, 239, 234, .45);
+      --deep: #1d3531; --on-deep: #ecf7f5; --on-deep-soft: #a9c3bd; --deep-card: rgba(208, 239, 234, .07);
+      --code: #0a1412; --on-code: #dcefeb; --code-key: #9fdacf;
+      --shadow: 0 0 0 1px rgba(208, 239, 234, .07);
+    }
+    .shot, .pad, .sizes { filter: brightness(.93); }
+  }
 
-  /* A computer: the recording plays in an iPhone, next to the code that a phone scans. */
-  main { min-height: 100%; display: flex; align-items: center; justify-content: center;
-         gap: clamp(56px, 9vw, 150px); padding: 5vh 48px; }
+  * { box-sizing: border-box; margin: 0; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: 20px; }
+  body {
+    position: relative; font: 17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; overflow-wrap: break-word;
+  }
+  /* A light behind the top of the page. */
+  body::before { content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: min(1200px, 150vh);
+                 background: radial-gradient(90% 70% at 30% 28%, var(--glow), transparent 70%); }
+  a { color: inherit; text-underline-offset: .18em; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 6px; }
+  img { max-width: 100%; }
+  .wrap { width: min(1120px, 100% - 2 * var(--gutter)); margin-inline: auto; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .skip { position: absolute; left: 16px; top: -64px; z-index: 2; padding: 10px 18px; border-radius: 999px;
+          background: var(--ink); color: var(--canvas); font-weight: 600; text-decoration: none; }
+  .skip:focus { top: 16px; }
+
+  h1, h2, h3 { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  h1 { max-width: 11.5em; font-size: clamp(2.6rem, 5.2vw + .5rem, 4.4rem); font-weight: 700; letter-spacing: -.03em;
+       line-height: 1.03; text-wrap: balance; }
+  h2 { max-width: 17em; margin-top: 10px; font-size: clamp(1.95rem, 3vw + .7rem, 3rem); font-weight: 700;
+       letter-spacing: -.03em; line-height: 1.07; text-wrap: balance; }
+  h3 { font-size: 1.24rem; font-weight: 650; letter-spacing: -.015em; line-height: 1.25; }
+  .label { font-size: 15px; font-weight: 650; color: var(--label); }
+  .intro { max-width: 37em; margin-top: 18px; font-size: clamp(1.08rem, .5vw + 1rem, 1.24rem); line-height: 1.45;
+           color: var(--soft); text-wrap: pretty; }
+  section { padding-block: clamp(40px, 5.5vw, 72px); }
+
+  .button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px;
+            border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 600;
+            text-decoration: none; white-space: nowrap; }
+  .button.quiet { background: none; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--edge); }
+  .button.small { min-height: 40px; padding: 0 18px; font-size: 15px; }
+  .card { padding: clamp(22px, 2.6vw, 32px); border-radius: 28px; background: var(--card); box-shadow: var(--shadow); }
+  .card p { margin-top: 8px; color: var(--soft); text-wrap: pretty; }
+  /* A part of a real screenshot of the app, on the gray of the app. */
+  .shot { overflow: hidden; border-radius: 20px; background: #f2f2f5; }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  .top { display: flex; align-items: center; gap: 28px; padding-block: 20px; }
+  .brand { display: inline-flex; align-items: center; gap: 12px; margin-right: auto; font-size: 17px; font-weight: 650;
+           letter-spacing: -.01em; text-decoration: none; }
+  .brand img { width: 38px; height: 38px; border-radius: 9px; box-shadow: 0 4px 12px rgba(39, 25, 16, .12), 0 0 0 1px rgba(39, 25, 16, .06); }
+  .top nav { display: flex; gap: 26px; font-size: 15px; }
+  .top nav a { color: var(--soft); text-decoration: none; }
+  .top nav a:hover { color: var(--ink); }
+
+  /* The top: what Coconuts is, and the app in an iPhone. */
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: clamp(40px, 8vw, 120px);
+          padding-block: clamp(28px, 6vh, 72px) clamp(40px, 6vh, 72px); }
+  .hero .intro { max-width: 30em; margin-top: 22px; font-size: clamp(1.15rem, .9vw + 1rem, 1.42rem); line-height: 1.38; }
+  .get { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
+  .today { max-width: 36em; font-size: 15px; color: var(--soft); text-wrap: balance; }
+  .get + .today { margin-top: 18px; }
+  .device { display: grid; justify-items: center; margin: 0; }
+  .device .note { margin-top: 18px; }
   .phone {
-    /* The height of the phone sets every other measure, so it keeps the shape of an iPhone 17 Pro at any size. */
-    --h: min(88vh, 900px);
-    --b: calc(var(--h) * .0135);
-    --sw: calc((var(--h) - 2 * var(--b)) * 1206 / 2622);
-    position: relative; flex: none; height: var(--h); width: calc(var(--sw) + 2 * var(--b)); padding: var(--b);
-    border-radius: calc(var(--sw) * .155 + var(--b));
+    /* The width of the screen sets every other measure, so the phone keeps the shape of an iPhone at any size. */
+    --sw: clamp(236px, 34vh, 330px); --b: calc(var(--sw) * .03);
+    position: relative; width: calc(var(--sw) + 2 * var(--b)); padding: var(--b); border-radius: calc(var(--sw) * .155 + var(--b));
     background: linear-gradient(150deg, #48484c, #1d1d1f 22%, #0d0d0e 70%, #3a3a3d);
     box-shadow: inset 0 0 0 1.5px #66666b, inset 0 0 0 3px #111, 0 60px 110px -30px rgba(18, 70, 62, .5),
                 0 30px 50px -30px rgba(0, 0, 0, .45);
@@ -39,100 +109,394 @@
   /* The buttons on the sides: the action button and the volume on the left, the side button on the right. */
   .phone::before, .phone::after { content: ""; position: absolute; width: 3px; border-radius: 2px; background: #2c2c2e; }
   .phone::before { left: -3px; top: 17%; height: 3.6%;
-                   box-shadow: 0 calc(var(--h) * .072) #2c2c2e, 0 calc(var(--h) * .144) #2c2c2e; }
+                   box-shadow: 0 calc(var(--sw) * .156) #2c2c2e, 0 calc(var(--sw) * .312) #2c2c2e; }
   .phone::after { right: -3px; top: 25%; height: 11%; }
-  .screen { position: relative; width: 100%; height: 100%; overflow: hidden; background: #fff;
-            border-radius: calc(var(--sw) * .155); }
-  video { display: block; width: 100%; height: 100%; object-fit: cover; background: #fff; }
+  .screen { overflow: hidden; aspect-ratio: 660 / 1430; border-radius: calc(var(--sw) * .155); background: #f2f2f5; }
+  .screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 
-  .get { width: 300px; }
-  .icon { display: block; width: 76px; height: 76px; border-radius: 17px;
-          box-shadow: 0 8px 22px rgba(39, 25, 16, .14), 0 0 0 1px rgba(39, 25, 16, .06); }
-  h1 { margin-top: 22px; font-size: 64px; font-weight: 700; letter-spacing: -0.035em; line-height: 1; }
-  .line { margin-top: 12px; font-size: 20px; line-height: 1.35; color: rgba(39, 25, 16, .7); text-wrap: balance; }
-  .short { display: none; }
-  .qr { display: block; width: 196px; margin-top: 40px; padding: 18px; border-radius: 26px; background: #fff;
-        box-shadow: 0 14px 36px rgba(18, 70, 62, .16); }
+  /* What it is: three cards, as widgets on a bento. */
+  .bento { display: grid; grid-template-columns: repeat(12, 1fr); gap: 20px; margin-top: 40px; }
+  .bento .wide { grid-column: span 7; grid-row: span 2; display: flex; flex-direction: column; }
+  .bento .wide .shot { position: relative; flex: 1; min-height: 220px; margin-top: 26px; }
+  /* Beside the two other cards, the picture takes the height that they leave and adds none. */
+  .bento .wide .shot img { position: absolute; inset: 0; height: 100%; object-fit: cover; object-position: top; }
+  .bento .wide .shot::after, .pad::after { content: ""; position: absolute; inset: auto 0 0; height: 72px;
+                                           background: linear-gradient(rgba(242, 242, 245, 0), #f2f2f5 88%); }
+  .bento .side { grid-column: span 5; }
+  .bento .side .shot { margin-top: 22px; border-radius: 16px; }
+  /* The three sizes of a Home Screen widget, in their shape: 170 by 170, 364 by 170 and 364 by 382 points. */
+  .sizes { display: flex; align-items: flex-end; justify-content: center; gap: 10px; margin-top: 22px; padding: 16px;
+           border-radius: 16px; background: #f2f2f5; font-size: 11.5px; font-weight: 600; color: #6c6c70; }
+  .sizes span { flex: 0 1 56px; min-width: 0; display: grid; place-items: center; aspect-ratio: 1; border-radius: 13px; background: #fff; }
+  .sizes span:nth-child(2) { flex-basis: 120px; aspect-ratio: 364 / 170; }
+  .sizes span:nth-child(3) { flex-basis: 120px; aspect-ratio: 364 / 382; }
+
+  /* What a company starts with. */
+  .start { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; gap: clamp(28px, 5vw, 72px); }
+  .four { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 34px; padding: 0; list-style: none; }
+  .four .card { padding: 22px; }
+  .four p { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .four span { padding: 4px 10px; border-radius: 999px; background: var(--chip); font-size: 13.5px; color: var(--soft); }
+  .pad { position: relative; overflow: hidden; border-radius: 30px; background: #f2f2f5; box-shadow: var(--shadow); }
+  .pad img { display: block; width: 100%; height: auto; }
+  .note { margin-top: 12px; font-size: 14px; color: var(--soft); text-align: center; }
+
+  /* How it runs: the phone, the relay and the Mac. */
+  .deep { padding: clamp(28px, 5vw, 64px); border-radius: 36px; background: var(--deep); color: var(--on-deep); }
+  .deep .label { color: var(--code-key); }
+  .deep :focus-visible { outline-color: var(--on-deep); }
+  .deep .intro, .deep li p { color: var(--on-deep-soft); }
+  .path { display: grid; grid-template-columns: repeat(3, 1fr); gap: 56px; margin-top: 44px; padding: 0; list-style: none; }
+  .path li, .facts li { position: relative; padding: 22px; border-radius: 22px; background: var(--deep-card); }
+  .path li + li::before { content: ""; position: absolute; right: 100%; top: 50%; width: 56px; border-top: 2px dashed var(--on-deep-soft); opacity: .55; }
+  .path svg, .facts svg, .people svg { display: block; width: 26px; height: 26px; margin-bottom: 14px; fill: none; stroke: currentColor;
+                                       stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .path p, .facts p { margin-top: 6px; font-size: 15.5px; }
+  .sealed { margin-top: 16px; font-size: 14.5px; color: var(--on-deep-soft); text-align: center; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 44px; padding: 44px 0 0; list-style: none;
+           border-top: 1px solid var(--deep-card); }
+  .facts li { padding: 0; background: none; }
+
+  /* For teams. */
+  .people { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 40px; padding: 0; list-style: none; }
+  .people svg { color: var(--label); }
+
+  /* How it works: the steps, and a call from Claude Code or Codex. */
+  .mcp { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; gap: clamp(28px, 5vw, 72px); }
+  pre { overflow-x: auto; padding: 22px 24px 24px; border-radius: 24px; background: var(--code); color: var(--on-code);
+        font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; box-shadow: var(--shadow); tab-size: 2; }
+  pre b { display: block; margin-bottom: 10px; font-weight: 600; color: var(--code-key); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+
+  /* Open source. */
+  .open { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px 40px; }
+  .open h2 { margin-top: 0; }
+  .open div:first-child { flex: 1 1 26em; }
+  .open .get { margin-top: 0; }
+
+  /* Get it: the Mac first, then the phone. */
+  .last { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: clamp(28px, 5vw, 64px); }
+  .how { margin-top: 30px; padding: 0; list-style: none; counter-reset: step; }
+  .how li { position: relative; padding-left: 46px; counter-increment: step; }
+  .how li + li { margin-top: 26px; }
+  .how li::before { content: counter(step); position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 30px;
+                    height: 30px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 650; }
+  .how p { margin-top: 6px; }
+  .cmd { display: block; margin-top: 12px; padding: 12px 16px; border-radius: 14px; background: var(--code); color: var(--on-code);
+         font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; -webkit-user-select: all; user-select: all; }
+  .cmd span { white-space: nowrap; }
+  .guide { display: inline-block; margin: 24px 0 0 46px; font-weight: 600; }
+  .app { align-self: start; display: grid; justify-items: start; gap: 14px; padding: 24px; border-radius: 24px; background: var(--chip); }
+  .app .icon { width: 60px; height: 60px; border-radius: 14px; box-shadow: 0 6px 18px rgba(39, 25, 16, .14), 0 0 0 1px rgba(39, 25, 16, .06); }
+  .app .get { margin-top: 0; }
+  .app .today { font-size: 14.5px; text-wrap: balance; }
+  .app .today + .today { margin-top: -8px; }
+  .qr { display: none; width: 148px; padding: 13px; border-radius: 20px; background: #fff; box-shadow: 0 10px 28px rgba(18, 70, 62, .16); }
   .qr img { display: block; width: 100%; height: auto; }
-  .scan { margin-top: 14px; font-size: 15px; color: rgba(39, 25, 16, .62); }
-  .button { display: none; padding: 10px 22px; border-radius: 999px; background: #845d40; color: #fff;
-            font-size: 17px; font-weight: 600; text-decoration: none; }
-  .more { margin-top: 34px; font-size: 14px; color: rgba(39, 25, 16, .55); }
-  .more a { text-decoration: none; }
-  .more a + a { margin-left: 16px; }
+  .scan { display: none; font-size: 14.5px; color: var(--soft); }
+  /* A computer shows the code that a phone scans. A phone or a tablet has the button. */
+  @media (hover: hover) and (pointer: fine) { .qr, .scan { display: block; } }
 
-  /* A short window, as on a laptop: the same column, tighter, so it fits beside the phone. */
-  @media (max-height: 760px) {
-    .icon { width: 64px; height: 64px; border-radius: 14px; }
-    h1 { margin-top: 16px; font-size: 52px; }
-    .qr { width: 164px; margin-top: 26px; padding: 14px; border-radius: 22px; }
-    .more { margin-top: 22px; }
+  footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding-block: 34px 56px; font-size: 15px; color: var(--soft); }
+  footer .brand { font-size: 15px; color: var(--ink); }
+  footer .brand img { width: 28px; height: 28px; border-radius: 7px; }
+  footer a:not(.brand) { text-decoration: none; }
+  footer a:not(.brand):hover { color: var(--ink); text-decoration: underline; }
+
+  @supports (height: 1svh) { .phone { --sw: clamp(236px, 34svh, 330px); } }
+  @media (max-width: 900px) {
+    .top nav { display: none; }
+    .bento .wide { grid-column: 1 / -1; grid-row: auto; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+                   align-items: center; column-gap: 24px; }
+    .bento .wide h3 { align-self: end; }
+    .bento .wide p { align-self: start; }
+    .bento .wide .shot { grid-column: 2; grid-row: 1 / 3; min-height: 0; margin-top: 0; }
+    .bento .wide .shot img { position: static; height: auto; }
+    .bento .side { grid-column: span 6; }
+    .people, .facts { grid-template-columns: 1fr; }
+    .start, .mcp, .last { grid-template-columns: minmax(0, 1fr); }
+    .pad { max-width: 460px; margin-inline: auto; }
+    .path { grid-template-columns: 1fr; gap: 34px; }
+    .path li + li::before { right: auto; left: 34px; top: -34px; width: 0; height: 34px; border-top: 0; border-left: 2px dashed var(--on-deep-soft); }
+    .facts { gap: 28px; }
   }
-
-  /* A tablet, or a phone on its side: the same page with a button in place of the code. */
-  @media (hover: none) {
-    .qr, .scan { display: none; }
-    .button { display: inline-block; margin-top: 32px; }
+  @media (max-width: 720px) {
+    .hero { grid-template-columns: 1fr; row-gap: 48px; }
+    .bento .side { grid-column: 1 / -1; }
+    .phone { --sw: min(66vw, 290px); }
   }
-
-  /* A phone: the recording is the page, edge to edge, with a small bar to get the app. */
-  @media (max-width: 600px) and (orientation: portrait) {
-    html, body { overflow: hidden; overscroll-behavior: none; background: #fff; }
-    main { display: block; min-height: 0; padding: 0; }
-    .phone { position: fixed; inset: 0; width: auto; height: auto; padding: 0; border-radius: 0; background: none;
-             box-shadow: none; }
-    .phone::before, .phone::after, .long { display: none; }
-    .short { display: inline; }
-    .screen { border-radius: 0; }
-    video { object-position: 50% 0; }
-    .get { position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); width: auto;
-           display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 12px; padding: 10px;
-           border-radius: 24px; background: rgba(255, 255, 255, .74);
-           -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-           box-shadow: 0 10px 34px rgba(0, 0, 0, .18), inset 0 0 0 .5px rgba(0, 0, 0, .1); }
-    .icon { grid-row: 1 / 3; width: 48px; height: 48px; border-radius: 11px; box-shadow: 0 0 0 1px rgba(39, 25, 16, .06); }
-    h1 { grid-column: 2; margin: 0; font-size: 17px; letter-spacing: -0.01em; }
-    .line { grid-column: 2; margin: 1px 0 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .qr, .scan, .more { display: none; }
-    .button { display: inline-block; grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 9px 22px; font-size: 16px; }
+  @media (max-width: 560px) {
+    :root { --gutter: 20px; }
+    body { font-size: 16.5px; }
+    .get .button { flex: 1 1 100%; }
+    .top .button { flex: none; }
+    .bento .wide { display: block; }
+    .bento .wide .shot { margin-top: 22px; }
+    .deep { margin-inline: calc(var(--gutter) * -.5); border-radius: 30px; }
+    pre { font-size: 12.5px; padding: 18px; }
+    .cmd { margin-left: -46px; font-size: 12.5px; }
+    .app { padding: 18px; }
+    .app .get { justify-self: stretch; }
+    .app .button { min-width: 0; padding: 8px 14px; font-size: 16px; white-space: normal; text-align: center; }
+    footer .brand { flex: 1 1 100%; }
+  }
+  @media (max-width: 400px) { .four { grid-template-columns: 1fr; } }
+  @media (max-width: 360px) {
+    .top { gap: 12px; }
+    .top .brand { gap: 10px; font-size: 16px; white-space: nowrap; }
   }
 </style>
 </head>
 <body>
-<main>
-  <div class="phone">
-    <div class="screen">
-      <video id="app" muted loop playsinline disablepictureinpicture disableremoteplayback preload="auto"
-             poster="/app.jpg" aria-label="A recording of the Coconuts iPhone app in use"></video>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="wrap top">
+  <a class="brand" href="/"><img src="/coconut.png" width="38" height="38" alt="">Coconuts for Work</a>
+  <nav aria-label="On this page">
+    <a href="#how">How it works</a>
+    <a href="#mac">On your Mac</a>
+    <a href="#teams">For teams</a>
+    <a href="#open">Open source</a>
+  </nav>
+  <a class="button small" href="#get">Get it</a>
+</header>
+
+<main id="main">
+<!-- Stores: scripts/company_site.py keeps a part in a comment "name: … :name" only for a company file with that store
+     link, and a part between two "no-name" comments only for one without it (docs/company.md, `stores`). -->
+<div class="wrap hero">
+  <div>
+    <h1>Run your business on GitHub, with an agent built in.</h1>
+    <p class="intro">Make a widget in Claude Code or Codex. See it on your phone or in your browser, and add it to your Home Screen.</p>
+    <div class="get">
+      <a class="button" href="#get">Set up your Mac</a>
+<!--app-store:
+      <a class="button quiet" href="/iphone">Download on the App Store</a>
+:app-store-->
+<!--google-play:
+      <a class="button quiet" href="/android">Get it on Google Play</a>
+:google-play-->
+<!--no-app-store-->
+      <a class="button quiet" href="#how">See how it works</a>
+<!--/no-app-store-->
+    </div>
+    <p class="today">For a business that uses GitHub. You need a Mac with macOS 15 or later and your own Claude Code or Codex. Coconuts is open source and free to run yourself. Your AI provider may charge for the work of your agent.</p>
+  </div>
+  <figure class="device">
+    <div class="phone">
+      <div class="screen">
+        <img src="/app.webp" width="660" height="1430" alt="The app on an iPhone: a bento with the widgets Sales today, Pull requests to review, AI spend and Finance.">
+      </div>
+    </div>
+    <figcaption class="note">An example company, with sample data.</figcaption>
+  </figure>
+</div>
+
+<section class="wrap" aria-labelledby="what-title">
+  <p class="label">What it is</p>
+  <h2 id="what-title">One screen of widgets.</h2>
+  <p class="intro">Coconuts is not a chat. Your bento is one screen of widgets, and each shows something that your business needs to know. Watch it from a phone or a browser.</p>
+  <div class="bento">
+    <div class="card wide">
+      <h3>One bento</h3>
+      <p>Tap a widget to see it at full size. Hold and drag it to move it. Add your own, or remove one.</p>
+      <div class="shot"><img src="/bento.webp" width="880" height="807" loading="lazy" decoding="async" alt="Two widgets on a bento. Sales today shows 39. Pull requests to review lists three that wait for a review."></div>
+    </div>
+    <div class="card side">
+      <h3>On your Home Screen</h3>
+      <p>Add a Coconuts widget to the Home Screen of your phone and choose what it shows. A tap opens it in the app. When your Mac is offline, it keeps the last update.</p>
+      <div class="sizes" aria-hidden="true"><span>Small</span><span>Medium</span><span>Large</span></div>
+    </div>
+    <div class="card side">
+      <h3>About a GitHub repository</h3>
+      <p>Give your agent access to a repository and say what to watch: “Show the three oldest open support issues of our shop.”</p>
     </div>
   </div>
-  <div class="get">
-    <img class="icon" src="/coconut.png" alt="">
-    <h1>Coconuts for Work</h1>
-    <p class="line"><span class="long">Run your business on GitHub, with an agent built in.</span><span class="short">Run your business on GitHub.</span></p>
-    <a class="qr" href="/iphone"><img src="/qr.svg" width="29" height="29" alt="QR code for the iPhone app"></a>
-    <p class="scan">Scan to get the iPhone app.</p>
-    <a class="button" href="/iphone">Get</a>
-    <p class="more"><a href="https://github.com/antiwork/coconuts-for-work">GitHub</a><a href="/privacy">Privacy</a></p>
+</section>
+
+<section class="wrap mcp" id="how" aria-labelledby="how-title">
+  <div>
+    <p class="label">How it works</p>
+    <h2 id="how-title">Your agent makes the widget.</h2>
+    <ol class="how">
+      <li>
+        <h3>Say what you want to see</h3>
+        <p>In Claude Code or Codex, in plain words: “Show the open issues that wait on us as a widget for Ann.” Your agent reads the sources that you gave it access to.</p>
+      </li>
+      <li>
+        <h3>The widget is on the bento</h3>
+        <p>The agent saves it through MCP with one call, <code>save_widget</code>. The app shows it at once.</p>
+      </li>
+      <li>
+        <h3>Update the numbers, not the question</h3>
+        <p>Send new numbers from a webhook, a script or MCP, with no AI run and at no cost. When an update needs judgment every time, your agent can do it on a schedule. That work needs a connected agent and may cost money, and your agent can report what it used.</p>
+      </li>
+    </ol>
+    <a class="guide" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/mcp.md">Read the MCP guide</a>
   </div>
+  <pre tabindex="0" aria-label="An example call to save_widget"><b>save_widget</b>{
+  "member": "Ann",
+  "title": "Open issues",
+  "question": "Issues waiting on us",
+  "content": {
+    "tiles": [{
+      "kind": "hero",
+      "label": "Open issues",
+      "value": "12"
+    }]
+  },
+  "line": "Two fewer than yesterday."
+}</pre>
+</section>
+
+<section class="wrap start" aria-labelledby="start-title">
+  <div>
+    <p class="label">Day one</p>
+    <h2 id="start-title">A company starts with Finance, Product, Support and Marketing.</h2>
+    <p class="intro">These four are on every bento from the first day. Their numbers are blank until you give them data. Each member can add their own widgets at any time.</p>
+    <ul class="four">
+      <li class="card"><h3>Finance</h3><p><span>GMV · 30 days</span><span>GMV · 365 days</span><span>Revenue</span><span>Net income</span></p></li>
+      <li class="card"><h3>Product</h3><p><span>Waiting on a person</span><span>To-dos</span><span>Releases</span></p></li>
+      <li class="card"><h3>Support</h3><p><span>Incoming · 7 days</span><span>Open</span><span>Unassigned</span><span>Closed · 24 hours</span></p></li>
+      <li class="card"><h3>Marketing</h3><p><span>Visitors · 7 days</span><span>Signups</span><span>Emails sent</span><span>Posts</span></p></li>
+    </ul>
+  </div>
+  <figure>
+    <div class="pad"><img src="/ipad.webp" width="880" height="1242" loading="lazy" decoding="async" alt="The four widgets on an iPad: Finance with GMV, revenue and net income, Product with to-dos and releases, Support with incoming and open requests, and Marketing with visitors."></div>
+    <figcaption class="note">On an iPad, with the numbers of a made-up company.</figcaption>
+  </figure>
+</section>
+
+<section class="wrap" id="teams" aria-labelledby="teams-title">
+  <p class="label">For teams</p>
+  <h2 id="teams-title">One set of widgets. Your own layout.</h2>
+  <p class="intro">Everyone in your company can open any member’s bento and see what each widget shows. Talk and decisions stay on GitHub.</p>
+  <ul class="people">
+    <li class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19.5c.6-3.3 3-5.2 6.2-5.2s5.6 1.9 6.2 5.2"/><circle cx="17.2" cy="9.3" r="2.5"/><path d="M17.4 14.4c2.1.3 3.5 1.8 3.9 4.2"/></svg>
+      <h3>One widget for everyone</h3>
+      <p>Add a colleague’s widget to your bento. It is still one widget, and one update reaches everyone who has it.</p>
+    </li>
+    <li class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg>
+      <h3>Your own order</h3>
+      <p>The company’s four stay on every bento. Each member moves them and adds their own.</p>
+    </li>
+    <li class="card">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>
+      <h3>One member or many</h3>
+      <p>A company of one gets the same app as a team. The widgets of a company are open to all its members.</p>
+    </li>
+  </ul>
+</section>
+
+<section class="wrap" id="mac" aria-labelledby="mac-title">
+  <div class="deep">
+    <p class="label">How it runs</p>
+    <h2 id="mac-title">On your Mac, with your access.</h2>
+    <p class="intro">The agent is Claude Code or Codex. It runs on your company’s Mac, with the access your company gives it. Coconuts keeps your widgets and bentos on that Mac. When the agent uses an AI model, it sends what it works on to the provider that your company chose.</p>
+    <ol class="path">
+      <li>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 18.4h3"/></svg>
+        <h3>Your phone</h3>
+        <p>Shows your bento and your Home Screen widgets.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h15m-3.2-3.2 3.2 3.2-3.2 3.2M20 15.5H5m3.2-3.2L5 15.5l3.2 3.2"/></svg>
+        <h3>The relay</h3>
+        <p>Passes on what it cannot read. It handles routes and delivery, never your requests or your widgets.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="11" rx="2"/><path d="M2.5 19.5h19"/></svg>
+        <h3>Your company’s Mac</h3>
+        <p>Runs the Coconuts service and the agent. It needs no open port and no VPN.</p>
+      </li>
+    </ol>
+    <p class="sealed">What your phone asks for and what your widgets show is encrypted end to end between your phone and your Mac.</p>
+    <ul class="facts">
+      <li>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.4"/><path d="M8.5 10.5V7.7a3.5 3.5 0 0 1 7 0v2.8"/></svg>
+        <h3>Sealed notifications</h3>
+        <p>Your Mac encrypts the text of each notification for your phone. Apple or Google delivers it and cannot read it.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></svg>
+        <h3>No ads, no ad tracking</h3>
+        <p>Coconuts has no advertising and no analytics of another company. Read the <a href="/privacy">privacy page</a>.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M12 3v2.2m0 13.6V21m9-9h-2.2M5.2 12H3m15.4-6.4-1.6 1.6M7.2 16.8l-1.6 1.6m12.8 0-1.6-1.6M7.2 7.2 5.6 5.6"/></svg>
+        <h3>A Mac that is awake</h3>
+        <p>It takes macOS 15 or later. Keep the Mac awake, and the app shows your widgets live.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="wrap" id="open" aria-labelledby="open-title">
+  <div class="card open">
+    <div>
+      <h2 id="open-title">Open source.</h2>
+      <p class="intro">Coconuts is open source under the MIT license, and free to run on your own Mac. Read the code, or fork the app and publish your own.</p>
+    </div>
+    <div class="get">
+      <a class="button" href="https://github.com/antiwork/coconuts-for-work">See the code on GitHub</a>
+      <a class="button quiet" href="https://github.com/antiwork/coconuts-for-work/blob/main/VISION.md">Read the direction</a>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="get" aria-labelledby="get-title">
+  <div class="card last">
+    <div>
+      <p class="label">Get it</p>
+      <h2 id="get-title">Start with a Mac.</h2>
+      <ol class="how">
+        <li>
+          <h3>Install Coconuts on a Mac</h3>
+          <p>On macOS 15 or later, run this in Terminal.</p>
+          <code class="cmd">curl -fsSL https://www.acme.example/install <span>| bash</span></code>
+        </li>
+        <li>
+          <h3>Set up your company</h3>
+          <p>Run <code>coconuts setup company</code>, then <code>coconuts setup</code>. Setup connects Claude Code or Codex on that Mac. Give your agent access to the sources that you want to watch.</p>
+        </li>
+        <li>
+          <h3>Invite each member</h3>
+          <p>Run <code>coconuts member invite &lt;name&gt;</code> and send the link in private. One invite pairs the app and connects that member’s Claude Code or Codex. There is no account to make.</p>
+        </li>
+      </ol>
+      <a class="guide" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/install-and-update.md">Read the whole guide</a>
+    </div>
+    <div class="app">
+      <img class="icon" src="/coconut.png" width="60" height="60" alt="">
+      <h3>Coconuts for Work</h3>
+<!--app-store:
+      <a class="qr" href="/iphone"><img src="/qr.svg" width="29" height="29" alt="QR code for the iPhone app"></a>
+      <p class="scan">Scan to get the iPhone app.</p>
+:app-store-->
+      <div class="get">
+<!--app-store:
+        <a class="button" href="/iphone">Download on the App Store</a>
+:app-store-->
+<!--google-play:
+        <a class="button" href="/android">Get it on Google Play</a>
+:google-play-->
+<!--no-app-store-->
+        <a class="button quiet" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/app.md">Read about the app</a>
+<!--/no-app-store-->
+      </div>
+      <p class="today">The app is for iPhone, iPad, Android and the browser. It pairs with the Mac of your company.</p>
+    </div>
+  </div>
+</section>
 </main>
 
-<script>
-  // A phone gets the recording without the status bar, because the phone shows its own. A computer gets the whole
-  // screen in the iPhone frame. Reduce Motion keeps the first frame until a tap.
-  const video = document.getElementById('app');
-  const bleed = matchMedia('(max-width: 600px) and (orientation: portrait)');
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
-  function choose() {
-    const name = bleed.matches ? 'app-bleed' : 'app';
-    if (video.getAttribute('src') === `/${name}.mp4`) return;
-    video.poster = `/${name}.jpg`;
-    video.src = `/${name}.mp4`;
-    if (!still.matches) video.play().catch(() => {});
-  }
-  choose();
-  bleed.addEventListener('change', choose);
-  video.addEventListener('click', () => { if (video.paused) video.play(); else video.pause(); });
-</script>
+<footer class="wrap">
+  <a class="brand" href="/"><img src="/coconut.png" width="28" height="28" alt="">Coconuts for Work</a>
+  <a href="https://github.com/antiwork/coconuts-for-work">GitHub</a>
+  <a href="/privacy">Privacy</a>
+  <a href="https://github.com/antiwork/coconuts-for-work/blob/main/LICENSE.md">MIT license</a>
+</footer>
 </body>
 </html>

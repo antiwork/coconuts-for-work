@@ -3,51 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Privacy · Coconuts</title>
+<meta name="color-scheme" content="light dark">
+<title>Privacy · Coconuts for Work</title>
 <link rel="icon" type="image/png" href="/coconut.png">
 <style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; background: #f6efe2; color: #3b2614;
+  body { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; background: #d0efea; color: #271910;
          max-width: 640px; margin: 0 auto; padding: 56px 24px 80px; line-height: 1.55; }
   h1 { font-size: 40px; letter-spacing: -0.02em; }
   h2 { margin-top: 32px; font-size: 20px; }
-  a { color: inherit; }
-  .muted { opacity: .65; }
+  a { color: inherit; overflow-wrap: anywhere; }
+  .muted { opacity: .7; }
+  @media (prefers-color-scheme: dark) { body { background: #0f1c1a; color: #ecf7f5; } }
 </style>
 </head>
 <body>
 <p><a href="/">Coconuts for Work</a></p>
 <h1>Privacy</h1>
-<p class="muted">Updated December 16, 2026</p>
+<p class="muted">Updated December 17, 2026</p>
 
-<p>Coconuts lets you watch your business from the app on your phone or the web.</p>
+<p>Coconuts lets you watch your business from the app on iPhone, iPad, Android or the web.</p>
 
 <h2>What stays on your devices</h2>
 <p>The company’s Mac stores sessions, including requests, answers, displays, costs and each member’s bento.
-Anyone in the company can see these sessions. Your phone keeps a copy of your Home Screen widgets.</p>
-<p>Claude Code or Codex handles requests with the company’s access. The company chooses the AI provider
-and the sources its agent can read.</p>
+Anyone in the company can see these sessions. It also records what the agent used, and who opened another member’s
+bento and when.</p>
+<p>A paired device keeps what it needs to connect. The web app keeps it in your browser. Your phone saves a copy of
+your bento and the pictures of your Home Screen widgets. If you turn on notifications, your Mac and the relay also
+store the identifiers that deliver them.</p>
+
+<h2>What your AI provider receives</h2>
+<p>Claude Code or Codex runs on the company’s Mac with the company’s access. When it uses an AI model, it may send the
+request and the business data it works on to the AI provider that the company chose. The company decides which
+sources its agent can read.</p>
 
 <h2>The relay</h2>
-<p>The app connects to the Mac through a relay on Cloudflare. The connection is encrypted end to end.
-The relay cannot read your requests or displays.</p>
+<p>The app connects to the Mac through a relay on Cloudflare. Your requests and the displays of your widgets are encrypted
+end to end between your device and the Mac. The relay handles routes and delivery, and cannot read those requests or
+displays.</p>
 
 <h2>Push notifications</h2>
-<p>When you set up push notifications, your iPhone sends a device ID and an Apple push token to the relay. The relay
-checks that the request comes from Coconuts. It stores the identifiers to deliver notifications through Apple Push
-Notification service. Your Mac encrypts each preview so only your iPhone can read it.</p>
-<p>You can turn off notifications in iOS Settings. The app renews its registration every 30 days while it runs.
-The relay deletes the device ID and push token after 180 days with no notification and no renewal, and sooner when
-Apple reports that the app is no longer installed.</p>
+<p>When you set up push notifications, your phone sends a device ID and a push token to the relay. An iPhone or iPad
+gets the token from Apple. An Android phone gets it from Google’s Firebase Cloud Messaging. The relay checks that the
+request comes from Coconuts. On Android, Google confirms this with Play Integrity. The relay stores the identifiers to
+deliver notifications through Apple Push Notification service or Firebase Cloud Messaging. Your Mac encrypts the words
+of each notification so only your phone can read them.</p>
+<p>You can turn off notifications in the settings of your phone. The app checks its registration when it starts and
+when the push token changes, and renews one that is 30 days old. When you unpair the phone, the app asks the Mac and
+the relay to delete the registration. The relay also deletes the device ID and push token when Apple or Google rejects
+the token as no longer valid, and after 180 days with no renewal and no delivered notification.</p>
 
 <h2>Companies</h2>
 <p>The Macs in a company exchange encrypted membership and agent records through the relay.</p>
 
 <h2>App Review</h2>
-<p>Apple's reviewers can use a separate demo Mac that we operate. The demo Mac stores their requests and sends them
-to the demo agent's AI provider to update widgets.</p>
+<p>Apple’s reviewers can use a separate demo Mac that we operate. The demo Mac stores their requests and answers each
+one with a sample widget. No AI model runs on it. The link that pairs a reviewer’s device passes through our relay
+inside an encrypted connection, where the relay can read it.</p>
 
 <h2>Analytics and ads</h2>
-<p>Coconuts has no analytics, no advertising and no tracking.</p>
+<p>Coconuts has no advertising and no analytics of another company.</p>
 
 <h2>Contact</h2>
 <p>For privacy questions or data deletion requests, email <a href="mailto:support@acme.example">support@acme.example</a>.</p>
