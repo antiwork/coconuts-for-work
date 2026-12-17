@@ -164,7 +164,7 @@ export function PhoneCode({ url }: { url: string }) {
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   const t = useTheme();
   return (
-    <View style={{ flexGrow: 1, flexBasis: 310, backgroundColor: t.card, borderRadius: 24, padding: mobile ? 16 : 18, gap: mobile ? 10 : 12 }}>
+    <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 310, backgroundColor: t.card, borderRadius: 24, padding: mobile ? 16 : 18, gap: mobile ? 10 : 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: t.ground }}>
           <Text style={{ color: t.ink, fontWeight: '600', fontSize: 16 }}>{number}</Text>

@@ -181,14 +181,17 @@ async function copyCommand(page: Page, what = 'command') {
 test('a phone shares only the computer step and the invite can be read without scripts', async () => {
   const invite = await control(`/invite?member=Mo&web=${encodeURIComponent(site)}`);
   const plain = await browser!.newPage({ javaScriptEnabled: false });
-  const phone = await browser!.newPage({ userAgent: 'iPhone Mobile Safari' });
+  const phone = await browser!.newPage({ userAgent: 'iPhone Mobile Safari', viewport: { width: 320, height: 640 } });
   try {
     await plain.goto(invite);
     assert.deepEqual(await plain.locator('h2').allInnerTexts(), ['1. Get the app', '2. Connect Claude Code or Codex']);
     await phone.addInitScript("Object.defineProperty(navigator, 'share', {value: async data => { window.sent = data.text; }})");
     const shared = () => phone.evaluate<string>('window.sent');
     await phone.goto(invite);
-    await phone.getByRole('button', { name: 'Send to my computer' }).click();
+    const share = phone.getByRole('button', { name: 'Send to my computer' });
+    await share.click();
+    const box = (await share.boundingBox())!;
+    assert.equal(box.x, 320 - box.x - box.width);
     assert.equal(await phone.getByTestId('connect-command').count(), 0);
     assert.ok(await shared() === `Set up Coconuts for me: ${site}/setup#connect/${invite.split('/').pop()}`);
     await phone.getByText('Pair this browser').click();
