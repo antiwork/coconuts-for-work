@@ -20,19 +20,24 @@ const firebase = process.env.COCONUTS_GOOGLE_SERVICES ?? join(__dirname, '.compa
 // APNs: 'production' for TestFlight and the App Store, 'development' for a build by cable (scripts/app.py iphone), whose
 // profile allows only that one. App Attest stays 'production' in both, as Apple allows, so the relay needs no
 // development attestation.
+// A build for a store (scripts/app.py ipa, store) is the app of the store record: the bundle ID `phone` of the company
+// file, with the version and the build number that the script gives. A build by cable keeps the ID `exact`.
+const store = process.env.COCONUTS_STORE === '1';
+const bundle = (store ? company.bundle_ids?.phone : company.bundle_ids?.exact) ?? 'com.acme.coconuts.exact';
 const pushEnvironment = process.env.COCONUTS_PUSH_ENVIRONMENT === 'development' ? 'development' : 'production';
 
 const config: ExpoConfig = {
   name: 'Coconuts',
   slug: 'coconuts',
   scheme: 'coconut',
-  version: '1.0.0',
+  version: (store && process.env.COCONUTS_STORE_VERSION) || '1.0.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   ios: {
     runtimeVersion: '7',
-    bundleIdentifier: company.bundle_ids?.exact ?? 'com.acme.coconuts.exact',
+    bundleIdentifier: bundle,
+    ...(store && process.env.COCONUTS_STORE_BUILD ? { buildNumber: process.env.COCONUTS_STORE_BUILD } : {}),
     appleTeamId: company.apple_team_id,
     supportsTablet: true,
     infoPlist: { ITSAppUsesNonExemptEncryption: false },
@@ -40,7 +45,7 @@ const config: ExpoConfig = {
   },
   android: {
     runtimeVersion: '6',
-    package: company.bundle_ids?.exact ?? 'com.acme.coconuts.exact',
+    package: bundle,
     adaptiveIcon: { backgroundColor: '#FFFFFF', foregroundImage: './assets/icon.png' },
     ...(existsSync(firebase) ? { googleServicesFile: firebase } : {}),
   },
