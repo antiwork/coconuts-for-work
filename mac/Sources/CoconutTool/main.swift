@@ -108,6 +108,13 @@ let commands = [
                     Remove one phone, or a member with all of its phones. The phone says at once that it is no
                     longer paired, also after the phones go off and on.
         """, example: "coconuts member invite <name>", flags: nil),
+    Command(name: "mcp", text: """
+          mcp       Serve the company on standard input and output for Claude Code or Codex.
+          mcp --wait
+                    Wait locally for a request or a due refresh without taking it.
+          mcp install|remove
+                    Connect or disconnect the server in each installed client for this user.
+        """, example: "coconuts mcp install", flags: ["--wait"], arguments: 0...1),
     Command(name: "agent", text: """
           agent new <name> [--home <path>] [--json]
                     Declare an agent for the agent folder that it stands for. Without --home, the service takes its
@@ -833,9 +840,8 @@ func commandEnvironment(loginPath: String?) -> [String: String] {
 let noPython = PythonLocator.missingLine
 
 /// Read the set-up of this Mac. `account` asks gh who is signed in, which asks GitHub.
-func readSetup(account: Bool) -> SetupStatus {
+func readSetup(account: Bool, loginPath: String? = LoginEnvironment.loginPath()) -> SetupStatus {
     let python = PythonLocator(environment: commandEnvironment(loginPath: nil)).locate()
-    let loginPath = LoginEnvironment.loginPath()
     let environment = commandEnvironment(loginPath: loginPath)
     let github = account ? GitHubFacts.account(loginPath: loginPath, environment: environment) : GitHubFacts()
     let semaphore = DispatchSemaphore(value: 0)
@@ -972,6 +978,10 @@ case "help":
     }
     guard let command = commands.first(where: { $0.name == wanted }) else { unknownCommand(wanted) }
     print("Usage:\n\(command.text)\n\nExample: \(command.example)")
+case "mcp":
+    if arguments.isEmpty { run(mcp(wait: flags.contains("--wait"))) }
+    guard flags.isEmpty, ["install", "remove"].contains(arguments[0]) else { fail("Run coconuts help mcp.", code: 64) }
+    exit(MCPClient.configure(install: arguments[0] == "install") ? 0 : 1)
 case "service":
     // An update replaces the source now. launchd started this tool again after the update stopped the service.
     while install.isHeld() {
@@ -1019,15 +1029,18 @@ case "status":
     let status = readStatus()
     // A stopped service has no listener to ask.
     let team = status.service == .stopped || status.service == .notInstalled ? .failure(.noAnswer) : readTeamStatus()
+    let registered = MCPClient.allCases.filter { $0.registration == .registered }.map(\.name)
+    let report = StatusReport(status: status, team: team, registered: registered)
     if flags.contains("--json") {
         do {
-            print(try StatusReport(status: status, team: team).json())
+            print(try report.json())
         } catch {
             fail("Coconuts could not write the answer as JSON: \(error.localizedDescription)")
         }
     } else {
         StatusText.lines(version: appVersion(), preferences: UpdatePreferences(), status: status, team: team)
             .forEach { print($0) }
+        print("MCP: " + (registered.isEmpty ? "not registered. Run coconuts mcp install." : registered.joined(separator: ", ")))
     }
 case "setup":
     let command: SetupCommand

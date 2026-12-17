@@ -3,9 +3,7 @@ and the phone of a member reads the result (VISION.md, "What is decided", 7: the
 then the app).
 
 These tests need the command of `cd mac && swift build --product CoconutTool`, so they run on a Mac. A machine
-without it skips them, and test_e2e_core.py covers the same routes there. No test runs a form of the command that
-starts Python from the install or talks to the relay of a deployment (member, member invite, member pair,
-settings phones, status, update).
+without it skips them, and test_e2e_core.py covers the same routes there.
 """
 import json
 from pathlib import Path
@@ -15,7 +13,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import ScratchCase, need_tool, wait_for  # noqa: E402
+from e2e_support import BACKEND, ScratchCase, need_tool, wait_for  # noqa: E402
 
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
@@ -194,6 +192,62 @@ class Command(ScratchCase):
             self.assertTrue(re.search(rf'(?m)^  {noun}\b', text), f'The help lists {noun}.')
         self.assertFalse(re.search(r'(?m)^  (space|team|phones|pair|pair-link)\b', text),
                          'The help lists no earlier name.')
+
+
+@need_tool
+class McpCommand(ScratchCase):
+    @classmethod
+    def make_company(cls):
+        super().make_company()
+        (cls.scratch.install / 'backend').symlink_to(BACKEND)
+        cls.bin = cls.scratch.home / 'bin'
+        cls.bin.mkdir()
+        cls.scratch.environment.update(PATH=f'{cls.bin}:/usr/bin:/bin:/usr/sbin:/sbin', SHELL='/bin/sh')
+        for name in ('claude', 'codex'):
+            client = cls.bin / name
+            client.write_text('''#!/bin/sh
+set -e
+file="$0.server"
+case "$2" in
+    get) cat "$file" ;;
+    add) test ! -e "$file"; echo "$*" >> "$0.log"; printf "Scope: User config\nCommand: coconuts\nArgs: mcp\n" > "$file" ;;
+    remove) echo "$*" >> "$0.log"; rm "$file" ;;
+    *) exit 1 ;;
+esac
+''')
+            client.chmod(0o700)
+
+    def test_connect_both_clients_once_and_remove_only_our_server(self):
+        tool = self.scratch.tool
+        self.assertIn('Claude Code: connected', tool('mcp', 'install').stdout)
+        self.assertIn('Codex: already connected', tool('mcp', 'install').stdout)
+        self.assertEqual(self.scratch.tool_json('status')['registered'], ['Claude Code', 'Codex'])
+        for _ in range(2):
+            tool('mcp', 'remove')
+        self.assertEqual(self.scratch.tool_json('status')['registered'], [])
+        for client, scope in [('claude', ' --scope user'), ('codex', '')]:
+            self.assertEqual((self.bin / f'{client}.log').read_text().splitlines(),
+                             [f'mcp add{scope} coconuts -- coconuts mcp', f'mcp remove{scope} coconuts'])
+        other = self.bin / 'codex.server'
+        other.write_text('command: another')
+        self.addCleanup(other.unlink)
+        self.assertEqual(tool('mcp', 'remove', check=False).returncode, 1)
+        self.assertEqual(other.read_text(), 'command: another')
+
+    def test_mcp_finds_the_company_and_the_wait_takes_no_request(self):
+        tool = self.scratch.tool
+        init = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'}
+        read = {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'bento', 'arguments': {'member': 'Ann'}}}
+        result = tool('mcp', stdin=''.join(json.dumps(item) + '\n' for item in (init, read)))
+        hello, bento = [json.loads(line)['result'] for line in result.stdout.splitlines()]
+        self.assertEqual(len(hello['instructions'].splitlines()), 3)
+        self.assertIn('save_widget', hello['instructions'])
+        self.assertEqual(json.loads(bento['content'][0]['text'])['member'], self.ann.member)
+        self.ann.send('POST', '/v1/bento', {'text': 'Anything due?'})
+        self.assertTrue(self.scratch.tool_json('status')['waiting'])
+        tool('mcp', '--wait')
+        self.assertEqual(self.scratch.answer(self.home, 'Two.')['question'], 'Anything due?')
+        self.assertFalse(self.scratch.tool_json('status')['waiting'])
 
 
 if __name__ == '__main__':

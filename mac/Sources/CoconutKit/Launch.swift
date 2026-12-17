@@ -10,6 +10,12 @@ public struct Launch: Equatable {
     public var standardOutput: URL?
     public var standardError: URL?
 
+    public static func mcp(install: Install, python: String, home: String, wait: Bool, environment: [String: String]) -> Launch {
+        Launch(executable: URL(fileURLWithPath: python),
+               arguments: [python, "-m", "coconut.mcp", "--data-dir", install.data.path, "--home", home] + (wait ? ["--wait"] : []),
+               environment: environment, directory: install.backend)
+    }
+
     /// The service: `host.py serve`.
     /// `teamHelper` is the helper of the team log in this bundle, which the service runs (team_helper.py).
     /// `sidecar` is the relay sidecar of this bundle, which the service runs as its child while the phones of the

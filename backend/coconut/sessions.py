@@ -135,6 +135,23 @@ class Sessions:
             _, company = self._agent_company(data)
         return self._phone_spend(company, None, {'range': data.get('range', 'week')})
 
+    def _waiting(self, company):
+        row = self.db.execute('''SELECT id, session, question FROM questions
+            WHERE company=? AND answer IS NULL AND started_at IS NULL ORDER BY rowid LIMIT 1''',
+                              (company,)).fetchone()
+        if row:
+            return row, None
+        due = self.db.execute('''SELECT id, question, title FROM sessions s WHERE company=?
+            AND next_refresh<=? AND NOT EXISTS (SELECT 1 FROM questions WHERE company=s.company
+            AND session=s.id AND answer IS NULL) AND (member IS NULL OR EXISTS
+            (SELECT 1 FROM bentos b, json_each(b.sessions) j WHERE b.company=s.company AND j.value=s.id))
+            ORDER BY next_refresh LIMIT 1''', (company, time.time())).fetchone()
+        return None, due
+
+    def waiting(self, companies):
+        with self.lock:
+            return any(any(self._waiting(company['room'])) for company in companies if company['state'] == 'active')
+
     def next_question(self, data):
         wait = data.get('wait', 25)
         if isinstance(wait, bool) or not isinstance(wait, (int, float)) or not 0 <= wait <= 25:
@@ -144,17 +161,7 @@ class Sessions:
             while not self.stopping.is_set() and not self._draining:
                 _, company = self._agent_company(data)
                 with self.transaction():
-                    row = self.db.execute('''SELECT id, session, question FROM questions
-                        WHERE company=? AND answer IS NULL AND started_at IS NULL ORDER BY rowid LIMIT 1''',
-                                          (company,)).fetchone()
-                    if not row:
-                        due = self.db.execute('''SELECT id, question, title FROM sessions s WHERE company=?
-                            AND next_refresh<=? AND NOT EXISTS (SELECT 1 FROM questions WHERE company=s.company
-                            AND session=s.id AND answer IS NULL) AND (member IS NULL OR EXISTS
-                            (SELECT 1 FROM bentos b, json_each(b.sessions) j WHERE b.company=s.company AND j.value=s.id))
-                            ORDER BY next_refresh LIMIT 1''', (company, time.time())).fetchone()
-                    else:
-                        due = None
+                    row, due = self._waiting(company)
                     if row or due:
                         if data.get('peek'):
                             return {'ready': True}

@@ -8,6 +8,9 @@ import urllib.error
 import urllib.request
 
 PROTOCOL = '2025-06-18'
+INSTRUCTIONS = ('Coconuts for Work keeps your company’s GitHub, finance and support widgets on a shared bento.\n'
+                'Use save_widget with a member, title and tiles or HTML. Refresh with the returned key. Report only measured usage.\n'
+                'Fit the main number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382.')
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 STRING = {'type': 'string'}
@@ -97,7 +100,7 @@ class Server:
             return None
         if method == 'initialize':
             result = {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}},
-                      'serverInfo': {'name': 'coconuts', 'version': '1'}}
+                      'serverInfo': {'name': 'coconuts', 'version': '1'}, 'instructions': INSTRUCTIONS}
         elif method == 'ping':
             result = {}
         elif method == 'tools/list':

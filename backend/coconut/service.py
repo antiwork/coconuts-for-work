@@ -186,7 +186,7 @@ class Service(Bento, Widgets, ViewAs, SpaceSettings, TeamPhoneGithub, TeamPhoneP
                   'bots': len(space['bots']), 'synced_at': space['sync']['synced_at'], 'error': space['sync']['error'],
                   'socket': space['sync']['socket']} for space in answer['rooms']]
         return {'mode': MODE, 'version': self.version, 'helper': answer['helper'], 'bots': len(answer['mac_bots']),
-                'rooms': spaces}
+                'rooms': spaces, 'waiting': self.waiting(spaces)}
 
     def team_mac_bots(self) -> list[dict]:
         with self.lock:
