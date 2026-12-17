@@ -1,12 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// The end of the set-up of a Mac, after the space and the iPhone: the skills in the agent folder, the key of the
-/// model, and GitHub. The guide `skills/coconut/references/set-up-a-mac.md` runs these commands from its first step to
-/// its last (SetupGuide).
-
-// The skills
-
 /// The skills that ship in the install folder (`<install>/skills/<name>/SKILL.md`), and their copies in the folder of
 /// an agent (`<agent folder>/skills/<name>/`). The agent reads its own copy, and a person can change it there.
 public enum Skills {
@@ -154,130 +148,6 @@ public enum Skills {
     }
 }
 
-// The runner
-
-extension Launch {
-    /// `python -m coconut.runner <words> --data-dir <data>`: the commands of the runner (backend/coconut/runner),
-    /// which knows each harness. The tool knows none.
-    public static func runner(install: Install, python: URL, environment: [String: String], arguments: [String]) -> Launch {
-        var environment = environment
-        environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        return Launch(executable: python,
-                      arguments: [python.path, "-m", "coconut.runner"] + arguments + ["--data-dir", install.data.path],
-                      environment: environment, directory: install.backend, standardOutput: nil, standardError: nil)
-    }
-
-    /// Run the program, wait at most `seconds`, and return its status and what it printed. Nil when it did not start
-    /// or did not end in time: then it is stopped.
-    func output(seconds: Int = 8) -> (status: Int32, text: String)? {
-        let process = Process(), output = Pipe()
-        process.executableURL = executable
-        process.arguments = Array(arguments.dropFirst())
-        process.environment = environment
-        process.currentDirectoryURL = directory
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        let finished = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in finished.signal() }
-        guard (try? process.run()) != nil else { return nil }
-        if finished.wait(timeout: .now() + .seconds(seconds)) == .timedOut {
-            process.terminate()
-            return nil
-        }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
-    }
-}
-
-/// The chosen harness of this Mac, as the runner says it (`python -m coconut.runner status --brief`). The runner
-/// reads files, and asks a harness that signs in by itself at most once a minute. `key`
-/// is true or false, never the key.
-public struct RunnerFacts: Equatable, Sendable, Decodable {
-    /// Nil when the runner is off.
-    public var harness: String?
-    public var label: String?
-    public var installed: Bool?
-    public var takesKey: Bool?
-    public var key: Bool?
-    /// The file of the agent folder that says who the agent is, and whether it is there.
-    public var persona: String?
-    public var personaThere: Bool?
-    /// Whether the harness is signed in: it has its key, or its own login. Nil when nobody knows.
-    public var signedIn: Bool?
-    /// How a person signs the harness in, in the words of the harness.
-    public var signIn: String?
-    /// The agent folders for which an adapter outside Coconuts answers. The runner takes no turn there.
-    public var outside: [String]?
-
-    enum CodingKeys: String, CodingKey {
-        case harness, label, installed, key, persona, outside, takesKey = "takes_key", personaThere = "persona_there"
-        case signedIn = "signed_in", signIn = "sign_in"
-    }
-
-    public init(harness: String?, label: String?, installed: Bool?, takesKey: Bool?, key: Bool?, persona: String?,
-                personaThere: Bool?, signedIn: Bool? = nil) {
-        self.signedIn = signedIn ?? (takesKey == true ? key : nil)
-        self.harness = harness
-        self.label = label
-        self.installed = installed
-        self.takesKey = takesKey
-        self.key = key
-        self.persona = persona
-        self.personaThere = personaThere
-    }
-
-    /// True when the harness can answer: it is on this Mac, and it has the key that it takes or is signed in.
-    public var canAnswer: Bool { harness != nil && installed == true && (takesKey == true ? key == true : signedIn == true) }
-
-    /// Nil when Python did not start or the backend does not know `--brief`.
-    public static func read(install: Install, python: URL, home: String?, environment: [String: String]) -> RunnerFacts? {
-        let launch = Launch.runner(install: install, python: python, environment: environment,
-                                   arguments: ["status", "--brief"] + (home.map { ["--home", $0] } ?? []))
-        guard let answer = launch.output(), answer.status == 0 else { return nil }
-        return try? JSONDecoder().decode(RunnerFacts.self, from: Data(answer.text.utf8))
-    }
-
-    /// After `use <harness>`: the service reads the setting when it starts. When the LaunchAgent runs the service of
-    /// this install, wait for the running turns, start it again, and wait until it says the harness. A service of another
-    /// install is never started again from here. Return false when a restart failed.
-    public static func restart(install: Install, harness: String?, control: ServiceControl = .launchAgent,
-                               say: (String) -> Void) -> Bool {
-        let record = install.data.appendingPathComponent("process.json")
-        func serves() -> Bool { ProcessFiles.jsonObject(at: record)?["harness"] as? String == harness }
-        let running = ProcessFiles.pid(in: record).flatMap { ProcessFiles.alive($0) ? $0 : nil }
-        guard let job = control.job(), job == running else {
-            say(running == nil ? "The service does not run now. It reads the setting when it starts."
-                : "The LaunchAgent of Coconuts does not run this service. Start the service again yourself: it reads the "
-                    + "setting when it starts.")
-            return true
-        }
-        if serves() {
-            say("The running service has this setting already. Coconuts did not start it again.")
-            return true
-        }
-        guard TeamPhones.drain(install: install, record: record, say: say) else {
-            say("The turns of the agents did not end, so Coconuts did not start the service again. Run the command again later.")
-            return false
-        }
-        guard control.restart() else {
-            say("launchctl did not start the service again. Run the command again.")
-            return false
-        }
-        for _ in 0..<30 {
-            sleep(1)
-            if let now = control.job(), now != job, ProcessFiles.pid(in: record) == now, serves() {
-                say("Coconuts started the service again with this setting.")
-                return true
-            }
-        }
-        say("The service did not start again in 30 seconds. Look in \(install.logs.path)/error.log.")
-        return false
-    }
-}
-
-// GitHub
-
 /// GitHub on this Mac, for the agent: the `gh` command, the account that it is signed in as, and the repository that
 /// holds the work of the space. Coconuts signs nobody in and reads no token: a person runs `gh auth login`.
 public struct GitHubFacts: Equatable, Sendable, Encodable {
@@ -390,64 +260,6 @@ public enum CommandFinder {
             URL(fileURLWithPath: "/opt/homebrew/bin/\(name)"), URL(fileURLWithPath: "/usr/local/bin/\(name)"),
         ]
         return places.first { fileManager.isExecutableFile(atPath: $0.path) }
-    }
-}
-
-// The guide
-
-/// The file of an agent folder that says who the agent is, at the start: `coconuts agent folder`. The text ships with
-/// the skills, the runner names the file, and a file that is there stays as it is.
-public enum AgentFolder {
-    public static func template(install: Install) -> URL {
-        install.root.appendingPathComponent("skills/coconut/references/starter-persona.md")
-    }
-
-    /// The text of the starter for this agent. A line that names a member goes when nobody knows the member.
-    static func text(template: String, agent: String, space: String, member: String?) -> String {
-        var text = template.replacingOccurrences(of: "<agent>", with: agent).replacingOccurrences(of: "<space>", with: space)
-        text = member.map { text.replacingOccurrences(of: "<member_name>", with: $0) }
-            ?? text.replacingOccurrences(of: " You work for <member_name>.", with: "")
-        return text
-    }
-
-    /// Write the starter into the folder of the agent of `status`, when the file is not there. Return the file and
-    /// whether this call wrote it. It writes nothing for an agent that an outside adapter answers, and follows no link.
-    public static func prepare(status: SetupStatus, install: Install, fileManager: FileManager = .default) throws
-        -> (file: URL, made: Bool) {
-        guard let folder = status.agentFolder, let agent = status.agent else {
-            throw TeamFailure("This Mac has no agent yet. Run coconuts setup company first.")
-        }
-        guard !status.outsideAdapter else {
-            throw TeamFailure("A program of your own runs the agent in \(folder). Coconuts writes nothing into that folder.")
-        }
-        guard let name = status.runner?.persona, !name.isEmpty, !name.contains("/") else {
-            throw TeamFailure("The runner of Coconuts is off, or it did not answer, so Coconuts does not know which file to write.")
-        }
-        let file = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(name)
-        if (try? fileManager.attributesOfItem(atPath: file.path)) != nil { return (file, false) }
-        guard let template = try? String(contentsOf: template(install: install), encoding: .utf8) else {
-            throw TeamFailure("This Coconuts has no starter text. Run coconuts update, then try again.")
-        }
-        let data = Data(text(template: template, agent: agent, space: status.space ?? "", member: status.memberName).utf8)
-        // A new file only, and never through a link.
-        let descriptor = open(file.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
-        guard descriptor >= 0 else {
-            throw TeamFailure("Coconuts could not write \(file.path): \(String(cString: strerror(errno)))")
-        }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        do { try handle.write(contentsOf: data) } catch {
-            throw TeamFailure("Coconuts could not write \(file.path): \(error.localizedDescription)")
-        }
-        return (file, true)
-    }
-}
-
-// The guide
-
-/// The guide that finishes the set-up: `coconuts setup` names it, and a person or an agent runs its commands.
-public enum SetupGuide {
-    public static func file(install: Install) -> URL {
-        install.root.appendingPathComponent("skills/coconut/references/set-up-a-mac.md")
     }
 }
 

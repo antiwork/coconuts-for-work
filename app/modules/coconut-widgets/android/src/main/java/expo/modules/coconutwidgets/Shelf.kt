@@ -6,7 +6,7 @@ import java.io.File
 
 // What the Home Screen widgets show, as the app kept it (lib/home-screen.ts): `widgets/widgets.json` and the pictures
 // beside it, in the files of the app. Which thing each widget shows is in the preferences `coconut-widgets`.
-data class Item(val id: String, val kind: String, val title: String, val line: String, val at: String, val url: String, val pictures: Map<String, String>)
+data class Item(val id: String, val kind: String, val title: String, val line: String, val at: String, val caption: String, val url: String, val pictures: Map<String, String>)
 
 data class Stock(val items: List<Item>, val emptyMessage: Int)
 
@@ -33,7 +33,7 @@ object Shelf {
       val pictures = item.optJSONObject("pictures")
       Item(
         id = item.getString("id"), kind = item.optString("kind"), title = item.optString("title"), line = item.optString("line"),
-        at = item.optString("at"), url = item.optString("url"),
+        at = item.optString("at"), caption = item.optString("caption"), url = item.optString("url"),
         pictures = pictures?.keys()?.asSequence()?.associateWith { pictures.getString(it) } ?: emptyMap(),
       )
     }

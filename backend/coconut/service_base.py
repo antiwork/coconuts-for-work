@@ -1,7 +1,3 @@
-"""What the service needs, with the standard library only.
-
-The service (service.py), the space modules and documents.py share these helpers.
-"""
 from __future__ import annotations
 
 import contextlib
@@ -14,12 +10,6 @@ from pathlib import Path
 import sqlite3
 from typing import Any, IO
 from uuid import uuid4
-
-# The harness name of the part of a spend that no row names (usage.usage_summary). The stores of earlier versions
-# hold this word, so it stays.
-OWN = 'hermes'
-# The mark of a chat of work outside a chat of the app: `<agent>:work:<name>` (usage.record_outside_run).
-WORK_CHAT = ':work:'
 
 
 class ServiceError(Exception):

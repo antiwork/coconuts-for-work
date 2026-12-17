@@ -2,7 +2,7 @@ import Foundation
 
 /// What a command prints with `--json` when the service has no answer of its own for it: one JSON object with fixed
 /// fields in snake case, for an agent that runs the command in a shell. A command whose route answers JSON prints that
-/// answer (`coconuts company`, `company create`, `agent new`, `chat`, `page`, `spend`). A failure prints no JSON: its line
+/// answer (`coconuts company`, `company create`, `agent new`, `member widgets`, `spend`). A failure prints no JSON: its line
 /// goes to standard error, and the exit status is not 0.
 extension TeamOutput {
     /// One JSON object as the only output. A field without a value is not in it.
@@ -72,19 +72,16 @@ struct AgentSpaceReport: Encodable {
     var changed: Bool
 }
 
-/// `coconuts setup company --json`: the space, its agent and the folder of the agent, whether the chat of the agent is
-/// on, and the steps that this run did (space, agent, add, chat). A step that found its thing already is not in `made`.
 struct SpaceSetupReport: Encodable {
     var space: SpaceReport
     var agent: String
     var folder: String
-    var chat: Bool
     var made: [String]
 }
 
 extension SpaceSetup.Result {
     public func json() throws -> TeamOutput {
-        try .json(SpaceSetupReport(space: SpaceReport(id: room, name: space), agent: agent, folder: folder, chat: chat,
+        try .json(SpaceSetupReport(space: SpaceReport(id: room, name: space), agent: agent, folder: folder,
                                    made: made.map(\.rawValue)))
     }
 }

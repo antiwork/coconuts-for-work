@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from . import company
 
@@ -91,26 +91,6 @@ class RelayTransport:
             connection.close()
 
 
-def direct_thread(room, chat):
-    """The thread of the alerts of one direct chat (PushDelivery.direct_chat): the space ID, a colon, and the member ID
-    of the other member, or the entry ID of the `bot` entry of a chat with an agent."""
-    member, agent = chat or (None, None)
-    return f'{room}:{agent or member}'
-
-
-def direct_target(room, chat):
-    """The `direct` part of the `coconut` part of one direct chat: the space and the other member, or the space and the
-    space agent ID of a chat with an agent. The second has no `member`, so an older app opens the app and nothing more."""
-    member, agent = chat or (None, None)
-    return {'team': room, 'bot': f't-{room}-{agent}'} if agent else {'team': room, 'member': member}
-
-
-def chat_location(chat, **params):
-    """The `navigate` of a payload for the Exact app: its chat screen `/chat/<id>` with the chat ID of exact/app.ts, and
-    `from=push`, which the app reads to mark the chat read. A caller can add other parameters."""
-    return '/chat/' + quote(chat, safe='') + '?' + urlencode({'from': 'push', **{k: v for k, v in params.items() if v}})
-
-
 def validate_route(route):
     if not isinstance(route, dict) or set(route) != {'route_id', 'send_token', 'public_key'}:
         return False
@@ -129,7 +109,7 @@ BODY_LIMIT, BODY_BYTES = 1200, 1800
 
 def notification_text(value, limit=240, byte_limit=960, lines=False):
     """Plain text of Markdown for a notification. With `lines`, the text keeps its paragraphs and list items (a bullet
-    becomes "•"), so a long message reads as it does in the chat. Without it, the text is one line."""
+    becomes "•")."""
     text = str(value or '')
     text = re.sub(r'^\s*(`{3,}|~{3,})[^\n]*$', '', text, flags=re.MULTILINE)
     text = re.sub(r'!?\[([^\]\n]+)\]\([^\n]*?\)', r'\1', text)
@@ -154,8 +134,6 @@ def body_text(value):
     return notification_text(value, limit=BODY_LIMIT, byte_limit=BODY_BYTES, lines=True)
 
 
-# An agent's message that is one HTML document shows in the chat as a card with the document's title (`htmlIn` and
-# `htmlTitle` of exact/app.ts). Its notification says that title, not the source.
 HTML_FENCE = re.compile(r'^```html[ \t]*\n([\s\S]*?)\n```$', re.IGNORECASE)
 HTML_START = re.compile(r'^(<!doctype\s+html|<html[\s>])', re.IGNORECASE)
 HTML_BLOCK = re.compile(r'^<(body|div|section|article|main|header|table|style|svg|h[1-6])[\s>][\s\S]*</[a-z0-9]+>$',
@@ -177,8 +155,6 @@ def html_title(text):
     return title or 'HTML'
 
 
-# An agent's message with HTML marks in its words, not a whole document (`htmlMarksIn` of exact/app.ts): the chat
-# draws its marks as Markdown, so a notification keeps the words and lines and drops the tags.
 HTML_MARK = re.compile(r'</?(p|br|b|strong|i|em|u|s|del|strike|code|pre|a|h[1-6]|ul|ol|li|blockquote|hr|div|span|font|'
                        r'small|sup|sub|mark|table|thead|tbody|tr|td|th|img)\b[^<>]*>', re.IGNORECASE)
 
@@ -205,21 +181,3 @@ def agent_text(text):
     if title:
         return title
     return html_marks_text(text) if HTML_MARK.search(str(text or '')) else text
-
-
-def message_text(service, message):
-    """The text of a message of an agent. A file card names the file and its preview."""
-    if message.get('artifact_id'):
-        artifact = service._get('artifacts', message['artifact_id'])
-        if artifact.get('kind') == 'file':
-            return 'File: ' + artifact['title']
-        return '\n\n'.join(part for part in (artifact['title'], artifact.get('preview')) if part)
-    return message['text']
-
-
-def message_alert(message, team):
-    """The alert of one direct message (direct_alert) from its row and the name of its space."""
-    writer = notification_text(message['bot_name'] if message['bot'] else message['member_name'], limit=80,
-                               byte_limit=256)
-    title = writer or notification_text(team, limit=80, byte_limit=256)
-    return {'title': title, 'body': body_text(agent_text(message['text']) if message['bot'] else message['text'])}

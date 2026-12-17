@@ -64,15 +64,6 @@ public struct Launch: Equatable {
                       environment: environment, directory: install.root, standardOutput: nil, standardError: nil)
     }
 
-    /// `coconuts agent connect-chat` and `disconnect-chat`: scripts/team_chat.py, which sets whether an agent answers in
-    /// the team chat, in a process of its own. The output goes to the terminal.
-    public static func teamChat(install: Install, python: URL, environment: [String: String],
-                                arguments: [String]) -> Launch {
-        Launch(executable: python,
-               arguments: [python.path, install.root.appendingPathComponent("scripts/team_chat.py").path] + arguments,
-               environment: environment, directory: install.root, standardOutput: nil, standardError: nil)
-    }
-
     /// `coconuts member [remove <ID>]`: backend/coconut/team_phone_admin.py lists the phone members
     /// and their phones, or removes one phone or one member. It writes the store directly, so it also works while the
     /// service is stopped.
@@ -83,23 +74,6 @@ public struct Launch: Equatable {
                       arguments: [python.path, "-c", script, "--data-dir", install.data.path] + arguments,
                       environment: environment, directory: install.backend, standardOutput: nil, standardError: nil)
     }
-
-    /// `coconuts confine ... -- <command>`: backend/coconut/confine.py runs the command of an agent run in a sandbox. It
-    /// keeps the folder and the environment of the caller, and the process ID, because each step replaces the process.
-    /// `-I -S` keeps Python from loading code of the user. The run cannot change `bundle`, the folder of this command
-    /// (~/Library/Coconuts).
-    public static func confine(install: Install, python: URL, environment: [String: String], bundle: URL,
-                               arguments: [String]) -> Launch {
-        let script = "import sys; sys.path.insert(0, sys.argv.pop(1)); from coconut.confine import main; "
-            + "sys.exit(main(sys.argv[1:]))"
-        return Launch(executable: python,
-                      arguments: [python.path, "-I", "-S", "-c", script, install.backend.path, "--data-dir",
-                                  install.data.path, "--read-only", bundle.path] + arguments,
-                      environment: environment,
-                      directory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true),
-                      standardOutput: nil, standardError: nil)
-    }
-
 }
 
 /// The environment of a LaunchAgent. launchd gives an agent only a short PATH, but the bots need the tools of the

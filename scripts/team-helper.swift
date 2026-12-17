@@ -21,12 +21,6 @@ import Foundation
 // - `seal` (`room`, `entry`, `epoch`, `key`, `member_key`, `payload`): `body`.
 // - `open` (`room`, `keys`: epoch to room key, `entries`: a list of `id`, `member`, `body`): `entries`, one result
 //   for each entry in the same order: `epoch` and `payload`, or `error`. A result with `unknown_epoch` has `epoch`.
-// - `seal_direct` (`room`, `entry`, `agreement_key`, `member`, `other`, `agreement`, `plaintext`): `box`, the box of a
-//   direct message as unpadded base64url, as a payload carries it. `member` is this Mac and the writer, `other` the
-//   member that the message is for, and `agreement` the public agreement key of `other` as unpadded base64url.
-// - `open_direct` (`room`, `agreement_key`, `member`, `boxes`: a list of `entry`, `writer`, `other`, `agreement`,
-//   `box`): `boxes`, one result for each box in the same order: `plaintext`, or `error`. The pair key of a box is the
-//   one of this Mac and `other`, with the agreement key `agreement` of `other`.
 // - `seal_key` (`room`, `entry`, `epoch`, `key`, `agreement_key`, `member`, `members`: a list of `member` and
 //   `agreement`): `boxes`, one result for each member in the same order: `box`, the box of the room key `key` of the
 //   epoch `epoch` for that member as unpadded base64url, or `error`. `member` is this Mac, the admin.
@@ -47,16 +41,6 @@ struct TeamHelper {
             let id: String
             let member: String
             let body: Data
-        }
-
-        /// The box of a direct message in a call of `open_direct`. The IDs are lowercase hex, and the agreement key
-        /// and the box are unpadded base64url.
-        struct Box: Decodable {
-            let entry: String
-            let writer: String
-            let other: String
-            let agreement: String
-            let box: String
         }
 
         /// A member that gets a box in a call of `seal_key`: its ID in lowercase hex, and its public agreement key as
@@ -85,16 +69,13 @@ struct TeamHelper {
         var token: String?
         var agreementKey: Data?
         var member: String?
-        var other: String?
         var agreement: String?
-        var plaintext: Data?
-        var boxes: [Box]?
         var box: String?
         var members: [Recipient]?
 
         enum CodingKeys: String, CodingKey {
             case operation, room, entry, epoch, key, keys, payload, entries, secret, welcome, admin, name, relay
-            case expires, link, token, member, other, agreement, plaintext, boxes, box, members
+            case expires, link, token, member, agreement, box, members
             case memberKey = "member_key"
             case agreementKey = "agreement_key"
         }
@@ -166,18 +147,6 @@ struct TeamHelper {
                 keys[epoch] = try SymmetricKey(data: roomKey(key))
             }
             return ["entries": try need(input.entries).map { open($0, room: room, keys: keys) }]
-        case "seal_direct":
-            let room = try bytes(input.room), member = try bytes(input.member)
-            let key = try TeamLog.pairKey(agreement: agreement(input.agreementKey), other: base64URL(input.agreement),
-                                          room: room, member: member, otherMember: bytes(input.other),
-                                          label: TeamLog.directLabel)
-            let box = try TeamLog.sealDirect(need(input.plaintext), key: key, room: room, entry: bytes(input.entry),
-                                             writer: member)
-            return ["box": TeamLog.base64URL(box)]
-        case "open_direct":
-            let room = try bytes(input.room), member = try bytes(input.member)
-            let own = try agreement(input.agreementKey)
-            return ["boxes": try need(input.boxes).map { openDirect($0, room: room, member: member, agreement: own) }]
         case "seal_key":
             let room = try bytes(input.room), entry = try bytes(input.entry), member = try bytes(input.member)
             let own = try agreement(input.agreementKey), newKey = try roomKey(input.key), epoch = try need(input.epoch)
@@ -187,8 +156,7 @@ struct TeamHelper {
         case "open_key":
             let room = try bytes(input.room), admin = try bytes(input.admin)
             let key = try TeamLog.pairKey(agreement: agreement(input.agreementKey), other: base64URL(input.agreement),
-                                          room: room, member: bytes(input.member), otherMember: admin,
-                                          label: TeamLog.keyLabel)
+                                          room: room, member: bytes(input.member), otherMember: admin)
             let opened = try TeamLog.openKey(base64URL(input.box), key: key, room: room, entry: bytes(input.entry),
                                              admin: admin, epoch: need(input.epoch))
             return ["key": opened.base64EncodedString()]
@@ -236,28 +204,12 @@ struct TeamHelper {
         }
     }
 
-    /// Opens one box of a batch. A failure of one box does not stop the batch.
-    static func openDirect(_ box: Input.Box, room: Data, member: Data,
-                           agreement: Curve25519.KeyAgreement.PrivateKey) -> [String: Any] {
-        do {
-            let key = try TeamLog.pairKey(agreement: agreement, other: base64URL(box.agreement), room: room,
-                                          member: member, otherMember: bytes(box.other), label: TeamLog.directLabel)
-            let plaintext = try TeamLog.openDirect(base64URL(box.box), key: key, room: room, entry: bytes(box.entry),
-                                                   writer: bytes(box.writer))
-            return ["plaintext": plaintext.base64EncodedString()]
-        } catch let failure as TeamLog.Failure {
-            return ["error": code(failure)]
-        } catch {
-            return ["error": "malformed"]
-        }
-    }
-
     /// Seals the room key for one member of a `seal_key` call. A member with a key that does not fit fails alone.
     static func sealKey(_ roomKey: Data, for recipient: Input.Recipient, room: Data, entry: Data, admin: Data,
                         epoch: UInt32, agreement: Curve25519.KeyAgreement.PrivateKey) -> [String: Any] {
         do {
             let key = try TeamLog.pairKey(agreement: agreement, other: base64URL(recipient.agreement), room: room,
-                                          member: admin, otherMember: bytes(recipient.member), label: TeamLog.keyLabel)
+                                          member: admin, otherMember: bytes(recipient.member))
             let box = try TeamLog.sealKey(roomKey, key: key, room: room, entry: entry, admin: admin, epoch: epoch)
             return ["box": TeamLog.base64URL(box)]
         } catch let failure as TeamLog.Failure {

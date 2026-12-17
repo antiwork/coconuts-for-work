@@ -74,6 +74,8 @@ def tunnel_ticket(secret: str) -> tuple[str, str]:
     The iPhone connects to the relay with `Authorization: Ticket <ticket>`, and the relay stores only the hash.
     """
     data = unpadded(secret, 32)
+    if data is None:
+        raise ValueError("The pairing secret is invalid.")
     ticket = hkdf(data, "coconut pairing ticket").hex()
     return hashlib.sha256(ticket.encode()).hexdigest(), hkdf(data, "coconut pairing psk").hex()
 
@@ -81,6 +83,19 @@ def tunnel_ticket(secret: str) -> tuple[str, str]:
 def mac_name() -> str:
     result = subprocess.run(["scutil", "--get", "ComputerName"], capture_output=True, text=True, check=False)
     return (result.stdout.strip() or socket.gethostname().removesuffix(".local"))[:80]
+
+
+def save_ticket(data: Path, secret: str, expires: int) -> None:
+    ticket_hash, psk = tunnel_ticket(secret)
+    tickets = data / "tunnel/tickets"
+    if tickets.is_symlink():
+        raise SystemExit("The tunnel folder must not be a symbolic link.")
+    host.private_directory(tickets)
+    path = tickets / f"{ticket_hash}.json"
+    temporary = tickets / f".{ticket_hash}.tmp"
+    temporary.write_text(json.dumps({"psk": psk, "expires": expires}))
+    temporary.chmod(0o600)
+    os.replace(temporary, path)
 
 
 def tunnel_payload(data: Path, member: list[str] | None = None) -> dict:
@@ -97,16 +112,7 @@ def tunnel_payload(data: Path, member: list[str] | None = None) -> dict:
     # A line of the backend for the operator: the link of a phone (team_phones.phone_pairing).
     sys.stderr.write(result.stderr)
     expires = int(expires)
-    ticket_hash, psk = tunnel_ticket(secret)
-    tickets = data / "tunnel/tickets"
-    if tickets.is_symlink():
-        raise SystemExit("The tunnel folder must not be a symbolic link.")
-    host.private_directory(tickets)
-    path = tickets / f"{ticket_hash}.json"
-    temporary = tickets / f".{ticket_hash}.tmp"
-    temporary.write_text(json.dumps({"psk": psk, "expires": expires}))
-    temporary.chmod(0o600)
-    os.replace(temporary, path)
+    save_ticket(data, secret, expires)
     return validate(dict(version=2, relay=route["relay"], route=route["route"], mac_key=route["mac_key"],
                             secret=secret, expires=expires, name=mac_name()))
 

@@ -1,6 +1,6 @@
 <resources>
   <string name="coconut_widget_name">Coconuts</string>
-  <string name="coconut_widget_description">One thing of your bento: a session, a page, the top priority.</string>
+  <string name="coconut_widget_description">Keep a widget from your bento on your Home Screen.</string>
   <string name="coconut_widget_choose">Choose what it shows</string>
   <string name="coconut_widget_empty">Open Coconuts once to fill this widget.</string>
   <string name="coconut_widget_unpaired">Pair Coconuts to see your widgets.</string>

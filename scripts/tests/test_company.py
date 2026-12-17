@@ -23,7 +23,7 @@ def other():
         'apple_team_id': 'Z9Y8X7W6V5',
         'bundle_ids': {'phone': 'org.globex.work', 'exact': 'org.globex.work.exact', 'mac': 'org.globex.work.mac'},
         'cloudflare_account_id': '1234567890abcdef1234567890abcdef',
-        'relay': {'url': 'https://relay.globex.test', 'worker': 'globex-relay', 'public_pages_domain': 'globexpages.test'},
+        'relay': {'url': 'https://relay.globex.test', 'worker': 'globex-relay'},
         'links': {'host': 'join.globex.test', 'zone': 'globex.test', 'worker': 'globex-links'},
         'updates': {'url': 'https://updates.globex.test', 'worker': 'globex-updates'},
         'mac': {'label_prefix': 'org.globex.work.run', 'sparkle_public_key': 'mJ8dBqY1sLk0u2bq6x8WcT1mZp3n9Jr4Hq5eV7aKf0E='},
@@ -34,7 +34,7 @@ def other():
 
 def server():
     """The file of a company that runs its own Macs with the apps of a publisher: the relay, and nothing else."""
-    return {'relay': {'url': 'https://relay.globex.test', 'public_pages_domain': 'globexpages.test'}}
+    return {'relay': {'url': 'https://relay.globex.test'}}
 
 
 class Source(unittest.TestCase):
@@ -119,10 +119,10 @@ class Render(unittest.TestCase):
         self.assertEqual(links['services'], [{'binding': 'RELAY', 'service': 'globex-relay'}])
         relay = tomllib.loads(company.render_file('relay/wrangler.toml', other()))
         self.assertEqual((relay['name'], relay['account_id']), ('globex-relay', '1234567890abcdef1234567890abcdef'))
-        self.assertEqual(relay['routes'], [{'pattern': '*.globexpages.test/*', 'zone_name': 'globexpages.test'}])
-        self.assertEqual({key: relay['vars'][key] for key in ('APP_BUNDLE_ID', 'APP_BUNDLE_IDS', 'APPLE_TEAM_ID', 'PUBLIC_DOMAIN')},
+        self.assertNotIn('routes', relay)
+        self.assertEqual({key: relay['vars'][key] for key in ('APP_BUNDLE_ID', 'APP_BUNDLE_IDS', 'APPLE_TEAM_ID')},
                          {'APP_BUNDLE_ID': 'org.globex.work', 'APP_BUNDLE_IDS': 'org.globex.work,org.globex.work.exact',
-                          'APPLE_TEAM_ID': 'Z9Y8X7W6V5', 'PUBLIC_DOMAIN': 'globexpages.test'})
+                          'APPLE_TEAM_ID': 'Z9Y8X7W6V5'})
         updates = tomllib.loads(company.render_file('updates/wrangler.toml', other()))
         self.assertEqual((updates['name'], updates['account_id']), ('globex-updates', '1234567890abcdef1234567890abcdef'))
 
@@ -271,7 +271,12 @@ class ServerAndPublisher(unittest.TestCase):
     def test_the_file_of_a_server_fits_and_gives_the_relay(self):
         found = company.values(company.read(self.write(server())))
         self.assertEqual(found['relay_url'], 'https://relay.globex.test')
-        self.assertEqual(found['pages_domain'], 'globexpages.test')
+
+    def test_a_previous_company_file_still_works_without_a_public_route(self):
+        value = other()
+        value['relay']['public_pages_domain'] = 'retired.globex.test'
+        self.assertEqual(company.problems(value, json.loads(company.SCHEMA.read_text())), [])
+        self.assertNotIn('retired.globex.test', company.render_file('relay/wrangler.toml', value))
 
     def test_a_server_needs_no_key_of_an_app(self):
         self.assertEqual(company.problems(server(), json.loads(company.SCHEMA.read_text())), [])
@@ -307,7 +312,7 @@ class Readers(unittest.TestCase):
         sys.path.insert(0, str(ROOT / 'backend'))
         from coconut import company as service
         import host
-        self.assertEqual(service.EXAMPLE['relay'], {key: example['relay'][key] for key in ('url', 'public_pages_domain')})
+        self.assertEqual(service.EXAMPLE['relay'], {'url': example['relay']['url']})
         self.assertEqual(host.EXAMPLE_COMPANY, {'label_prefix': example['mac']['label_prefix'], 'relay': example['relay']['url']})
         swift = (ROOT / 'mac/Sources/CoconutKit/Company.swift').read_text()
         for value in (example['bundle_ids']['mac'], example['mac']['label_prefix'], example['relay']['url']):
@@ -334,7 +339,7 @@ class Readers(unittest.TestCase):
 
     def service(self, root):
         result = run_python('from coconut import company; import json; print(json.dumps([company.relay_url("."), '
-                            'company.pages_domain(), company.made_up(), company.describe(".")]))',
+                            'company.made_up(), company.describe(".")]))',
                             root / 'backend', HOME=str(root.parent))
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
@@ -343,8 +348,8 @@ class Readers(unittest.TestCase):
         root = self.install(other())
         self.assertEqual(self.host(root), ['org.globex.work.run.service', 'org.globex.work.run.tunnel',
                                            {'label_prefix': 'org.globex.work.run', 'relay': 'https://relay.globex.test', 'example': False}])
-        relay, domain, example, line = self.service(root)
-        self.assertEqual((relay, domain, example), ('https://relay.globex.test', 'globexpages.test', False))
+        relay, example, line = self.service(root)
+        self.assertEqual((relay, example), ('https://relay.globex.test', False))
         self.assertIn('The relay is https://relay.globex.test.', line)
 
     def test_an_install_without_a_file_is_the_example_company(self):
@@ -352,15 +357,15 @@ class Readers(unittest.TestCase):
         labels = self.host(root)
         self.assertEqual(labels[0], 'com.acme.coconuts.login.service')
         self.assertTrue(labels[2]['example'])
-        relay, domain, example, line = self.service(root)
-        self.assertEqual((relay, domain, example), ('https://coconuts-relay.acme.example', 'pages.acme.example', True))
+        relay, example, line = self.service(root)
+        self.assertEqual((relay, example), ('https://coconuts-relay.acme.example', True))
         self.assertIn('this is the example company', line)
 
     def test_a_file_that_is_wrong_gives_the_example_company_and_the_service_says_why(self):
         root = self.install()
         (root / 'company.json').write_text('{"relay": {"url": "ftp://nothing"}}')
         self.assertTrue(self.host(root)[2]['example'])
-        self.assertIn('is not a company file', self.service(root)[3])
+        self.assertIn('is not a company file', self.service(root)[2])
 
     def test_the_named_file_wins_for_the_host_script_of_an_update(self):
         # scripts/deploy.py runs the host.py of the new package while the folder has no company file yet.

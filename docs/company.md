@@ -18,12 +18,11 @@ each part knows the example company: it builds and runs its tests, and it instal
 
 The file describes two things, and a company fills in one or both.
 
-**A server.** The Coconuts service on the Macs of a company. It has three values, and needs the first two:
+**A server.** The Coconuts service on the Macs of a company. Only `relay.url` is required.
 
 | Key | What it is |
 |---|---|
 | `relay.url` | The relay: where a Mac makes a new company, registers the route of its phones and sends notifications. |
-| `relay.public_pages_domain` | The zone of the public pages, which that relay serves. |
 | `links.host` | The host of the web form of an invite link. The helper of a service that is built from a clone gets it (`scripts/team.py build`). Without it, that helper makes web links of the example host: share the `coconut://team/…` form. |
 
 **A publisher.** A company that builds its own apps and hosts their services. It fills in each other key too
@@ -53,7 +52,7 @@ GitHub environments.
 ## Use the standard app with your own server
 
 The standard app is the app of a publisher, in the App Store and in the web, with its `coconuts` command for the Mac. A company uses it as it is and runs
-the service on its own Macs: its chats, its pages and its agents are on those Macs. It builds nothing.
+the service on its own Macs: its sessions, bentos and agent stay there. It builds nothing.
 
 - **Install the `coconuts` command of the publisher** with its install script. Its source package carries the company file of the publisher, so the
   service of the Mac has the relay of the app with no file of your own. This is the path of the README.
@@ -174,5 +173,5 @@ A clone without a company file builds the example company. It cannot be taken fo
 ## What is left in the repository
 
 `ALLOWED` of `scripts/generic_check.py` holds no value of a deployment any more: only this repository, its code
-owner, the publisher of the license and the harness. One file still belongs to one deployment and is not text: `site/qr.svg`, a picture
+owner and the publisher of the license. One file still belongs to one deployment and is not text: `site/qr.svg`, a picture
 of the address of `/iphone` of one site.

@@ -9,8 +9,6 @@ public struct TeamServiceStatus: Codable, Equatable, Sendable {
     public var rooms: [Room]
     /// The names of the bots that this Mac declared.
     public var botNames: [String] = []
-    /// Whether each bot answers in the team chat, and whether the adapter of its agent runner takes the messages now.
-    public var chats: [Chat] = []
 
     enum CodingKeys: String, CodingKey {
         case version, helper, rooms
@@ -36,49 +34,11 @@ public struct TeamServiceStatus: Codable, Equatable, Sendable {
         static func count(_ number: Int, _ noun: String) -> String { "\(number) \(noun)\(number == 1 ? "" : "s")" }
     }
 
-    public struct Chat: Codable, Equatable, Sendable {
-        public var bot: String
-        /// True after `coconuts agent connect-chat`. A service before the team chat sends no value.
-        public var connected: Bool
-        /// True while the adapter of the agent runner of the bot polls the service.
-        public var adapter: Bool
-        /// True while the agent folder of the bot has, or may have, the changes of connect-chat. Without `connected`,
-        /// a connect-chat or a disconnect-chat did not finish.
-        public var plugin: Bool = false
-        /// The fields that the harness of the adapter lacks for the team chat, for example "trusted_inbound", or nil.
-        /// The adapter then polls, but takes no message.
-        public var lacking: String? = nil
-
-        /// One line for a person, which says what to run when the chat does not work.
-        public var line: String {
-            let name = TeamTool.shellWord(bot)
-            guard connected else {
-                guard plugin else {
-                    return "Chat of \(bot): off. To turn it on, run: coconuts agent connect-chat \(name)"
-                }
-                return "Chat of \(bot): not finished. To turn it on, run: coconuts agent connect-chat \(name) "
-                    + "--confirm. To turn it off, run: coconuts agent disconnect-chat \(name)"
-            }
-            if let lacking {
-                return "Chat of \(bot): on, but the agent of \(bot) is too old for it (it lacks \(lacking)). Update it, "
-                    + "then restart the agent \(bot)."
-            }
-            return adapter ? "Chat of \(bot): on. The agent takes the messages."
-                : "Chat of \(bot): on, but no agent takes the messages. Start the agent \(bot)."
-        }
-    }
-
     struct Bots: Decodable {
         struct Bot: Decodable {
             var id: String?
             var name: String
-            var chat: Bool?
-            var adapter: Bool?
-            /// True when an adapter outside Coconuts answers for the agent folder, so the runner of Coconuts does not.
-            var outside: Bool?
-            var plugin: Bool?
             var home: String?
-            var lacking: String?
         }
         var bots: [Bot]
     }
@@ -89,11 +49,6 @@ public struct TeamServiceStatus: Codable, Equatable, Sendable {
         var status = try JSONDecoder.team.decode(TeamServiceStatus.self, from: try await tool.call("GET", "/v1/team/status"))
         let bots = try JSONDecoder.team.decode(Bots.self, from: try await tool.call("GET", "/v1/team/bots")).bots
         status.botNames = bots.map(\.name)
-        status.chats = bots.map { bot in
-            let connected = bot.chat ?? false
-            return Chat(bot: bot.name, connected: connected, adapter: bot.adapter ?? false, plugin: bot.plugin ?? false,
-                        lacking: bot.lacking)
-        }
         return status
     }
 
@@ -118,7 +73,6 @@ public struct StatusReport: Encodable, Equatable {
     public var relay: String
     public var helper: Bool?
     public var bots: [String]?
-    public var teamChats: [TeamServiceStatus.Chat]?
     public var teams: [TeamServiceStatus.Room]?
     /// Why the service gave no spaces. The fields `teams`, `team_chats` and `team_error` keep their names: an agent
     /// can read them, and a rename would break it.
@@ -132,7 +86,6 @@ public struct StatusReport: Encodable, Equatable {
         case .success(let answer):
             helper = answer.helper
             bots = answer.botNames
-            teamChats = answer.chats
             teams = answer.rooms
         case .failure(let failure):
             teamError = failure.lines.joined(separator: " ")
@@ -165,7 +118,6 @@ extension StatusText {
                 lines.append(missingHelper)
             }
             lines.append(answer.botNames.isEmpty ? noBots : "Agents: \(answer.botNames.joined(separator: ", "))")
-            lines += answer.chats.map(\.line)
             if answer.rooms.isEmpty {
                 lines.append(noSpaces)
             }

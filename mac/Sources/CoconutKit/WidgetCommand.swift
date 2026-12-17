@@ -2,17 +2,9 @@ import AppKit
 import Foundation
 import WebKit
 
-/// `coconuts member widgets`: what the Home Screen widgets of a phone member show, so that an operator and an agent read what
-/// the member has on the Home Screen without the phone: the sessions of the agents that run now, the top priority,
-/// and the pages of the company as displays. `coconuts member widgets picture` saves a page as the picture that a widget
-/// shows. `coconuts member widgets add`, `order` and `remove` arrange the bento of a member: the sessions on the
-/// screen of the member (backend/coconut/bento.py). No form asks a question: an ask is a message of the member, and
-/// no command writes a message in the name of a member. The service does the work: `GET /v1/team/rooms/<company>/widgets` and `.../widgets/picture` on the main
-/// listener, with the token of the bridge file (backend/coconut/widgets.py).
 public struct WidgetCommand: Equatable, Sendable {
     public let member: String
-    /// The key of the page of `member widgets picture`, and where the picture goes. Nil reads what the widgets show.
-    public let page: String?
+    public let pictureID: String?
     /// A change of the bento of the member: `add`, `order` or `remove`, with the IDs of its sessions. Nil for the
     /// forms that read.
     public var change: String? = nil
@@ -28,8 +20,6 @@ public struct WidgetCommand: Equatable, Sendable {
     public static let sizes = ["small", "medium", "large"]
     public static let appearances = ["light", "dark"]
 
-    /// Read the arguments after `member widgets`: `<member>`, or `picture <member> <page key> --out <file>` with `--size` and
-    /// `--appearance`; `--company <name or ID>` and, for the first form, `--json`.
     public static func parse(_ arguments: [String]) throws -> WidgetCommand {
         var positional: [String] = [], options: [String: String] = [:], json = false, index = 0
         while index < arguments.count {
@@ -51,7 +41,7 @@ public struct WidgetCommand: Equatable, Sendable {
         if let verb = positional.first, ["add", "order", "remove"].contains(verb) {
             // `add <member> <session ID>`, `order <member> <ID>,<ID>...`, `remove <member> <ID>`.
             guard positional.count == 3, Set(options.keys).isSubset(of: ["--company"]) else { throw usage }
-            var command = WidgetCommand(member: positional[1], page: nil, out: nil, size: "medium", appearance: "light",
+            var command = WidgetCommand(member: positional[1], pictureID: nil, out: nil, size: "medium", appearance: "light",
                                         space: options["--company"], json: json)
             command.change = verb
             command.sessions = verb == "order" ? positional[2].split(separator: ",").map(String.init) : [positional[2]]
@@ -62,7 +52,7 @@ public struct WidgetCommand: Equatable, Sendable {
         let size = options["--size"] ?? "medium", appearance = options["--appearance"] ?? "light"
         guard picture ? (options["--out"] != nil && !json) : (positional.count == 1 && options.count <= (options["--company"] == nil ? 0 : 1)),
               sizes.contains(size), appearances.contains(appearance) else { throw usage }
-        return WidgetCommand(member: positional[picture ? 1 : 0], page: picture ? positional[2] : nil, out: options["--out"],
+        return WidgetCommand(member: positional[picture ? 1 : 0], pictureID: picture ? positional[2] : nil, out: options["--out"],
                              size: size, appearance: appearance, space: options["--company"], json: json)
     }
 }
@@ -90,8 +80,8 @@ extension TeamTool {
                 }
                 return TeamOutput(lines: [command.json ? try AgentTool.text(data) : line])
             }
-            if let page = command.page {
-                route += "/picture?member=\(value(command.member))&page=\(value(page))&size=\(command.size)"
+            if let id = command.pictureID {
+                route += "/picture?member=\(value(command.member))&session=\(value(id))&size=\(command.size)"
                     + "&appearance=\(command.appearance)"
             } else {
                 route += "?member=\(value(command.member))"
@@ -109,7 +99,7 @@ extension TeamTool {
                 } catch {
                     throw TeamFailure("The picture could not be written to \(out).")
                 }
-                return TeamOutput(lines: ["Saved the \(command.size) \(command.appearance) picture of \(command.page ?? "") "
+                return TeamOutput(lines: ["Saved the \(command.size) \(command.appearance) picture of \(command.pictureID ?? "") "
                                           + "(\(data.count) bytes) to \(out)."])
             }
             if command.json { return TeamOutput(lines: [try AgentTool.text(data)]) }
@@ -122,89 +112,44 @@ extension TeamTool {
         }
     }
 
-    /// What the widgets of one member show, as lines: the sessions, the top priority, then each display with its
-    /// first tiles.
     static func widgetLines(_ answer: [String: Any]) -> [String] {
-        var lines = ["Widgets of \(answer["member_name"] as? String ?? "?") in \(answer["name"] as? String ?? "?"), as of "
-                     + "\(answer["as_of"] as? String ?? "?")", ""]
-        let layout = answer["layout"] as? [String: Any], listed = answer["widgets"] as? [[String: Any]] ?? []
-        lines.insert("Layout: \(layout?["name"] as? String ?? "?") (\(layout?["by"] as? String ?? "?"))", at: 1)
-        lines.insert("In this order: " + listed.filter { $0["layout"] as? Bool ?? true }.map { "\($0["title"] as? String ?? "?") (\($0["size"] as? String ?? "?")\($0["pinned"] as? Bool ?? false ? ", pinned" : ""))" }
-            .joined(separator: ", "), at: 2)
-        let sessions = answer["sessions"] as? [String: Any], items = sessions?["items"] as? [[String: Any]] ?? []
-        lines.append("Sessions: \(sessions?["working"] as? Int ?? 0) working, \(sessions?["waiting"] as? Int ?? 0) waiting")
-        for item in items {
-            let state = item["state"] as? String ?? "?", since = item["since"] as? String ?? "?"
-            let agent = item["agent"] as? String ?? "?", title = item["title"] as? String ?? agent
-            lines.append("  \(state)  \(title == agent ? agent : "\(title) (\(agent))")  since \(since)")
-        }
-        let top = answer["top_priority"] as? [String: Any]
-        switch top?["state"] as? String {
-        case "ok":
-            lines += ["", "Top priority: \(top?["title"] as? String ?? "?")",
-                      "  \(top?["repository"] as? String ?? "?")#\(top?["number"] as? Int ?? 0), read \(top?["as_of"] as? String ?? "?")",
-                      "  \(top?["url"] as? String ?? "")"]
-        case "none":
-            lines += ["", "Top priority: none, read \(top?["as_of"] as? String ?? "?")"]
-        case "unread":
-            lines += ["", "Top priority: not read yet. The Mac reads GitHub for the phone once a minute."]
-        default:
-            lines += ["", "Top priority: no phone of this member is signed in to GitHub."]
-        }
-        // What the agents spend, as the tiles of its widget say it.
-        let spend = listed.first { $0["kind"] as? String == "spend" }
-        if let tiles = (spend?["display"] as? [String: Any])?["tiles"] as? [[String: Any]] {
-            lines += ["", "AI spend:"]
-            for tile in tiles {
-                guard let value = tile["value"] as? String else { continue }
-                let note = (tile["note"] as? String).map { " (\($0))" } ?? ""
-                lines.append("  \(tile["label"] as? String ?? "?"): \(value)\(note)")
-            }
-        }
-        let asked = listed.filter { $0["kind"] as? String == "asked" }
-        if !asked.isEmpty { lines += ["", "Sessions that a question started:"] }
-        for widget in asked {
-            let cost = widget["cost"] as? [String: Any]
-            let spent = (cost?["cost_known"] as? Bool ?? false)
-                ? String(format: ", $%.2f, turns: %d", cost?["cost_usd"] as? Double ?? 0, cost?["turns"] as? Int ?? 0) : ""
-            let by = (widget["by"] as? [String: Any])?["name"] as? String ?? "?"
+        var lines = ["Widgets of \(answer["member_name"] as? String ?? "?") in \(answer["name"] as? String ?? "?")"]
+        for widget in answer["widgets"] as? [[String: Any]] ?? [] {
+            let id = widget["id"] as? String ?? "?"
+            let author = (widget["by"] as? [String: Any])?["name"] as? String
+            let by = author.map { ", asked by \($0)" } ?? ", pinned"
             let repo = (widget["repo"] as? String).map { ", in the repository \($0)" } ?? ""
-            lines.append("  \(widget["title"] as? String ?? "?") (\(widget["id"] as? String ?? "?")), asked by \(by)\(repo), "
-                         + "\(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
-        }
-        let displays = answer["displays"] as? [[String: Any]] ?? []
-        lines += ["", displays.isEmpty ? "Displays: the company shows this member no page." : "Displays:"]
-        for display in displays {
-            let tiles = display["tiles"] as? [[String: Any]] ?? []
-            lines.append("  \(display["title"] as? String ?? "?") (\(display["key"] as? String ?? "?")), "
-                         + (tiles.isEmpty ? "a picture" : "\(tiles.count) tiles") + ", saved \(display["updated_at"] as? String ?? "?")")
-            for tile in tiles.prefix(3) {
-                let value = [tile["value"] as? String, tile["unit"] as? String].compactMap { $0 }.joined(separator: " ")
-                let rows = (tile["count"] as? Int).map { "\($0) rows" } ?? ""
-                lines.append("    \(tile["label"] as? String ?? "?"): \(value.isEmpty ? rows : value)")
+            let spent = (widget["cost"] as? [String: Any]).map { cost in
+                guard cost["cost_known"] as? Bool == true else { return ", cost unavailable" }
+                let estimate = cost["cost_estimated"] as? Bool == true ? "≈" : ""
+                let partial = (cost["no_price_turns"] as? Int ?? 0) > 0 ? " (partial)" : ""
+                return ", " + estimate + SpendCommand.amount(cost) + partial
+            } ?? ""
+            let title = widget["title"] as? String ?? id
+            lines.append("\(title) (\(id))\(by)\(repo), \(widget["state"] as? String ?? "?")\(spent), as of \(widget["as_of"] as? String ?? "?")")
+            let display = widget["display"] as? [String: Any]
+            for tile in display?["tiles"] as? [[String: Any]] ?? [] {
+                let value = [tile["value"], tile["unit"], tile["note"]].compactMap { $0 as? String }.joined(separator: " ")
+                lines.append("  \(tile["label"] as? String ?? "")  \(value)")
+                for row in tile["rows"] as? [[String: Any]] ?? [] {
+                    lines.append("    \(row["title"] as? String ?? "")  \(row["detail"] as? String ?? "")")
+                }
             }
+            if let line = (widget["reason"] ?? widget["line"]) as? String, !line.isEmpty { lines.append("  " + line) }
+            if let url = widget["url"] as? String { lines.append("  " + url) }
         }
         return lines
     }
 }
 
-/// `coconut widget draw`: draws the file of a page (backend/coconut/page_index.py) as the picture that a widget shows,
-/// for the service (backend/coconut/widgets.py, `draw_with_tool`). A widget cannot run a web view, so the Mac draws
-/// the top of the page with WebKit, as wide as the widget, in the appearance of the widget, and writes a PNG of
-/// `width * scale` by `height * scale` pixels. The view keeps nothing, and a rule blocks each request to the network:
-/// a page is a closed file. It runs on the main thread, which the caller keeps turning.
 @MainActor
 public final class WidgetDrawing: NSObject, WKNavigationDelegate {
-    /// The page has this long after it loaded to lay itself out and draw its charts.
     static let settle = 0.8
-    /// A picture stands still, and a view that no person sees runs no animation: so each part of the page, in each
-    /// frame, takes the look that its animation ends with.
     static let still = """
         const still = document.createElement("style");
         still.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; }";
         document.documentElement.appendChild(still);
         """
-    static let laidOut = "(() => { const f = document.querySelector('iframe'); return !f || !!f.style.height; })()"
     /// One rule for each scheme: a rule list takes no "or" in its filter.
     static let block = "[" + ["https?", "wss?", "ftp"].map {
         #"{"trigger": {"url-filter": "^\#($0):"}, "action": {"type": "block"}}"#
@@ -251,22 +196,13 @@ public final class WidgetDrawing: NSObject, WKNavigationDelegate {
         }
     }
 
-    /// The outer file of a page is loaded before its frame drew: the frame tells its height when it has laid itself
-    /// out, and the outer file writes that height on the frame (page_index.py, OUTER). So ask until it is there.
-    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { wait(webView, tries: 40) }
-
-    func wait(_ webView: WKWebView, tries: Int) {
-        webView.evaluateJavaScript(Self.laidOut) { [self] answer, _ in
-            if answer as? Bool != true && tries > 0 {
-                return DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in wait(webView, tries: tries - 1) }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle) { [self] in
-                let configuration = WKSnapshotConfiguration()
-                configuration.rect = NSRect(x: 0, y: 0, width: width, height: height)
-                configuration.snapshotWidth = NSNumber(value: width)
-                webView.takeSnapshot(with: configuration) { [self] image, _ in
-                    end(image.map(write) ?? false)
-                }
+    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle) { [self] in
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = NSRect(x: 0, y: 0, width: width, height: height)
+            configuration.snapshotWidth = NSNumber(value: width)
+            webView.takeSnapshot(with: configuration) { [self] image, _ in
+                end(image.map(write) ?? false)
             }
         }
     }

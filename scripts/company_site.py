@@ -7,7 +7,7 @@ with the values of the company (docs/company.md) and adds two things that only a
 
   /install       a redirect to the install script of its updates, so `curl -fsSL <site>/install | bash` is its one-line
                  install of the coconuts command
-  /server.json   the values of a server (`relay.url`, `relay.public_pages_domain`, `links.host`): what the company
+  /server.json   the values of a server (`relay.url`, `links.host`): what the company
                  file of a company holds that runs its own Macs with the apps of this publisher
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
@@ -52,7 +52,7 @@ def render(name: str, text: str, company: dict, example: dict | None = None) -> 
 def server_file(company: dict) -> str:
     """What a company with its own Macs and the apps of this publisher puts in its company file."""
     relay = company['relay']
-    return json.dumps({'relay': {'url': relay['url'], 'public_pages_domain': relay['public_pages_domain']},
+    return json.dumps({'relay': {'url': relay['url']},
                        'links': {'host': company['links']['host']}}, indent=2) + '\n'
 
 

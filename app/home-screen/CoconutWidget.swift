@@ -1,8 +1,3 @@
-// The Home Screen widget of the iPhone app (docs/app.md, Home Screen widgets). It shows one thing of the bento of the
-// member, which the person picks when adding it ("Edit Widget"). The app keeps what each thing shows in the App Group
-// (modules/coconut-widgets, lib/home-screen.ts): a page of any HTML as the picture that the Mac drew for this size and
-// appearance, anything else as its title and line. The widget never reaches the Mac itself; the app asks iOS to draw it
-// again each time it reads the bento. A tap opens the thing in the app.
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -15,7 +10,7 @@ struct Entry: TimelineEntry {
 
 struct Provider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> Entry {
-    Entry(date: .now, item: Item(id: "", kind: "chat", title: "Coconuts", line: "", at: "", url: "coconut://", pictures: [:]), empty: "")
+    Entry(date: .now, item: Item(id: "", kind: "session", title: "Coconuts", line: "", at: "", url: "coconut://", pictures: [:]), empty: "")
   }
 
   func snapshot(for configuration: Choose, in context: Context) async -> Entry {
@@ -50,7 +45,7 @@ struct WidgetView: View {
         .resizable()
         .scaledToFill()
         .overlay(alignment: .bottomTrailing) {
-          time(item).padding(.horizontal, 6).padding(.vertical, 2).background(.ultraThinMaterial, in: Capsule()).padding(8)
+          footer(item).padding(.horizontal, 6).padding(.vertical, 3).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8)).padding(8)
         }
     } else if let item = entry.item {
       VStack(alignment: .leading, spacing: 4) {
@@ -58,7 +53,7 @@ struct WidgetView: View {
         Text(item.line).font(.subheadline).foregroundStyle(.secondary)
           .lineLimit(family == .systemLarge ? 14 : family == .systemSmall ? 4 : 3)
         Spacer(minLength: 0)
-        time(item)
+        footer(item)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .padding(16)
@@ -67,10 +62,17 @@ struct WidgetView: View {
     }
   }
 
-  @ViewBuilder private func time(_ item: Item) -> some View {
-    if let at = Shelf.date(item.at) {
-      Text("Updated \(at, style: .relative) ago").font(.caption2).foregroundStyle(.secondary)
+  private func footer(_ item: Item) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      if let caption = item.caption, !caption.isEmpty {
+        Text(caption).fontWeight(.medium)
+      }
+      if let at = Shelf.date(item.at) {
+        Text("Updated \(at, style: .relative) ago").foregroundStyle(.secondary)
+      }
     }
+    .font(.caption2)
+    .layoutPriority(1)
   }
 }
 
@@ -82,7 +84,7 @@ struct CoconutWidget: Widget {
         .widgetURL(URL(string: entry.item?.url ?? "coconut://"))
     }
     .configurationDisplayName("Coconuts")
-    .description("One thing of your bento: a session, a page, the top priority.")
+    .description("Keep a widget from your bento on your Home Screen.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     .contentMarginsDisabled()
   }

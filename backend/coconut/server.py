@@ -9,13 +9,16 @@ from __future__ import annotations
 import argparse
 import faulthandler
 import gzip
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
+import tempfile
 import socket
 import socketserver
 import sys
@@ -25,16 +28,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import company
 from .service_base import ServiceError
-from .team_files import FileContent
+from .sessions import TIMEOUT
+from .widgets import Picture
 
 PEER_KEY = re.compile(r'[0-9a-f]{64}')
-# The page route of the tooling of the Mac. POST saves a page, and DELETE deletes it.
-PAGE_ROUTE = '/v1/gateway/document'
-# The routes of the adapter that the service serves: the turns of the agents of the spaces (team_turns.py), and the
-# sends of the harness outside a turn. No other tool, no cron and no file of a phone.
-TEAM_GATEWAY_ROUTES = ('/v1/gateway/poll', '/v1/gateway/events', '/v1/gateway/tools', '/v1/gateway/messages')
-# The routes of the spaces (team.py). A paired device calls them on each listener. A tool on this Mac calls them
-# on the main listener with the token of the bridge file.
+SESSION_ROUTES = {'/v1/sessions/next': 'next_question', '/v1/sessions/display': 'save_display',
+                  '/v1/sessions/answer': 'answer_question', '/v1/sessions/bento': 'agent_bento',
+                  '/v1/sessions/spend': 'agent_spend'}
 TEAM_ROUTES = '/v1/team/'
 
 
@@ -71,6 +71,38 @@ class APIServer(ThreadingHTTPServer):
             self.address_family = socket.AF_INET6
         super().__init__(address, Handler)
         self.service = service
+        self.token = secrets.token_urlsafe(32)
+        self.checked = 0.0
+
+    def publish(self):
+        folder = self.service.root / 'gateway'
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(folder, 0o700)
+        with tempfile.NamedTemporaryFile('w', dir=folder, prefix='.bridge-', delete=False) as handle:
+            json.dump({'url': f'http://127.0.0.1:{self.server_address[1]}', 'token': self.token}, handle)
+        os.replace(handle.name, folder / 'bridge.json')
+
+    def service_actions(self):
+        if self.tunnel or time.monotonic() - self.checked < 1:
+            return
+        self.checked = time.monotonic()
+        service = self.service
+        try:
+            service._expire_questions(time.time() - TIMEOUT)
+            request, drained = service.root / 'drain-request', service.root / 'drained'
+            until = float(request.read_text()) if request.is_file() else 0
+            with service.questions:
+                service._draining = time.time() < until
+                if service._draining:
+                    service.questions.notify_all()
+                    claimed = service.db.execute('SELECT 1 FROM questions WHERE answer IS NULL AND started_at IS NOT NULL')
+                    if not claimed.fetchone() and not drained.exists():
+                        drained.write_text('1')
+                elif until:
+                    request.unlink(missing_ok=True)
+                    drained.unlink(missing_ok=True)
+        except Exception:
+            logging.getLogger(__name__).exception('Could not check for unfinished requests or updates.')
 
     def server_bind(self):
         # HTTPServer.server_bind sets server_name with socket.getfqdn, a reverse name lookup. On a CI Mac that lookup
@@ -185,27 +217,6 @@ class Handler(BaseHTTPRequestHandler):
             raise ServiceError(400, 'Send a JSON object.')
         return value
 
-    def _gateway(self, bridge, path, method):
-        """The routes of the `coconut` adapter of the agent runner on this Mac, and the page route of the tooling.
-        See gateway_bridge."""
-        if not bridge.authorized(self.headers.get('Authorization', '')):
-            raise ServiceError(401, 'Use the token in <data>/gateway/bridge.json.')
-        data = self._body()
-        try:
-            if path == '/v1/gateway/tools':
-                self._json(200, self.server.service.gateway_tool(data))
-            elif path == '/v1/gateway/messages':
-                self._json(200, self.server.service.gateway_message(data))
-            elif path == PAGE_ROUTE:
-                # Only this route takes DELETE (_serve).
-                service = self.server.service
-                self._json(200, service.gateway_document_delete(data) if method == 'DELETE'
-                           else service.gateway_document(data))
-            else:
-                self._json(200, bridge.poll(data) if path == '/v1/gateway/poll' else bridge.event(data))
-        except (TypeError, ValueError) as error:
-            raise ServiceError(400, str(error)) from None
-
     def _team(self, service, method, url):
         """The routes of the spaces for a tool of this Mac. The caller checked the token of the bridge file. See team.py.
 
@@ -214,36 +225,30 @@ class Handler(BaseHTTPRequestHandler):
         data = ({name: values[-1] for name, values in parse_qs(url.query).items()} if method == 'GET'
                 else self._body())
         answer = service.team_request(method, url.path, data)
-        if isinstance(answer, FileContent):
-            self._bytes(answer.content, answer.name, answer.type, 'file')
+        if isinstance(answer, Picture):
+            self._bytes(answer.content, answer.name, answer.type, 'widget.png')
         else:
             self._json(200, answer)
 
     def _service_routes(self, service, method, url):
-        """The routes of the service (service.py): the space routes and the page route (POST saves, DELETE
-        deletes), for a tool of this Mac, the usage routes of `coconuts usage record` and `coconuts spend`, and
-        the routes of the adapter (TEAM_GATEWAY_ROUTES), each with the token of the bridge file. Each other route gets
-        the refusal of the service (Service.refuse). The tunnel
-        listener, which only the setting `team-phones` opens, serves the phones of the members (_team_phone)."""
         if self.server.tunnel:
             self._team_phone(service, method, url)
             return
-        page = method in ('POST', 'DELETE') and url.path == PAGE_ROUTE
-        gateway = method == 'POST' and url.path in TEAM_GATEWAY_ROUTES
+        session = method == 'POST' and SESSION_ROUTES.get(url.path)
         parts = url.path.strip('/').split('/')
         usage = method == 'POST' and len(parts) == 4 and parts[:2] == ['v1', 'agents'] and parts[3] == 'usage'
         read = method == 'GET' and parts == ['v1', 'agents', 'usage']
         spend = method == 'GET' and parts == ['v1', 'agents', 'spend']
-        if not page and not gateway and not usage and not read and not spend and not url.path.startswith(TEAM_ROUTES):
+        if not session and not usage and not read and not spend and not url.path.startswith(TEAM_ROUTES):
             service.refuse()
-        if not service.gateway_bridge.authorized(self.headers.get('Authorization', '')):
+        if not hmac.compare_digest(self.headers.get('Authorization', '').encode(), ('Bearer ' + self.server.token).encode()):
             raise ServiceError(401, 'Use the token in <data>/gateway/bridge.json.')
-        if page:
-            data = self._body()
-            self._json(200, service.gateway_document_delete(data) if method == 'DELETE'
-                       else service.gateway_document(data))
-        elif gateway:
-            self._gateway(service.gateway_bridge, url.path, method)
+        if session:
+            try:
+                result = getattr(service, session)(self._body())
+            except (TypeError, ValueError, OverflowError):
+                raise ServiceError(400, 'Give valid arguments for this request.') from None
+            self._json(200, result)
         elif usage:
             self._json(200, service.record_outside_run(parts[2], self._body()))
         elif read:
@@ -271,11 +276,8 @@ class Handler(BaseHTTPRequestHandler):
         data = ({name: values[-1] for name, values in parse_qs(url.query).items()} if method == 'GET'
                 else self._body())
         answer = service.phone_request(method, url.path, data, place, self.headers.get('Idempotency-Key', ''))
-        if isinstance(answer, FileContent):
-            self._bytes(answer.content, answer.name, answer.type, 'file')
-        elif isinstance(answer, str):
-            # The HTML of a page (team_phone_pages.py).
-            self._send(200, answer.encode(), 'text/html; charset=utf-8')
+        if isinstance(answer, Picture):
+            self._bytes(answer.content, answer.name, answer.type, 'widget.png')
         else:
             self._json(200, answer)
 
@@ -311,22 +313,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {'error': 'The Mac could not finish this request. Try again with the same request key.'}, close=True)
 
 
-def write_process_record(service, harness=None):
-    """Write the record that identifies this process and says that it drains before an update stops it.
-
-    A drain request belongs to the process that the updater asked. An old one is removed first, so that a request written
-    after the record is never removed (see TeamTurns._team_poll_drain).
-    """
-    service.clear_service_drain()
+def write_process_record(service):
+    for name in ('drain-request', 'drained'):
+        (service.root / name).unlink(missing_ok=True)
     (service.root / 'process.json').write_text(json.dumps({
         'pid': os.getpid(), 'data_dir': str(service.root),
         'project': str(Path(__file__).resolve().parents[2]),
-        'drain': service.drains,
+        'drain': True,
         # An older Mac app and tool read `mode` (service.py). `phones` is the setting that this process serves
         # (team_phones.py), which `coconuts settings phones` checks.
         'mode': 'team', 'phones': service.team_phones,
-        # The harness of the runner that this process started, or null (runner/__init__.py).
-        'harness': harness,
     }))
 
 
@@ -376,14 +372,9 @@ def main(argv=None):
         service = Service(args.data_dir, phones=phones)
     except ServiceError as error:
         parser.error(str(error))
-    server = tunnel = relay = runner = None
+    server = tunnel = relay = None
     from .team_phone_relay import RelaySidecar, stop_left
     stop_left(service.root)
-    # The setting `harness` is read here only (runner/__init__.py). Without a file it is mote, and `off` starts no
-    # runner.
-    from . import runner as agent_runner
-    agent_runner.stop_left(service.root)
-    harness = agent_runner.chosen(service.root)
     try:
         # The phone reaches this Mac only through the tunnel sidecar, so no listener accepts connections from the network.
         server = APIServer(('127.0.0.1', args.port), service)
@@ -394,19 +385,10 @@ def main(argv=None):
             server.server_close()
         service.close()
         parser.error(f'The service could not listen: {error}')
-    # The `coconut` adapter of the agent runner reads the address and the token of this process here.
-    service.gateway_bridge.publish(f'http://127.0.0.1:{server.server_address[1]}')
-    write_process_record(service, harness)
-    service.restart_enabled = os.environ.get("COCONUT_MANAGED_SERVICE") == "1"
+    server.publish()
+    write_process_record(service)
     service.start()
-    if harness:
-        runner = agent_runner.RunnerChild(service.root, harness)
-        runner.start()
-        # A turn of a home that the runner never answered waits for the runner (gateway_bridge.grace_left).
-        service.gateway_bridge.bundled_on = True
-        print(f'Coconuts is listening on 127.0.0.1:{args.port}. Its runner runs the agents on {harness}.', flush=True)
-    else:
-        print(f'Coconuts is listening on 127.0.0.1:{args.port}. It runs no agent.', flush=True)
+    print(f'Coconuts is listening on 127.0.0.1:{args.port}.', flush=True)
     # Which company this service belongs to, and so where it makes a new company and sends a notification.
     print(company.describe(service.root), flush=True)
     if tunnel:
@@ -432,16 +414,6 @@ def main(argv=None):
     finally:
         if relay:
             relay.close()
-        # The order of a clean stop: the listener answers again while the adapters collect the stops of the running
-        # turns of the team chat (team_turns.TeamTurns.team_close_turns), then it stops, then the service.
-        threading.Thread(target=server.serve_forever, kwargs={'poll_interval': .2}, daemon=True).start()
-        try:
-            service.team_close_turns()
-        finally:
-            if runner:
-                # After the stops of the running turns, which the runner collects as each adapter does.
-                runner.close()
-        server.shutdown()
         if tunnel:
             tunnel.shutdown()
             tunnel.server_close()

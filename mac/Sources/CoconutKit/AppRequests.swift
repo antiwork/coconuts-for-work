@@ -25,8 +25,6 @@ public enum UninstallRequest {
     /// The line that stops a removal before it changes anything, or nil.
     /// - A store without the mark of the one service (service_base.MODE_MARK, the table `service_mode`) belongs to an old
     ///   full install: the one service writes the mark at its first start.
-    /// - A bot whose record has `chat` or `plugin` has (or may have) the team chat of Coconuts in its agent folder, and
-    ///   only `coconuts agent disconnect-chat` takes that away (scripts/team_chat.py).
     /// The question works also when the service is down. A store that does not read gives a refusal too: the removal
     /// cannot know.
     public static func refusal(install: Install) -> String? {
@@ -40,10 +38,7 @@ public enum UninstallRequest {
         for flags in [SQLITE_OPEN_READONLY, SQLITE_OPEN_READWRITE] {
             guard case .success(let marks) = rows(path: path, flags: flags, query: markQuery) else { continue }
             guard !marks.isEmpty else { return fullInstall }
-            guard case .success(let names) = rows(path: path, flags: flags, query: chatBotsQuery) else { continue }
-            guard !names.isEmpty else { return nil }
-            return "The agent folder of \(names.joined(separator: ", ")) has the chat of Coconuts connected. For each agent, "
-                + "run coconuts agent disconnect-chat <agent>, then remove Coconuts."
+            return nil
         }
         return unknown
     }
@@ -51,8 +46,6 @@ public enum UninstallRequest {
     struct StoreError: Error {}
 
     static let markQuery = "SELECT mode FROM service_mode WHERE mode = 'team' LIMIT 1"
-    static let chatBotsQuery = "SELECT json_extract(data, '$.name') FROM bots WHERE json_extract(data, '$.chat') = 1 "
-        + "OR json_extract(data, '$.plugin') = 1 ORDER BY rowid"
 
     /// The first column of each row of the query, read with these open flags. A store without the table has no row.
     static func rows(path: String, flags: Int32, query: String) -> Result<[String], StoreError> {

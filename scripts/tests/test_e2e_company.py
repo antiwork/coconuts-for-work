@@ -33,7 +33,7 @@ class CompanyFile(unittest.TestCase):
         self.assertEqual(scratch.mac('GET', '/v1/team/rooms')['rooms'], [])
 
     def test_a_service_with_a_company_file_makes_a_new_company_on_the_relay_of_that_file(self):
-        scratch = self.start(Scratch({'relay': {'url': Scratch.STAND_IN, 'public_pages_domain': 'pages.one.invalid'}}))
+        scratch = self.start(Scratch({'relay': {'url': Scratch.STAND_IN}}))
         self.assertIn(f'company.json. The relay is {scratch.relay.url}.', scratch.log())
         self.assertIn('The company file is ', scratch.log())
         # No relay in the request: the service asks the relay of its company file, and the company is there.

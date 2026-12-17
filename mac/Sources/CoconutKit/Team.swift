@@ -6,7 +6,7 @@ public enum CompanyOption {
     public static let names = ["--company", "--space", "--team"]
 }
 
-/// `coconuts company` and the agent commands `coconuts agent new|add|remove|connect-chat|disconnect-chat`: the companies of
+/// `coconuts company` and the agent commands `coconuts agent new|add|remove`: the companies of
 /// this Mac, and join, add an agent, remove an agent and leave, for a Mac with no person at it. `coconut team` is the
 /// earlier name of all of them, and its words (`new-agent`, `add-agent`, `--team`) are the words that `parse` reads:
 /// the tool turns the new words into them (CoconutTool/main.swift).
@@ -19,8 +19,6 @@ public enum CompanyOption {
 ///
 /// The service (backend/coconut/service.py) takes no bot from the harness: `new-agent` declares one for the agent
 /// folder that it stands for, and `add-agent` and `remove-agent` give it to a team or take it back.
-/// `connect-chat` and `disconnect-chat` change the agent folder of a bot, so scripts/team_chat.py runs them under
-/// Python (`chatArguments`), not this tool.
 public enum TeamCommand: Equatable, Sendable {
     case show(json: Bool, noun: String = "company")
     case create(name: String, memberName: String?, relay: String?)
@@ -29,8 +27,6 @@ public enum TeamCommand: Equatable, Sendable {
     case addBot(String, team: String?)
     case removeBot(String, team: String?)
     case leave(team: String?, confirm: String?)
-    case connectChat(String, confirm: Bool)
-    case disconnectChat(String)
 
     public static let usage = """
         Usage: coconuts company [--json]
@@ -40,26 +36,11 @@ public enum TeamCommand: Equatable, Sendable {
                coconuts agent new <name> [--home <path>] [--json]
                coconuts agent add <agent> [--company <name or ID>] [--json]
                coconuts agent remove <agent> [--company <name or ID>] [--json]
-               coconuts agent connect-chat <agent> [--confirm] [--json]
-               coconuts agent disconnect-chat <agent> [--json]
         """
 
     /// The text when `join` gets an argument. It does not repeat the argument, because that can be the link.
     public static let linkArgument = "The invite link is a secret, so coconuts company join reads it from standard input. "
         + "Pipe the link to the command, and do not put it in the command."
-
-    /// The arguments of scripts/team_chat.py for a command that changes the agent folder of a bot, or nil.
-    public var chatArguments: [String]? { chatArguments(json: false) }
-
-    /// With `json`, the script prints one JSON object in place of its lines.
-    public func chatArguments(json: Bool) -> [String]? {
-        let json = json ? ["--json"] : []
-        switch self {
-        case .connectChat(let bot, let confirm): return ["connect", bot] + (confirm ? ["--confirm"] : []) + json
-        case .disconnectChat(let bot): return ["disconnect", bot] + json
-        default: return nil
-        }
-    }
 
     /// How long the tool waits for each answer of the service. The list only reads (BridgeTransport.listTimeout). Each
     /// other command can call the relay with retries, so it waits as long as scripts/team.py.
@@ -91,18 +72,12 @@ public enum TeamCommand: Equatable, Sendable {
     static func read(_ arguments: [String], noun: String, json: inout Bool) throws -> TeamCommand {
         var positional: [String] = []
         var options: [String: String] = [:]
-        var confirmed = false
         var index = 0
         while index < arguments.count {
             let argument = arguments[index]
             index += 1
             if argument == "--json" && !json {
                 json = true
-                continue
-            }
-            // `--confirm` of connect-chat takes no value: the plan of the command is the question.
-            if argument == "--confirm" && arguments.first == "connect-chat" {
-                confirmed = true
                 continue
             }
             guard argument.hasPrefix("--") else {
@@ -154,11 +129,6 @@ public enum TeamCommand: Equatable, Sendable {
             try only(["--team", "--confirm"])
             guard positional.count == 1 else { throw TeamFailure.usage }
             return .leave(team: options["--team"], confirm: options["--confirm"])
-        case "connect-chat", "disconnect-chat":
-            try only([])
-            guard positional.count == 2, positional[0] == "connect-chat" || !confirmed else { throw TeamFailure.usage }
-            return positional[0] == "connect-chat" ? .connectChat(positional[1], confirm: confirmed)
-                : .disconnectChat(positional[1])
         default:
             throw TeamFailure.usage
         }
@@ -251,11 +221,6 @@ public struct BridgeTransport: TeamTransport {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        // The turn of a runner that runs this tool, so the service can refuse a turn of mail from another Mac
-        // (bot_profiles.agent_tool). The team routes do not read it.
-        if let turn = ProcessInfo.processInfo.environment["COCONUT_TURN"], !turn.isEmpty {
-            request.setValue(turn, forHTTPHeaderField: "X-Coconut-Turn")
-        }
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -378,9 +343,6 @@ public struct TeamTool: Sendable {
                 return try await removeBot(bot, team: team, json: json)
             case .leave(let team, let confirm):
                 return try await leave(team: team, confirm: confirm, json: json)
-            case .connectChat, .disconnectChat:
-                // The tool runs scripts/team_chat.py for these (TeamCommand.chatArguments).
-                return TeamOutput(lines: TeamFailure.usage.lines, status: 64)
             }
         } catch let failure as TeamFailure {
             return TeamOutput(lines: failure.lines, status: failure.status)
@@ -515,7 +477,7 @@ public struct TeamTool: Sendable {
     /// What a leave does, for each form of `coconuts company leave` without `--confirm`.
     static let leaveEffects = [
         "This Mac deletes its copy of the company and its keys.",
-        "The company no longer sees the pages of this Mac.",
+        "This Mac deletes the bentos and sessions of this company.",
         "To join again, this Mac needs a new invite link.",
     ]
     static let leaveNeedsName = "A leave cannot be undone. No person can confirm it here, so the command needs the name "
