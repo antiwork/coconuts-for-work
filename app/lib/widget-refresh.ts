@@ -10,11 +10,10 @@ import { allowWidgetRefresh, savedMac } from './store';
 const task = 'coconut-widget-refresh';
 export const widgetScale = () => Math.min(3, Math.max(1, Math.round(PixelRatio.get())));
 
-// Give only iPhones with a pinned widget access after the first unlock.
 export const checkWidgetAccess = async () => {
-  if (Platform.OS !== 'ios' || !homeScreen?.configured) return;
-  const pinned = await homeScreen.configured();
-  if (AppState.currentState === 'active') allowWidgetRefresh(pinned.length > 0);
+  const pinned = (await homeScreen?.configured?.())?.length ?? 0;
+  if (Platform.OS === 'ios' && AppState.currentState === 'active') allowWidgetRefresh(pinned > 0);
+  return pinned > 0;
 };
 
 export const scheduleWidgets = async (paired: boolean): Promise<void> => {
@@ -24,7 +23,7 @@ export const scheduleWidgets = async (paired: boolean): Promise<void> => {
 };
 
 // The system decides when to wake the app. Never give a widget the pairing key.
-async function refresh() {
+export async function refreshWidgets() {
   if (!homeScreen?.configured || AppState.currentState === 'active') return;
   const start = widgetRevision();
   const pinned = await homeScreen.configured();
@@ -45,7 +44,7 @@ async function refresh() {
 if (homeScreen) {
   defineTask(task, async () => {
     try {
-      await refresh();
+      await refreshWidgets();
       return BackgroundTaskResult.Success;
     } catch {
       // Keep the last snapshot when the Mac is offline or the key is locked.

@@ -16,7 +16,7 @@ Everyone who added the widget gets the same update.
 | `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
-| `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the Mac; opening a sealed notification on Android |
+| `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the Mac; opening sealed alerts and Home Screen refreshes |
 | `modules/coconut-attest/` | App Attest (iOS) and Play Integrity (Android), the proof the relay asks for a route |
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
 | `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each thing of the bento shows, kept where the widgets read it; the Android widget |
@@ -33,7 +33,7 @@ Everyone who added the widget gets the same update.
   Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
   bento has only the company’s widgets, or hold the empty space at the bottom at any time.
 - Tiles render directly. For HTML, the Mac sends a PNG from `GET /v1/sessions/<id>/picture`.
-  A failed refresh keeps the last good display and its time. The member who asked can try again.
+  A failed refresh keeps the last good display and its time. Ask the connected client to try again.
 - Tap another member’s name to see their bento. Use **Add to my bento** to keep a session by ID
   (`POST /v1/bento` with `add`). Each bento has its own order.
 - On your bento, hold and drag a widget to move it. The app scrolls at the edges and gives haptic
@@ -129,7 +129,7 @@ to `relay.url` through the same encrypted tunnel as the phone.
 An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside
 the repository. The company file names the Worker (`app_updates`, docs/company.md). Expo applies a downloaded update on the next launch.
 After at least five minutes in the background, the app can also apply a pending update on the member’s own bento.
-An open session, unsent text, a request in flight, a menu, a drag or a manual refresh blocks the reload.
+An open session, a request in flight, a menu, a drag or a manual refresh blocks the reload.
 The app skips the reload if you touch the screen, open a widget or tap a notification.
 It also skips the reload if the bento takes two seconds or more to refresh.
 ### A build for the App Store
@@ -154,21 +154,33 @@ For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5
 
 ## Notifications
 
-When an agent answers a member, a notification reaches the phone while the app is closed, and a tap opens its session. The words go
-end to end: the Mac seals each notification to a key that only this phone has (`backend/coconut/push_relay.py`), and the
-relay (`relay/`) only forwards it to Apple or Google.
+An open app uses `/v1/updates`. The Mac wakes its waiting requests when a widget or bento changes.
+The app reads the latest bento, including the widget that’s open, and writes the member’s own
+Home Screen snapshot even while viewing someone else’s bento. Dragging pauses these reads until drop.
 
-1. After pairing, the app asks for permission, takes the device token (`expo-notifications`), and asks the Mac for its
-   push config (`GET /v1/push/config`: the relay, the Mac's sender key, and the ID of this phone).
-2. It asks the relay for a route: a challenge, then a proof over the payload (the token, the environment, the app ID
-   and the phone's X25519 key), App Attest on an iPhone and Play Integrity on Android (`modules/coconut-attest/`).
-3. It gives the Mac the token and the route (`PUT /v1/device/push`). Unpairing deletes both.
-4. iPhone: APNs wakes the notification service extension (`notification-service/`), which opens the envelope with the
-   key that the app kept in the Keychain group of the app, and shows the words. A notification that does not open keeps
-   the relay's fixed text ("Open Coconuts to read this update."). Android: FCM wakes the app with a data message, and a background task opens it and shows it on
-   the channel `messages`.
-5. A tap opens the session on the refreshed bento using `/session/<encoded ID>`. The app checks the
-   device ID. Scheduled refreshes update the display silently.
+For a phone with notifications enabled and a Home Screen widget, the Mac also sends a quiet signal.
+The app checks the widget selection at launch and on return to the foreground. Open the app after
+adding the first widget. A save, scheduled result or layout change queues one signal per affected
+device, including members who added that session. A phone that reads its own bento within the
+first second cancels its pending signal. The Mac checks the pairing again before sending.
+
+1. The app gets a device token and the Mac’s sender key and device ID from `GET /v1/push/config`.
+   It proves its app and encryption key to the relay with App Attest or Play Integrity and registers
+   its token, route and widget preference with the Mac using `PUT /v1/device/push`. Unpairing clears them.
+2. The Mac seals only a refresh instruction and device ID. The relay sees that it’s a background
+   update. It sends a [background push through APNs](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app)
+   or a [normal priority data message through FCM](https://firebase.google.com/docs/cloud-messaging/android/message-priority).
+   No session name, contents or credentials go to either provider.
+3. An [Expo background task](https://docs.expo.dev/push-notifications/what-you-need-to-know/#headless-background-notifications)
+   verifies the sender, device and expiry and fetches the bento through the paired tunnel.
+   Widget updates make no sound and show no banner. GitHub alerts still use the iPhone notification
+   service extension or the Android notification channel.
+
+The Mac groups bursts and waits at least 20 minutes between accepted background pushes on iPhone
+and 15 seconds on Android. Delivery can be delayed or skipped. [WidgetKit](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date)
+controls when the new timeline appears. Apple describes a typical daily budget of 40–70 refreshes
+for a frequently viewed widget. Android may wait until the phone leaves Doze. The foreground
+path and the periodic background task work independently of pushes.
 
 The APNs environment comes from the build: `production` by default, `development` for a build by cable
 (`scripts/app.py iphone` sets `COCONUTS_PUSH_ENVIRONMENT`). The app reads it from its provisioning profile.

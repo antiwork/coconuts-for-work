@@ -134,7 +134,7 @@ class Bento(Sessions):
             else:
                 raise ServiceError(400, 'Send a widget to add, resize or remove, or the order of the bento.')
             self._keep_bento(company, member, ids)
-        self._phones_tell(room=company)
+        self._widgets_changed(company, member=member)
         return {'room': company, 'member': member, **result}
 
     def _team_route(self, method: str, path: str, data: dict):
@@ -173,6 +173,8 @@ class Bento(Sessions):
         if parts[:2] == ['v1', 'bento'] and len(parts) <= 3:
             if method == 'GET' and len(parts) == 2:
                 other = self._widget_member(company, data['member']) if data.get('member') else member
+                if other == member and getattr(place, 'device', None):
+                    self._push_seen(place.device)
                 result = self.widget_glance(company, other, member if other != member else None, data.get('tz'))
                 with self.lock:
                     people = [{'id': p['member'], 'name': p['name']} for p in self._team_phone_members(company)]

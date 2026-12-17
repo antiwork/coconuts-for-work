@@ -17,7 +17,7 @@ import { RELAY, Unpaired, inviteOf, pairingCode, setupOfBox, setupOfLink, type M
 import { CONNECT, Command, Invite, useInvite } from './lib/invite';
 import { pair, savedMac } from './lib/store';
 import { clearWidgets, idOfLink, publish, SIZES, widgetSessions } from './lib/home-screen';
-import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-refresh';
+import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
@@ -699,11 +699,10 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         }
       }
     })();
-    checkWidgetAccess().catch(() => undefined);
     const heard = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        checkWidgetAccess().catch(() => undefined);
         mac.close();
+        register(mac, undefined, true).catch(() => undefined);
         changed();
       }
     });

@@ -186,7 +186,10 @@ class Sessions:
             state = self._save(company, ident, agent, item, data)
             shown = self._session(company, ident)['shown_at']
             cost = self.session_cost(company, ident)
-        self._phones_tell(room=company)
+        if state == 'working':
+            self._phones_tell(room=company)
+        else:
+            self._widgets_changed(company, session=ident)
         return {'id': ident, 'key': ident, 'member': item['member'], 'shown_at': shown, 'state': state, 'cost': cost}
 
     def _save(self, company, ident, agent, item, data):
@@ -252,7 +255,7 @@ class Sessions:
                 self._show(company, ident, json.loads(pending), line)
             self.record_session_usage(agent, company, ident, request, started, member, data.get('usage'))
             self.db.execute('DELETE FROM questions WHERE id=?', (request,))
-        self._phones_tell(room=company)
+        self._widgets_changed(company, session=ident)
         return {'answered': True}
 
     def _failed(self, company, ident, reason):
@@ -272,5 +275,5 @@ class Sessions:
                             self.db.execute('DELETE FROM questions WHERE id=?', (request,))
                         else:
                             self.db.execute('UPDATE questions SET answer=?, pending=NULL WHERE id=?', (NO_ANSWER, request))
-                for company, _, _, _ in rows:
-                    self._phones_tell(room=company)
+                for company, ident, _, _ in rows:
+                    self._widgets_changed(company, session=ident)

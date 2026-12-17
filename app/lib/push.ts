@@ -8,13 +8,13 @@ type Write = (method: string, path: string, body: unknown) => Promise<unknown>;
 
 // `environment` is the one of the build (lib/notify.ts): the token does not say it, and a token of the other one fails.
 export const registerPush = async (write: Write, subscription: PushSubscription, config: PushConfig,
-  environment: PushEnvironment, relay?: RelayRoute): Promise<{ registered: boolean; configured: boolean }> => {
+  environment: PushEnvironment, relay?: RelayRoute, widgets = false): Promise<{ registered: boolean; configured: boolean }> => {
   const token = environment === 'fcm' ? subscription.android?.token ?? '' : subscription.apple?.deviceToken.toLowerCase() ?? '';
   if (environment === 'fcm') {
     if (!config.fcm || !config.configured || !relay || !/^[!-~]{32,4096}$/.test(token)) throw new Error('This phone has no notification route.');
   } else if (!/^[0-9a-f]{32,512}$/.test(token) || token.length % 2) throw new Error('This iPhone has no notification token.');
   // A Mac without the relay refuses a route (push.py registration), so the route goes only to a Mac that has it.
-  const route = relay && config.configured ? { relay } : {};
+  const route = relay && config.configured ? { relay, widgets } : {};
   return (await write('PUT', '/v1/device/push', { token, environment, enabled: true, ...route })) as
     { registered: boolean; configured: boolean };
 };

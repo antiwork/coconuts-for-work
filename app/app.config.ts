@@ -58,7 +58,7 @@ const config: ExpoConfig = {
     'expo-secure-store',
     'expo-background-task',
     ['expo-camera', { cameraPermission: 'Coconuts reads the pairing code of your Mac.', recordAudioAndroid: false, microphonePermission: false }],
-    ['expo-notifications', { mode: pushEnvironment, defaultChannel: 'messages' }],
+    ['expo-notifications', { mode: pushEnvironment, defaultChannel: 'messages', enableBackgroundRemoteNotifications: true }],
     './plugins/notification-service.js',
     './plugins/home-screen.js',
     ...(String(company.relay.url).startsWith('http://') ? ['./plugins/scratch-cleartext.js'] : []),

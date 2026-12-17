@@ -105,6 +105,53 @@ class Member(unittest.TestCase):
         self.assertEqual((result['cost']['cost_usd'], result['refresh_minutes']), (0.04, 0))
         self.assertEqual(self.on().count(key), 1)
 
+    def test_saves_wake_only_paired_phones_with_widgets_on_the_affected_bentos(self):
+        from unittest.mock import Mock
+        from coconut.team_phone_push import Place
+
+        agent, service = self.agent(), self.service
+        service._push_relay = relay = Mock(configured=True)
+        relay.send.return_value = (200, 'Accepted')
+        route = dict(route_id='a' * 64, send_token='b' * 64, public_key='A' * 43 + '=')
+        for device, member in (('a', ANN), ('b', BEN), ('c', ANN)):
+            with service.transaction():
+                service.db.execute("INSERT INTO devices (id, name, token_hash, created_at, member) VALUES (?, 'Phone', ?, '', ?)",
+                                   (device, device, member))
+            service._push_register(device, dict(token=device * 64, environment='production', relay=route,
+                                                enabled=True, widgets=device != 'c'))
+        with service._push_wake:
+            key = service.save_display(dict(agent, member='Ann', title='Watch releases', working=True))['key']
+            self.assertFalse(service._push_due)
+            service.save_display(dict(agent, member='Ann', key=key, content='<b>2</b>'))
+            self.assertEqual(set(service._push_due), {'a'})
+            self.phone('POST', '/v1/bento', {'add': key}, member=BEN)
+            self.assertEqual(set(service._push_due), {'a', 'b'})
+            phone = Place((ROOM, BEN))
+            phone.device = 'b'
+            service.phone_request('GET', '/v1/bento', {'member': ANN}, phone)
+            self.assertEqual(set(service._push_due), {'a', 'b'})
+            service.phone_request('GET', '/v1/bento', {}, phone)
+            self.assertEqual(set(service._push_due), {'a'})
+            service._push_due.clear()
+            self.phone('PUT', f'/v1/bento/{key}', {'size': 'small'}, member=BEN)
+            self.assertEqual(set(service._push_due), {'b'})
+            service.save_display(dict(agent, member='Ann', key=key, line='New release'))
+            self.assertEqual(set(service._push_due), {'a', 'b'})
+            service._push_due.clear()
+            service._push_send('a')
+            self.assertEqual(relay.seal.call_args.args[1], {'coconut': {'kind': 'widgets', 'version': 1, 'device_id': 'a'}})
+            self.assertTrue(relay.send.call_args.kwargs['widgets'])
+            self.phone('DELETE', f'/v1/bento/{key}', member=BEN)
+            service._push_due.clear()
+            service.save_display(dict(agent, member='Ann', key=key, line='Deployed'))
+            self.assertEqual(set(service._push_due), {'a'})
+            self.assertGreaterEqual(service._push_due['a'][0], service._push_after['a'])
+            with service.transaction():
+                service.db.execute("DELETE FROM devices WHERE id='a'")
+            service._push_send('a')
+            self.assertFalse(service._push_due)
+            relay.send.assert_called_once()
+
     def test_a_member_moves_each_session_and_removes_none_that_the_company_gives(self):
         self.assertEqual(self.on(), list(bento.FIXED))
         self.phone('PUT', BASE + '/widgets', {'order': ['top-priority']})
