@@ -174,8 +174,8 @@ Each company sets up its own identifiers and permissions.
 - developer.apple.com, Identifiers: Push Notifications and App Attest on the app ID, and an app ID for
   `<bundle id>.notifications` (the extension) with a profile.
 - Firebase: the Android app with the package of the build, and its `google-services.json` at
-  `app/.company/google-services.json` (or the path in `COCONUTS_GOOGLE_SERVICES`). A build without it gets no token on
-  Android. Play Integrity: the Cloud project linked in the Play Console, and the relay's Android settings.
+  `app/.company/google-services.json`, beside the company file, or at the path in `COCONUTS_GOOGLE_SERVICES`. A build
+  without it gets no token on Android, and `scripts/app.py android` says so. Play Integrity: the Cloud project linked in the Play Console, and the relay's Android settings.
 
 ## Home Screen widgets
 

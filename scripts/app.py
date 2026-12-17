@@ -185,6 +185,8 @@ def android(found: dict) -> None:
     run('npx', 'expo', 'prebuild', '--platform', 'android', '--clean')
     # The release variant of the template is signed with the debug key of the project: right for a phone on the cable,
     # and a store build is signed elsewhere. It has the bundle in it and takes updates, as a store build does.
+    if not (APP / 'android/app/google-services.json').is_file():
+        print('No google-services.json was found (docs/app.md, Notifications): this build gets no notifications.')
     run('./gradlew', 'assembleRelease', f'-PreactNativeArchitectures={abi}', cwd=APP / 'android')
     run(adb, '-s', serial, 'install', '-r', str(APP / 'android/app/build/outputs/apk/release/app-release.apk'))
     # A scratch company has its relay and its updates on this Mac: the phone reaches them on the same ports.
