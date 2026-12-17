@@ -49,7 +49,8 @@ function startScratch(): Promise<ChildProcess> {
 function serveBuild(): Promise<string> {
   const folder = mkdtempSync(join(tmpdir(), 'coconuts-web-'));
   execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', folder], {
-    cwd: APP, stdio: 'inherit', env: { ...process.env, CI: '1', EXPO_PUBLIC_COCONUTS_DIRECT: '', EXPO_PUBLIC_COCONUTS_RELAY: `http://127.0.0.1:${RELAY_PORT}` },
+    cwd: APP, stdio: 'inherit', env: { ...process.env, CI: '1', EXPO_NO_DOTENV: '1', COCONUTS_COMPANY: resolve(APP, '../company.example.json'),
+      EXPO_PUBLIC_COCONUTS_DIRECT: '', EXPO_PUBLIC_COCONUTS_RELAY: `http://127.0.0.1:${RELAY_PORT}` },
   });
   // `/relay/...` goes on to the relay of the scratch Mac, as the Worker of the updates does (scripts/app.py).
   server = createServer((request, answer) => {
@@ -174,14 +175,20 @@ test('pair by a link, watch sales, change the widget and reopen it', { timeout: 
 
 test('one invite pairs the app and a member MCP server, and another member can see the result', { timeout: 180_000 }, () => journey('invite', async (page) => {
   const invite = await control(`/invite?member=Ivy&web=${encodeURIComponent(site)}`);
-  const [, phone, mcp] = new URL(invite).hash.split('/');
-  await page.getByPlaceholder('Or paste a pairing link').fill(`coconut://pair/${phone}`);
+  await page.goto(invite);
+  await page.getByRole('heading', { name: 'Get the app' }).waitFor();
+  await page.getByRole('heading', { name: 'Connect Claude Code or Codex' }).waitFor();
+  await page.getByRole('button', { name: 'Pair this browser' }).click();
+  await page.getByText('This browser is paired.').waitFor();
+  assert.equal(page.url(), site + '/');
+  const command = await copyCommand(page);
+  await page.getByRole('button', { name: 'Open my bento' }).click();
   await page.getByTestId('ask').waitFor();
   const other = await newPage();
   try {
     await other.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Jay'));
     await other.getByTestId('ask').waitFor();
-    await computer(`curl -fsSL ${site}/connect | sh -s -- coconut://pair/${mcp}`, async (call) => {
+    await computer(command, async (call) => {
       const saved = await call('save_widget', { title: 'Open issues', line: 'Across all repositories.',
         content: { tiles: [{ kind: 'hero', label: 'Open', value: '18' }] }, usage: { cost_usd: 0.03 }, refresh_minutes: 30 });
       const { key } = saved;
@@ -208,6 +215,16 @@ test('one invite pairs the app and a member MCP server, and another member can s
     await other.context().close();
   }
 }));
+
+async function copyCommand(page: Page) {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.bringToFront();
+  await page.getByRole('button', { name: 'Copy command' }).click();
+  await page.getByRole('button', { name: 'Copied' }).waitFor();
+  const command = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(command, await page.getByTestId('connect-command').textContent());
+  return command;
+}
 
 test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => journey('repo', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Fay'));

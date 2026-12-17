@@ -13,7 +13,8 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, changeSession, dollars, loadBento, loadRepos, loadSession, moved, pictureOf, putOrder, remove, toTop, type Bento, type Session, type Tile } from './lib/data';
-import { RELAY, Unpaired, pairingCode, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { RELAY, Unpaired, inviteOf, pairingCode, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { Invite, useInvite } from './lib/invite';
 import { pair, savedMac } from './lib/store';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -94,7 +95,7 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   const taken = useRef(false);
 
   const take = useCallback((value: string): boolean => {
-    const setup = setupOfLink(value);
+    const setup = inviteOf(value)?.setup ?? setupOfLink(value);
     if (!setup || taken.current) return false;
     taken.current = true;
     setScanning(false);
@@ -105,6 +106,7 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   }, [finish]);
 
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     Linking.getInitialURL().then((url) => url && take(url)).catch(() => undefined);
     const heard = Linking.addEventListener('url', ({ url }) => take(url));
     return () => heard.remove();
@@ -873,6 +875,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
 
 function Root() {
   const t = useTheme();
+  const invite = useInvite();
   const [mac, setMac] = useState<Mac | null | undefined>(undefined);
   useEffect(() => {
     savedMac().then(setMac);
@@ -885,6 +888,7 @@ function Root() {
     if (mac === null) clearWidgets(homeScreen).catch(() => undefined);
   }, [mac]);
   if (mac === undefined) return <View style={{ flex: 1, backgroundColor: t.ground }} />;
+  if (invite.url) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={invite.close} />;
   if (mac === null) {
     return RELAY === ''
       ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>This build has no company, so it reaches no Mac.</Text></View>

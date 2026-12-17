@@ -81,6 +81,8 @@ def env(found: dict) -> None:
     path = os.environ[company_file.ENVIRONMENT].replace('$', r'\$')
     quote = next((mark for mark in ("'", '"', '`') if mark not in path), '')
     (APP / '.env.local').write_text(f'EXPO_PUBLIC_COCONUTS_RELAY={found["relay"]["url"]}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_WEB={found.get("app_updates", {}).get("url", "")}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
                                     f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'
                                     + (f'EXPO_PUBLIC_COCONUTS_DIRECT={direct}\n' if direct else ''))
 

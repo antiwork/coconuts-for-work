@@ -5,8 +5,9 @@ import {
 } from './tunnel';
 
 const GIVEN = process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
+const origin = typeof location !== 'undefined' && /^https?:/.test(location.origin) ? location.origin : '';
 // A page reaches the relay only through `/relay` of its own address: the relay answers no page of another address.
-export const RELAY = typeof location !== 'undefined' && /^https?:/.test(location.origin) ? `${location.origin}/relay` : GIVEN;
+export const RELAY = origin ? `${origin}/relay` : GIVEN;
 const DIRECT = process.env.EXPO_PUBLIC_COCONUTS_DIRECT ?? '';
 const LONG = 45000;
 
@@ -220,6 +221,24 @@ export const setupOfBox = async (box: Box, going: () => boolean): Promise<Setup 
 };
 
 export const setupOfLink = (link: string): Setup | null => parseSetup(link);
+
+const address = /^(?:https:\/\/[a-z0-9.-]+|http:\/\/127\.0\.0\.1:\d{1,5})$/;
+
+export function inviteOf(url: string) {
+  const found = /^([^#]+)\/#invite\/([a-z2-7]+)\/([a-z2-7]+)$/.exec(url.trim());
+  if (!found || !address.test(found[1])) return null;
+  const phone = `coconut://pair/${found[2]}`, link = `coconut://pair/${found[3]}`;
+  const setup = parseSetup(phone), other = parseSetup(link);
+  if (!setup || !other || setup.relay !== GIVEN || other.relay !== GIVEN || setup.route !== other.route
+      || setup.macKey.toString() !== other.macKey.toString() || setup.code === other.code) return null;
+  return { phone, setup, link, expires: other.expires };
+}
+
+export function connectCommand(link: string) {
+  const web = origin || process.env.EXPO_PUBLIC_COCONUTS_WEB;
+  if (!web || !address.test(web) || !/^coconut:\/\/pair\/[a-z2-7]+$/.test(link) || parseSetup(link)?.relay !== GIVEN) return null;
+  return `curl -fsSL ${web}/connect | sh -s -- ${link}`;
+}
 
 export const pairDevice = async (setup: Setup, device: string): Promise<Pairing> => {
   if (setup.relay !== GIVEN) throw new Error('This Mac uses another Coconuts server, which this app cannot reach.');
