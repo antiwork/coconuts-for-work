@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   useColorScheme, useWindowDimensions, type HostInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -19,10 +19,34 @@ import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-re
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, sessionOf, disconnectPhone } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
+import { BOX, MARK, holes } from './lib/juggle';
 import type { Box, Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
 
 const failureOf = (error: unknown): string => (error instanceof TypeError ? 'Your Mac is not reachable.' : (error instanceof Error ? error.message : String(error)));
+
+function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) {
+  const t = useTheme();
+  const still = useReducedMotion();
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (still) return;
+    const began = Date.now();
+    let frame = requestAnimationFrame(function tick() {
+      setSeconds((Date.now() - began) / 1000);
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [still]);
+  const juggler = (
+    <View testID="juggle" accessibilityRole="progressbar" accessibilityLabel="Loading" style={{ width: BOX.width * size, height: BOX.height * size, overflow: 'hidden' }}>
+      {(still ? MARK : holes(seconds)).map((hole, index) => (
+        <View key={index} style={{ position: 'absolute', left: (hole.x - 0.5) * size, top: (hole.y - 0.5) * size, width: size, height: size, borderRadius: size / 2, backgroundColor: t.ink }} />
+      ))}
+    </View>
+  );
+  return fill ? <View style={{ height: Dimensions.get('window').height * 0.7, alignItems: 'center', justifyContent: 'center' }}>{juggler}</View> : juggler;
+}
 
 function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   const t = useTheme();
@@ -121,7 +145,7 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
             <Text testID="pair-code" style={{ color: t.ink, fontSize: 17, lineHeight: 26, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>{command}&lt;your name&gt;</Text>
             <Text style={{ color: t.soft, fontSize: 13 }}>Tap to copy</Text>
           </>
-        ) : <ActivityIndicator />}
+        ) : <View style={{ alignItems: 'center' }}><Juggle size={10} /></View>}
       </Pressable>
       {note !== '' && <Text style={{ color: t.soft, fontSize: 15 }}>{note}</Text>}
       {note !== '' && box === null && (
@@ -522,7 +546,7 @@ function Chat({ mac, bento, session, change, onChange, onClose }: { mac: Mac; be
         {session.kind === 'priority' && session.url !== null && (
           <Pressable onPress={() => Linking.openURL(session.url as string)}><Text style={{ color: t.soft, fontSize: 15, padding: 6 }}>Open on GitHub ↗</Text></Pressable>
         )}
-        {messages === null && failure === '' && <ActivityIndicator style={{ marginTop: 24 }} />}
+        {messages === null && failure === '' && <View style={{ alignItems: 'center', marginTop: 24 }}><Juggle size={12} /></View>}
         {failure !== '' && <Text style={{ color: t.soft, fontSize: 15, padding: 6 }}>{failure}</Text>}
         {(messages ?? []).map((message) => (
           <View key={message.id} style={{ alignSelf: message.mine ? 'flex-end' : 'flex-start', maxWidth: '86%' }}>
@@ -786,7 +810,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
             })}
           </ScrollView>
         )}
-        {bento === null && failure === '' && <ActivityIndicator style={{ marginTop: 40 }} />}
+        {bento === null && failure === '' && <Juggle fill />}
         {bento !== null && bento.sessions.length === 0 && (
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Ask a question. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
