@@ -321,7 +321,7 @@
     <ol class="how">
       <li>
         <h3>Say what you want to see</h3>
-        <p>In Claude Code or Codex, in plain words: “Show the open issues that wait on us as a widget for Ann.” Your agent reads the sources that you gave it access to.</p>
+        <p>In Claude Code or Codex, ask “Make a widget that shows how many open issues are waiting on us.” Your agent reads the sources that you gave it access to.</p>
       </li>
       <li>
         <h3>The widget is on the bento</h3>
@@ -335,17 +335,16 @@
     <a class="guide" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/mcp.md">Read the MCP guide</a>
   </div>
   <pre tabindex="0" aria-label="An example call to save_widget"><b>save_widget</b>{
-  "member": "Ann",
   "title": "Open issues",
   "question": "Issues waiting on us",
   "content": {
     "tiles": [{
       "kind": "hero",
       "label": "Open issues",
-      "value": "12"
+      "value": "{{open}}"
     }]
   },
-  "line": "Two fewer than yesterday."
+  "data": {"open": 12}
 }</pre>
 </section>
 
