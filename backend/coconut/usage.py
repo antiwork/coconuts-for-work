@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS turn_usage (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT
     output_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, cache_write_tokens INTEGER NOT NULL,
     reasoning_tokens INTEGER NOT NULL, cost_usd REAL, started_at REAL NOT NULL, ended_at REAL NOT NULL, session TEXT,
     totals TEXT, starter TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS usage_by_session ON turn_usage (chat_id);
 CREATE INDEX IF NOT EXISTS turn_usage_bot ON turn_usage (bot_id, started_at);
 CREATE INDEX IF NOT EXISTS turn_usage_session ON turn_usage (harness, session) WHERE totals IS NOT NULL;
 '''
@@ -350,6 +351,29 @@ def checked_usage(data, known: set) -> dict:
 class UsageRecord:
     """The rows of turn_usage: `record_turn_usage`, `record_gateway_usage` and `record_outside_run`. A model call of
     Coconuts writes its own row (decide.record)."""
+
+    def record_session_usage(self, agent, company, ident, request, started, member, data):
+        from .service_base import ServiceError
+        data = {} if data is None else data
+        try:
+            counts = checked_usage(data, {'model', 'provider', 'harness', 'cost_usd', *TOKEN_FIELDS})
+        except ValueError as error:
+            raise ServiceError(400, str(error)) from None
+        self.db.execute('''INSERT INTO turn_usage (turn_id, bot_id, chat_id, harness, model, provider,
+            input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd,
+            started_at, ended_at, starter) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                        (request, agent, f'session:{company}:{ident}', data.get('harness') or 'mcp',
+                         data.get('model') or '', data.get('provider') or '', *counts.values(), data.get('cost_usd'),
+                         started, time.time(), member or 'system'))
+        self.usage_wrote()
+
+    def session_cost(self, company, ident):
+        runs = runs_of_chat(self.db, f'session:{company}:{ident}')
+        if not runs:
+            return None
+        spent = chat_costs(runs, [], self.root)
+        return {key: spent[key] for key in ('cost_usd', 'cost_known', 'cost_estimated', 'tokens')} | {
+            'turns': spent['turn_count'], 'no_price_turns': sum(run['cost_usd'] is None for run in runs)}
 
     def record_turn_usage(self, turn_id: str, chat_id: str, harness: str, spent: dict, started_at: float,
                           ended_at: float | None = None, starter: str = '') -> bool:

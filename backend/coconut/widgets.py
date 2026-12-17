@@ -186,45 +186,14 @@ class Widgets:
     widget_draw = staticmethod(draw_with_tool)
     _widget_drawing = threading.Lock()
 
-    def _widget_sessions(self, space: str, member: str) -> dict:
-        """The turns of the agents of the company that wait or run now, the oldest first. Each chat has its title:
-        a chat of another member than `member` names that member. The caller holds the service lock."""
-        row = self.team_store.room(space)
-        names = self._phone_names(row)
-        shares = self.team_store.shares(space)
-        groups = self.team_store.groups
-        at = '''(SELECT d.created_at FROM team_directs d WHERE d.room=t.room AND d.entry=t.entry)'''
-        if groups:
-            at = f'''COALESCE({at}, (SELECT g.created_at FROM team_group_messages g WHERE g.room=t.room AND g.entry=t.entry))'''
-        found: dict[tuple, dict] = {}
-        for bot, started, chat, since in self.db.execute(f'''SELECT t.bot, t.started, {self.team_store.trigger_chat},
-                {at} FROM team_triggers t WHERE t.room=? ORDER BY t.number''', (space,)):
-            kind, _, rest = chat.partition(':')
-            if kind not in ('direct', 'group') or not since:
-                continue
-            item = found.setdefault((bot, chat), {'bot': bot, 'kind': kind, 'rest': rest, 'since': since, 'working': False})
-            item['working'] = item['working'] or bool(started)
-        items = []
-        for item in found.values():
-            share = shares.get(item['bot'])
-            state = {'state': 'working' if item['working'] else 'waiting', 'since': item['since']}
-            if item['kind'] == 'direct':
-                owner, _, thread = item['rest'].partition(':')
-                title = self.db.execute('''SELECT title FROM team_direct_threads WHERE room=? AND member=? AND bot=?
-                    AND thread=?''', (space, owner, share, thread)).fetchone()
-                agent = names.get(share, '')
-                items.append({'kind': 'direct', 'private': False, **state, 'agent': agent,
-                              'title': _text(title[0]) if title and title[0] else agent,
-                              'chat': f't-{space}-{share}', 'thread': thread or 'main',
-                              **({'member': owner} if owner != member else {})})
-            else:
-                group = self._group(space, item['rest'])
-                if group is None:
-                    continue
-                items.append({'kind': 'group', 'private': False, **state, 'agent': names.get(share, ''),
-                              'title': _text(group['name']), 'chat': group['id']})
-        return {'working': sum(1 for item in items if item['state'] == 'working'),
-                'waiting': sum(1 for item in items if item['state'] == 'waiting'), 'items': items}
+    def _widget_sessions(self, company: str, member: str) -> dict:
+        rows = self.db.execute('''SELECT s.id, s.title, s.member, q.started_at FROM questions q
+            JOIN sessions s ON s.company=q.company AND s.id=q.session
+            WHERE s.company=? AND q.answer IS NULL ORDER BY q.rowid''', (company,))
+        items = [{'id': ident, 'title': title, 'state': 'working' if started else 'waiting',
+                  **({'member': owner} if owner != member else {})} for ident, title, owner, started in rows]
+        working = sum(item['state'] == 'working' for item in items)
+        return {'working': working, 'waiting': len(items) - working, 'items': items}
 
     def _widget_spend(self, space: str, member: str, offset=None) -> dict | None:
         """The AI spend of the company for a widget: the sums of today and of the last 7 days, and their tiles. None
@@ -249,8 +218,7 @@ class Widgets:
             sessions = self._widget_sessions(space, member)
         at, top = now(), self.github_top(viewer or member)
         spend = self._widget_spend(space, member, offset)
-        active = [{'id': 'ask:' + item['thread'], 'title': item['title']} for item in sessions['items']
-                  if item.get('thread') and item['thread'] != 'main']
+        active = sessions['items']
         fixed = {'sessions': {'kind': 'sessions', 'title': 'Active sessions', 'active': active,
                               'line': '\n'.join(item['title'] for item in active) or 'No active sessions'},
                  'top-priority': {'kind': 'top_priority', 'title': 'Top priority',

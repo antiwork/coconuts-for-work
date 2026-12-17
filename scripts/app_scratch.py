@@ -170,17 +170,10 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                     stack.answer_code(query['code'], member)
                     body = 'sent\n'
                 elif parts.path == '/answer':
-                    scratch = stack.scratch
-                    turn = scratch.take(stack.home)
-                    key = turn['team']['rules'].split('the key `')[1].split('`')[0]
-                    scratch.mac('POST', '/v1/sessions/display', {
-                        'home': stack.home, 'key': key, 'title': 'Sales today',
-                        'content': {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': query['value']}]}})
-                    for event in ({'kind': 'send', 'message_id': 'line', 'text': 'From all stores.'},
-                                  {'kind': 'done', 'outcome': 'success', 'usage': {
-                                      'model': 'test', 'harness': 'test', 'input_tokens': 50, 'cost_usd': 0.02}}):
-                        scratch.mac('POST', '/v1/gateway/events', dict(event, turn_id=turn['id']))
-                    body = key
+                    result = stack.scratch.answer(stack.home, 'From all stores.',
+                        {'model': 'test', 'harness': 'test', 'input_tokens': 50, 'cost_usd': 0.02}, 'Sales today',
+                        {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': query['value']}]})
+                    body = result['key']
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms
                     body = json.dumps(stack.scratch.mac('GET', query['path'])) + '\n'

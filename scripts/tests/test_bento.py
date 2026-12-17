@@ -46,13 +46,53 @@ class Member(unittest.TestCase):
         got = self.phone('GET', BASE + '/widgets', {'member': member} if reader else None, member=reader or member)
         return [widget['id'] for widget in got['widgets']]
 
-    def test_a_turn_in_a_conversation_that_a_question_started_gets_the_rule_of_its_display(self):
-        self.keep(ANN)
-        rules = self.service.bento_rules(ROOM, ANN, ONE, 'Ann', '/agents/juno')
-        for words in ('screen of Ann', '`ask:' + ONE + '`', 'save_widget'):
-            self.assertIn(words, rules)
-        for member, thread in ((ANN, TWO), (ANN, None), (ANN, ''), (BEN, ONE)):
-            self.assertEqual(self.service.bento_rules(ROOM, member, thread, 'Ann', '/agents/juno'), '')
+    def agent(self):
+        with self.service.transaction():
+            home = self.root + '/juno'
+            self.service._put('bots', {'id': AGENT, 'name': 'Juno', 'home': home})
+            self.service.team_store.share(ROOM, AGENT, ONE)
+        return {'home': home}
+
+    def test_the_question_gives_the_agent_the_key_and_rules_of_its_widget(self):
+        agent = self.agent()
+        made = self.phone('POST', '/v1/bento', {'text': 'Watch sales'})['widget']
+        request = self.service.next_question(dict(agent, wait=0))
+        self.assertEqual((request['key'], request['asked_by']), (made['id'], 'Ann'))
+        self.assertIn('save_widget', request['rules'])
+        self.assertIn(made['id'], request['rules'])
+        self.assertEqual(self.service.next_question(dict(agent, wait=0)), {'question': None})
+        self.refused(409, 'POST', '/v1/sessions/' + made['id'], {'text': 'Again'})
+
+    def test_a_due_refresh_updates_the_same_widget_once_and_preserves_the_last_good_display(self):
+        service, agent = self.service, self.agent()
+        saved = service.save_display(dict(agent, member='Ann', title='Issues', question='Watch open issues',
+                                          content='<b>3</b>', refresh_minutes=5))
+        key = saved['key']
+        path = '/v1/sessions/' + key
+        self.phone('POST', '/v1/bento', {'add': key}, member=BEN)
+        self.assertEqual(service.next_question(dict(agent, wait=0)), {'question': None})
+
+        def due():
+            service.db.execute('UPDATE sessions SET next_refresh=0 WHERE id=?', (key,))
+            request = service.next_question(dict(agent, wait=0))
+            self.assertEqual((request['refresh'], request['question'], request['key']), (True, 'Watch open issues', key))
+            self.assertEqual(service.next_question(dict(agent, wait=0)), {'question': None})
+            self.assertEqual(self.phone('GET', path, member=BEN)['state'], 'working')
+            return request['id']
+
+        request = due()
+        service.save_display(dict(agent, key=key, id=request, content='<b>4</b>'))
+        service.answer_question(dict(agent, id=request, failed=True, text='No access'))
+        failed = self.phone('GET', path)
+        self.assertEqual((failed['reason'], failed['shown_at']), ('No access', saved['shown_at']))
+        self.assertEqual(service.next_question(dict(agent, wait=0)), {'question': None})
+        request = due()
+        service.save_display(dict(agent, key=key, id=request, content={'tiles': [{'value': '7'}]}, refresh_minutes=0))
+        service.answer_question(dict(agent, id=request, text='Updated', usage={'cost_usd': 0.04}))
+        result = self.phone('GET', path, member=BEN)
+        self.assertEqual((result['state'], result['display']['tiles'][0]['value'], result['history']), ('ready', '7', []))
+        self.assertEqual((result['cost']['cost_usd'], result['refresh_minutes']), (0.04, 0))
+        self.assertEqual(self.on().count(key), 1)
 
     def test_a_member_moves_each_session_and_removes_none_that_the_company_gives(self):
         self.assertEqual(self.on(), list(bento.FIXED))

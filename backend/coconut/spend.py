@@ -282,6 +282,8 @@ class Spend:
             if bot in MODEL_CALLS:
                 return dict(key=f'coconuts:{bot}', kind='coconuts', agent='coconuts', agent_name='Coconuts', title=bot)
             base = dict(agent=bot, agent_name=names.get(bot, bot))
+            if run['chat_id'].startswith('session:'):
+                return dict(base, key=run['chat_id'], kind='session', member_name=people.get(run['starter']))
             if len(parts) >= 4 and parts[0] == 'team' and parts[2] == 'group':
                 return dict(base, key=run['chat_id'], kind='group')
             if len(parts) >= 4 and parts[0] == 'team' and parts[2] == 'direct':
@@ -305,6 +307,7 @@ class Spend:
             names = self._phone_names(row) if row else {}
             members = {person['member'] for person in (*self.team_store.members(space),
                                                          *self._team_phone_members(space))}
+            titles_by_id = dict(self.db.execute('SELECT id, title FROM sessions WHERE company=?', (space,)))
             titles = {(who, share, thread): title for who, share, thread, title in self.db.execute(
                 'SELECT member, bot, thread, title FROM team_direct_threads WHERE room=?', (space,))}
             groups = dict(self.db.execute('SELECT id, name FROM team_groups WHERE room=?', (space,)).fetchall()) \
@@ -319,6 +322,12 @@ class Spend:
             if share is None:
                 return None
             base = dict(agent=team_id(space, share), agent_name=names.get(share) or 'Agent')
+            if run['chat_id'].startswith('session:'):
+                _, company, ident = run['chat_id'].split(':', 2)
+                if company != space:
+                    return None
+                return dict(base, key=ident, kind='session', title=titles_by_id.get(ident),
+                            member_name=people.get(run['starter']))
             if parts[:1] == ['team']:
                 if len(parts) < 4 or parts[1] != space:
                     return None

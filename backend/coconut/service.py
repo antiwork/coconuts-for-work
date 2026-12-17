@@ -15,7 +15,7 @@ from .service_restart import ServiceRestart
 from .team import SCHEMA as TEAM_SCHEMA, Team, member_profile
 from .team_store import ACTIVE, BOT_DIRECTS_EVENT, unicode_text
 from .view_as import ViewAs
-from .bento import Bento, SCHEMA as SESSION_SCHEMA, start_sessions
+from .bento import Bento, start_sessions
 from .widgets import Widgets
 from .member_files import MemberFiles
 from .team_phone_people import TeamPhonePeople
@@ -121,7 +121,8 @@ class Service(Bento, Widgets, ViewAs, SpaceSettings, TeamPhoneGithub, TeamPhoneP
             self.db.executescript(MODE_MARK)
             self.db.execute('CREATE TABLE IF NOT EXISTS bots (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
             self.db.executescript(TEAM_SCHEMA)
-            self.db.executescript(SESSION_SCHEMA)
+            self.lock = threading.RLock()
+            self._init_sessions()
             for company, in self.db.execute('SELECT room FROM team_rooms').fetchall():
                 start_sessions(self.db, company)
             # The rows of `coconuts usage record` (usage.record_outside_run) and of the `usage` of a gateway `done`.
@@ -132,7 +133,6 @@ class Service(Bento, Widgets, ViewAs, SpaceSettings, TeamPhoneGithub, TeamPhoneP
             raise
         # The code that runs: a `git pull` while it runs changes the checkout, not this process.
         self.version = code_version(PROJECT)
-        self.lock = threading.RLock()
         self.stopping = threading.Event()
         # Handler._service_routes serves the poll, the events and the messages of the adapter of the harness.
         self.gateway_bridge = GatewayBridge(self.root)
@@ -206,6 +206,8 @@ class Service(Bento, Widgets, ViewAs, SpaceSettings, TeamPhoneGithub, TeamPhoneP
 
     def close(self):
         self.stopping.set()
+        with self.questions:
+            self.questions.notify_all()
         # A running turn ends at once, and the trigger keeps `started`: the next start posts the notice.
         self.gateway_bridge.close()
         self._close_team_turns()

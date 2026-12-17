@@ -46,16 +46,19 @@ class Mcp(ScratchCase):
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
                          ['next_question', 'answer', 'save_widget', 'bento', 'spend'])
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
-        widget = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What grew this week?'})['widget']
+        widget = self.ann.send('POST', '/v1/bento', {'text': 'What grew this week?'})['widget']
+        subprocess.run([*self.server.args, '--wait'], env=self.scratch.environment, cwd=BACKEND, check=True, timeout=5)
         failed, text = self.tool('next_question', wait=20)
         self.assertFalse(failed, text)
         question = json.loads(text)
         self.assertEqual((question['question'], question['asked_by']), ('What grew this week?', 'Ann'))
-        key = question['rules'].split('the key `')[1].split('`')[0]
+        key = question['key']
+        self.assertIn(key, question['rules'])
+        self.assertTrue(self.tool('answer', id=question['id'], text='No display yet.')[0])
         self.assertEqual(self.tool('save_widget', key=key, title='Growth', content='<h1>Up 4%</h1>')[0], False)
         self.assertEqual(self.tool('answer', id=question['id'], text='Growth is in the widget.'),
                          (False, '{"answered": true}'))
-        ready = wait_for(lambda: [item for item in self.ann.get(f'{self.base}/widgets')['widgets']
+        ready = wait_for(lambda: [item for item in self.ann.get('/v1/bento')['widgets']
                                   if item['id'] == widget['id'] and item['state'] == 'ready' and item['picture']],
                          'the widget of the answer')[0]
         self.assertEqual((ready['title'], ready['line'], ready['id'], ready['picture']),
@@ -66,6 +69,50 @@ class Mcp(ScratchCase):
         self.assertIn(widget['id'], [item['id'] for item in json.loads(text)['widgets']])
         self.assertFalse(self.tool('spend', range='day')[0])
         self.assertEqual(self.rpc('tools/call', {'name': 'none', 'arguments': {}})['error']['code'], -32602)
+
+
+    def test_a_client_can_create_and_refresh_a_shared_widget_without_an_app_question(self):
+        content = {'tiles': [{'kind': 'hero', 'label': 'Open issues', 'value': '12'}]}
+        failed, text = self.tool('save_widget', member='Ann', title='Issues', content=content,
+                                 question='Track open issues', line='Two fewer.', usage={'cost_usd': 0.01})
+        self.assertFalse(failed, text)
+        key = json.loads(text)['key']
+        widget = self.ann.get('/v1/bento')['widgets'][0]
+        self.assertEqual((widget['id'], widget['state'], widget['line']), (key, 'ready', 'Two fewer.'))
+        self.assertEqual(widget['by']['member'], self.ann.member)
+        self.ben.send('POST', '/v1/bento', {'add': key})
+        self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
+        failed, text = self.tool('save_widget', key=key, content='<h1>11</h1>', usage={'cost_usd': 0.02})
+        self.assertFalse(failed, text)
+        path = '/v1/sessions/' + key
+        updated = self.ben.get(path)
+        self.assertEqual(self.ann.get(path), updated)
+        self.assertEqual((updated['title'], updated['picture'], updated['cost']['cost_usd']), ('Issues', True, 0.03))
+        self.assertGreater(updated['shown_at'], widget['shown_at'])
+        self.assertEqual(updated['history'], [])
+        self.assertEqual(sum(w['id'] == key for w in self.ann.get('/v1/bento')['widgets']), 1)
+        self.ann.send('POST', path, {'text': 'Also show labels.'})
+        request = json.loads(self.tool('next_question', wait=0)[1])
+        self.assertEqual((request['key'], request['original'], request['display']['html']),
+                         (key, 'Track open issues', '<h1>11</h1>'))
+        self.assertFalse(self.tool('save_widget', key=key, content=content)[0])
+        self.assertTrue(self.tool('answer', id=request['id'], text='Updated', usage={'cost_usd': -1})[0])
+        self.assertEqual(self.ben.get(path)['state'], 'working')
+        self.assertFalse(self.tool('answer', id=request['id'], text='With labels.', usage={'cost_usd': 0.01})[0])
+        self.assertEqual(self.ben.get(path)['cost']['cost_usd'], 0.04)
+        self.assertEqual(self.ben.get(path)['history'], [{'question': 'Also show labels.', 'answer': 'With labels.'}])
+
+    def test_bad_arguments_and_a_different_company_change_nothing(self):
+        before = self.ann.get('/v1/bento')['widgets']
+        values = {'member': 'Ann', 'title': 'Issues', 'content': '<h1>0</h1>'}
+        for change in ({'company': 'Other'}, {'member': 'Unknown'}, {'key': 'finance'}, {'home': '/wrong'},
+                       {'content': {}}, {'content': {'tiles': []}}, {'refresh_minutes': True},
+                       {'refresh_minutes': -1}, {'usage': {'input_tokens': -1}}):
+            self.assertTrue(self.tool('save_widget', **(values | change))[0], change)
+        self.assertTrue(self.tool('next_question', wait='bad')[0])
+        self.assertTrue(self.tool('bento', member='Ann', company='Other')[0])
+        self.assertTrue(self.tool('spend', company='Other')[0])
+        self.assertEqual([w['id'] for w in before], [w['id'] for w in self.ann.get('/v1/bento')['widgets']])
 
 
 if __name__ == '__main__':

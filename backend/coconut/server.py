@@ -31,7 +31,7 @@ PEER_KEY = re.compile(r'[0-9a-f]{64}')
 # The routes of the adapter that the service serves: the turns of the agents of the spaces (team_turns.py), and the
 # sends of the harness outside a turn. No other tool, no cron and no file of a phone.
 TEAM_GATEWAY_ROUTES = ('/v1/gateway/poll', '/v1/gateway/events', '/v1/gateway/tools', '/v1/gateway/messages',
-                       '/v1/sessions/display')
+                       '/v1/sessions/display', '/v1/sessions/next', '/v1/sessions/answer', '/v1/sessions/bento', '/v1/sessions/spend')
 # The routes of the spaces (team.py). A paired device calls them on each listener. A tool on this Mac calls them
 # on the main listener with the token of the bridge file.
 TEAM_ROUTES = '/v1/team/'
@@ -193,6 +193,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.server.service.gateway_tool(data))
             elif path == '/v1/gateway/messages':
                 self._json(200, self.server.service.gateway_message(data))
+            elif path == '/v1/sessions/bento':
+                self._json(200, self.server.service.agent_bento(data))
+            elif path == '/v1/sessions/spend':
+                self._json(200, self.server.service.agent_spend(data))
+            elif path == '/v1/sessions/next':
+                self._json(200, self.server.service.next_question(data))
+            elif path == '/v1/sessions/answer':
+                self._json(200, self.server.service.answer_question(data))
             elif path == '/v1/sessions/display':
                 self._json(200, self.server.service.save_display(data))
             else:

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from . import company
 
@@ -89,26 +89,6 @@ class RelayTransport:
             return 0, 'TransportUnavailable'
         finally:
             connection.close()
-
-
-def direct_thread(room, chat):
-    """The thread of the alerts of one direct chat (PushDelivery.direct_chat): the space ID, a colon, and the member ID
-    of the other member, or the entry ID of the `bot` entry of a chat with an agent."""
-    member, agent = chat or (None, None)
-    return f'{room}:{agent or member}'
-
-
-def direct_target(room, chat):
-    """The `direct` part of the `coconut` part of one direct chat: the space and the other member, or the space and the
-    space agent ID of a chat with an agent. The second has no `member`, so an older app opens the app and nothing more."""
-    member, agent = chat or (None, None)
-    return {'team': room, 'bot': f't-{room}-{agent}'} if agent else {'team': room, 'member': member}
-
-
-def chat_location(chat, **params):
-    """The `navigate` of a payload for the Exact app: its chat screen `/chat/<id>` with the chat ID of exact/app.ts, and
-    `from=push`, which the app reads to mark the chat read. A caller can add other parameters."""
-    return '/chat/' + quote(chat, safe='') + '?' + urlencode({'from': 'push', **{k: v for k, v in params.items() if v}})
 
 
 def validate_route(route):
@@ -205,11 +185,3 @@ def agent_text(text):
     if title:
         return title
     return html_marks_text(text) if HTML_MARK.search(str(text or '')) else text
-
-
-def message_alert(message, team):
-    """The alert of one direct message (direct_alert) from its row and the name of its space."""
-    writer = notification_text(message['bot_name'] if message['bot'] else message['member_name'], limit=80,
-                               byte_limit=256)
-    title = writer or notification_text(team, limit=80, byte_limit=256)
-    return {'title': title, 'body': body_text(agent_text(message['text']) if message['bot'] else message['text'])}

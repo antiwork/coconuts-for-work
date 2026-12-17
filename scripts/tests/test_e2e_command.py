@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from e2e_support import ScratchCase, need_tool, wait_for  # noqa: E402
 
-PRICED = {'harness': 'mote', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
+PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
 
 
@@ -138,12 +138,13 @@ class Command(ScratchCase):
     def test_the_spend_of_the_command_agrees_with_the_phone(self):
         """Decision 6 through the command: after a turn, `coconuts spend --by turn --json` gives the same total of
         the day as the spend route of the phone, and `coconuts spend --json` counts the turn under its agent."""
-        chat, reply = self.ask(self.ann, 'What did the day cost?', 'One cent.', PRICED)
-        self.assertEqual(self.usage_row(self.ann, chat, reply)['cost_usd'], 0.0123)
+        before = self.ann.get(f'{self.base}/spend?range=day&tz=0')['total']
+        path, widget = self.ask(self.ann, 'What did the day cost?', 'One cent.', PRICED)
+        self.assertEqual(self.ann.get(path)['cost']['cost_usd'], 0.0123)
         phone = self.ann.get(f'{self.base}/spend?range=day&tz=0')['total']
         command = self.scratch.tool_json('spend', '--by', 'turn', '--range', 'day', '--tz', '0')['total']
         self.assertEqual((command['cost_usd'], command['turns']), (phone['cost_usd'], phone['turns']))
-        self.assertEqual((command['cost_usd'], command['turns']), (0.0123, 1))
+        self.assertEqual((command['cost_usd'], command['turns']), (0.0123, before['turns'] + 1))
         self.assertIn('$0.01', self.scratch.tool('spend', '--by', 'day', '--tz', '0').stdout,
                       'The table of the command shows dollars.')
         days = self.scratch.tool_json('spend', '--days', '1')

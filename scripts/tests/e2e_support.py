@@ -5,7 +5,7 @@ A test of this kind runs the real service process and talks to it as its three c
 - the operator and the agent, with the token of `<data>/gateway/bridge.json`: `mac()` sends the route that the
   `coconuts` command sends, and `tool()` runs the built command itself (a Mac with `swift build` only);
 - the phone of a member, on the listener of the tunnel with the key and the token of a paired phone: `Phone`;
-- the harness, on the gateway routes: `Scratch.answer()` takes a turn and ends it, with no model.
+- an MCP client on the session routes. `Scratch.answer()` saves a display and finishes the request.
 
 What stands in for the world outside the Mac:
 
@@ -372,31 +372,24 @@ class Scratch:
         phone.member = phone.get('/v1/team/rooms')['rooms'][0]['member']
         return phone
 
-    # The harness
-
     def take(self, home: str, wait: float = WAIT_SECONDS) -> dict:
-        """Take the next turn of an agent folder, as the adapter of a harness does. The wait is bounded."""
-        deadline = time.monotonic() + wait
-        while time.monotonic() < deadline:
-            turns = self.mac('POST', '/v1/gateway/poll', {'home': home, 'wait': 2, 'active': []})['turns']
-            if turns:
-                return turns[0]
-        raise AssertionError('No turn came for the stand-in harness.\n' + self.log())
+        result = self.mac('POST', '/v1/sessions/next', {'home': home, 'wait': min(wait, 25)})
+        if not result.get('id'):
+            raise AssertionError('No request came for the agent.\n' + self.log())
+        return result
 
-    def answer(self, home: str, text: str, usage: dict | None = None) -> dict:
-        """Take one turn, send one reply, and end the turn with what it used. No model runs."""
-        turn = self.take(home)
-        for event in ({'kind': 'typing'}, {'kind': 'send', 'message_id': 'reply-1', 'text': text},
-                      dict({'kind': 'done', 'outcome': 'success'}, **({'usage': usage} if usage else {}))):
-            sent = self.mac('POST', '/v1/gateway/events', dict(event, turn_id=turn['id']))
-            if not sent.get('ok'):
-                raise AssertionError(f'The service did not take the event {event["kind"]} of the turn.')
-        return turn
+    def answer(self, home: str, text: str, usage: dict | None = None, title=None, content=None, failed=False) -> dict:
+        request = self.take(home)
+        if not failed:
+            self.mac('POST', '/v1/sessions/display', {
+                'home': home, 'id': request['id'], 'key': request['key'], 'title': title or request['session'],
+                'content': content or {'tiles': [{'label': 'Update', 'value': text}]}})
+        self.mac('POST', '/v1/sessions/answer', {'home': home, 'id': request['id'], 'text': text,
+                                                 'usage': usage, 'failed': failed})
+        return request
 
 
 def wait_for(read, what: str, seconds: float = WAIT_SECONDS):
-    """Call `read` until it returns a true value, for a bounded time. The service ends a turn on its own thread, so
-    its reply and its usage row come a moment after the last event of the harness."""
     deadline = time.monotonic() + seconds
     while True:
         value = read()
@@ -475,24 +468,16 @@ class ScratchCase(unittest.TestCase):
         self.assertEqual([agent['name'] for agent in agents], [self.AGENT], 'The phone shows the agent that answers.')
         return f'{self.base}/directs/{agents[0]["id"]}'
 
-    def usage_row(self, phone: Phone, chat: str, reply: dict) -> dict:
-        """The usage row of the turn of a reply, as the phone reads it under the reply."""
-        def read():
-            return [turn for turn in phone.get(chat + '/usage')['turns'] if turn['message'] == reply['id']]
-        return wait_for(read, 'the usage row of the turn')[0]
-
-    def ask(self, phone, text: str, reply: str, usage: dict | None = None) -> tuple[str, dict]:
-        """A member writes to the agent, and the stand-in harness answers. Return the route of the chat and the reply
-        as the phone reads it."""
-        chat = self.agent_chat(phone)
-        sent = phone.send('POST', chat + '/messages', {'text': text})['message']
-        self.assertEqual((sent['text'], sent['this_mac']), (text, True))
+    def ask(self, phone, text: str, reply: str, usage: dict | None = None):
+        widget = phone.send('POST', '/v1/bento', {'text': text})['widget']
+        self.addCleanup(phone.send, 'DELETE', '/v1/bento/' + widget['id'])
+        self.assertEqual((widget['question'], widget['state']), (text, 'working'))
         turn = self.scratch.answer(self.home, reply, usage)
-        self.assertEqual((turn['text'], turn['team']['member_name']), (text, phone.name),
-                         'The harness gets the message of the member, with the name of the member.')
-        found = wait_for(lambda: [message for message in phone.get(chat + '/messages')['messages']
-                                  if message['text'] == reply], f'the reply {reply!r} on the phone')
-        return chat, found[0]
+        self.assertEqual((turn['question'], turn['asked_by'], turn['key']), (text, phone.name, widget['id']))
+        path = '/v1/sessions/' + widget['id']
+        saved = phone.get(path)
+        self.assertEqual((saved['state'], saved['line']), ('ready', reply))
+        return path, saved
 
     def reset_settings(self):
         self.scratch.mac('DELETE', f'{self.base}/settings')

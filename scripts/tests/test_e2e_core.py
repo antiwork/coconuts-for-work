@@ -2,13 +2,12 @@
 
 Each test runs the real service process on a scratch folder (e2e_support.py) and talks to it as its clients do: the
 operator and the agent on the routes that the `coconuts` command sends, the phone of a member on the routes that the
-app reads, and a stand-in harness on the gateway routes. No model runs, and nothing leaves this machine.
+app reads, and an MCP client on the session routes. No model runs, and nothing leaves this machine.
 
 The docstring of a test names the decision or the flow that it protects. When a test fails, that sentence is what
 broke. test_e2e_command.py runs the same seams through the built command.
 """
 import json
-import re
 from pathlib import Path
 import sys
 import unittest
@@ -18,10 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_support import Refused, ScratchCase, wait_for  # noqa: E402
 
 # What a priced turn of the stand-in harness used.
-PRICED = {'harness': 'mote', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
+PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
 # A turn of a model that no price list knows, with no cost from the harness.
-UNPRICED = {'harness': 'mote', 'model': 'made-up-model-1', 'provider': 'made-up', 'input_tokens': 500,
+UNPRICED = {'harness': 'test', 'model': 'made-up-model-1', 'provider': 'made-up', 'input_tokens': 500,
             'output_tokens': 50}
 
 
@@ -64,14 +63,11 @@ class Company(ScratchCase):
             self.scratch.token = token
 
     def test_a_member_writes_and_the_agent_answers(self):
-        """Core flow: a member sends a message in the direct chat with the agent, the harness runs one turn, the
-        reply arrives on the phone, and the turn has a usage row."""
-        chat, reply = self.ask(self.ann, 'What did we ship this week?', 'The log of releases.', PRICED)
-        self.assertFalse(reply['this_mac'])
-        row = self.usage_row(self.ann, chat, reply)
+        path, widget = self.ask(self.ann, 'What did we ship this week?', 'The log of releases.', PRICED)
+        self.assertEqual(self.ben.get(path), widget)
+        self.assertEqual(widget['cost']['tokens'], 1200)
+        row = self.ann.get(f'{self.base}/spend?range=day&tz=0')['turns'][0]
         self.assertEqual((row['model'], row['input_tokens'], row['output_tokens']), ('claude-sonnet-4-5', 1000, 200))
-        # The chat of one member is private: the other member has no chat with the agent yet, and reads no message.
-        self.assertNotIn('The log of releases.', json.dumps(self.ben.get(self.agent_chat(self.ben) + '/messages')))
 
     def test_what_each_person_chose_is_known_and_kept(self):
         """Decision 4. The service keeps the order across devices and shows it to the company."""
@@ -86,31 +82,14 @@ class Company(ScratchCase):
         self.assertEqual([w['id'] for w in self.ben.get('/v1/bento')['widgets']], order)
 
     def test_anyone_can_see_what_anyone_else_sees(self):
-        """Decision 5, and the owner, 2026-12-16: "no privacy here it's a work app meant for collab on work". Each
-        member of the company, not only the person who runs it, sees the app as another member has it, and reads each
-        chat of that member. Nobody writes in the name of another member, a phone outside the company is refused,
-        and the log records who looked."""
-        self.ask(self.ann, 'The words of Ann.', 'An answer for Ann.')
-        view = self.ben.get(f'{self.base}/view-as/{self.ann.member}')
-        chats = [chat for chat in view['chats'] if chat['kind'] == 'direct']
-        self.assertEqual([(chat['private'], chat['name'], chat['line']) for chat in chats],
-                         [(False, self.AGENT, 'An answer for Ann.')], 'The chat of Ann with the agent is open to Ben.')
-        self.assertNotIn('private_chats', view)
-        # Ben reads each message of that chat, as Ann has it: `this_mac` marks the words of Ann.
-        there = f'{self.base}/view-as/{self.ann.member}/directs/{chats[0]["id"]}'
-        read = self.ben.get(there + '/messages')
-        self.assertEqual([(message['text'], message['this_mac']) for message in read['messages'][:2]][::-1],
-                         [('The words of Ann.', True), ('An answer for Ann.', False)])
-        self.assertEqual((read['member'], read['name']), (self.ann.member, 'Ann'))
-        self.assertTrue(self.ben.get(there + '/threads')['threads'])
-        # Ben writes nothing there: no route takes another member for a write, and the own chat of Ben has none of it.
-        for method, path in (('POST', there + '/messages'), ('PUT', there + '/messages'), ('POST', there + '/read')):
-            self.assertIn(self.ben.status(method, path, {'text': 'In the name of Ann.'}), (404, 405), (method, path))
-        self.assertEqual(self.ben.get(there + '/messages')['messages'], read['messages'])
-        self.assertEqual(self.ben.get(f'{self.base}/directs/{chats[0]["id"]}/messages')['messages'], [])
+        path, widget = self.ask(self.ann, 'The words of Ann.', 'An answer for Ann.')
         look = self.ben.get('/v1/bento?member=' + self.ann.member)
         self.assertEqual((look['member_name'], look['viewer']), ('Ann', self.ben.member))
-        self.assertEqual([w['id'] for w in look['widgets']][:4], ['sessions', 'top-priority', 'spend', 'finance'])
+        self.assertEqual(look['widgets'][0]['id'], widget['id'])
+        self.assertEqual(self.ben.get(path)['history'], [{'question': 'The words of Ann.', 'answer': 'An answer for Ann.'}])
+        self.assertEqual(self.ben.status('POST', path, {'text': 'In the name of Ann.'}), 403)
+        self.assertEqual(self.ben.status('POST', '/v1/bento', {'member': self.ann.member, 'text': 'More'}), 400)
+        self.assertEqual(self.ann.get(path), widget)
         # The company has no switch that closes a chat.
         for body in ({'features': {'private_chats': True}}, {'private_chats': True}):
             self.assertEqual(self.scratch.mac_status('PUT', f'{self.base}/settings', body), 400, body)
@@ -124,23 +103,16 @@ class Company(ScratchCase):
         self.assertEqual(self.ben.status('PUT', f'{self.base}/view-as/{self.ann.member}', {}), 405)
 
     def test_a_widget_shows_the_sessions_of_the_company_to_each_member(self):
-        """The widgets (the owner, 2026-12-16: "active sessions, most important thing, and other things any html"), with
-        decision 5: a member reads what the own widgets show. While the agent works for a member, that member has the
-        session with the name of the agent, and another member has it too, with the member whose chat it is. The pages of the
-        company come as displays, a board with its tiles. A session ends with its turn."""
-        chat = self.agent_chat(self.ann)
-        self.ann.send('POST', chat + '/messages', {'text': 'The words of Ann.'})
-        mine = wait_for(lambda: self.ann.get(f'{self.base}/widgets')['sessions'], 'the session of Ann')
-        self.assertEqual((mine['working'] + mine['waiting'], len(mine['items'])), (1, 1))
-        own = mine['items'][0]
-        self.assertEqual((own['kind'], own['private'], own['agent']), ('direct', False, self.AGENT))
-        other = self.ben.get(f'{self.base}/widgets')
-        self.assertEqual([(item['private'], item['agent'], item.get('member')) for item in other['sessions']['items']],
-                         [(False, self.AGENT, self.ann.member)], 'A session in the chat of another member names that member.')
-        self.assertEqual(self.ben.get(f'{self.base}/widgets?member={self.ann.member}')['sessions']['items'], mine['items'],
-                         'A look into the widgets of another member needs no start.')
+        widget = self.ann.send('POST', '/v1/bento', {'text': 'The words of Ann.'})['widget']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + widget['id'])
+        mine = self.ann.get('/v1/bento')['sessions']
+        self.assertEqual((mine['working'], mine['waiting'], len(mine['items'])), (0, 1, 1))
+        self.assertEqual(mine['items'][0]['id'], widget['id'])
+        other = self.ben.get('/v1/bento')
+        self.assertEqual(other['sessions']['items'][0]['member'], self.ann.member)
+        self.assertEqual(self.ben.get('/v1/bento?member=' + self.ann.member)['sessions'], mine)
         tool = self.scratch.mac('GET', f'{self.base}/widgets?member=Ben')
-        self.assertEqual(tool['sessions'], other['sessions'], 'The command reads what the widgets of a member show.')
+        self.assertEqual(tool['sessions'], other['sessions'])
         finance = next(w for w in other['widgets'] if w['title'] == 'Finance')
         self.assertEqual(finance['display']['tiles'][0]['kind'], 'hero')
         self.assertEqual(other['top_priority']['state'], 'signed_out')
@@ -150,16 +122,9 @@ class Company(ScratchCase):
         self.assertEqual(self.ben.status('POST', f'{self.base}/widgets/picture', {}), 405)
 
     def harness(self, reply: str, display: str | None = None, outcome: str = 'success', usage: dict | None = None) -> dict:
-        turn = self.scratch.take(self.home)
-        key = re.search(r'the key `(ask:[0-9a-f]+)`', turn['team']['rules'])
-        if display is not None:
-            self.scratch.mac('POST', '/v1/sessions/display', {
-                'home': self.home, 'key': key.group(1), 'title': 'Sales this week',
-                'content': {'tiles': [{'kind': 'hero', 'label': 'Sold this week', 'value': display}]}})
-        events = [{'kind': 'typing'}] + ([{'kind': 'send', 'message_id': 'reply-1', 'text': reply}] if reply else [])
-        for event in events + [dict({'kind': 'done', 'outcome': outcome}, **({'usage': usage} if usage else {}))]:
-            self.scratch.mac('POST', '/v1/gateway/events', dict(event, turn_id=turn['id']))
-        return dict(turn, key=key and key.group(1))
+        return self.scratch.answer(self.home, reply or 'The agent could not finish.', usage, 'Sales this week',
+                                   {'tiles': [{'kind': 'hero', 'label': 'Sold this week', 'value': display}]},
+                                   failed=outcome != 'success')
 
     def asked(self, phone, member: str | None = None) -> list[dict]:
         read = phone.get(f'{self.base}/widgets' + (f'?member={member}' if member else ''))
@@ -178,7 +143,7 @@ class Company(ScratchCase):
         self.assertEqual([item['id'] for item in self.asked(self.ann)], [ident])
         self.assertEqual(self.ann.get('/v1/bento')['widgets'][0]['id'], ident)
         turn = self.harness('Sales by product.', '$1,204', usage=PRICED)
-        self.assertEqual((turn['text'], turn['team']['member_name'], turn['key']), (question['text'], 'Ann', ident))
+        self.assertEqual((turn['question'], turn['asked_by'], turn['key']), (question['text'], 'Ann', ident))
 
         def ready():
             def read():
@@ -275,28 +240,26 @@ class Company(ScratchCase):
 
 class Money(ScratchCase):
     def test_money_is_in_view(self):
-        """Decision 6, money is in view: a reply and its chat show what they cost in dollars, Finance (the spend
+        """Decision 6, money is in view: an answer and its session show what they cost in dollars, Finance (the spend
         route) counts each turn by the hour and by the day, with a way down to the single turn, and the operator
         reads the same total. A turn of a model without a price says "no price": it is never shown as $0."""
         # Finance before the turns. The service keeps an answer of the spend for a minute, or until the next turn.
         day = f'{self.base}/spend?range=day&tz=0'
         before = self.ann.get(day)['total']
-        chat, reply = self.ask(self.ann, 'How much did the week cost?', 'About one cent.', PRICED)
-        row = self.usage_row(self.ann, chat, reply)
+        path, widget = self.ask(self.ann, 'How much did the week cost?', 'About one cent.', PRICED)
+        row = self.ann.get(day)['turns'][0]
         self.assertEqual((row['cost_usd'], row['estimated']), (0.0123, False), 'A reply shows its cost in dollars.')
         # The read right after a turn has that turn: no wait for a kept answer to grow old.
         after = self.ann.get(day)['total']
         self.assertEqual((after['turns'], round(after['cost_usd'] - before['cost_usd'], 4)), (before['turns'] + 1, 0.0123),
                          'Finance shows a turn at the next read after it.')
-        usage = self.ann.get(chat + '/usage')
+        usage = self.ann.get(path)['cost']
         self.assertEqual((usage['cost_usd'], usage['cost_known'], usage['tokens']), (0.0123, True, 1200),
-                         'A chat shows the sum of its turns.')
+                         'A session shows the sum of its turns.')
         # A second member, and a model that no price list knows.
         other, free = self.ask(self.ben, 'Try the new model.', 'Done, with the new model.', UNPRICED)
-        self.assertIsNone(self.usage_row(self.ben, other, free)['cost_usd'],
-                          'A turn without a price has no cost, not a cost of 0.')
-        self.assertFalse(self.ben.get(other + '/usage')['cost_known'],
-                         'A chat with a turn without a price does not show a full cost.')
+        self.assertEqual(free['cost']['no_price_turns'], 1)
+        self.assertFalse(self.ben.get(other)['cost']['cost_known'])
         # Finance, read again after the second turn.
         spend = self.ann.get(day)
         total = spend['total']
@@ -309,15 +272,11 @@ class Money(ScratchCase):
                          'Finance shows the spend by the hour.')
         self.assertEqual(self.ann.get(f'{self.base}/spend?range=week&tz=0')['bucket'], 'day',
                          'Finance shows the spend by the day.')
-        # The way down to the single turn: the own chat, and the chat of the other member with whose it is.
         rows = sorted((row['kind'], row.get('member_name') or '') for row in spend['chats'])
-        self.assertEqual([kind for kind, _ in rows], ['direct', 'direct'],
-                         'A member sees the own chat and the chat of the other member, each as a row.')
-        self.assertEqual(rows[0][1], '', 'The row of the own chat names no member.')
-        self.assertTrue(rows[1][1], 'The row of the chat of the other member says whose it is.')
+        self.assertEqual(rows, [('session', 'Ann'), ('session', 'Ben')])
         self.assertEqual([turn['cost_usd'] for turn in spend['turns'] if turn['cost_usd']], [0.0123],
                          'Finance lists the single turns.')
-        self.assertNotIn('Try the new model.', json.dumps(spend))
+        self.assertNotIn('Done, with the new model.', json.dumps(spend))
         # The operator and the agent read the same total on the route of `coconuts spend --by hour`.
         mac = self.scratch.mac('GET', '/v1/agents/spend?range=day&tz=0')['total']
         self.assertEqual({name: mac[name] for name in ('cost_usd', 'turns', 'no_price_turns')},

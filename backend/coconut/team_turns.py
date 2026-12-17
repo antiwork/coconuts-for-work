@@ -217,6 +217,8 @@ class TeamTurns:
             log.exception('coconut.team_turns: the notices of the turns that a stop cut off failed.')
         while not self.stopping.is_set():
             try:
+                from .sessions import TIMEOUT
+                self._expire_questions(time.time() - TIMEOUT)
                 self._team_poll_drain()
                 self._turns_check()
                 if not self._draining:
@@ -575,7 +577,9 @@ class TeamTurns:
                     path.unlink(missing_ok=True)
             return
         self._draining = True
-        if not self.team_turns_busy() and not drained.exists():
+        with self.lock:
+            active = self.db.execute('SELECT 1 FROM questions WHERE answer IS NULL AND started_at IS NOT NULL').fetchone()
+        if not active and not self.team_turns_busy() and not drained.exists():
             drained.write_text('1')
 
     def _team_stop_turns(self, room: str | None = None, bot: str | None = None) -> None:
