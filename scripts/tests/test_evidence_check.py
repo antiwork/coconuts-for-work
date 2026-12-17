@@ -40,6 +40,16 @@ class EvidenceCheck(unittest.TestCase):
         self.assertNotEqual(evidence_check.fault(
             ['app/App.tsx'], 'Before/After: nothing a person sees changes (<why>)'), '')
 
+    def test_two_pictures_in_an_artifact_pass(self):
+        report = '[{"number": 1, "body": "## Before\\n![before](https://github.com/user-attachments/assets/1b-2c)\\n'\
+                 '## After\\nhttps://github.com/user-attachments/assets/3d-4e"}]'
+        self.assertEqual(evidence_check.fault(['app/App.tsx'], 'See the artifact.', report), '')
+
+    def test_an_artifact_with_one_picture_or_an_answer_that_is_no_list_fails(self):
+        one = '[{"number": 1, "body": "![after](https://github.com/user-attachments/assets/1b-2c)"}]'
+        for answer in (one, '{"message": "Not Found"}', 'not json', '[]', '[null]'):
+            self.assertNotEqual(evidence_check.fault(['app/App.tsx'], 'See the artifact.', answer), '')
+
 
 if __name__ == '__main__':
     unittest.main()
