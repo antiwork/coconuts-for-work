@@ -116,7 +116,8 @@ async function useBento(page: Page, question: string): Promise<void> {
     await page.getByTestId('ask').waitFor({ state: 'visible', timeout: 10_000 });
   };
   await page.getByTestId('ask').waitFor({ timeout: 60_000 });
-  assert.equal(await page.getByTestId('company').textContent(), 'Acme');
+  // The main screen has no title: content only.
+  assert.equal(await page.getByTestId('company').count(), 0);
   await page.getByTestId('ask').fill(question);
   await page.getByTestId('ask-send').click();
   await inChat();
@@ -177,8 +178,8 @@ async function places(page: Page): Promise<Record<string, string>> {
   const all = page.locator('[data-testid^="widget-ask:"]');
   await all.first().waitFor({ timeout: 60_000 });
   await page.waitForTimeout(1000);
-  // From the name of the company, so that the scroll of the bento does not count.
-  const top = (await page.getByTestId('company').boundingBox())!;
+  // From the row of people at the top, so that the scroll of the bento does not count.
+  const top = (await page.locator('[data-testid^="person-"]').first().boundingBox())!;
   const out: Record<string, string> = {};
   for (const one of await all.all()) {
     const box = (await one.boundingBox())!;
