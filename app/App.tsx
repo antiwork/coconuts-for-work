@@ -431,6 +431,47 @@ interface MenuOf { title: string; note?: string; choices: Choice[]; body?: React
 const MAKE = 'Make widgets in Claude Code or Codex';
 const noSelect = Platform.OS === 'web' ? { userSelect: 'none', WebkitTouchCallout: 'none' } as const : {};
 
+const HOME = 'Add to Home Screen';
+
+function HomeSteps({ title, request }: { title: string; request?: Promise<boolean> }) {
+  const t = useTheme();
+  const [offered, setOffered] = useState(false);
+  useEffect(() => { request?.then(setOffered); }, [request]);
+  const web = Platform.OS === 'web';
+  const ios = Platform.OS === 'ios' || web && /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const android = Platform.OS === 'android' || web && /Android/.test(navigator.userAgent);
+  const line = { color: t.ink, fontSize: 16, lineHeight: 23 };
+  const steps = (name: string, lines: string[]) => (
+    <View style={{ gap: 10 }}>
+      <Text style={{ ...line, fontWeight: '700' }}>{name}</Text>
+      {lines.map((words, i) => (
+        <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
+          <Text style={{ ...line, color: t.soft }}>{i + 1}.</Text>
+          <Text style={{ ...line, flex: 1 }}>{words}</Text>
+        </View>
+      ))}
+    </View>
+  );
+  return (
+    <View testID="home-steps" style={{ gap: 16 }}>
+      {web && <Text style={line}>First, open the paired Coconuts app on your phone.</Text>}
+      {!android && steps('iPhone or iPad', [
+        'Hold an empty spot on your Home Screen. Tap Edit, then Add Widget.',
+        'Find Coconuts, choose a size and tap Add Widget.',
+        `${offered ? 'If needed, hold' : 'Hold'} the widget, tap Edit Widget and set Shows to “${title}”.`,
+      ])}
+      {!ios && steps('Android', offered ? [
+        `Confirm the launcher’s request to add “${title}”.`,
+        'Hold the widget to resize it or change what it shows.',
+      ] : [
+        'Hold an empty spot on your Home Screen and tap Widgets.',
+        `Find Coconuts, drag it into place and choose “${title}”.`,
+      ])}
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Choose “First on my bento” to follow the order you set in Coconuts.</Text>
+    </View>
+  );
+}
+
 function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -726,6 +767,8 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       saveLayout(bento.sessions.map((s) => s.id === session.id ? { ...s, size } : s), resize(mac, session.id, size));
     } } : undefined;
     setMenu({ title: session.title, sizing, choices: mine ? [
+      { text: HOME, onPress: () => setMenu({ title: HOME, choices: [],
+        body: <HomeSteps title={session.title} request={homeScreen?.pin?.(session.id).catch(() => false)} /> }) },
       { text: 'Move to the top', onPress: () => act(toTop(mac, bento, session.id)) },
       ...(session.pinned ? [] : [{ text: 'Remove from my bento', bad: true, onPress: () => act(remove(mac, session.id)) }]),
     ] : [{ text: 'Add to my bento', onPress: () => addHere(session.id) }] });

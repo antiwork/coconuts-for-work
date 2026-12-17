@@ -8,6 +8,8 @@ public class CoconutWidgetsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CoconutWidgets")
 
+    AsyncFunction("pin") { (id: String) throws -> Bool in try Shelf.suggest(id) }
+
     AsyncFunction("configured") { () async throws -> [[String: String]] in
       guard #available(iOS 17.0, *) else { return [] }
       let widgets: [WidgetInfo] = try await withCheckedThrowingContinuation { result in
@@ -15,7 +17,7 @@ public class CoconutWidgetsModule: Module {
       }
       return widgets.filter { $0.kind == "CoconutWidget" }.map { widget in
         let choice = widget.widgetConfigurationIntent(of: Choose.self)
-        return ["id": choice?.thing?.id ?? "", "size": Shelf.size(widget.family)]
+        return ["id": choice?.thing?.session ?? "", "size": Shelf.size(widget.family)]
       }
     }
 
@@ -33,6 +35,7 @@ public class CoconutWidgetsModule: Module {
         try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       }
       try Data(json.utf8).write(to: folder.appendingPathComponent("widgets.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      if Shelf.stock()?.company.isEmpty != false { try? files.removeItem(at: folder.appendingPathComponent("suggestion.json")) }
       let named = Self.named(in: json)
       for file in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] where file.hasSuffix(".png") && !named.contains(file) {
         try? files.removeItem(at: folder.appendingPathComponent(file))

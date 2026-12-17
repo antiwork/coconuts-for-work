@@ -183,8 +183,20 @@ Each company sets up its own identifiers and permissions.
 
 ## Home Screen widgets
 
-Add a small, medium or large Coconuts widget. Pick a session from your bento using **Edit Widget** on
-iPhone or the list on Android. A tap opens the session in the app (`coconut://widget/<id>`).
+Hold a widget on your bento and choose **Add to Home Screen**. The phone controls the
+frame size and final placement. Tap a Home Screen widget to open its session in the app
+(`coconut://widget/<id>`).
+
+- On [iPhone or iPad](https://support.apple.com/en-us/118610), hold the Home Screen, tap **Edit**,
+  **Add Widget**, find Coconuts and choose a size. The app suggests your session for five minutes
+  if [WidgetKit asks for a default](https://developer.apple.com/documentation/widgetkit/making-a-configurable-widget).
+  Check **Edit Widget** → **Shows** to change or confirm it.
+- On [Android 8 or later](https://developer.android.com/develop/ui/views/appwidgets/discoverability),
+  supported launchers can ask you to confirm a pin. On success Coconuts assigns that widget
+  to the selected session. Otherwise hold the Home Screen, choose **Widgets**, drag Coconuts
+  onto it and select the session. Some launchers also support reconfiguration.
+- Select **First on my bento** to follow the first visible widget. An explicit selection stays put
+  through reorders. Use `order` in your MCP client or drag in the app to change the default.
 
 The app owns the tunnel and pairing keys. Whenever the app reads your bento, `lib/home-screen.ts` passes a
 snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the cost, the last successful update and

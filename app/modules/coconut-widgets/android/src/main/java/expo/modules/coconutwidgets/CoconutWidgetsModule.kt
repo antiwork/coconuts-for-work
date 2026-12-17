@@ -14,6 +14,8 @@ class CoconutWidgetsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CoconutWidgets")
 
+    AsyncFunction("pin") { id: String -> CoconutWidgetProvider.pin(context, id) }
+
     AsyncFunction("configured") {
       val manager = AppWidgetManager.getInstance(context)
       CoconutWidgetProvider.widgets(context, manager).map { widget ->

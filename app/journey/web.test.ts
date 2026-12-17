@@ -219,7 +219,8 @@ test('one invite pairs the app and a member MCP server, and another member can s
       assert.equal((await call('bento')).widgets[0].size, 'large');
       assert.equal((await call('bento', { member: 'Jay' })).widgets[0].size, 'small');
       const added = page.getByTestId(`widget-${shared}`);
-      await added.getByText('Across all repositories.').waitFor();
+      await added.getByText('Across all repositories.').waitFor({ timeout: 2000 });
+      await added.scrollIntoViewIfNeeded({ timeout: 2000 });
       const height = async () => (await added.boundingBox())!.height;
       assert.ok(await height() >= 300);
       for (const size of ['small', 'medium']) {
@@ -407,4 +408,11 @@ test('drag a session to another place: the order stays after a restart and on a 
   await page.waitForTimeout(900);
   await page.mouse.up();
   await page.getByTestId('menu-Move to the top').waitFor({ timeout: 5_000 });
+  await page.getByTestId('menu-Add to Home Screen').click();
+  const steps = page.getByTestId('home-steps');
+  await steps.getByText(/Edit Widget.*Review 15/).waitFor();
+  await steps.getByText(/drag it into place.*Review 15/).waitFor();
+  await steps.getByText(/First on my bento/).waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+  assert.deepEqual(await serviceOrder('Cy'), want);
 }));

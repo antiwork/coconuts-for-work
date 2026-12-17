@@ -41,9 +41,10 @@ class CoconutWidgetConfigure : Activity() {
       })
     } else {
       screen.addView(ListView(this).apply {
-        adapter = ArrayAdapter(this@CoconutWidgetConfigure, android.R.layout.simple_list_item_1, items.map { it.title.ifBlank { it.line } })
+        adapter = ArrayAdapter(this@CoconutWidgetConfigure, android.R.layout.simple_list_item_1,
+          listOf(getString(R.string.coconut_widget_first)) + items.map { it.title.ifBlank { it.line } })
         setOnItemClickListener { _, _, position, _ ->
-          Shelf.choose(this@CoconutWidgetConfigure, widget, items[position].id)
+          Shelf.choose(this@CoconutWidgetConfigure, widget, items.getOrNull(position - 1)?.id)
           CoconutWidgetProvider.draw(this@CoconutWidgetConfigure, AppWidgetManager.getInstance(this@CoconutWidgetConfigure), widget)
           setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
           finish()

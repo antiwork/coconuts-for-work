@@ -39,7 +39,7 @@ const config: ExpoConfig = {
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   ios: {
-    runtimeVersion: '7',
+    runtimeVersion: '8',
     bundleIdentifier: bundle,
     ...(store && process.env.COCONUTS_STORE_BUILD ? { buildNumber: process.env.COCONUTS_STORE_BUILD } : {}),
     appleTeamId: company.apple_team_id,
@@ -48,7 +48,7 @@ const config: ExpoConfig = {
     entitlements: { 'com.apple.developer.devicecheck.appattest-environment': 'production' },
   },
   android: {
-    runtimeVersion: '6',
+    runtimeVersion: '7',
     package: bundle,
     adaptiveIcon: { backgroundColor: '#FFFFFF', foregroundImage: './assets/icon.png' },
     ...(existsSync(firebase) ? { googleServicesFile: firebase } : {}),
