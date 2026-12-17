@@ -14,7 +14,7 @@ The widget shows the session. Keep the display, history, refresh and usage in th
 Use Claude Code or Codex through [MCP](docs/mcp.md) for model calls and tools. Prefer deleting code.
 See [ownership](docs/architecture.md#ownership).
 
-## The service first, then the command, then the app
+## MCP and the command first, then the app
 
 1. Add the capability to the service with a route for a Mac client.
 2. Expose it as an MCP tool (`backend/coconut/mcp.py`) and in the `coconuts` command, and test it through them.
@@ -77,10 +77,11 @@ Each pull request that changes what a person sees has a screenshot or a video of
 - What a person sees: a screen, a text, a color or a motion of the app (`app/`), the site (`site/`), a page of the relay or the links.
 - Show the phone and the Mac where both show the change, in light and in dark. For a flow or a motion, a video is better than stills.
 - Take them from the change as it runs: `npx expo export --platform web` in `app/` builds the app for a browser, and `scripts/app_scratch.py` gives it a scratch Mac (`docs/app.md`). For "before", use a second worktree at `origin/main`.
-- Put them in the description, under "Before / After", in a table. Attach the files with `gh pr create --attach ./before.png --attach ./after.png` or `gh pr edit --attach`, or drop them into the description. Never commit them to the repository.
+- Publish them as a [pull request artifact](https://docs.github.com/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request): a short report in Markdown with the files attached, `gh pr-artifact publish <number> report.md --name "Before and after" --attach ./before.png --attach ./after.png` (once: `gh extension install github/gh-pr-artifact`). In the report, `![before](./before.png)` shows a file. Then put the link of the artifact in the description, under "Before / After". An artifact belongs to one commit: after a push that changes what the pictures show, publish it again with the same name.
+- To see the Artifacts tab, turn on "Pull Request Artifacts" under your picture, in "Feature preview". When you cannot publish an artifact, attach the files to the description with `gh pr edit --attach`, or drop them there. Never commit them to the repository.
 - When nothing that a person sees changes (the service, the docs, a skill, CI), write one line in the description instead: `Before/After: nothing a person sees changes (<why>)`.
 
-The check `evidence` (`scripts/evidence_check.py`) fails a pull request that changes such a file and has neither two pictures or videos nor that line.
+The check `evidence` (`scripts/evidence_check.py`) fails a pull request that changes such a file and has neither two pictures or videos, in its artifacts and its description together, nor that line.
 
 ## Code
 
@@ -112,8 +113,8 @@ flow, and its docstring names it, so a failure says in plain words what broke. K
 - Add one only for a decision of VISION.md or a core flow, never for a detail that a unit test can hold.
 - A test that fails now and then is worse than none. It has no sleep, only a wait with a limit, and it depends on
   nothing of the Mac that runs it.
-- A new route of the app gets a line in `scripts/tests/test_e2e_contract.py`, with the command that does the same.
-  That test fails until it has one ("The service first, then the command, then the app", above).
+- For a new app capability, exercise it through a stand-in client in `scripts/tests/test_e2e_mcp.py`
+  and the built command in `scripts/tests/test_e2e_command.py` first. Check that the phone sees the same result.
 
 Add a unit test only where that part of the code already has tests.
 

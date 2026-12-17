@@ -252,6 +252,8 @@ class Spend:
                 return dict(key=f'coconuts:{agent}', kind='coconuts', agent='coconuts', agent_name='Coconuts', title=agent)
             if company and agent not in shares:
                 return None
+            if company and key.startswith('work:') and not key.startswith(f'work:{company}:'):
+                return None
             who = team_id(company, shares[agent]) if company else agent
             base = dict(agent=who, agent_name=names.get(agent) or 'Agent')
             if key.startswith('session:') and key.count(':') >= 2:

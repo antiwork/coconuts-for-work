@@ -11,8 +11,9 @@ STARTERS = {
     'Finance': ('GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'),
     'Product': ('Waiting on a person', 'To-dos', 'Releases'),
     'Support': ('Incoming · 7 days', 'Open', 'Unassigned', 'Closed · 24 hours'),
+    'Marketing': ('Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'),
 }
-FIXED = ('sessions', 'top-priority', 'spend', *(title.lower() for title in STARTERS))
+FIXED = ('sessions', 'top-priority', *(title.lower() for title in STARTERS))
 MOST = 20
 FULL = f'This bento has {MOST} sessions that the member added. Remove one first.'
 PINNED = 'The company keeps this one on every bento. You can move it.'

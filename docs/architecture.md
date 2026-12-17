@@ -45,12 +45,18 @@ Earlier tables stay on disk. The service ignores separate records from previous 
 
 The display is tiles or self-contained HTML. The Mac draws HTML with the signed `coconuts widget draw`
 helper and caches PNGs by content, size, scale and appearance. The app opens a session at full size.
-Active sessions, top priority and AI spend get their values from the service when the bento loads.
+Active sessions and top priority get their values from the service when the bento loads.
 
 `usage.py` records each run once in `turn_usage`. The existing `chat_id` column carries the session
 reference. `spend.py` groups the rows by session, agent, model and time. A client may supply a measured
 cost, or token counts and a model that the Mac can price. Unpriced runs stay in the count.
 The optional `<data>/prices.json` overrides matching entries in the bundled price file.
+
+For a completed run outside a widget, the company’s client calls `record_usage` or the operator uses
+`coconuts usage record`. Both accept a measured `cost_usd` (`--cost-usd`) or token counts. Give the client, model, start
+and end in Unix seconds, and a run ID unique on this Mac. Reuse the ID and the same details to retry.
+New reports keep the company in the work reference. Earlier records stay in place.
+Report widget work only with `save_widget` or `answer`, so it counts once against the session.
 
 ## Entry points
 

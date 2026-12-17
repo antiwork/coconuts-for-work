@@ -1,4 +1,4 @@
-"""The desk of the review Mac (scripts/review_desk.py), with a `coconut` tool, a relay and a service that are fakes.
+"""The desk of the review Mac (scripts/review_desk.py), with a `coconuts` command, a relay and a service that are fakes.
 
     python3 -m unittest discover -s scripts/tests
 """
@@ -14,6 +14,7 @@ import tempfile
 import threading
 import types
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,21 +33,22 @@ words = sys.argv[1:]
 state['calls'].append(words)
 state['installs'].append(os.environ.get('COCONUT_INSTALL_DIR'))
 code = 0
-if words[:2] == ['phones', '--json']:
+if words == ['member', '--json']:
     print(json.dumps({'members': state['members']}))
-elif words[:2] == ['phones', 'remove']:
+elif words[:2] == ['member', 'remove']:
     state['members'] = [member for member in state['members'] if member['member'] != words[2]]
     print('{}')
 elif words[0] == 'pair-link':
+    name, company = words[1:3]
     if state.get('fail'):
         sys.stderr.write('The phones of the members are off on this Mac.\n')
         code = 1
-    elif any(member['name'] == words[1] for member in state['members']):
-        sys.stderr.write('A phone member of this company has the name %s: member ID x.\n' % words[1])
+    elif any(member['name'] == name for member in state['members']):
+        sys.stderr.write('A phone member of this company has the name %s: member ID x.\n' % name)
         code = 1
     else:
         number = len(state['calls'])
-        state['members'].append({'team': words[2], 'room': 'room1', 'member': '%064x' % number, 'name': words[1],
+        state['members'].append({'team': company, 'room': 'room1', 'member': '%064x' % number, 'name': name,
                                  'created_at': state['now'], 'phones': []})
         picture = os.path.join(os.path.dirname(path), 'coconut-pair-%d.png' % number)
         open(picture, 'w').write('picture')
@@ -145,6 +147,22 @@ class DeskTest(unittest.TestCase):
         return {'team': 'Review', 'room': 'room1', 'member': member or name.replace(' ', '-'), 'name': name,
                 'created_at': created, 'phones': [{'id': 'phone', 'name': 'iPhone', 'paired_at': paired}] if paired else []}
 
+    def test_example_uses_the_command_and_relay_of_the_review_account(self):
+        relay = 'https://relay.acme.test'
+        company = self.folder / 'company.json'
+        company.write_text(json.dumps({'relay': {'url': relay}}))
+        self.enterContext(patch.dict(os.environ, HOME=str(self.folder), COCONUTS_COMPANY=str(company)))
+        command = self.folder / 'Library/Coconuts/Contents/Helpers/coconuts'
+        command.parent.mkdir(parents=True)
+        Path(self.settings['coconut']).rename(command)
+        self.settings = json.loads((review_desk.ROOT / 'review/desk.example.json').read_text())
+        desk, _ = self.desk()
+        self.assertEqual(desk.settings['broker'], relay)
+        self.assertEqual(desk.home, self.folder / 'coconuts/app-review')
+        self.assertEqual(desk.mint(), LINK)
+        self.assertEqual(self.tool()['members'][0]['team'], 'App Review')
+        self.assertEqual(set(self.tool()['installs']), {str(self.folder / 'Coconut')})
+
     def test_a_request_gets_a_link_of_a_new_member(self):
         desk, output = self.desk()
         self.world['requests'] = [{'id': 'r1'}]
@@ -178,7 +196,7 @@ class DeskTest(unittest.TestCase):
         self.world['requests'] = [{'id': 'r1'}]
         desk.serve(wait=0)
         self.assertEqual(self.world['answers'], {'r1': {'error': True}})
-        self.assertIn('No link: coconut pair-link failed', output.getvalue())
+        self.assertIn('No link: coconuts pair-link failed', output.getvalue())
 
     def test_no_request(self):
         desk, _ = self.desk()
@@ -254,7 +272,7 @@ class DeskTest(unittest.TestCase):
 
     def test_a_question_keeps_a_member(self):
         import sqlite3
-        with sqlite3.connect(self.install / '.runtime' / 'host' / 'coconut.sqlite3') as db:
+        with contextlib.closing(sqlite3.connect(self.install / '.runtime' / 'host' / 'coconut.sqlite3')) as db, db:
             db.execute('CREATE TABLE sessions (company TEXT, id TEXT, member TEXT, asked_at TEXT)')
             db.execute("INSERT INTO sessions VALUES ('room1', 's1', 'Reviewer-2026-12-08-1', '2026-12-10T08:00:00Z')")
         self.write_tool(members=[
@@ -276,11 +294,11 @@ class DeskTest(unittest.TestCase):
         desk, _ = self.desk(quiet_hour=10)
         saves = lambda: [body for route, body in self.world['sessions'] if route == 'display']
         desk.chores()
-        self.assertEqual([body['key'] for body in saves()], ['finance', 'product', 'support'])
+        self.assertEqual([body['key'] for body in saves()], ['finance', 'product', 'support', 'marketing'])
         self.assertEqual((saves()[0]['home'], saves()[0]['content']['tiles'][0]['label']), (str(self.home), 'GMV · 30 days'))
         self.assertIn('made-up', saves()[0]['line'])
         desk.chores()
-        self.assertEqual(len(saves()), 3)
+        self.assertEqual(len(saves()), 4)
         state = lambda: json.loads((self.data / 'state.json').read_text())
         self.assertNotIn('pruned', state())
         self.now += 3600  # 10:00 UTC
@@ -288,7 +306,7 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(state()['pruned'], '2026-12-10')
         self.now += 24 * 3600
         desk.chores()
-        self.assertEqual(len(saves()), 6)
+        self.assertEqual(len(saves()), 8)
         self.assertEqual(state()['widgets'], '2026-12-11')
 
     def test_widgets_that_fail_are_tried_again(self):
@@ -342,7 +360,7 @@ class DeskOnTheService(ScratchCase):
         desk.widgets()
         bento = {session['id']: session for session in self.ann.get('/v1/bento')['widgets']}
         self.assertEqual(bento['finance']['display']['tiles'][0]['value'], '$184,200')
-        self.assertEqual([len(bento[key]['display']['tiles']) for key in ('finance', 'product', 'support')], [4, 3, 4])
+        self.assertEqual([len(bento[key]['display']['tiles']) for key in ('finance', 'product', 'support', 'marketing')], [4, 3, 4, 4])
         self.assertIn('made-up', bento['support']['line'])
         self.assertFalse(desk.answer(wait=0))
         widget = self.ann.send('POST', '/v1/bento', {'text': 'How many sales came in today?'})['widget']

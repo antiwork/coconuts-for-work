@@ -10,6 +10,22 @@ There are two kinds of settings, and they are apart:
 - **The settings of a company in the app** say what the people of a company see in the app. They are in the service, not in a
   build.
 
+## Vision and values
+
+On the company’s Mac, call `company_settings` over MCP with `vision`, `values` or both. Call it without
+those fields to read the settings. The same change through the command looks like this.
+
+```sh
+coconuts company settings set vision "Deliver orders in a day." values "Keep promises. Show the work."
+coconuts company settings
+```
+
+Use plain text, up to 1,000 characters per field. An empty string clears that field. An omitted field
+stays as it is. For text that looks like an option, use `coconuts company settings set vision -- "--example"`.
+The service keeps both in the company’s `settings.json` on the Mac. Everyone in the
+company can read them. Open a company widget such as Product to see them under the company’s name.
+A company with neither set sees no extra text.
+
 ## The file
 
 `company.schema.json` describes each key. `company.example.json` is the example company "Acme": a fresh clone builds

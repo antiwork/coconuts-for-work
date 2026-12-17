@@ -1,8 +1,7 @@
 # The app
 
 Ask a question and the answer stays as a widget. **Ask** creates a working
-widget on the bento at once. Open it to see the display at full size, its last update, who asked and
-what the session cost. **Reply** updates the same widget. The agent can leave a line below the
+widget on the bento at once. Open it to see the display at full size, its last update and who asked. **Reply** updates the same widget. The agent can leave a line below the
 display. Earlier requests sit below it.
 
 The [MCP server](mcp.md) also lets Claude Code or Codex save a widget directly on a member’s bento.
@@ -28,8 +27,9 @@ a schedule. Everyone who added it gets the same update.
 
 ## What it shows
 
-- `GET /v1/bento` reads the member’s ordered sessions. Finance, Product and Support are company
-  sessions. Active sessions shows work in progress. AI spend shows recent costs. The top band links
+- `GET /v1/bento` reads the member’s ordered sessions. Finance, Product, Support and Marketing are company
+  sessions. Active sessions shows work in progress. The app shows no cost: an agent reads the usage with
+  `spend` through MCP ([mcp.md](mcp.md)). The top band links
   to the top priority when there is one, or lets you retry a lost connection.
 - Under the question, tap **Select repository** to choose a GitHub repository.
   Choose **No repository** to clear it. If the Mac lists none, only the field and send button appear.
@@ -128,6 +128,42 @@ After at least five minutes in the background, the app can also apply a pending 
 An open session, unsent text, a request in flight, a menu, a drag or a manual refresh blocks the reload.
 The app skips the reload if you touch the screen, open a widget or tap a notification.
 It also skips the reload if the bento takes two seconds or more to refresh.
+### A build for the App Store
+
+```
+python3 scripts/app.py ipa        # app/ios/build/store/Coconuts.ipa, signed for the App Store
+python3 scripts/app.py store      # the same, then the upload to App Store Connect
+```
+
+A store build is the app of the store record: the bundle ID `bundle_ids.phone` of the company file (a build by cable
+keeps `bundle_ids.exact`, so both can be on one phone). Its version is the date of the day and its build number is the
+minute. It needs an App Store Connect API key: `COCONUTS_ASC_KEY` (the .p8 file), `COCONUTS_ASC_KEY_ID` and
+`COCONUTS_ASC_ISSUER`. With an Admin key Xcode makes the store profiles itself. With another key, make an App Store
+profile for the app, for `<bundle ID>.widgets` and for `<bundle ID>.notifications`, each with the distribution
+certificate of this Mac, install them, and name them: `COCONUTS_STORE_PROFILES="<bundle ID>=<profile name>,..."`.
+`store` uploads the build and stops. The listing, the screenshots and the video (`scripts/store_media.py`) and the
+submission for review are steps of a person in App Store Connect. A reviewer gets into the app through the review Mac
+(docs/review-instance.md). A store build takes the same over-the-air updates as a build by cable.
+
+### A build for Google Play
+
+```
+python3 scripts/app.py aab        # app/android/build/store/Coconuts.aab, signed with the upload key
+python3 scripts/app.py play       # the same, then the upload to the internal testing track
+```
+
+A Play build has the package `bundle_ids.phone` and the version of a store build. Its version code is the minute since
+2026-01-01 UTC: Play takes no version code above 2100000000, so the build number of the iPhone cannot be one. It is
+signed with the upload key of the app: `COCONUTS_UPLOAD_KEYSTORE` (the keystore file) and
+`COCONUTS_UPLOAD_KEYSTORE_PASSWORD`, with `COCONUTS_UPLOAD_KEY_ALIAS` (default `upload`) and
+`COCONUTS_UPLOAD_KEY_PASSWORD` (default the store password) when they differ. `aab` stops when the bundle is not signed
+with that key, and when `google-services.json` has no Android app for the package. `play` needs the JSON key of a
+service account that may release the app in the Play Console, in `COCONUTS_PLAY_KEY`. It uploads the bundle to the
+internal testing track and stops; while the Play app has never been published, Play takes the release only as a draft,
+which a person rolls out in the Play Console. Play signs what it gives to phones with its own key: that certificate,
+not the upload key, is the relay's `ANDROID_CERT_SHA256`. Keystores, service account keys, `google-services.json` and
+`.aab` files stay out of git (`.gitignore`).
+
 When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
 For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5.
 
@@ -157,8 +193,8 @@ Each company sets up its own identifiers and permissions.
 - developer.apple.com, Identifiers: Push Notifications and App Attest on the app ID, and an app ID for
   `<bundle id>.notifications` (the extension) with a profile.
 - Firebase: the Android app with the package of the build, and its `google-services.json` at
-  `app/.company/google-services.json` (or the path in `COCONUTS_GOOGLE_SERVICES`). A build without it gets no token on
-  Android. Play Integrity: the Cloud project linked in the Play Console, and the relay's Android settings.
+  `app/.company/google-services.json`, beside the company file, or at the path in `COCONUTS_GOOGLE_SERVICES`. A build
+  without it gets no token on Android, and `scripts/app.py android` says so. Play Integrity: the Cloud project linked in the Play Console, and the relay's Android settings.
 
 ## Home Screen widgets
 
@@ -166,7 +202,7 @@ Add a small, medium or large Coconuts widget. Pick a session from your bento usi
 iPhone or the list on Android. A tap opens the session in the app (`coconut://widget/<id>`).
 
 The app owns the tunnel and pairing keys. Whenever the app reads your bento, `lib/home-screen.ts` passes a
-snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the cost, the last successful update and
+snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the last successful update and
 the pictures the Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a session prompts the member to choose another. Unpairing clears the snapshot and images.
