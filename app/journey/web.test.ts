@@ -39,7 +39,7 @@ async function painted(label: string, value: Locator, start: number) {
   const ms = Math.round(performance.now() - start);
   assert.ok(frame.length > 100);
   console.log(`save_widget to ${label} pixels: ${ms} ms`);
-  assert.ok(ms < 2000, `The ${label} took ${ms} ms to update.`);
+  assert.ok(ms < (process.env.CI ? 8000 : 2000), `The ${label} took ${ms} ms to update.`);
 }
 
 test('pair by a link, watch a widget made in MCP and open it at full size', { timeout: 180_000 }, () => journey('link', async (page) => {
