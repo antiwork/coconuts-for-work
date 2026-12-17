@@ -276,11 +276,11 @@ class DeskTest(unittest.TestCase):
         desk, _ = self.desk(quiet_hour=10)
         saves = lambda: [body for route, body in self.world['sessions'] if route == 'display']
         desk.chores()
-        self.assertEqual([body['key'] for body in saves()], ['finance', 'product', 'support'])
+        self.assertEqual([body['key'] for body in saves()], ['finance', 'product', 'support', 'marketing'])
         self.assertEqual((saves()[0]['home'], saves()[0]['content']['tiles'][0]['label']), (str(self.home), 'GMV · 30 days'))
         self.assertIn('made-up', saves()[0]['line'])
         desk.chores()
-        self.assertEqual(len(saves()), 3)
+        self.assertEqual(len(saves()), 4)
         state = lambda: json.loads((self.data / 'state.json').read_text())
         self.assertNotIn('pruned', state())
         self.now += 3600  # 10:00 UTC
@@ -288,7 +288,7 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(state()['pruned'], '2026-12-10')
         self.now += 24 * 3600
         desk.chores()
-        self.assertEqual(len(saves()), 6)
+        self.assertEqual(len(saves()), 8)
         self.assertEqual(state()['widgets'], '2026-12-11')
 
     def test_widgets_that_fail_are_tried_again(self):
@@ -342,7 +342,7 @@ class DeskOnTheService(ScratchCase):
         desk.widgets()
         bento = {session['id']: session for session in self.ann.get('/v1/bento')['widgets']}
         self.assertEqual(bento['finance']['display']['tiles'][0]['value'], '$184,200')
-        self.assertEqual([len(bento[key]['display']['tiles']) for key in ('finance', 'product', 'support')], [4, 3, 4])
+        self.assertEqual([len(bento[key]['display']['tiles']) for key in ('finance', 'product', 'support', 'marketing')], [4, 3, 4, 4])
         self.assertIn('made-up', bento['support']['line'])
         self.assertFalse(desk.answer(wait=0))
         widget = self.ann.send('POST', '/v1/bento', {'text': 'How many sales came in today?'})['widget']

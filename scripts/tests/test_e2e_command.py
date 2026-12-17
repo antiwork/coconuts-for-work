@@ -69,7 +69,7 @@ class Command(ScratchCase):
         text = self.scratch.tool('member', 'widgets', 'Ann', '--company', 'Acme').stdout
         self.assertEqual([widget['id'] for widget in read['widgets']], [widget['id'] for widget in phone['widgets']])
         for words in ('Widgets of Ann in Acme', 'Active sessions', 'Top priority', 'AI spend', 'AI spend today',
-                      'Last 7 days', 'Finance', 'Product', 'Support'):
+                      'Last 7 days', 'Finance', 'Product', 'Support', 'Marketing'):
             self.assertIn(words, text)
         out = self.scratch.base / 'widget.png'
         self.scratch.mac('POST', '/v1/sessions/display', {'home': self.home, 'key': 'finance', 'title': 'Finance',
