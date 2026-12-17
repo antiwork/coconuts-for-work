@@ -1,6 +1,19 @@
-# Pair the phone of a member with this Mac
+# Invite a member
 
-The phone and the Mac pair once. After that, the phone reaches the Mac through the relay, end-to-end encrypted. Normal updates do not need a new pairing.
+On the company’s Mac, run `coconuts setup` and allow pairing. To invite an authorized member, run
+
+```
+coconuts member invite <member> [<company>] [--of <member ID>] [--json]
+```
+
+Give the link or QR code privately to that person. They can **Get the app** and **Connect Claude Code
+or Codex** on their computer. Each step works once for ten minutes. The command waits for the first
+device unless you pass `--json`. The app and the computer each have their own encrypted connection.
+
+If they already have the app, they can hold the empty space below their widgets and choose **Connect
+Claude Code or Codex**. They copy the command to their own computer. Keep it private.
+
+The install command of the example company is `curl -fsSL https://coconuts-updates.acme.example/install | bash`. Use the company’s own address on its Mac.
 
 ## Pair with a code from the phone
 
@@ -16,18 +29,6 @@ Add `--of <member ID>` when the member also writes from a Mac of their own in th
 
 The person may send you the whole sentence that the phone copies instead of a bare code: "Pair my iPhone with Coconuts on this Mac: run `coconuts member pair <code> <my name>`, with my name in place of <my name>." A phone with an earlier app writes `coconut pair` there, the earlier name of the same command. Take the code out of it, and use the name of the sender as `<member>`.
 
-## Pair with a link or a QR code from this Mac
-
-When the person cannot bring you a code, make the link on this Mac instead:
-
-```
-~/Library/Coconuts/Contents/Helpers/coconuts member invite <member> [<company>] [--of <member ID>] [--json]
-```
-
-The command prints a one-time link and a QR code. Give these only to the intended recipient, who can scan the code or paste the link in the app.
-
-The install command of the example company is `curl -fsSL https://coconuts-updates.acme.example/install | bash`. Use the company’s own address on its Mac.
-
 ## Who you pair
 
 - Pair only a member the operator has authorized. A paired device can see the company’s sessions.
@@ -39,12 +40,12 @@ The install command of the example company is `curl -fsSL https://coconuts-updat
 - The code works once, for ten minutes.
 - Do not store a code in memory or in a file.
 
-## Phones of the members
+## Devices of the members
 
-- `coconuts member` lists each phone member, with the member ID and the ID of each phone.
-- `coconuts member remove <phone ID or member ID>` removes one phone, or a member with all of its phones.
+- `coconuts member` lists each member and the IDs of their phones, browsers and MCP devices.
+- `coconuts member remove <device ID or member ID>` revokes one device or removes the member and all their devices.
 - `coconuts member pair` refuses the name of a phone member that exists, and gives the member ID of that member.
-- For one more phone of the same person, run the command again with that member ID as `<member>`. Do not pick another name, and do not remove the member.
+- For one more device of the same person, run `coconuts member invite` with that member ID as `<member>`. Do not pick another name, and do not remove the member.
 
 ## What you answer
 

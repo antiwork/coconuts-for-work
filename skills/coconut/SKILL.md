@@ -1,7 +1,7 @@
 ---
 name: coconut
 description: Make and refresh business widgets from Claude Code or Codex. Read a company’s bento and spend, pair devices, and check the Mac.
-version: 1.14.0
+version: 1.15.0
 author: Coconuts
 platforms: [macos]
 metadata:
@@ -18,16 +18,21 @@ same widget. Keep credentials and private material out of all three.
 
 ## Save a widget
 
-Use the Coconuts MCP tools. The connection and a working client loop are in `docs/mcp.md` in the install.
+Use the Coconuts MCP tools. See `docs/mcp.md` in the install for setup.
 
-- Read `bento` with the member’s name or ID. Supply `company` when the agent serves more than one.
-- For a new widget, call `save_widget` with `member`, `title`, `question` and `content`. It appears immediately.
+- On a member’s computer, `bento` without arguments reads their widgets. Use `member` to read another
+  member’s bento. Only the paired member’s bento can change. Use `add_widget`, `remove_widget` and
+  `order` with the widget IDs from `bento`.
+- Call `save_widget` with `title`, `content` and a short `line`. On the company’s Mac, include the member’s
+  name or ID in `member`. Supply `company` when the agent serves more than one.
 - To update a widget, send its existing `key` and new `content`. Keep the title unless the subject changed.
 - Set `refresh_minutes` when a member asks for regular updates. Omit it to keep the schedule. Zero stops it.
 - Read current data each time. Use `spend` for the company’s agent costs. For other sources use the
   company’s approved tools. Report a missing permission or a stale source honestly.
 
-## Answer a request from the app
+## Answer a request from the app on the company’s Mac
+
+Only the company’s agent has these tools.
 
 1. Call `next_question`. Stop if `question` is null. The request ID identifies this run. The key identifies
    the widget. Use the original request, recent changes and current display as context. If the request
