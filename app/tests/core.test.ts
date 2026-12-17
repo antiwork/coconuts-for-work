@@ -86,3 +86,16 @@ test('a session dragged onto another takes its place', () => {
   assert.deepEqual(moved(order, 'b', 'b'), order);
   assert.deepEqual(moved(order, 'b', 'x'), order);
 });
+
+test('the loader starts as the mark of the coconut and juggles its three holes inside its box', async () => {
+  const { BOX, MARK, holes } = await import('../lib/juggle');
+  holes(0).forEach((hole, index) => {
+    assert.ok(Math.abs(hole.x - MARK[index].x) < 1e-9 && Math.abs(hole.y - MARK[index].y) < 1e-9);
+  });
+  for (let seconds = 0; seconds < 20; seconds += 0.05) {
+    const now = holes(seconds);
+    assert.equal(now.length, 3);
+    for (const hole of now) assert.ok(hole.x >= 0 && hole.x <= BOX.width && hole.y >= 0 && hole.y <= BOX.height + 0.2, `${seconds}`);
+  }
+  assert.notDeepEqual(holes(3), holes(3.3));
+});
