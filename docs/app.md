@@ -66,7 +66,7 @@ build with that path.
 
 `npm run typecheck` and `npm test` in `app/` check the Expo client, pairing, encrypted notifications,
 the bento and the Home Screen data. `npm run journey` pairs a browser with a scratch Mac using the real
-local relay and Swift tunnel. It checks a widget made in MCP, the working state, a change and the full display. It also
+local relay and Swift tunnel. It times `save_widget` through a screenshot of the working state, the bento, an open session and a second member’s copy. Build `CoconutTool` with `cd mac && swift build` first on macOS to include WebKit pictures in two sizes. It also
 checks that dragging survives a reload and another device, then pairs the bundled MCP server from
 an invite and from a phone. The installer runs in a temporary home with stand-in clients. It needs Xcode, Chrome, Node 22 and
 `npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.

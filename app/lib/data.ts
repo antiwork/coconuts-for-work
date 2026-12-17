@@ -95,5 +95,16 @@ export const ago = (at: string): string => {
   return `${Math.round(minutes / 1440)}d`;
 };
 
-export const pictureOf = (mac: Mac, id: string, size: Size, dark: boolean, scale = 2): Promise<string> =>
-  mac.picture(`${pathOf(id)}/picture?size=${size}&appearance=${dark ? 'dark' : 'light'}&scale=${scale}`);
+const drawing = new WeakMap<Mac, Map<string, Promise<string>>>();
+
+export const pictureOf = (mac: Mac, session: Session, size: Size, dark: boolean, scale = 2): Promise<string> => {
+  const path = `${pathOf(session.id)}/picture?size=${size}&appearance=${dark ? 'dark' : 'light'}&scale=${scale}`;
+  const key = path + session.as_of;
+  const pending = drawing.get(mac) ?? new Map<string, Promise<string>>();
+  drawing.set(mac, pending);
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const image = mac.picture(path).finally(() => pending.delete(key));
+  pending.set(key, image);
+  return image;
+};

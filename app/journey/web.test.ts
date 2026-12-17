@@ -253,12 +253,31 @@ test('one invite pairs the app and a member MCP server, and another member can s
         painted('shared bento', other.getByTestId(id).getByText('17', { exact: true }), start)]);
       assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);
       await opened.getByText(/Asked by Ivy · \$0.04/).waitFor();
+      if (process.platform === 'darwin' && existsSync(join(APP, '../mac/.build/debug/CoconutTool'))) {
+        await other.getByTestId(id).click({ delay: 750 });
+        await other.getByTestId('resize-small').click();
+        await other.getByTestId('menu-close').waitFor({ state: 'hidden' });
+        start = performance.now();
+        await call('save_widget', { key, content: '<body style="background:#128750;color:white;font:48px system-ui">17 open</body>' });
+        const picture = async (label: string, parent: Locator) => {
+          const view = parent.getByTestId(`picture-${key}`);
+          const pixel = await view.locator('img').evaluate(async (image: HTMLImageElement) => {
+            await image.decode();
+            const canvas = document.createElement('canvas').getContext('2d')!;
+            canvas.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+            return [...canvas.getImageData(0, 0, 1, 1).data];
+          }, undefined, { timeout: 6000 });
+          assert.ok(pixel[0] < 80 && pixel[1] > 100 && pixel[2] < 130 && pixel[3] === 255);
+          await painted(label, view, start);
+        };
+        await Promise.all([picture('HTML open session', opened), picture('HTML shared bento', other.getByTestId(id))]);
+      }
       await page.getByTestId('session-close').click();
       await widget.click({ delay: 750 });
       await page.getByTestId('menu-Remove from my bento').click();
       await widget.waitFor({ state: 'hidden' });
       assert.ok(!(await call('bento')).widgets.some((s: { id: string }) => s.id === key));
-      await other.getByTestId(id).getByText('17', { exact: true }).waitFor();
+      await other.getByTestId(id).waitFor();
     });
   } finally {
     await other.context().close();

@@ -91,10 +91,28 @@ test('a Home Screen widget follows order and bento size unless the OS sets a ses
   const mac = { picture: async () => 'data:image/png;base64,iVBORw0K' } as unknown as Mac;
   await publish(mac, bento([one, two]), kept, 2, [{ id: '', size: '' }]);
   await publish(mac, bento([two, one]), kept, 2, [{ id: '', size: '' }, { id: 'a', size: 'medium' }]);
-  const [first, second] = kept.saved.map(({ json }) => JSON.parse(json).items);
+  const [first, second] = kept.saved.filter((entry) => Object.keys(entry.pictures).length).map(({ json }) => JSON.parse(json).items);
   assert.deepEqual([first[0].size, second[0].size, second[1].size], ['small', 'large', 'small']);
   assert.deepEqual(Object.keys(first[0].pictures), ['small-light', 'small-dark']);
   assert.deepEqual(first[1].pictures, {});
   assert.deepEqual(Object.keys(second[0].pictures), ['large-light', 'large-dark']);
   assert.deepEqual(Object.keys(second[1].pictures), ['medium-light', 'medium-dark']);
+});
+
+test('text can reach the Home Screen before pictures, and late drawings cannot undo a newer update', async () => {
+  const kept = shelf();
+  const pending = Promise.withResolvers<string>();
+  const drawing = Promise.withResolvers<void>();
+  const mac = { picture: () => { drawing.resolve(); return pending.promise; } } as unknown as Mac;
+  const issues = session({ id: 'open', title: 'Open issues', picture: true });
+  const spend = session({ id: 'spend', title: 'AI spend', pinned: true, line: '$7' });
+  const first = publish(mac, bento([issues, spend]), kept, 2, [{ id: 'open', size: 'small' }]);
+  await drawing.promise;
+  assert.equal(JSON.parse(kept.saved[0].json).items[1].line, '$7');
+  await publish(mac, bento([spend]), kept, 2);
+  pending.resolve('data:image/png;base64,iVBORw0K');
+  await first;
+  await publish(mac, bento([{ ...spend, as_of: '2026-12-16T10:01:00Z' }]), kept, 2);
+  assert.equal(kept.saved.length, 2);
+  assert.deepEqual(JSON.parse(kept.saved[1].json).items.map((item: { id: string }) => item.id), ['spend']);
 });

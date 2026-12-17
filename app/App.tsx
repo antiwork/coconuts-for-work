@@ -299,19 +299,21 @@ function Picture({ session, whole }: { session: Session; whole: boolean }) {
   const t = useTheme();
   const dark = useColorScheme() === 'dark';
   const mac = React.useContext(Connection)!;
-  const [uri, setUri] = useState<string | null>(null);
+  const frame = `${session.id}/${size}/${dark}`;
+  const [picture, setPicture] = useState<{ frame: string; uri: string } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let going = true;
     setFailed(false);
-    setUri(null);
-    pictureOf(mac, session.id, size, dark).then((found) => { if (going) setUri(found); }).catch(() => { if (going) setFailed(true); });
+    pictureOf(mac, session, size, dark, Math.max(2, widgetScale())).then((uri) => {
+      if (going) setPicture({ frame, uri });
+    }).catch(() => { if (going) setFailed(true); });
     return () => { going = false; };
-  }, [mac, session.id, size, session.as_of, dark]);
+  }, [mac, frame, session.as_of]);
   if (failed) return <Text style={{ color: t.soft, fontSize: 15 }}>{(!whole && session.line) || 'Picture unavailable'}</Text>;
   return (
     <View testID={`picture-${session.id}`} style={{ aspectRatio: size === 'small' ? 1 : size === 'large' ? 364 / 382 : 364 / 170, borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
-      {uri !== null && <Image source={{ uri }} resizeMode="cover" style={{ width: '100%', height: '100%' }} />}
+      {picture?.frame === frame && <Image source={{ uri: picture.uri }} fadeDuration={0} resizeMode="cover" style={{ width: '100%', height: '100%' }} />}
     </View>
   );
 }
@@ -654,7 +656,11 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         if (target) openSession(target);
       }
       setFailure('');
-      publish(mac, found, homeScreen, widgetScale()).catch(() => undefined);
+      if (homeScreen && found.of.id !== found.me.id) {
+        loadBento(mac, null).then((own) => {
+          if (current === request.current) return publish(mac, own, homeScreen, widgetScale());
+        }).catch(() => undefined);
+      } else publish(mac, found, homeScreen, widgetScale()).catch(() => undefined);
     } catch (error) {
       if (current !== request.current) return;
       if (error instanceof Unpaired) disconnect();
@@ -679,14 +685,16 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   useEffect(() => {
     let going = true;
     (async () => {
-      let cursor = 0;
+      let cursor = 0, delay = 300;
       while (going) {
         try {
           const next = await mac.changes(cursor);
-          if (next !== cursor && cursor !== 0 && going) changed();
+          if (next !== cursor && going) changed();
           cursor = next;
+          delay = 300;
         } catch {
-          await new Promise((resolve) => setTimeout(resolve, 3000));
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          delay = Math.min(delay * 2, 3000);
           if (going) changed();
         }
       }

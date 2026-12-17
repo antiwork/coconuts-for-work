@@ -46,7 +46,10 @@ Adding another member’s widget adds a reference. Removing it from a bento leav
 Earlier tables stay on disk. The service ignores separate records from previous versions.
 
 The display is tiles or self-contained HTML. The Mac draws HTML with the signed `coconuts widget draw`
-helper and caches PNGs by content, size, scale and appearance. The app opens a session at full size.
+helper and caches PNGs by content, version, size, scale and appearance. The helper waits for the fonts
+and screen update. The service draws up to two frames at a time and shares the same frame across
+devices. A save wakes the company’s long polls on `/v1/updates`. Each phone reads the bento again
+and updates the open session. Text can reach the Home Screen while the Mac is drawing.
 Active sessions, top priority and AI spend get their values from the service when the bento loads.
 
 `usage.py` records each run once in `turn_usage`. The existing `chat_id` column carries the session

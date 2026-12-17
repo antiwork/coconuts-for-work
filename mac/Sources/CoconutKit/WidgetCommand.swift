@@ -159,7 +159,6 @@ extension TeamTool {
 
 @MainActor
 public final class WidgetDrawing: NSObject, WKNavigationDelegate {
-    static let settle = 0.8
     static let still = """
         const still = document.createElement("style");
         still.textContent = "*, *::before, *::after { animation: none !important; transition: none !important; }";
@@ -212,10 +211,11 @@ public final class WidgetDrawing: NSObject, WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle) { [self] in
+        webView.callAsyncJavaScript("await document.fonts.ready", arguments: [:], in: nil, in: .defaultClient) { [self] _ in
             let configuration = WKSnapshotConfiguration()
             configuration.rect = NSRect(x: 0, y: 0, width: width, height: height)
             configuration.snapshotWidth = NSNumber(value: width)
+            configuration.afterScreenUpdates = true
             webView.takeSnapshot(with: configuration) { [self] image, _ in
                 end(image.map(write) ?? false)
             }

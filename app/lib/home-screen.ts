@@ -105,6 +105,7 @@ export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale
   // A failed system lookup must not block text updates or evict cached images.
   const pinned = choices ?? await shelf.configured?.().catch(() => null);
   const items = itemsOf(bento);
+  const queue: (() => Promise<void>)[] = [];
   const pictures: Record<string, string> = {};
   for (const [i, s] of bento.sessions.entries()) {
     if (!s.picture) continue;
@@ -121,18 +122,31 @@ export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale
         delete item.pictures[key];
         continue;
       }
-      try {
-        pictures[name] = (await pictureOf(mac, s.id, size, appearance === 'dark', scale)).replace(/^data:image\/png;base64,/, '');
-      } catch {
-        delete item.pictures[key];
-      }
+      queue.push(async () => {
+        try {
+          pictures[name] = (await pictureOf(mac, s, size, appearance === 'dark', scale)).replace(/^data:image\/png;base64,/, '');
+        } catch {
+          delete item.pictures[key];
+        }
+      });
     }
   }
-  // The app reads the bento on each change; the widgets are drawn again only when what they show changed.
-  if (current !== revision) return;
-  const shown = JSON.stringify({ company: bento.company, items });
-  if (shown === lastShown && Object.keys(pictures).length === 0) return;
-  lastShown = '';
-  await write(shelf, JSON.stringify({ company: bento.company, as_of: new Date().toISOString(), items }), pictures);
-  if (current === revision) lastShown = shown;
+  const sessions = widgetSessions(bento);
+  const save = async () => {
+    if (current !== revision) return;
+    const shown = JSON.stringify([bento.companyId, bento.company, items.map((item, i) =>
+      sessions[i].pinned && sessions[i].shown_at === undefined ? { ...item, at: '' } : item)]);
+    if (shown === lastShown && !Object.keys(pictures).length) return;
+    lastShown = '';
+    await write(shelf, JSON.stringify({ company: bento.company, as_of: new Date().toISOString(), items }), { ...pictures });
+    if (current === revision) lastShown = shown;
+  };
+  if (queue.length) {
+    if (pinned) await save();
+    const draw = async () => {
+      while (current === revision && queue.length) await queue.shift()!();
+    };
+    await Promise.all([draw(), draw()]);
+  }
+  await save();
 };

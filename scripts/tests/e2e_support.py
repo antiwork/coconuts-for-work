@@ -228,7 +228,7 @@ class Scratch:
         """Start the stand-in relay before the service, for a test that writes its address into the data folder."""
         self.relay = Relay()
 
-    def start(self) -> 'Scratch':
+    def start(self, *, pictures=False) -> 'Scratch':
         self.data.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.home.mkdir()
         # The command asks only whether this file is there (Install.isInstalled). No test runs it: a command that
@@ -237,6 +237,10 @@ class Scratch:
         (self.install / 'scripts/host.py').write_text('# A scratch install of the end to end tests.\n')
         (self.data / 'team-phones').write_text('')
         helper = self.base / 'team-helper'
+        if pictures and (tool := tool_path()):
+            helper = self.base / 'Helpers' / 'team-helper'
+            helper.parent.mkdir()
+            helper.with_name('coconut').symlink_to(tool.resolve())
         named = os.environ.get(HELPER_VARIABLE)
         if named:
             shutil.copy(named, helper)

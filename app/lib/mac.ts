@@ -138,8 +138,9 @@ export class Mac {
       return { status: reply.status, data: (await reply.json().catch(() => ({}))) as T };
     }
     headers.Authorization = `Bearer ${(this.pairing as Pairing).token}`;
-    const live = this.tunnel ? await this.tunnel.catch(() => null) : null;
-    if (this.tunnel && (!live || !live.alive() || live.tunnel.session.broken)) this.close();
+    const opening = this.tunnel;
+    const live = opening ? await opening.catch(() => null) : null;
+    if (opening && this.tunnel === opening && (!live || !live.alive() || live.tunnel.session.broken)) this.close();
     for (let attempt = 0; ; attempt++) {
       const current = this.tunnel ?? this.open();
       try {

@@ -159,7 +159,8 @@ class Widgets:
 
     # What draws a display: `(html, width, height, scale, dark) -> PNG`. A test puts its own in its place.
     widget_draw = staticmethod(draw_with_tool)
-    _widget_drawing = threading.Lock()
+    _widget_drawing = threading.Condition()
+    _drawing: set[Path] = set()
 
     def _widget_sessions(self, company: str, member: str) -> dict:
         rows = self.db.execute('''SELECT s.id, s.title, s.member FROM questions q
@@ -233,17 +234,27 @@ class Widgets:
         name = hashlib.sha256('\n'.join((space, key, item['shown_at'], size, appearance, scale, html)).encode()).hexdigest()
         folder = Path(self.root) / FOLDER
         path = folder / f'{name}.png'
-        # One drawing at a time: a WebKit view for each request of each widget would be many at once.
         with self._widget_drawing:
-            if not folder.is_symlink() and not path.is_symlink() and path.is_file():
-                os.utime(path)
-                return Picture(path.read_bytes(), f'{key}.png')
+            while True:
+                if not folder.is_symlink() and not path.is_symlink() and path.is_file():
+                    os.utime(path)
+                    return Picture(path.read_bytes(), f'{key}.png')
+                if path not in self._drawing and len(self._drawing) < 2:
+                    self._drawing.add(path)
+                    break
+                self._widget_drawing.wait()
+        try:
             width, height = SIZES[size]
             picture = self.widget_draw(html, width, height, int(scale), appearance == 'dark')
             if not isinstance(picture, bytes) or not picture.startswith(PNG):
                 raise ServiceError(503, NOT_DRAWN)
-            self._widget_keep(folder, path, picture)
-        return Picture(picture, f'{key}.png')
+            with self._widget_drawing:
+                self._widget_keep(folder, path, picture)
+            return Picture(picture, f'{key}.png')
+        finally:
+            with self._widget_drawing:
+                self._drawing.remove(path)
+                self._widget_drawing.notify_all()
 
     def _widget_keep(self, folder: Path, path: Path, picture: bytes) -> None:
         """Keep a picture, readable only by this user, and drop the pictures that were asked for the longest ago over

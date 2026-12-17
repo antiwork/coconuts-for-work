@@ -221,6 +221,26 @@ class Routes(unittest.TestCase):
         self.phone('GET', BASE + '/widgets/picture', {'session': 'finance', 'size': 'small', 'appearance': 'dark'})
         self.assertEqual(len(drawn), 3)
 
+    def test_two_frames_can_draw_together_and_two_phones_share_one_drawing(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        self.show()
+        both = Barrier(2, timeout=4)
+        drawn = []
+
+        def draw(_, w, h, *rest):
+            drawn.append((w, h))
+            both.wait()
+            return PNG
+
+        self.service.widget_draw = draw
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            frames = [pool.submit(self.phone, 'GET', '/v1/sessions/finance/picture', {'size': size})
+                      for size in ['small', 'small', 'large']]
+            self.assertEqual([f.result().content for f in frames], [PNG] * 3)
+        self.assertCountEqual(drawn, [(170, 170), (364, 382)])
+
     def test_a_picture_follows_the_members_size_unless_the_phone_gives_a_frame(self):
         self.show()
         drawn = []

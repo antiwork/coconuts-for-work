@@ -79,7 +79,7 @@ class Stack:
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
-        self.scratch = Scratch().start()
+        self.scratch = Scratch().start(pictures=True)
         try:
             self.start()
         except BaseException:
