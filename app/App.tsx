@@ -14,7 +14,8 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, dollars, loadBento, loadSession, moved, pictureOf, putOrder, remove, resize, toTop, type Bento, type Session, type Size, type Tile } from './lib/data';
 import { RELAY, Unpaired, inviteOf, pairingCode, setupOfBox, setupOfLink, type Mac } from './lib/mac';
-import { CONNECT, Command, Invite, useInvite } from './lib/invite';
+import { Approval } from './lib/approval';
+import { CONNECT, Connect, Invite, useInvite } from './lib/invite';
 import { pair, savedMac } from './lib/store';
 import { clearWidgets, idOfLink, publish, SIZES, widgetSessions } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -509,7 +510,7 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
                 })}
               </View>
             )}
-            {menu.body && <ScrollView style={{ maxHeight: height * 0.65, backgroundColor: t.card, borderRadius: 18 }} contentContainerStyle={{ padding: 18 }}>{menu.body}</ScrollView>}
+            {menu.body && <ScrollView style={{ maxHeight: Math.max(120, height - insets.top - insets.bottom - 144), backgroundColor: t.card, borderRadius: 18 }} contentContainerStyle={{ padding: 18 }}>{menu.body}</ScrollView>}
             {menu.body && <Pressable accessibilityRole="button" onPress={onClose} style={{ alignItems: 'center', padding: 12 }}>
               <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Done</Text>
             </Pressable>}
@@ -736,17 +737,8 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     };
   }, [mac, changed, visited]);
 
-  const connect = () => {
-    const waiting = { title: CONNECT, choices: [], body: <View style={{ alignItems: 'center' }}><Juggle size={10} /></View> };
-    setMenu(waiting);
-    const show = (next: MenuOf) => setMenu((current) => current === waiting ? next : current);
-    mac.send<{ link: string; expires: number }>('POST', '/v1/device/invite', {}).then(({ link, expires }) => {
-      show({ title: CONNECT, choices: [], body: <Command link={link} expires={expires} renew={connect} /> });
-    }).catch((error) => {
-      if (error instanceof Unpaired) disconnect();
-      else show({ title: CONNECT, note: failureOf(error), choices: [{ text: 'Try again', onPress: connect }] });
-    });
-  };
+  const connect = () => setMenu({ title: CONNECT, choices: [],
+    body: <Connect mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
   const held = useRef(false);
   const deviceMenu = () => setMenu({ title: MAKE, note: [mac.name, build()].filter(Boolean).join(' · '), choices: [
     { text: CONNECT, onPress: connect }, { text: 'Unpair this phone', bad: true, onPress: disconnect },
@@ -881,6 +873,8 @@ function Root() {
     if (mac === null) clearWidgets(homeScreen).catch(() => undefined);
   }, [mac]);
   if (mac === undefined) return <View style={{ flex: 1, backgroundColor: t.ground }} />;
+  if (invite.approval) return <Approval key={invite.approval} request={invite.approval} mac={mac} close={invite.close}
+    pair={<Pair onMac={setMac} />} loading={<Juggle size={12} />} />;
   if (invite.url) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={invite.close} />;
   if (mac === null) {
     return RELAY === ''

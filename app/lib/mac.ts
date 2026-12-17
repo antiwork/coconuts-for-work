@@ -183,6 +183,12 @@ export class Mac {
     return `data:image/png;base64,${toBase64(bytes)}`;
   }
 
+  async member() {
+    const { rooms } = await this.get<{ rooms: { room: string; name: string; member: string; member_name: string }[] }>('/v1/team/rooms');
+    if (!rooms[0]) throw new Unpaired('This device is no longer paired.');
+    return rooms[0];
+  }
+
   async get<T>(path: string, extra: Record<string, string> = {}, patience?: number): Promise<T> {
     const answer = await this.ask<T & Refusal>('GET', path, undefined, extra, patience);
     if (answer.status !== 200) throw refusal(answer);
@@ -231,6 +237,9 @@ export const setupOfLink = (link: string): Setup | null => parseSetup(link);
 
 const address = /^(?:https:\/\/[a-z0-9.-]+|http:\/\/127\.0\.0\.1:\d{1,5})$/;
 
+const web = origin || process.env.EXPO_PUBLIC_COCONUTS_WEB || '';
+export const appAddress = address.test(web) ? web : '';
+
 export function inviteOf(url: string) {
   const found = /^([^#]+)\/(?:setup)?#(invite|phone)\/([a-z2-7]+)(?:\/([a-z2-7]+))?$/.exec(url.trim());
   if (!found || !address.test(found[1])) return null;
@@ -245,9 +254,8 @@ export function inviteOf(url: string) {
 }
 
 export function computerLink(link: string) {
-  const web = origin || process.env.EXPO_PUBLIC_COCONUTS_WEB;
-  if (!web || !address.test(web) || !/^coconut:\/\/pair\/[a-z2-7]+$/.test(link) || parseSetup(link)?.relay !== GIVEN) return null;
-  return `${web}/setup#connect/${link.slice('coconut://pair/'.length)}`;
+  if (!appAddress || !/^coconut:\/\/pair\/[a-z2-7]+$/.test(link) || parseSetup(link)?.relay !== GIVEN) return null;
+  return `${appAddress}/setup#connect/${link.slice('coconut://pair/'.length)}`;
 }
 
 export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf): Promise<Pairing> => {

@@ -85,10 +85,27 @@ export async function client(site: string, app = 'claude', method = 'none') {
     }
     return answer;
   };
-  const begin = async () => {
-    const start = await expect(fetch(authorization(), { redirect: 'manual' }), 303);
-    const request = start.headers.get('location')!.split('#approve/')[1];
-    const cookie = start.headers.get('set-cookie')!.split(';')[0];
+  const begin = async (browser?: Page) => {
+    let request: string, cookie: string;
+    if (browser) {
+      await browser.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin === site) return route.continue();
+        if (url.origin + url.pathname === redirect_uri) return route.fulfill({ contentType: 'text/html', body: 'Connected' });
+        return route.abort();
+      });
+      const prompt = browser.waitForResponse(site + '/oauth/prompt');
+      await browser.goto(authorization());
+      request = (await prompt).request().postDataJSON().request;
+      const proof = (await browser.context().cookies(site + '/oauth/decide')).find((item) => item.name.endsWith(request));
+      assert.ok(proof?.httpOnly);
+      cookie = proof.name + '=' + proof.value;
+      assert.equal(new URL(browser.url()).hash, '');
+    } else {
+      const start = await expect(fetch(authorization(), { redirect: 'manual' }), 303);
+      request = start.headers.get('location')!.split('#approve/')[1];
+      cookie = start.headers.get('set-cookie')!.split(';')[0];
+    }
     const action = (op: string, data = {}, headers: object = { cookie }) => post(site + '/oauth/' + op, { request, ...data }, headers);
     await expect(action('prompt', {}, {}), 403);
     const prompt = await (await expect(action('prompt'), 200)).json();
@@ -97,18 +114,13 @@ export async function client(site: string, app = 'claude', method = 'none') {
   return { resource, authorization, grant, rpc, exchange, begin, redirect_uri };
 }
 
-async function invite(page: Page) {
-  await page.getByTestId('space').scrollIntoViewIfNeeded();
-  await page.getByTestId('space').click({ delay: 850 });
-  await page.getByTestId('menu-Connect Claude Code or Codex').click();
-  const sentence = await page.getByTestId('connect-sentence').textContent();
-  await page.getByRole('button', { name: 'Done' }).click();
-  return 'coconut://pair/' + sentence!.split('#connect/')[1];
-}
-
 async function handoff(page: Page, site: string) {
   const basic = await client(site, 'chatgpt', 'client_secret_basic');
-  const { action, prompt } = await basic.begin();
+  const origin = await page.context().browser()!.newPage();
+  const { action, prompt } = await basic.begin(origin);
+  await origin.getByTestId('phone-qr').waitFor();
+  assert.equal(await origin.getByRole('button', { name: 'Allow' }).count(), 0);
+  assert.equal(await origin.getByTestId('approval-code').innerText(), prompt.match);
   assert.equal(prompt.name, 'ChatGPT');
   const phone = (op: string, data = {}) => action(op, { request: prompt.phone, ...data }, {});
   await expect(phone('prompt', { request: prompt.phone + 'x' }), 403);
@@ -116,13 +128,19 @@ async function handoff(page: Page, site: string) {
   assert.equal(asking.match, prompt.match);
   await expect(phone('finish'), 403);
   await expect(action('finish'), 202);
-  const link = await invite(page);
-  const done = await (await expect(phone('decide', { approve: true, link }), 200)).json();
-  assert.deepEqual(done, { done: true });
-  await expect(phone('decide', { approve: true, link }), 410);
-  const { redirect } = await (await expect(action('finish'), 200)).json();
+  const receiver = await page.context().newPage();
+  await receiver.goto(site + '/#approve/' + prompt.phone);
+  await receiver.getByText('Let ChatGPT make widgets for you in Acme?').waitFor();
+  assert.equal(await receiver.getByTestId('approval-code').innerText(), prompt.match);
+  await receiver.getByRole('button', { name: 'Allow' }).click();
+  await receiver.getByText('Approved', { exact: true }).waitFor();
+  assert.equal(receiver.url(), site + '/');
+  await receiver.close();
+  await expect(phone('decide', { approve: false }), 410);
+  await origin.waitForURL(basic.redirect_uri + '?*');
   await expect(action('finish'), 410);
-  const credentials = await basic.grant(redirect);
+  const credentials = await basic.grant(origin.url());
+  await origin.close();
   const refresh = { grant_type: 'refresh_token', refresh_token: credentials.refresh_token };
   const next = await (await basic.exchange(refresh)).json();
   await basic.rpc(next.access_token, 'tools/list');
@@ -142,17 +160,22 @@ async function handoff(page: Page, site: string) {
 }
 
 export async function hosted(page: Page, site: string, control: string) {
-  const { authorization, resource, grant, rpc, exchange, begin } = await client(site);
+  const { authorization, resource, grant, rpc, exchange, begin, redirect_uri } = await client(site);
   await expect(fetch(authorization({ code_challenge_method: 'plain' }), { redirect: 'manual' }), 400);
   await expect(fetch(authorization({ resource: site + '/other' }), { redirect: 'manual' }), 400);
   await expect(fetch(authorization({ redirect_uri: site + '/other' }), { redirect: 'manual' }), 400);
-  const { action, prompt } = await begin();
+  const approval = await page.context().newPage();
+  const { action, prompt } = await begin(approval);
   assert.equal(prompt.name, 'Claude');
   await expect(action('decide', { approve: true, link: 'unpaired' }), 400);
-  const link = await invite(page);
-  const { redirect } = await (await expect(action('decide', { approve: true, link }), 200)).json();
-  await expect(action('decide', { approve: true, link }), 410);
-  const credentials = await grant(redirect);
+  await approval.getByText('Let Claude make widgets for you in Acme?').waitFor();
+  await approval.getByText(/connecting as Rey\. Claude can read/).waitFor();
+  await approval.getByText(/The hosted connector can read/).waitFor();
+  await approval.getByRole('button', { name: 'Allow' }).click();
+  await approval.waitForURL(redirect_uri + '?*');
+  await expect(action('decide', { approve: false }), 410);
+  const credentials = await grant(approval.url());
+  await approval.close();
   const access = credentials.access_token;
   const members = async () => (await (await expect(fetch(control + '/members'), 200)).json()).members;
   const devices = async () => (await members()).find((m: { name: string }) => m.name === 'Rey').phones;

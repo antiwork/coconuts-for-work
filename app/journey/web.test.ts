@@ -1,61 +1,8 @@
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
-import { createInterface } from 'node:readline';
-import { mkdirSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
+import type { Locator, Page } from 'playwright-core';
 import { computer } from './computer';
-import { hosted } from './connector';
-
-const APP = resolve(import.meta.dirname, '..');
-const RELAY_PORT = Number(process.env.JOURNEY_RELAY_PORT ?? 8797);
-const CONTROL_PORT = Number(process.env.JOURNEY_CONTROL_PORT ?? 8798);
-const CONTROL = `http://127.0.0.1:${CONTROL_PORT}`;
-const OUT = process.env.JOURNEY_OUT ?? mkdtempSync(join(tmpdir(), 'coconuts-journey-'));
-
-let scratch: ChildProcess | undefined;
-let browser: Browser | undefined;
-const site = `http://127.0.0.1:${RELAY_PORT}`;
-
-// The scratch Mac prints one line of JSON when its relay, tunnel and company are up.
-function startScratch(): Promise<ChildProcess> {
-  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT)], {
-    cwd: APP, stdio: ['ignore', 'pipe', 'inherit'], detached: true,
-  });
-  return new Promise((done, failed) => {
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      failed(new Error('The scratch Mac did not start in 240 seconds.'));
-    }, 240_000);
-    child.once('exit', (code) => {
-      clearTimeout(timer);
-      failed(new Error(`The scratch Mac stopped with ${code}.`));
-    });
-    createInterface({ input: child.stdout! }).once('line', () => {
-      clearTimeout(timer);
-      done(child);
-    });
-  });
-}
-
-async function control(path: string): Promise<string> {
-  const answer = await fetch(CONTROL + path);
-  const body = await answer.text();
-  assert.equal(answer.status, 200, `${path}: ${body}`);
-  return body.trim();
-}
-
-async function newPage(): Promise<Page> {
-  const video = process.env.JOURNEY_VIDEO ? { recordVideo: { dir: process.env.JOURNEY_VIDEO, size: { width: 430, height: 932 } } } : {};
-  const page = await (await browser!.newContext({ viewport: { width: 430, height: 932 }, ...video })).newPage();
-  page.on('pageerror', (error) => console.error(`page: ${error.message}`));
-  await page.goto(site);
-  await page.getByPlaceholder('Or paste a pairing link').waitFor({ timeout: 60_000 });
-  return page;
-}
+import { browser, control, journey, newPage, site } from './scratch';
 
 async function useBento(page: Page, member: string) {
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
@@ -86,33 +33,6 @@ async function useBento(page: Page, member: string) {
   await full.getByText('39', { exact: true }).waitFor();
   await close.click();
 }
-
-async function journey(name: string, steps: (page: Page) => Promise<void>): Promise<void> {
-  const page = await newPage();
-  try {
-    await steps(page);
-  } catch (error) {
-    mkdirSync(OUT, { recursive: true });
-    await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true }).catch(() => undefined);
-    console.error(`The screen of ${name}: ${join(OUT, `${name}.png`)}`);
-    throw error;
-  } finally {
-    await page.context().close();
-  }
-}
-
-before(async () => {
-  scratch = await startScratch();
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
-}, { timeout: 420_000 });
-
-after(async () => {
-  await browser?.close();
-  if (scratch?.pid && scratch.exitCode === null) {
-    scratch.kill('SIGTERM');
-    await once(scratch, 'exit');
-  }
-});
 
 async function painted(label: string, value: Locator, start: number) {
   const frame = await value.screenshot({ timeout: 5000 });
@@ -270,6 +190,7 @@ test('a phone shares only the computer step and the invite can be read without s
     await phone.getByText('Open my bento').click();
     await phone.getByTestId('space').click({ delay: 850 });
     await phone.getByTestId('menu-Connect Claude Code or Codex').click();
+    assert.equal(await copyCommand(phone, 'address'), site + '/mcp');
     await phone.getByRole('button', { name: 'Send to my computer' }).click();
     assert.ok((await shared()).startsWith(`Set up Coconuts for me: ${site}/setup#connect/`));
     assert.ok(!(await shared()).includes(invite.split('/').pop()!));
@@ -289,6 +210,7 @@ test('a paired browser connects one more device of the same member', { timeout: 
   await page.getByTestId('menu-Connect Claude Code or Codex').click();
   await page.getByRole('button', { name: 'Show full command' }).click();
   const command = await copyCommand(page);
+  assert.equal(await page.getByTestId('connect-address').textContent(), site + '/mcp');
   assert.ok(!command.includes(invite.split('/').pop()!));
   await page.getByRole('button', { name: 'Done' }).click();
   await computer(command, async (call) => {
@@ -393,10 +315,4 @@ test('drag a session to another place: the order stays after a restart and on a 
   await steps.getByText(/First on my bento/).waitFor();
   await page.getByRole('button', { name: 'Done' }).click();
   assert.deepEqual(await serviceOrder('Cy'), want);
-}));
-
-test('hosted connector uses OAuth, saves as the paired member and stops on command revocation', { timeout: 150_000 }, () => journey('hosted', async (page) => {
-  await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Rey'));
-  await page.getByTestId('widget-finance').waitFor();
-  await hosted(page, site, CONTROL);
 }));

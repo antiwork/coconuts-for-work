@@ -7,14 +7,8 @@ declare const MCP: { versions: string[]; hello: { protocolVersion: string; serve
 
 const hello = MCP.hello;
 
-async function company(mac: Mac) {
-  const { rooms } = await mac.get<{ rooms: { room: string; member: string; member_name: string }[] }>('/v1/team/rooms');
-  if (!rooms[0]) throw new Error('This device is no longer paired.');
-  return rooms[0];
-}
-
 async function tools(mac: Mac) {
-  const { member_name } = await company(mac);
+  const { member_name } = await mac.member();
   return MCP.tools.map((item) => ({ ...item, description: `For ${member_name}. ${item.description}` }));
 }
 
@@ -34,7 +28,7 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
     case 'resize_widget': return resize(mac, String(args.key), args.size as Size);
     case 'order': return putOrder(mac, args.order as string[]);
     case 'spend': {
-      const { room } = await company(mac);
+      const { room } = await mac.member();
       return mac.get(`/v1/team/rooms/${encodeURIComponent(room)}/spend?range=${encodeURIComponent(String(args.range ?? 'week'))}`);
     }
     default: throw new Error('No such tool.');

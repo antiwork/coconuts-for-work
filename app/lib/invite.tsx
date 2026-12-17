@@ -2,19 +2,24 @@ import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { toQR } from 'toqr';
-import { computerLink, inviteOf, setupOfLink, type Mac } from './mac';
+import { appAddress, computerLink, Unpaired, inviteOf, setupOfLink, type Mac } from './mac';
 import { pair } from './store';
 import { useTheme } from './theme';
 
 export const CONNECT = 'Connect Claude Code or Codex';
 const web = Platform.OS === 'web';
-const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const here = () => web && /^#(invite|connect|phone)\//.test(location.hash) ? location.href : '';
+export const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const here = () => web && /^#(invite|connect|phone|approve)\//.test(location.hash) ? location.href : '';
 
 export function useInvite() {
   const [url, set] = useState(here);
   useEffect(() => {
-    if (!web) return;
+    if (!web) {
+      const read = (url: string | null | undefined) => { if (url?.startsWith('coconut://approve/')) set(url); };
+      Linking.getInitialURL().then(read).catch(() => undefined);
+      const listener = Linking.addEventListener('url', ({ url }) => read(url));
+      return () => listener.remove();
+    }
     const read = () => {
       const link = here();
       if (!link) return;
@@ -25,10 +30,11 @@ export function useInvite() {
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
   }, []);
-  return { url, close: () => set('') };
+  const approval = url.split(web ? '#approve/' : 'coconut://approve/')[1];
+  return { url, approval, close: () => set('') };
 }
 
-function Button({ text, onPress, secondary, disabled }: { text: string; onPress: () => void; secondary?: boolean; disabled?: boolean }) {
+export function Button({ text, onPress, secondary, disabled }: { text: string; onPress: () => void; secondary?: boolean; disabled?: boolean }) {
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
@@ -114,8 +120,40 @@ export function Command({ link, expires, renew }: { link: string; expires: numbe
   </View>;
 }
 
-function PhoneCode({ phone }: { phone: string }) {
-  const data = toQR(`${location.origin}/setup#phone/${phone.split('/').pop()}`);
+export function Connect({ mac, disconnect, loading }: { mac: Mac; disconnect: () => void; loading: React.ReactNode }) {
+  const t = useTheme();
+  const [device, show] = useState<{ link: string; expires: number }>();
+  const [error, fail] = useState('');
+  const [attempt, retry] = useState(0);
+  const renew = () => retry(attempt + 1);
+  useEffect(() => {
+    let closed = false;
+    show(undefined);
+    fail('');
+    mac.send<{ link: string; expires: number }>('POST', '/v1/device/invite', {}).then((value) => {
+      if (!closed) show(value);
+    }).catch((e) => {
+      if (closed) return;
+      if (e instanceof Unpaired) disconnect();
+      else fail(e instanceof Error ? e.message : 'The Mac is not reachable.');
+    });
+    return () => { closed = true; };
+  }, [mac, attempt, disconnect]);
+  return <View style={{ gap: 14 }}>
+    {device ? <Command {...device} renew={renew} /> : error ? <>
+      <Text style={{ color: t.bad }}>{error}</Text>
+      <Button text="Try again" onPress={renew} secondary />
+    </> : <View style={{ alignItems: 'center' }}>{loading}</View>}
+    {!!appAddress && <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Claude app or ChatGPT on the web</Text>
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Use this address for a custom connector. Choose OAuth and automatic registration.</Text>
+      <Copy what="address" value={appAddress + '/mcp'} secondary />
+    </View>}
+  </View>;
+}
+
+export function PhoneCode({ url }: { url: string }) {
+  const data = toQR(url);
   const n = Math.sqrt(data.length);
   const path = Array.from(data, (on, i) => on ? `M${i % n + 4} ${Math.floor(i / n) + 4}h1v1h-1z` : '').join('');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path d="${path}"/></svg>`;
@@ -185,7 +223,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
                     <Text style={{ color: t.soft }}>Ask your company for the phone app or use this browser.</Text>}
                 </> : <>
                   <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Scan with your phone to open or get Coconuts. Or use this browser.</Text>
-                  <View style={{ flexGrow: 1, justifyContent: 'center' }}><PhoneCode phone={invite.phone} /></View>
+                  <View style={{ flexGrow: 1, justifyContent: 'center' }}><PhoneCode url={`${location.origin}/setup#phone/${invite.phone.split('/').pop()}`} /></View>
                 </>}
                 <Button text={busy ? 'Pairing…' : 'Pair this browser'} onPress={join} disabled={busy} secondary />
                 {error !== '' && <Text style={{ color: t.bad }}>{error}</Text>}

@@ -1,4 +1,4 @@
-# Create widgets in Claude Code or Codex
+# Make widgets in Claude Code, Codex or a connected app
 
 ## On the company’s Mac
 
@@ -48,6 +48,34 @@ check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a l
 
 Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository.”
 Everyone in the company can see it. Use the app to arrange your bento or add someone else’s widget.
+
+## In Claude or ChatGPT
+
+Start with a paired phone or browser. Choose **Connect Claude Code or Codex** on an
+empty bento, or hold the empty space below your widgets. Under the app heading,
+choose **Copy address**. Only use the public HTTPS address ending in `/mcp` here.
+Keep the private setup sentence for your own computer.
+
+- **Claude app**. Add a custom web connector in [Claude’s connector settings](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+  Name it Coconuts, paste the address, choose OAuth with automatic registration (DCR)
+  and connect. If the mobile app has no Add action, use Claude on the web with the
+  same account. An organization may need an admin to add the connector first.
+- **ChatGPT on the web**. Use **Apps → Create** where your workspace allows
+  [custom MCP servers](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+  Use the same address, OAuth and dynamic registration. Mobile setup is unavailable.
+- **Codex**. The same address works as a Streamable HTTP server for a client
+  that uses OAuth with a local callback. Check the loopback address before approving
+  a request from a local app. Use one Coconuts connection per client.
+
+Check the member and company in Coconuts. On a phone choose **Open in Coconuts**.
+On another computer scan the QR code with the paired phone. Check the code on both
+screens and approve only a sign-in you started. A paired browser can approve directly.
+Go back to the original sign-in screen to finish. In the connected app ask
+“Make a Coconuts widget showing the number of open issues in this repository.”
+Your client needs access to the source you ask it to read. Coconuts shows the result
+on your bento automatically.
+
+## Member tools
 
 - `save_widget` takes a title and `content` as tiles or self-contained HTML up to 1 MB. Fit the main
   number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382. Start with
