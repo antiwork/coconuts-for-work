@@ -8,8 +8,8 @@ import urllib.error
 import urllib.request
 
 PROTOCOL = '2025-06-18'
-INSTRUCTIONS = ('Coconuts for Work keeps your company’s GitHub, finance and support widgets on a shared bento.\n'
-                'Use save_widget with a member, title and tiles or HTML. Refresh with the returned key. Report only measured usage.\n'
+INSTRUCTIONS = ('Coconuts for Work keeps your company’s GitHub, finance and support widgets on your bento. Everyone in your company can see it.\n'
+                'Use save_widget with {member}a title and tiles or HTML. Refresh with the returned key. Report only measured usage.\n'
                 'Fit the main number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382.')
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -23,10 +23,24 @@ USAGE = {'type': 'object', 'description': 'Actual usage of this run. Omit unknow
                  'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'reasoning_tokens')}}}
 
 
-def tool(name, description, properties, required=()):
+def tool(name, description, properties, required=(), *, company=True):
     return {'name': name, 'description': description,
-            'inputSchema': {'type': 'object', 'properties': {'company': COMPANY, **properties},
+            'inputSchema': {'type': 'object', 'properties': {'company': COMPANY, **properties} if company else properties,
                             'required': list(required), 'additionalProperties': False}}
+
+
+DISPLAY = {'title': STRING, 'question': STRING, 'key': STRING, 'line': STRING, 'usage': USAGE,
+          'refresh_minutes': {'type': 'integer', 'minimum': 0, 'maximum': 525600,
+                              'description': 'Set only when requested. Zero stops scheduled refreshes.'},
+          'content': {'oneOf': [STRING, {'type': 'object', 'required': ['tiles'],
+                                         'properties': {'tiles': {'type': 'array', 'minItems': 1, 'items': {'type': 'object'}}}}]}}
+RANGES = {'range': {'type': 'string', 'enum': ['day', 'week', 'month']}}
+
+
+def hello(member=False):
+    return {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}},
+            'serverInfo': {'name': 'coconuts', 'version': '1'},
+            'instructions': INSTRUCTIONS.format(member='' if member else 'a member, ')}
 
 
 TOOLS = [
@@ -40,15 +54,9 @@ TOOLS = [
     tool('save_widget', 'Create a widget with member, title and content, or update one with key and content. '
          'Use self-contained HTML or {"tiles":[{"kind":"hero","label":"Open issues","value":"12"}]}. '
          'For a request from next_question, give the line and usage to answer instead.',
-         {'member': MEMBER, 'title': STRING, 'question': STRING, 'key': STRING, 'line': STRING, 'usage': USAGE,
-          'refresh_minutes': {'type': 'integer', 'minimum': 0, 'maximum': 525600,
-                              'description': 'Set only when requested. Zero stops scheduled refreshes.'},
-          'content': {'oneOf': [STRING, {'type': 'object', 'required': ['tiles'],
-                                         'properties': {'tiles': {'type': 'array', 'minItems': 1, 'items': {'type': 'object'}}}}]}},
-         ('content',)),
+         {'member': MEMBER, **DISPLAY}, ('content',)),
     tool('bento', 'Read the widgets on a member’s bento in order.', {'member': MEMBER}, ('member',)),
-    tool('spend', 'Read what this company spent, in dollars, by session.',
-         {'range': {'type': 'string', 'enum': ['day', 'week', 'month']}}),
+    tool('spend', 'Read what this company spent, in dollars, by session.', RANGES),
 ]
 
 
@@ -99,8 +107,7 @@ class Server:
         if ident is None:
             return None
         if method == 'initialize':
-            result = {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}},
-                      'serverInfo': {'name': 'coconuts', 'version': '1'}, 'instructions': INSTRUCTIONS}
+            result = hello()
         elif method == 'ping':
             result = {}
         elif method == 'tools/list':

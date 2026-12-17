@@ -3,14 +3,11 @@ import {
   type Box, type Keys, type Link, type Setup, type Tunnel,
   toBase64,
 } from './tunnel';
-import { Platform } from 'react-native';
-import { keep, kept, setBackgroundAccess } from './store';
 
 const GIVEN = process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? '';
 // A page reaches the relay only through `/relay` of its own address: the relay answers no page of another address.
-export const RELAY = Platform.OS === 'web' && typeof location !== 'undefined' ? `${location.origin}/relay` : GIVEN;
+export const RELAY = typeof location !== 'undefined' && /^https?:/.test(location.origin) ? `${location.origin}/relay` : GIVEN;
 const DIRECT = process.env.EXPO_PUBLIC_COCONUTS_DIRECT ?? '';
-const SAVED = 'coconuts.pairing';
 const LONG = 45000;
 
 export interface Pairing {
@@ -21,7 +18,7 @@ export class Unpaired extends Error {}
 
 const socketOf = async (route: string, authorization: string): Promise<{ link: Link; close: () => void }> => {
   const minted = await fetch(`${RELAY}/v1/tunnels/${route}/client-ticket`, { method: 'POST', headers: { Authorization: authorization } });
-  if (minted.status === 401 || minted.status === 404) throw new Unpaired('This phone is no longer paired with your Mac.');
+  if (minted.status === 401 || minted.status === 404) throw new Unpaired('This device is no longer paired with your Mac.');
   if (!minted.ok) throw new Error(`Coconuts could not connect (error ${minted.status}).`);
   const { ticket } = (await minted.json()) as { ticket: string };
   const ws = new WebSocket(`${RELAY.replace(/^http/, 'ws')}/v1/tunnels/${route}/client?ticket=${ticket}`);
@@ -107,9 +104,14 @@ export class Mac {
   private open(): Promise<Open> {
     const p = this.pairing as Pairing;
     const keys: Keys = { privateKey: fromBase64Url(p.privateKey) as Uint8Array, publicKey: fromBase64Url(p.publicKey) as Uint8Array };
-    const made = socketOf(p.route, `Bearer ${p.client}`).then(async ({ link, close }) => ({
-      tunnel: await connect(link, keys, fromBase64Url(p.macKey) as Uint8Array, null), close, alive: link.open,
-    }));
+    const made = socketOf(p.route, `Bearer ${p.client}`).then(async ({ link, close }) => {
+      try {
+        return { tunnel: await connect(link, keys, fromBase64Url(p.macKey) as Uint8Array, null), close, alive: link.open };
+      } catch (error) {
+        close();
+        throw error;
+      }
+    });
     this.tunnel = made;
     made.catch(() => {
       if (this.tunnel === made) this.tunnel = null;
@@ -142,7 +144,7 @@ export class Mac {
       try {
         const { tunnel } = await current;
         const reply = await tunnel.request(method, path, headers, payload === undefined ? undefined : utf8(payload), patience);
-        if (reply.status === 401) throw new Unpaired('This phone is no longer paired with your Mac.');
+        if (reply.status === 401) throw new Unpaired('This device is no longer paired with your Mac.');
         let data = {} as T;
         try {
           data = JSON.parse(text(reply.body)) as T;
@@ -193,21 +195,6 @@ export class Mac {
 
 export const direct = DIRECT !== '';
 
-export const savedMac = async (): Promise<Mac | null> => {
-  if (direct) return new Mac(null);
-  const saved = await kept(SAVED);
-  if (!saved) return null;
-  try {
-    return new Mac(JSON.parse(saved) as Pairing);
-  } catch {
-    return null;
-  }
-};
-
-export const allowWidgetRefresh = (enabled: boolean) => setBackgroundAccess(SAVED, enabled);
-
-export const forget = (): Promise<void> => keep(SAVED, null);
-
 const boxRequest = (box: Box, method: string, query = ''): Promise<Response> =>
   fetch(`${RELAY}/v1/rendezvous/${box.id}${query}`, { method, headers: { Authorization: `Bearer ${box.token}` } });
 
@@ -234,7 +221,7 @@ export const setupOfBox = async (box: Box, going: () => boolean): Promise<Setup 
 
 export const setupOfLink = (link: string): Setup | null => parseSetup(link);
 
-export const pair = async (setup: Setup, device: string): Promise<Mac> => {
+export const pairDevice = async (setup: Setup, device: string): Promise<Pairing> => {
   if (setup.relay !== GIVEN) throw new Error('This Mac uses another Coconuts server, which this app cannot reach.');
   const keys = await newKeys();
   const { link, close } = await socketOf(setup.route, `Ticket ${relayTicket(setup.secret)}`).catch((error) => {
@@ -246,12 +233,10 @@ export const pair = async (setup: Setup, device: string): Promise<Mac> => {
       utf8(JSON.stringify({ code: setup.code, device_name: device })));
     if (reply.status !== 200) throw new Error(reply.status === 401 ? 'This code no longer works.' : `Your Mac refused the pairing (${reply.status}).`);
     const made = JSON.parse(text(reply.body)) as { token: string };
-    const pairing: Pairing = {
+    return {
       route: setup.route, macKey: toBase64Url(setup.macKey), macName: setup.name, token: made.token, client: clientToken(tunnel.session.handshakeHash),
       privateKey: toBase64Url(keys.privateKey), publicKey: toBase64Url(keys.publicKey),
     };
-    await keep(SAVED, JSON.stringify(pairing));
-    return new Mac(pairing);
   } finally {
     close();
   }

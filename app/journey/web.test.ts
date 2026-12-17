@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, existsSync, statSync } from 'node
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import { computer } from './computer';
 
 const APP = resolve(import.meta.dirname, '..');
 const RELAY_PORT = Number(process.env.JOURNEY_RELAY_PORT ?? 8797);
@@ -48,7 +49,7 @@ function startScratch(): Promise<ChildProcess> {
 function serveBuild(): Promise<string> {
   const folder = mkdtempSync(join(tmpdir(), 'coconuts-web-'));
   execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', folder], {
-    cwd: APP, stdio: 'inherit', env: { ...process.env, CI: '1', EXPO_PUBLIC_COCONUTS_RELAY: `http://127.0.0.1:${RELAY_PORT}` },
+    cwd: APP, stdio: 'inherit', env: { ...process.env, CI: '1', EXPO_PUBLIC_COCONUTS_DIRECT: '', EXPO_PUBLIC_COCONUTS_RELAY: `http://127.0.0.1:${RELAY_PORT}` },
   });
   // `/relay/...` goes on to the relay of the scratch Mac, as the Worker of the updates does (scripts/app.py).
   server = createServer((request, answer) => {
@@ -82,7 +83,9 @@ function serveBuild(): Promise<string> {
   });
   return new Promise((done) => server!.listen(0, '127.0.0.1', () => {
     const address = server!.address();
-    done(`http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`);
+    const origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+    execFileSync('python3', ['../scripts/connect.py', folder, origin, `http://127.0.0.1:${RELAY_PORT}`], { cwd: APP });
+    done(origin);
   }));
 }
 
@@ -167,6 +170,43 @@ after(async () => {
 test('pair by a link, watch sales, change the widget and reopen it', { timeout: 180_000 }, () => journey('link', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Ann'));
   await useBento(page, 'How many sales came in today?');
+}));
+
+test('one invite pairs the app and a member MCP server, and another member can see the result', { timeout: 180_000 }, () => journey('invite', async (page) => {
+  const invite = await control(`/invite?member=Ivy&web=${encodeURIComponent(site)}`);
+  const [, phone, mcp] = new URL(invite).hash.split('/');
+  await page.getByPlaceholder('Or paste a pairing link').fill(`coconut://pair/${phone}`);
+  await page.getByTestId('ask').waitFor();
+  const other = await newPage();
+  try {
+    await other.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Jay'));
+    await other.getByTestId('ask').waitFor();
+    await computer(`curl -fsSL ${site}/connect | sh -s -- coconut://pair/${mcp}`, async (call) => {
+      const saved = await call('save_widget', { title: 'Open issues', line: 'Across all repositories.',
+        content: { tiles: [{ kind: 'hero', label: 'Open', value: '18' }] }, usage: { cost_usd: 0.03 }, refresh_minutes: 30 });
+      const { key } = saved;
+      assert.equal(saved.cost.cost_usd, 0.03);
+      await page.getByTestId(`widget-${key}`).getByText('18', { exact: true }).waitFor();
+      await other.getByTestId('person-Ivy').click();
+      await other.getByTestId(`widget-${key}`).click();
+      await other.getByTestId('full-widget').getByText(/Asked by Ivy · \$0.03/).waitFor();
+      assert.equal((await call('bento')).me.name, 'Ivy');
+      assert.equal((await call('bento', { member: 'Jay' })).member_name, 'Jay');
+      const shared = await control('/save?member=Jay&value=7');
+      await call('add_widget', { key: shared });
+      await call('order', { order: [shared, key] });
+      assert.deepEqual(await serviceOrder('Ivy'), [shared, key]);
+      await assert.rejects(call('save_widget', { key: shared, content: '<p>8</p>' }));
+      await call('remove_widget', { key: shared });
+      assert.deepEqual(await serviceOrder('Ivy'), [key]);
+      const changed = await call('save_widget', { key, content: '<h1>17</h1>', usage: { cost_usd: 0.01 } });
+      assert.equal(changed.cost.cost_usd, 0.04);
+      assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);
+      await other.getByTestId('full-widget').getByText(/Asked by Ivy · \$0.04/).waitFor();
+    });
+  } finally {
+    await other.context().close();
+  }
 }));
 
 test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => journey('repo', async (page) => {

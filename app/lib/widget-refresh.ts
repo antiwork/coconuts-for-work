@@ -4,7 +4,8 @@ import { AppState, PixelRatio, Platform } from 'react-native';
 import { homeScreen } from '../modules/coconut-widgets';
 import { loadBento } from './data';
 import { clearWidgets, publish, widgetRevision } from './home-screen';
-import { allowWidgetRefresh, savedMac, Unpaired } from './mac';
+import { Unpaired } from './mac';
+import { allowWidgetRefresh, savedMac } from './store';
 
 const task = 'coconut-widget-refresh';
 export const widgetScale = () => Math.min(3, Math.max(1, Math.round(PixelRatio.get())));

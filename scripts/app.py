@@ -107,6 +107,7 @@ def update(found: dict) -> None:
     shutil.rmtree(OUT, ignore_errors=True)
     public = OUT / 'public'
     run('npx', 'expo', 'export', '--platform', 'ios', '--platform', 'android', '--platform', 'web', '--output-dir', str(public))
+    run(sys.executable, str(ROOT / 'scripts/connect.py'), str(public), updates['url'], found['relay']['url'])
     config = json.loads(run('npx', 'expo', 'config', '--type', 'public', '--json', capture_output=True, text=True).stdout)
     metadata = json.loads((public / 'metadata.json').read_text())['fileMetadata']
     manifests = {}

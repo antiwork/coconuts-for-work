@@ -1,0 +1,124 @@
+import { spawnSync } from 'node:child_process';
+import { lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { add, putOrder, remove } from './lib/data';
+import { Mac, pairDevice, RELAY, setupOfLink, type Pairing } from './lib/mac';
+
+interface Tool { name: string; inputSchema: { required: string[]; properties: Record<string, unknown> } }
+declare const MCP: { hello: object; tools: Tool[] };
+
+const folder = join(homedir(), '.coconuts');
+const file = join(folder, 'pairing.json');
+const server = join(folder, 'mcp.cjs');
+const message = (error: unknown) => error instanceof Error ? error.message : 'Coconuts could not finish the request.';
+
+function connection(): Mac {
+  let saved: Pairing & { relay: string };
+  try {
+    const info = lstatSync(file);
+    if (!info.isFile() || (info.mode & 0o077)) throw new Error();
+    saved = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error('Coconuts cannot read a private pairing. Connect again from the app.');
+  }
+  if (saved.relay !== RELAY) throw new Error('This pairing uses another relay. Connect again from the app.');
+  return new Mac(saved);
+}
+
+async function install(link?: string) {
+  const clients = [];
+  const run = (name: string, ...args: string[]) => spawnSync(name, ['mcp', ...args], {
+    cwd: homedir(), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 15000,
+  });
+  for (const name of ['claude', 'codex']) {
+    const title = name === 'claude' ? 'Claude Code' : 'Codex';
+    const found = run(name, 'get', 'coconuts');
+    if (found.error) {
+      console.log(`${title}: ${(found.error as NodeJS.ErrnoException).code === 'ENOENT' ? 'not found' : 'could not check registration'}`);
+    } else if (found.status === 0 && !found.stdout.includes(server)) {
+      console.log(`${title}: another server is named coconuts. Check ${name} mcp get coconuts.`);
+    } else {
+      clients.push({ name, title, registered: found.status === 0 });
+    }
+  }
+  if (!clients.length) throw new Error('Set up Claude Code or Codex, then try again.');
+  if (link !== undefined) {
+    const setup = setupOfLink(link);
+    if (!setup || setup.expires <= Date.now() / 1000) throw new Error('Get a new command from Coconuts. This link is invalid or expired.');
+    const pairing = await pairDevice(setup, 'Coconuts MCP');
+    const temp = join(folder, crypto.randomUUID());
+    writeFileSync(temp, JSON.stringify({ ...pairing, relay: RELAY }), { mode: 0o600, flag: 'wx' });
+    renameSync(__filename, server);
+    renameSync(temp, file);
+    console.log('Paired this computer with Coconuts.');
+  } else {
+    connection();
+  }
+  for (const { name, title, registered } of clients) {
+    const scope = name === 'claude' ? ['--scope', 'user'] : [];
+    if (registered) console.log(`${title}: already connected`);
+    else if (run(name, 'add', ...scope, 'coconuts', '--', process.execPath, server).status === 0) console.log(`${title}: connected`);
+    else {
+      console.error(`${title}: could not connect. Retry with node ~/.coconuts/mcp.cjs install`);
+      process.exitCode = 1;
+    }
+  }
+  console.log('Open a new chat and ask to save a Coconuts widget.');
+}
+
+async function call(mac: Mac, name: string, args: Record<string, unknown>) {
+  const spec = MCP.tools.find((item) => item.name === name)?.inputSchema;
+  if (!spec || !args || typeof args !== 'object' || Array.isArray(args)
+      || Object.keys(args).some((key) => !Object.hasOwn(spec.properties, key))
+      || spec.required.some((key) => !Object.hasOwn(args, key))) throw new Error('The arguments do not fit this tool.');
+  switch (name) {
+    case 'save_widget': return mac.send('POST', '/v1/sessions/display', args);
+    case 'bento': return mac.get('/v1/bento' + (args.member ? `?member=${encodeURIComponent(String(args.member))}` : ''));
+    case 'add_widget': return add(mac, String(args.key));
+    case 'remove_widget': return remove(mac, String(args.key));
+    case 'order': return putOrder(mac, args.order as string[]);
+    case 'spend': {
+      const { rooms } = await mac.get<{ rooms: { room: string }[] }>('/v1/team/rooms');
+      return mac.get(`/v1/team/rooms/${encodeURIComponent(rooms[0].room)}/spend?range=${encodeURIComponent(String(args.range ?? 'week'))}`);
+    }
+    default: throw new Error('No such tool.');
+  }
+}
+
+async function serve() {
+  const mac = connection();
+  try {
+    for await (const line of createInterface({ input: process.stdin })) {
+      let request;
+      try { request = JSON.parse(line); } catch { continue; }
+      if (request?.id == null) continue;
+      const { id, method, params } = request;
+      const reply = { jsonrpc: '2.0', id };
+      let result;
+      if (method === 'initialize') result = MCP.hello;
+      else if (method === 'ping') result = {};
+      else if (method === 'tools/list') result = { tools: MCP.tools };
+      else if (method === 'tools/call' && MCP.tools.some((item) => item.name === params?.name)) {
+        try {
+          const data = await call(mac, params.name, params.arguments ?? {});
+          result = { content: [{ type: 'text', text: JSON.stringify(data) }], isError: false };
+        } catch (error) {
+          result = { content: [{ type: 'text', text: message(error) }], isError: true };
+        }
+      } else {
+        const error = method === 'tools/call' ? { code: -32602, message: 'No such tool.' } : { code: -32601, message: 'No such method.' };
+        console.log(JSON.stringify({ ...reply, error }));
+        continue;
+      }
+      console.log(JSON.stringify({ ...reply, result }));
+    }
+  } finally {
+    mac.close();
+  }
+}
+
+const action = process.argv[2];
+(action === 'pair' ? install(readFileSync(0, 'utf8').trim()) : action === 'install' ? install() : serve())
+  .catch((error) => { console.error(message(error)); process.exitCode = 1; });

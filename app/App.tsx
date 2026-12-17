@@ -13,7 +13,8 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, ask, changeSession, dollars, loadBento, loadRepos, loadSession, moved, pictureOf, putOrder, remove, toTop, type Bento, type Session, type Tile } from './lib/data';
-import { RELAY, Unpaired, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { RELAY, Unpaired, pairingCode, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { pair, savedMac } from './lib/store';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
