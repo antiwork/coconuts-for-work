@@ -223,8 +223,11 @@ test('a paired browser connects one more device of the same member', { timeout: 
   await page.getByRole('button', { name: 'Done' }).click();
   await computer(command, async (call) => {
     assert.equal((await call('bento')).me.name, 'Kim');
-    const { key } = await call('save_widget', { title: 'Waiting for review', content: { tiles: [{ label: 'Pull requests', value: '8' }] } });
+    const { key } = await call('save_widget', { title: 'Waiting for review', content: { tiles: [{ label: 'Pull requests', value: '{{open}}' }] }, data: { open: 8 } });
     await page.getByTestId(`widget-${key}`).getByText('8', { exact: true }).waitFor();
+    await assert.rejects(call('set_data', { key, data: { closed: 9 } }), /Expected open/);
+    assert.equal((await call('set_data', { key, data: { open: 5 } })).cost_usd, 0);
+    await page.getByTestId(`widget-${key}`).getByText('5', { exact: true }).waitFor();
     assert.deepEqual(await serviceOrder('Kim'), [key]);
   });
 }));

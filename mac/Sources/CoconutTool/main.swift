@@ -217,11 +217,13 @@ let commands = [
           service   Run the Coconuts service. Its LaunchAgent uses this command.
         """, example: "coconuts service", appOnly: true),
     Command(name: "widget", text: """
+          widget data <key> --json <file or -> [--company <name or ID>]
+                    Replace the named values for this widget. Use - for standard input. Free, no AI.
           widget draw --file <display.html> --out <file.png> --width <points> --height <points> --scale <1 to 3>
                       --appearance light|dark
                     Draw an HTML display as the picture that a Home Screen widget shows. The service runs this
                     for member widgets picture and for a phone.
-        """, example: "coconuts member widgets picture Ann spend --out spend.png", flags: nil, appOnly: true),
+        """, example: "coconuts widget data <key> --json values.json", flags: nil),
     // The earlier names. Each does what it did. The words after them are the words of before.
     Command(name: "space", text: """
           space     The earlier name of company, with the same words: space [--json], space create, space join,
@@ -1224,7 +1226,9 @@ case "widget":
         RunLoop.main.run()
         exit(1)
     }
-    fail(WidgetCommand.usage.lines.joined(separator: "\n"), code: 64)
+    let words = finishWords(command, rest, options: ["--json", "--company"])
+    let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
+    serve { await tool.updateWidget(words) }
 case "usage", "spend":
     // `spend` is `usage read`, the earlier name, which still works.
     if typed == "spend" && SpendCommand.isAsked(rest) {

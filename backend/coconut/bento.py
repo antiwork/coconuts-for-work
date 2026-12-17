@@ -97,6 +97,8 @@ class Bento(Sessions):
         elif item['reason'] or not display and not item['line']:
             view.update(state='failed', reason=item['reason'] or NO_ANSWER)
         view['cost'] = self.session_cost(company, ident)
+        if item['data']:
+            view['data'] = json.loads(item['data'])
         view['refresh_minutes'] = item['refresh_minutes']
         return view
 
@@ -140,6 +142,8 @@ class Bento(Sessions):
 
     def _team_route(self, method: str, path: str, data: dict):
         parts = path.strip('/').split('/')[2:]
+        if method == 'POST' and len(parts) == 4 and parts[0] == 'rooms' and parts[2:] == ['widgets', 'data']:
+            return self.set_data(data, company=parts[1])
         if not self.team_phones or method == 'GET' or len(parts) not in (3, 4) or parts[0] != 'rooms' \
                 or parts[2] != 'widgets':
             return super()._team_route(method, path, data)
@@ -161,6 +165,8 @@ class Bento(Sessions):
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = ''):
         parts = path.strip('/').split('/')
         company, member = place
+        if (method, path) == ('POST', '/v1/sessions/set_data'):
+            return self._phone_replay(member, repeat, method, path, data, lambda: self.set_data(data, place))
         if (method, path) == ('POST', '/v1/sessions/display'):
             return self._phone_replay(member, repeat, method, path, data, lambda: self.save_display(data, place))
         if parts[:2] == ['v1', 'sessions'] and len(parts) >= 3:

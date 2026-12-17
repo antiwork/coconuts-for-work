@@ -9,6 +9,7 @@ from . import org_repos
 from .service_base import ServiceError, now, require_text, uid
 from .team_store import unicode_text
 from .widgets import display_of
+from .widget_data import SLOT, fill
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS sessions (
@@ -29,7 +30,7 @@ CREATE INDEX IF NOT EXISTS history ON questions(company, session);
 NO_SESSION = 'This company has no such session.'
 NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.'
 NO_QUESTION = 'This widget has no matching refresh in progress.'
-SAVE_FIELDS = {'key', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'working'}
+SAVE_FIELDS = {'key', 'data', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'working'}
 TIMEOUT = 30 * 60
 
 
@@ -40,8 +41,7 @@ def text(data, name, limit):
     return value
 
 
-def display(data: dict) -> dict:
-    content = data.get('content')
+def display(content) -> dict:
     if isinstance(content, str):
         if unicode_text(content) and content.strip() and len(content.encode()) <= 1024 * 1024:
             return {'html': content}
@@ -55,6 +55,18 @@ def display(data: dict) -> dict:
     raise ServiceError(400, 'Give self-contained HTML up to 1 MB or an object with tiles.')
 
 
+def prepared(data):
+    content = data.get('content')
+    try:
+        template = json.dumps(content, allow_nan=False)
+    except (ValueError, RecursionError):
+        raise ServiceError(400, 'Give a valid display with finite numbers.') from None
+    if 'data' not in data and not SLOT.search(template):
+        return {'display': display(content)}
+    filled, encoded = fill(content, data.get('data', {}))
+    return {'display': display(filled), 'template': template, 'data': encoded}
+
+
 class Sessions:
     def _init_sessions(self):
         self.questions = threading.Condition(self.lock)
@@ -62,7 +74,7 @@ class Sessions:
         self.db.executescript(SCHEMA)
         columns = {row[1] for row in self.db.execute('PRAGMA table_info(sessions)')}
         for field, kind in [('reason', 'TEXT'), ('refresh_minutes', 'INTEGER NOT NULL DEFAULT 0'),
-                            ('next_refresh', 'REAL'), ('repo', 'TEXT')]:
+                            ('next_refresh', 'REAL'), ('repo', 'TEXT'), ('template', 'TEXT'), ('data', 'TEXT')]:
             if field not in columns:
                 self.db.execute(f'ALTER TABLE sessions ADD COLUMN {field} {kind}')
         self._expire_questions(time.time())
@@ -152,9 +164,48 @@ class Sessions:
     def _show(self, company, ident, fields, line):
         minutes = fields['refresh_minutes']
         self.db.execute('''UPDATE sessions SET title=?, display=?, shown_at=?, line=?, reason=NULL,
-            refresh_minutes=?, next_refresh=? WHERE company=? AND id=?''',
+            refresh_minutes=?, next_refresh=?, template=?, data=? WHERE company=? AND id=?''',
                         (fields['title'], json.dumps(fields['display'], allow_nan=False), now(), line,
-                         minutes, time.time() + minutes * 60 if minutes else None, company, ident))
+                         minutes, time.time() + minutes * 60 if minutes else None,
+                         fields.get('template'), fields.get('data'), company, ident))
+
+    def _editable_widget(self, data, place, company, fields):
+        if place is None and company is None:
+            _, company = self._agent_company(data)
+            member = self._widget_member(company, data.get('member'))
+            fields = fields | {'home', 'member', 'company'}
+        elif place is not None:
+            self._active_device(place)
+            company, member = place
+        else:
+            member = None
+            if not (row := self.team_store.room(company)) or row['state'] != 'active':
+                raise ServiceError(404, NO_SESSION)
+        if data.keys() - {'key'} - fields:
+            raise ServiceError(400, 'Give only the requested fields for this widget.')
+        item = self._session(company, text(data, 'key', 100))
+        if member is not None and item['member'] != member:
+            raise ServiceError(403, 'Only the member who made this widget can refresh it.')
+        return item
+
+    def _set_data(self, item, data):
+        company, ident = item['company'], item['id']
+        if not item['template']:
+            raise ServiceError(400, 'Save a display with {{name}} and initial data first.')
+        if self._working(company, ident):
+            raise ServiceError(409, 'This widget is being edited. Try again when it is ready.')
+        content, encoded = fill(json.loads(item['template']), data)
+        shown = now()
+        self.db.execute("""UPDATE sessions SET display=?, data=?, shown_at=?, reason=NULL
+                          WHERE company=? AND id=?""", (json.dumps(display(content)), encoded, shown, company, ident))
+        return {'key': ident, 'shown_at': shown, 'cost_usd': 0, 'message': 'Data updated for free. No AI used.'}
+
+    def set_data(self, data, place=None, company=None):
+        with self.transaction():
+            item = self._editable_widget(data, place, company, {'data'})
+            result = self._set_data(item, data.get('data'))
+        self._widgets_changed(item['company'], session=item['id'])
+        return result
 
     def save_display(self, data, place=None):
         with self.transaction():
@@ -201,6 +252,8 @@ class Sessions:
         working = data.get('working', False)
         if type(working) is not bool:
             raise ServiceError(400, 'Give working as true or false.')
+        if 'data' in data and 'content' not in data:
+            raise ServiceError(400, 'Use set_data to update values without changing the display.')
         if working:
             if active or data.keys() & {'content', 'line', 'usage', 'refresh_minutes', 'id'}:
                 raise ServiceError(409, 'Start once with a title or key. Send content when ready.')
@@ -216,12 +269,12 @@ class Sessions:
                 raise ServiceError(409, NO_QUESTION)
             if 'usage' in data or 'line' in data:
                 raise ServiceError(400, 'Give the line and usage to answer for this refresh.')
-            fields = {'title': title, 'display': display(data), 'refresh_minutes': minutes}
+            fields = {'title': title, **prepared(data), 'refresh_minutes': minutes}
             self.db.execute('UPDATE questions SET pending=? WHERE id=?', (json.dumps(fields, allow_nan=False), active[0]))
             return 'working'
         line = item['line'] if 'line' not in data else '' if data['line'] == '' else text(data, 'line', 500)
         if 'content' in data:
-            self._show(company, ident, {'title': title, 'display': display(data), 'refresh_minutes': minutes}, line)
+            self._show(company, ident, {'title': title, **prepared(data), 'refresh_minutes': minutes}, line)
         else:
             if not item['display'] or not data.keys() & {'title', 'line', 'refresh_minutes'}:
                 raise ServiceError(400, 'Give content for a new widget or the fields to change with a key.')

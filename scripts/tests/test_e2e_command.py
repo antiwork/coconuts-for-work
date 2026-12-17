@@ -97,6 +97,21 @@ class Command(ScratchCase):
             self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.ann.get('/v1/sessions/' + key)['line'], 'Two open')
 
+    def test_widget_data_accepts_a_pipe_or_file_and_preserves_the_last_good_value(self):
+        key = self.scratch.tool_json('member', 'widgets', 'save', 'Ann', stdin=json.dumps({
+            'title': 'Reviews', 'content': {'tiles': [{'value': '{{reviews}}'}]}, 'data': {'reviews': 4}}))['key']
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
+        args = ('widget', 'data', key, '--json')
+        reply = self.scratch.tool(*args, '-', stdin='{"reviews":2}')
+        self.assertEqual(json.loads(reply.stdout)['cost_usd'], 0)
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['data'], {'reviews': 2})
+        file = self.scratch.base / 'two words.json'
+        file.write_text('{"reviews":0}')
+        self.scratch.tool(*args, str(file), '--company', 'Acme')
+        for body in ('x', '[]', '{"other":8}', '{"reviews":true}', '{"reviews":"' + 'x' * 16384 + '"}'):
+            self.assertNotEqual(self.scratch.tool(*args, '-', stdin=body, check=False).returncode, 0)
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['display']['tiles'][0]['value'], '0')
+
     def test_the_operator_reads_and_arranges_the_bento_of_a_member(self):
         asked = self.ann.send('POST', '/v1/sessions/display', {'title': 'What sold this week?',
                                'content': {'tiles': [{'label': 'Books', 'value': '16'}]}})

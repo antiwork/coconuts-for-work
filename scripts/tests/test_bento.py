@@ -105,6 +105,26 @@ class Member(unittest.TestCase):
         self.assertEqual((result['cost']['cost_usd'], result['refresh_minutes']), (0.04, 0))
         self.assertEqual(self.on().count(key), 1)
 
+    def test_html_values_only_fill_text_and_each_update_draws_a_new_picture(self):
+        service, agent = self.service, self.agent()
+        fields = dict(agent, member='Ann', title='Update', data={'title': 'Ready'})
+        for content in ('<script>{{title}}</script>', '<em title="{{title}}">', '<style>{{title}}</style>'):
+            with self.assertRaisesRegex(ServiceError, 'HTML text'):
+                service.save_display(dict(fields, content=content))
+        key = service.save_display(dict(fields, content='<em>{{title}}</em> {{title}}'))['key']
+        drawings = []
+        def draw(content, *_):
+            drawings.append(content)
+            return b'\x89PNG\r\n\x1a\n'
+        service.widget_draw = draw
+        for value in ('Ready', '<b>&{{title}}'):
+            service.set_data(dict(agent, member='Ann', key=key, data={'title': value}))
+            service.widget_picture(ROOM, ANN, {'session': key})
+        self.assertEqual(drawings, ['<em>Ready</em> Ready', '<em>&lt;b&gt;&amp;{{title}}</em> &lt;b&gt;&amp;{{title}}'])
+        service.save_display(dict(agent, member='Ann', key=key, content='<b>Done</b>'))
+        with self.assertRaisesRegex(ServiceError, 'initial data'):
+            service.set_data(dict(agent, member='Ann', key=key, data={'title': 'Old'}))
+
     def test_saves_wake_only_paired_phones_with_widgets_on_the_affected_bentos(self):
         from unittest.mock import Mock
         from coconut.team_phone_push import Place
@@ -122,7 +142,7 @@ class Member(unittest.TestCase):
         with service._push_wake:
             key = service.save_display(dict(agent, member='Ann', title='Watch releases', working=True))['key']
             self.assertFalse(service._push_due)
-            service.save_display(dict(agent, member='Ann', key=key, content='<b>2</b>'))
+            service.save_display(dict(agent, member='Ann', key=key, content='<b>{{n}}</b>', data={'n': 2}))
             self.assertEqual(set(service._push_due), {'a'})
             self.phone('POST', '/v1/bento', {'add': key}, member=BEN)
             self.assertEqual(set(service._push_due), {'a', 'b'})
@@ -132,6 +152,9 @@ class Member(unittest.TestCase):
             self.assertEqual(set(service._push_due), {'a', 'b'})
             service.phone_request('GET', '/v1/bento', {}, phone)
             self.assertEqual(set(service._push_due), {'a'})
+            service._push_due.clear()
+            service.set_data(dict(agent, member='Ann', key=key, data={'n': 3}))
+            self.assertEqual(set(service._push_due), {'a', 'b'})
             service._push_due.clear()
             self.phone('PUT', f'/v1/bento/{key}', {'size': 'small'}, member=BEN)
             self.assertEqual(set(service._push_due), {'b'})

@@ -35,6 +35,7 @@ PEER_KEY = re.compile(r'[0-9a-f]{64}')
 SESSION_ROUTES = {'/v1/sessions/record_usage': 'agent_record_usage',
                   '/v1/sessions/next': 'next_question', '/v1/sessions/display': 'save_display',
                   '/v1/sessions/answer': 'answer_question', '/v1/sessions/bento': 'agent_bento',
+                  '/v1/sessions/set_data': 'set_data',
                   '/v1/sessions/company_settings': 'agent_company_settings',
                   '/v1/sessions/member': 'agent_member', '/v1/sessions/spend': 'agent_spend'}
 TEAM_ROUTES = '/v1/team/'
@@ -213,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ServiceError(415, 'Send the request as application/json.')
         try:
             value = json.loads(self.rfile.read(size)) if size else {}
-        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        except (ValueError, RecursionError):
             raise ServiceError(400, 'The request does not contain valid JSON.')
         if not isinstance(value, dict):
             raise ServiceError(400, 'Send a JSON object.')

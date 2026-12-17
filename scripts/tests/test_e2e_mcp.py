@@ -103,7 +103,7 @@ class Mcp(ScratchCase):
         self.assertEqual(started['serverInfo']['name'], 'coconuts')
         self.assertEqual(started['protocolVersion'], '2025-06-18')
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
-                         ['record_usage', 'company_settings', 'next_question', 'answer', 'save_widget', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
+                         ['record_usage', 'company_settings', 'next_question', 'answer', 'save_widget', 'set_data', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
         config = Path(self.home) / 'github.json'
         config.write_text(json.dumps({'repository': 'acme/site'}))
@@ -222,6 +222,40 @@ class Mcp(ScratchCase):
         self.assertEqual(request['key'], key)
         self.scratch.mac('POST', '/v1/sessions/answer', {'home': self.home, 'id': request['id'], 'failed': True,
                                                         'text': 'Source unavailable.'})
+
+    def test_set_data_updates_every_copy_of_a_display_without_another_run(self):
+        content = {'tiles': [{'kind': 'hero', 'label': '{{label}}', 'value': '{{count}}', 'delta': '{{change}}'},
+                             {'kind': 'list', 'label': 'Oldest', 'rows': '{{issues}}', 'empty': 'All clear'}]}
+        data = dict(label='Issues', count=1, change={'text': '+1', 'up': False, 'rise': True}, issues=[{'title': 'Fix receipts'}])
+        failed, text = self.tool('save_widget', title='Support', content=content, data=data, usage={'cost_usd': 0.02})
+        self.assertFalse(failed, text)
+        saved = json.loads(text)
+        key = saved['key']
+        self.ben.send('POST', '/v1/bento', {'add': key})
+        for phone in self.ann, self.ben:
+            self.addCleanup(phone.send, 'DELETE', '/v1/bento/' + key)
+        self.assertFalse(self.tool('save_widget', key=key, title='Support queue')[0])
+        for wrong in ([], {}, dict(data, more=True), dict(data, count=False), dict(data, change={'text': []}),
+                      dict(data, issues=[{'title': 'New', 'urgent': 'yes'}]), dict(data, issues=['missing title'])):
+            failed, text = self.tool('set_data', key=key, data=wrong)
+            self.assertTrue(failed, text)
+            self.assertRegex(text, 'Expected|JSON object')
+        path = '/v1/sessions/set_data'
+        update = dict(key=key, data=dict(data, count=0, issues=[], change={'text': '−1', 'up': True, 'rise': False}))
+        self.assertEqual(self.ben.status('POST', path, update), 403)
+        self.assertEqual(self.ben.status('POST', path, dict(update, member='Ann')), 400)
+        self.assertEqual(self.ann.get('/v1/sessions/' + key)['shown_at'], saved['shown_at'])
+        failed, reply = self.tool('set_data', **update)
+        self.assertFalse(failed, reply)
+        self.assertEqual(json.loads(reply)['cost_usd'], 0)
+        self.assertGreater(json.loads(reply)['shown_at'], saved['shown_at'])
+        for who in ('Ann', 'Ben'):
+            item = next(w for w in json.loads(self.tool('bento', member=who)[1])['widgets'] if w['id'] == key)
+            self.assertEqual((item['data'], item['cost'], item['title']), (update['data'], saved['cost'], 'Support queue'))
+            number, rows = item['display']['tiles']
+            self.assertEqual((number['label'], number['value'], number['delta']['text'], rows['rows']), ('Issues', '0', '−1', []))
+        self.assertEqual(self.ann.send('POST', path, dict(update, data=data))['cost_usd'], 0)
+        self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
 
     def test_a_widget_appears_before_the_data_and_edits_keep_the_display_and_cost(self):
         failed, saved = self.tool('save_widget', title='Reviews', question='Track open reviews', working=True)

@@ -105,6 +105,37 @@ coconuts member widgets resize Ann finance --size large
 coconuts member widgets Ann
 ```
 
+## Named values
+
+Make the display once with `save_widget`. Supply the initial values in `data`.
+
+```json
+{"title":"Open issues","content":{"tiles":[{"kind":"stat","label":"Open","value":"{{open}}"}]},"data":{"open":17}}
+```
+
+- A name is 1–64 ASCII letters, digits or underscores, starting with a letter or underscore.
+  Put `{{name}}` in place of the entire tile field. A name can be used more than once.
+- `value` and `label` take text or a finite number, including zero.
+- `delta` takes an object like `{"text":"5%","up":true,"rise":false,"label":"since Monday"}`.
+  Only `text` is required. The flags say whether the change is good and whether the number rose.
+- A list’s `rows` takes an array like `[{"title":"Fix receipts","detail":"#18","urgent":true}]`.
+  Only `title` is required. Use `[]` to empty it. A list counts every row and shows the first four.
+- HTML accepts up to 128 placeholders in text, as in `<strong>{{open}}</strong> open`.
+  Values are escaped. Keep names outside tags, attributes, scripts and styles.
+
+Read the current values in `bento`. Replace the entire object, up to 16 KiB of UTF-8 JSON,
+matching exactly the names and types in the display. Errors leave the previous values and time
+intact. Each successful update stamps the time, wakes the same devices as a save, costs zero
+and leaves the session’s recorded spending alone. No model runs.
+
+Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`. The operator can also
+update a widget on the company’s Mac with the key returned by `save_widget`.
+
+```sh
+printf '%s\n' '{"open":12}' | coconuts widget data "$key" --json -
+coconuts widget data "$key" --json values.json
+```
+
 ## Usage for a report
 
 `spend` gives an agent the usage of the company, to build into a report of its own with what

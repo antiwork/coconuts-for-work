@@ -30,6 +30,7 @@ def tool(name, description, properties, required=(), *, company=True):
 
 
 DISPLAY = {'title': STRING, 'question': STRING, 'key': STRING, 'line': STRING, 'usage': USAGE,
+          'data': {'type': 'object', 'description': 'Initial values for {{name}} in tile value, label, delta, rows or HTML text.'},
           'working': {'type': 'boolean', 'description': 'True starts a visible widget before you have data. Finish with key and content.'},
           'refresh_minutes': {'type': 'integer', 'minimum': 0, 'maximum': 525600,
                               'description': 'Set only when requested. Zero stops scheduled refreshes.'},
@@ -58,6 +59,8 @@ def widget_tools(*, paired):
                'Use self-contained HTML up to 1 MB or {"tiles":[{"kind":"hero","label":"Open","value":"12"}]}. '
                'Report only measured usage.' + ('' if paired else ' For next_question give line and usage to answer.'),
                DISPLAY),
+        widget('set_data', 'Replace all named values for your widget with one JSON object. Free, no AI. Use bento to see current data.',
+               {**key, 'data': {'type': 'object'}}, ['key', 'data']),
         widget('bento', 'Read your widgets in order with sizes and costs. Give member to view another bento.', {'member': MEMBER}),
         widget('add_widget', 'Add a shared widget by ID to your bento. It stays in sync with its author.', key, ['key']),
         widget('remove_widget', 'Remove a widget from your bento only. Company widgets stay.', key, ['key']),
@@ -146,7 +149,7 @@ class Server:
             if 'member' in data and data['member'] not in (person['member'], person['name']):
                 raise Refused('This server changes only its own member’s bento.')
             data.update(member=person['member'], company=person['company'])
-            if name not in ('bento', 'save_widget'):
+            if name not in ('bento', 'save_widget', 'set_data'):
                 route, data['change'] = 'bento', name
         result = self.call(route, data)
         if name == 'next_question' and result.get('id'):

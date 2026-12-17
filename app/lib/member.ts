@@ -22,6 +22,7 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
       || spec.required.some((key) => !Object.hasOwn(args, key))) throw new Error('The arguments do not fit this tool.');
   switch (name) {
     case 'save_widget': return mac.send('POST', '/v1/sessions/display', args);
+    case 'set_data': return mac.send('POST', '/v1/sessions/set_data', args);
     case 'bento': return mac.get('/v1/bento' + (args.member ? `?member=${encodeURIComponent(String(args.member))}` : ''));
     case 'add_widget': return add(mac, String(args.key));
     case 'remove_widget': return remove(mac, String(args.key));
