@@ -1,11 +1,11 @@
 # The GitHub repositories of a company
 
-Run `coconuts github use <owner>/<name>` to set `repository` in the agent folder’s `github.json`.
-The owner determines which repositories a member can choose. Without that setting the field has no select.
+The repositories are those that the GitHub sign-in of this Mac reaches (`gh auth login`, or `GH_TOKEN`): its own, those
+it works on with others and those of its organizations. A Mac with no sign-in lists the public repositories of the owner
+set with `coconuts github use <owner>/<name>` (`repository` in the agent folder's `github.json`), and none without it.
 
-`GET /v1/team/rooms/<company>/repos` lists that owner’s repositories visible to the Mac, most recently
-pushed first. The Mac skips archived repositories, keeps the list for five minutes and returns the last
-list with an error if GitHub fails. Each entry gives `repo` and `private`.
+`GET /v1/team/rooms/<company>/repos` lists them, most recently pushed first. The Mac skips archived repositories, keeps
+the list for five minutes and returns the last list with an error if GitHub fails. Each entry gives `repo` and `private`.
 
 When `next_question` gives a `repository`, use that GitHub repository for the request and all later
 changes and refreshes. Manage any checkout in the MCP client. If the company changes GitHub owners,

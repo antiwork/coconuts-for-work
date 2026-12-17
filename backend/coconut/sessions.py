@@ -94,7 +94,7 @@ class Sessions:
             if not self._team_live_agents(company):
                 raise ServiceError(409, 'Add the agent to the company first.')
             if ident is None:
-                if repo is not None and not org_repos.of_owner(repo, self.github_owner(company)):
+                if repo is not None and not org_repos.allowed(repo, self.github_owner(company)):
                     raise ServiceError(400, 'Choose a GitHub repository of this company as owner/name, or none.')
                 ident = 'ask:' + token_hex(16)
                 self._create_session(company, member, ident, question, repo)
@@ -167,7 +167,7 @@ class Sessions:
                         item = self._session(company, ident)
                         view = self._bento_session(company, ident)
                         repo = item['repo']
-                        if repo and not org_repos.of_owner(repo, self.github_owner(company)):
+                        if repo and not org_repos.allowed(repo, self.github_owner(company)):
                             repo = None
                         self._phones_tell(room=company)
                         return {'id': request, 'key': ident, 'session': item['title'], 'question': question,

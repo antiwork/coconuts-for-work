@@ -181,7 +181,7 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                         **where, 'content': {'tiles': [{'label': 'Open', 'value': query['value']}]},
                         'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}})
                     body = result['key']
-                elif parts.path == '/github/orgs/acme/repos':
+                elif parts.path.startswith(('/github/user/repos', '/github/orgs/acme/repos')):
                     body = json.dumps(REPOS)
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms

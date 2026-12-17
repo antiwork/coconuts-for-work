@@ -23,6 +23,9 @@ class Member(unittest.TestCase):
         (Path(self.root) / 'team-phones').write_text('')
         self.service = Service(self.root, phones=True)
         self.addCleanup(self.service.close)
+        sign_in = patch.object(org_repos, '_token', return_value=None)
+        sign_in.start()
+        self.addCleanup(sign_in.stop)
         with self.service.transaction():
             self.service.db.execute('''INSERT INTO team_rooms (room, relay, name, member, admin, state, epoch, profile,
                 created_at) VALUES (?, '', 'Acme', ?, ?, 'active', 0, '{}', '2026-12-10T00:00:00Z')''', (ROOM, MAC, MAC))
@@ -77,8 +80,8 @@ class Member(unittest.TestCase):
             self.assertEqual(self.phone('GET', path), want)
             self.assertEqual(self.service.team_request('GET', path, {}), want)
             read.assert_called_once_with('acme')
-        for repo in ('other/shop', 'shop', 'acme/..', ['acme/shop']):
-            self.refused(400, 'POST', '/v1/bento', {'text': 'Watch issues', 'repo': repo})
+            for repo in ('other/shop', 'shop', 'acme/..', ['acme/shop']):
+                self.refused(400, 'POST', '/v1/bento', {'text': 'Watch issues', 'repo': repo})
         self.assertEqual(self.on(), list(bento.FIXED))
 
     def test_a_request_its_changes_and_refreshes_keep_one_repository(self):
