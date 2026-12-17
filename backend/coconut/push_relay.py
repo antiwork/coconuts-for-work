@@ -109,7 +109,7 @@ BODY_LIMIT, BODY_BYTES = 1200, 1800
 
 def notification_text(value, limit=240, byte_limit=960, lines=False):
     """Plain text of Markdown for a notification. With `lines`, the text keeps its paragraphs and list items (a bullet
-    becomes "•"), so a long message reads as it does in the chat. Without it, the text is one line."""
+    becomes "•")."""
     text = str(value or '')
     text = re.sub(r'^\s*(`{3,}|~{3,})[^\n]*$', '', text, flags=re.MULTILINE)
     text = re.sub(r'!?\[([^\]\n]+)\]\([^\n]*?\)', r'\1', text)
@@ -134,8 +134,6 @@ def body_text(value):
     return notification_text(value, limit=BODY_LIMIT, byte_limit=BODY_BYTES, lines=True)
 
 
-# An agent's message that is one HTML document shows in the chat as a card with the document's title (`htmlIn` and
-# `htmlTitle` of exact/app.ts). Its notification says that title, not the source.
 HTML_FENCE = re.compile(r'^```html[ \t]*\n([\s\S]*?)\n```$', re.IGNORECASE)
 HTML_START = re.compile(r'^(<!doctype\s+html|<html[\s>])', re.IGNORECASE)
 HTML_BLOCK = re.compile(r'^<(body|div|section|article|main|header|table|style|svg|h[1-6])[\s>][\s\S]*</[a-z0-9]+>$',
@@ -157,8 +155,6 @@ def html_title(text):
     return title or 'HTML'
 
 
-# An agent's message with HTML marks in its words, not a whole document (`htmlMarksIn` of exact/app.ts): the chat
-# draws its marks as Markdown, so a notification keeps the words and lines and drops the tags.
 HTML_MARK = re.compile(r'</?(p|br|b|strong|i|em|u|s|del|strike|code|pre|a|h[1-6]|ul|ol|li|blockquote|hr|div|span|font|'
                        r'small|sup|sub|mark|table|thead|tbody|tr|td|th|img)\b[^<>]*>', re.IGNORECASE)
 

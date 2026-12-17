@@ -495,15 +495,11 @@ class TeamStore:
             self.db.execute('INSERT OR REPLACE INTO team_removed (room, member, entry) VALUES (?, ?, ?)',
                             (room_id, removal['member'], entry['id']))
             members.add(removal['member'])
-            # The turn thread checks each waiting and running turn, and stops the turn of a member that is out.
-            # A Mac that reads the space after the removal gets no `member` entry of the member, because the relay
-            # deleted it, but it gets the messages. The name of the entry names them. A name that this Mac showed wins.
             name = removal['name']
             if name is not None and self.last_name(room_id, removal['member']) is None:
                 self._name(room_id, entry['id'], removal['member'], 'member', name)
         for member in sorted(members):
             self.show_member(room_id, member)
-            # The Library shows an agent only while its member is in the list.
 
     def removed(self, room: str, member: str) -> bool:
         """True when a `remove` entry of the admin took the member out of the space."""
