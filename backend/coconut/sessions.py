@@ -97,7 +97,7 @@ class Sessions:
     def agent_spend(self, data):
         with self.lock:
             _, company = self._agent_company(data)
-        return self._phone_spend(company, None, {'range': data.get('range', 'week')})
+        return self._phone_spend(company, None, {'range': data.get('range', 'week'), 'tz': data.get('tz')})
 
     def _waiting(self, company):
         return self.db.execute('''SELECT id, question, title FROM sessions s WHERE company=?

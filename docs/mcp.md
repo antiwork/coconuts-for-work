@@ -84,7 +84,7 @@ on your bento automatically.
   To change the title, line, display or schedule, send the key and just the fields to change.
   An empty line clears it. A layout change adds no cost.
 - Set `refresh_minutes` only on request. The company’s Mac handles scheduled refreshes. Zero stops them.
-  Each run can cost money. The widget and `spend` show recorded costs.
+  Each run can cost money. Only AI spend shows costs in the app. Read each session’s cost with `bento` or `spend`.
 - `bento` reads yours or another member’s by name or ID. `add_widget` shares a live widget
   by key. Only its author can edit it. `remove_widget` removes it from your bento only.
 - `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
@@ -104,6 +104,14 @@ coconuts member widgets order Ann finance
 coconuts member widgets resize Ann finance --size large
 coconuts member widgets Ann
 ```
+
+## Usage for a report
+
+`spend` gives an agent the usage of the company, to build into a report of its own with what
+other sources charge. Give it `range` (`day`, `week` or `month`) and `tz`, the minutes east of UTC where a day starts.
+The answer has `total` (dollars, tokens, runs, runs with no price), `buckets` by hour or day, and the same sums by
+`sessions`, `models`, `kinds` of token and `agents`. `turns` lists the costliest runs with their model, seconds and
+token counts. A run with no price stays in the counts and is never given a price.
 
 `coconuts member widgets save Ann` reads the same JSON fields as `save_widget` from standard input.
 

@@ -192,10 +192,10 @@ class Company(ScratchCase):
         self.reset_settings()
         self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=day&tz=0'), 200)
 
-    def test_a_company_starts_with_finance_product_and_support(self):
-        """Decision 8. The three starter sessions are pinned and have displays."""
+    def test_a_company_starts_with_finance_product_support_and_marketing(self):
+        """Decision 8, and Marketing since 2026-12-17. The four starter sessions are pinned and have displays."""
         starters = [w for w in self.ann.get('/v1/bento')['widgets'] if w.get('display') and w['id'] != 'spend']
-        self.assertEqual([w['title'] for w in starters], ['Finance', 'Product', 'Support'])
+        self.assertEqual([w['title'] for w in starters], ['Finance', 'Product', 'Support', 'Marketing'])
         self.assertTrue(all(w['pinned'] and w['display']['tiles'] for w in starters))
         self.assertIn('Releases', [tile['label'] for tile in starters[1]['display']['tiles']])
 

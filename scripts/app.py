@@ -7,6 +7,8 @@
     python3 scripts/app.py env        Write app/.env.local from the company file, for `npx expo start`.
     python3 scripts/app.py ipa        Build the app for the App Store: app/ios/build/store/Coconuts.ipa.
     python3 scripts/app.py store      Build the app for the App Store and upload it to App Store Connect.
+    python3 scripts/app.py aab        Build the app for Google Play: app/android/build/store/Coconuts.aab, signed with the upload key.
+    python3 scripts/app.py play       Build the app for Google Play and upload it to the internal testing track.
 
 An update is a Cloudflare Worker with static assets, in the Expo Updates protocol: the bundles and the assets of
 `expo export`, and a script that answers `/manifest` with the manifest of the platform and the runtime version that
@@ -26,6 +28,12 @@ and the minute as its build number. Xcode signs it for the team of the company w
 the profiles of the store, `COCONUTS_STORE_PROFILES` names the installed ones (`<bundle ID>=<profile name>,...`). `store` uploads the build and
 nothing else: the listing, the screenshots and the submission for review are steps of a person.
 
+A build for Google Play has the same package (`bundle_ids.phone`) and version. Its version code is the minute since
+2026-01-01 UTC, as Play allows no more than 2100000000. It is signed with the upload key: `COCONUTS_UPLOAD_KEYSTORE`
+(the keystore file), `COCONUTS_UPLOAD_KEYSTORE_PASSWORD`, and `COCONUTS_UPLOAD_KEY_ALIAS` and
+`COCONUTS_UPLOAD_KEY_PASSWORD` when they differ from `upload` and the store password. `play` uploads it to the internal
+testing track with the service account key in `COCONUTS_PLAY_KEY` (its JSON file), and nothing else.
+
 A change of native code (a new native module, a new Expo SDK) needs a new build and a new `runtimeVersion` in
 app/app.config.ts: an app takes only the updates of its own runtime version.
 """
@@ -38,8 +46,12 @@ import shutil
 import subprocess
 import sys
 import uuid
+import tempfile
+import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import company as company_file  # noqa: E402
@@ -287,8 +299,117 @@ def store(found: dict) -> None:
     print('Uploaded to App Store Connect. The build shows there when Apple has processed it.')
 
 
+def aab(found: dict) -> Path:
+    keystore = os.environ.get('COCONUTS_UPLOAD_KEYSTORE', '')
+    password = os.environ.get('COCONUTS_UPLOAD_KEYSTORE_PASSWORD', '')
+    if not keystore or not password:
+        sys.exit('Set COCONUTS_UPLOAD_KEYSTORE and COCONUTS_UPLOAD_KEYSTORE_PASSWORD: the upload key that signs the build.')
+    keystore = str(Path(keystore).expanduser().resolve())
+    alias = os.environ.get('COCONUTS_UPLOAD_KEY_ALIAS') or 'upload'
+    key_password = os.environ.get('COCONUTS_UPLOAD_KEY_PASSWORD') or password
+    expected = certificate_sha256(run('keytool', '-exportcert', '-rfc', '-keystore', keystore, '-alias', alias,
+                                      '-storepass:env', 'COCONUTS_UPLOAD_KEYSTORE_PASSWORD',
+                                      capture_output=True, text=True).stdout)
+    now = datetime.now(timezone.utc)
+    # Play takes a version code of at most 2100000000, so the minute of the iPhone build (202612171030) cannot be one.
+    # The minute since 2026 grows with each build and stays below that for thousands of years.
+    code = int((now - datetime(2026, 1, 1, tzinfo=timezone.utc)).total_seconds() // 60)
+    os.environ.update(COCONUTS_STORE='1', COCONUTS_STORE_VERSION=os.environ.get('COCONUTS_STORE_VERSION') or now.strftime('%Y.%-m.%-d'),
+                      COCONUTS_STORE_VERSION_CODE=str(code))
+    env(found)
+    os.environ.setdefault('ANDROID_HOME', str(Path.home() / 'Library/Android/sdk'))
+    run('npx', 'expo', 'prebuild', '--platform', 'android', '--clean')
+    package = found['bundle_ids']['phone']
+    services = APP / 'android/app/google-services.json'
+    if not services.is_file() or package not in services.read_text():
+        sys.exit(f'No google-services.json with the Android app {package} was found (docs/app.md, Notifications). '
+                 'A store build without it gets no notifications.')
+    # The template signs the release variant with the debug key. The injected properties, which Android Studio uses
+    # for a signed bundle, sign it with the upload key instead; Gradle reads them from the environment, not argv.
+    signing = {'store.file': keystore, 'store.password': password, 'key.alias': alias, 'key.password': key_password}
+    gradle = {**os.environ, **{f'ORG_GRADLE_PROJECT_android.injected.signing.{name}': value for name, value in signing.items()}}
+    run('./gradlew', 'bundleRelease', cwd=APP / 'android', env=gradle)
+    out = APP / 'android' / 'build' / 'store'
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    bundle = out / 'Coconuts.aab'
+    shutil.copy(APP / 'android/app/build/outputs/bundle/release/app-release.aab', bundle)
+    signed = certificate_sha256(run('keytool', '-printcert', '-rfc', '-jarfile', str(bundle), capture_output=True, text=True).stdout)
+    if signed != expected:
+        sys.exit(f'{bundle} is not signed with the upload key ({signed or "no signature"}, expected {expected}).')
+    print(f'{bundle}: {package}, version {os.environ["COCONUTS_STORE_VERSION"]}, version code {code}, upload key {expected}.')
+    return bundle
+
+
+def certificate_sha256(pem: str) -> str:
+    """The SHA-256 of the first certificate in keytool's -rfc output."""
+    body = pem.split('-----BEGIN CERTIFICATE-----', 1)[-1].split('-----END CERTIFICATE-----', 1)[0]
+    if '-----END' in pem and body.strip():
+        return hashlib.sha256(base64.b64decode(''.join(body.split()))).hexdigest().upper()
+    return ''
+
+
+def play(found: dict) -> None:
+    key_file = os.environ.get('COCONUTS_PLAY_KEY', '')
+    if not key_file:
+        sys.exit('Set COCONUTS_PLAY_KEY: the JSON key of a service account that may release the app in the Play Console.')
+    account = json.loads(Path(key_file).expanduser().read_text())
+    bundle = aab(found)
+    token = google_token(account, 'https://www.googleapis.com/auth/androidpublisher')
+    package = quote(found['bundle_ids']['phone'])
+    api = f'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{package}/edits'
+    edit = google(token, 'POST', api, {})['id']
+    uploaded = google(token, 'POST', f'https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/{package}'
+                      f'/edits/{edit}/bundles?uploadType=media', bundle.read_bytes(), 'application/octet-stream')
+    code = str(uploaded['versionCode'])
+    # A Play app that has never been published takes only draft releases; a person rolls the draft out once.
+    for status in ('completed', 'draft'):
+        release = {'track': 'internal', 'releases': [{'versionCodes': [code], 'status': status}]}
+        try:
+            google(token, 'PUT', f'{api}/{edit}/tracks/internal', release)
+            google(token, 'POST', f'{api}/{edit}:commit', {})
+            break
+        except GoogleError as error:
+            if status == 'draft' or 'draft' not in str(error).lower():
+                raise
+    print(f'Uploaded version code {code} to the internal testing track of Google Play ({status}).')
+
+
+class GoogleError(Exception):
+    pass
+
+
+def google_token(account: dict, scope: str) -> str:
+    def part(value: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(value, separators=(',', ':')).encode()).decode().rstrip('=')
+    now = int(time.time())
+    claims = {'iss': account['client_email'], 'scope': scope, 'aud': account['token_uri'], 'iat': now, 'exp': now + 3600}
+    unsigned = part({'alg': 'RS256', 'typ': 'JWT'}) + '.' + part(claims)
+    with tempfile.TemporaryDirectory() as folder:
+        key = Path(folder) / 'key.pem'
+        key.touch(mode=0o600)
+        key.write_text(account['private_key'])
+        signature = run('openssl', 'dgst', '-sha256', '-sign', str(key), input=unsigned.encode(), capture_output=True).stdout
+    assertion = unsigned + '.' + base64.urlsafe_b64encode(signature).decode().rstrip('=')
+    form = f'grant_type={quote("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion={assertion}'.encode()
+    return google('', 'POST', account['token_uri'], form, 'application/x-www-form-urlencoded')['access_token']
+
+
+def google(token: str, method: str, url: str, body: dict | bytes, kind: str = 'application/json') -> dict:
+    data = body if isinstance(body, bytes) else json.dumps(body).encode()
+    request = urllib.request.Request(url, data=data, method=method, headers={'Content-Type': kind})
+    if token:
+        request.add_header('Authorization', f'Bearer {token}')
+    try:
+        with urllib.request.urlopen(request, timeout=600) as answer:
+            return json.loads(answer.read() or b'{}')
+    except urllib.error.HTTPError as error:
+        raise GoogleError(f'{method} {url.split("?")[0]}: {error.code} {error.read().decode(errors="replace")}') from None
+
+
 if __name__ == '__main__':
-    actions = {'update': update, 'iphone': iphone, 'android': android, 'env': env, 'ipa': ipa, 'store': store}
+    actions = {'update': update, 'iphone': iphone, 'android': android, 'env': env, 'ipa': ipa, 'store': store,
+               'aab': aab, 'play': play}
     action = sys.argv[1] if len(sys.argv) == 2 else ''
     if action not in actions:
         sys.exit(__doc__)

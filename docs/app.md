@@ -1,7 +1,7 @@
 # The app
 
 Make widgets in [Claude Code or Codex](mcp.md). They appear on your bento as the agent works.
-Tap a widget to see the full display, the last update, the author, cost and what was asked.
+Tap a widget to see the full display, the last update, the author and what was asked.
 The app never calls a model. A scheduled refresh runs on the company’s Mac.
 Everyone who added the widget gets the same update.
 
@@ -28,7 +28,7 @@ Everyone who added the widget gets the same update.
 
 ## What it shows
 
-- `GET /v1/bento` reads the member’s ordered sessions. Finance, Product and Support are company
+- `GET /v1/bento` reads the member’s ordered sessions. Finance, Product, Support and Marketing are company
   sessions. Active sessions shows work in progress. AI spend shows recent costs. The top priority widget links
   to the issue on GitHub. Tap the red band to retry a lost connection.
 - `GET /v1/sessions/<id>` opens the widget with its original request and any earlier history.
@@ -154,6 +154,25 @@ certificate of this Mac, install them, and name them: `COCONUTS_STORE_PROFILES="
 submission for review are steps of a person in App Store Connect. A reviewer gets into the app through the review Mac
 (docs/review-instance.md). A store build takes the same over-the-air updates as a build by cable.
 
+### A build for Google Play
+
+```
+python3 scripts/app.py aab        # app/android/build/store/Coconuts.aab, signed with the upload key
+python3 scripts/app.py play       # the same, then the upload to the internal testing track
+```
+
+A Play build has the package `bundle_ids.phone` and the version of a store build. Its version code is the minute since
+2026-01-01 UTC: Play takes no version code above 2100000000, so the build number of the iPhone cannot be one. It is
+signed with the upload key of the app: `COCONUTS_UPLOAD_KEYSTORE` (the keystore file) and
+`COCONUTS_UPLOAD_KEYSTORE_PASSWORD`, with `COCONUTS_UPLOAD_KEY_ALIAS` (default `upload`) and
+`COCONUTS_UPLOAD_KEY_PASSWORD` (default the store password) when they differ. `aab` stops when the bundle is not signed
+with that key, and when `google-services.json` has no Android app for the package. `play` needs the JSON key of a
+service account that may release the app in the Play Console, in `COCONUTS_PLAY_KEY`. It uploads the bundle to the
+internal testing track and stops; while the Play app has never been published, Play takes the release only as a draft,
+which a person rolls out in the Play Console. Play signs what it gives to phones with its own key: that certificate,
+not the upload key, is the relay's `ANDROID_CERT_SHA256`. Keystores, service account keys, `google-services.json` and
+`.aab` files stay out of git (`.gitignore`).
+
 When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
 For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5.
 
@@ -216,7 +235,7 @@ frame size and final placement. Tap a Home Screen widget to open its session in 
   through reorders. Use `order` in your MCP client or drag in the app to change the default.
 
 The app owns the tunnel and pairing keys. Whenever the app reads your bento, `lib/home-screen.ts` passes a
-snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the cost, the last successful update and
+snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the last successful update and
 the pictures the Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a session prompts the member to choose another. Unpairing clears the snapshot and images.

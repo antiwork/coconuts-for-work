@@ -19,7 +19,7 @@ The owner decided this on 2026-12-10:
 | --- | --- | --- |
 | The page | `links/src/worker.js`, `https://coconuts.acme.example/review` | Asks for the password. Shows the link as a button "Open Coconuts" and as text. |
 | The desk of the relay | `relay/src/review.js`, routes `/v1/review/*` | Checks the password. Holds the request until the review Mac answers. Keeps the limits. |
-| The desk of the Mac | `scripts/review_desk.py` | Asks the relay for requests. Makes each link with `coconuts member invite`. Saves the sample widgets and removes old members. |
+| The desk of the Mac | `scripts/review_desk.py` | Asks the relay for requests. Makes each link with `coconuts pair-link`. Saves the sample widgets and removes old members. |
 
 The pairing itself did not change. Each reviewer iPhone gets an ordinary one-time link (`coconut://pair/<token>`,
 one use, ten minutes) and becomes a new member of the review company, with a bento of its own.
@@ -50,11 +50,13 @@ REVIEW_HOME=/Users/$REVIEW_USER
 INSTALL=$REVIEW_HOME/Coconut
 DATA=$INSTALL/.runtime/host
 DESK=$REVIEW_HOME/review-desk
-SPACE="App Review"
-AGENT_HOME="$REVIEW_HOME/Coconut Spaces/App Review"
-HELPERS=/Applications/Coconut.app/Contents/Helpers
+COMPANY="App Review"
+AGENT_HOME="$REVIEW_HOME/coconuts/app-review"
+HELPERS=$REVIEW_HOME/Library/Coconuts/Contents/Helpers
 PYTHON=/opt/homebrew/bin/python3     # Python 3.11 or later
-AS_REVIEW="sudo -u $REVIEW_USER -H env COCONUT_INSTALL_DIR=$INSTALL"
+as_review_user() {
+  sudo -u "$REVIEW_USER" -H env COCONUT_INSTALL_DIR="$INSTALL" "$@"
+}
 ```
 
 What was checked: on 2026-12-17 the desk ran against a scratch service of this repository
@@ -92,15 +94,23 @@ sudo -u $REVIEW_USER -H cp company.json "$INSTALL/company.json"
 sudo -u $REVIEW_USER -H $PYTHON "$INSTALL/scripts/company.py" check    # names the company and the file
 ```
 
-`scripts/review_desk.py` is in the checkout only. An install from Coconut.app does not carry it.
+Use a verified [command archive](../mac/README.md#updates) for the same deployment. Put it where the review
+account can read it, for example at `$REVIEW_HOME/Coconuts.zip`. Unpack it under that account. Skip
+`coconuts install` because the review service runs under its own launch daemon.
+
+```sh
+sudo -u $REVIEW_USER -H ditto -x -k "$REVIEW_HOME/Coconuts.zip" "$REVIEW_HOME/Library"
+as_review_user "$HELPERS/coconuts" version
+as_review_user test -x "$HELPERS/team-helper"
+as_review_user test -x "$HELPERS/tunnel-sidecar"
+```
 
 ### 3. The relay route and the phones
 
-`coconuts settings phones on` is made for the login item of Coconut.app. This service runs under launchd without
-that login item, so do its two steps by hand, before the first start:
+The review account has no login item. Set up its relay route and turn on its phones before the first start.
 
 ```sh
-$AS_REVIEW COCONUT_SIDECAR=$HELPERS/tunnel-sidecar $PYTHON "$INSTALL/scripts/tunnel.py" route --data-dir "$DATA"
+as_review_user COCONUT_SIDECAR=$HELPERS/tunnel-sidecar $PYTHON "$INSTALL/scripts/tunnel.py" route --data-dir "$DATA"
 sudo -u $REVIEW_USER -H sh -c "umask 077; : > '$DATA/team-phones'"
 ```
 
@@ -113,11 +123,10 @@ notifications: the command says so. The second command turns the phones on.
 The Coconuts of this Mac uses the ports 8960 and 8961. The review service takes 8980 and 8981. Check that nothing
 uses them: `lsof -nP -iTCP:8980 -iTCP:8981 -sTCP:LISTEN`.
 
-This is the same start as a service for a test on this Mac: `scripts/host.py serve` with its own data folder and
-ports, and the helpers of Coconut.app. By hand, to try it:
+Try the service with the data folder, ports and command helpers of the review account.
 
 ```sh
-$AS_REVIEW COCONUT_TUNNEL_PORT=8981 COCONUT_SIDECAR=$HELPERS/tunnel-sidecar COCONUT_TEAM_HELPER=$HELPERS/team-helper \
+as_review_user COCONUT_TUNNEL_PORT=8981 COCONUT_SIDECAR=$HELPERS/tunnel-sidecar COCONUT_TEAM_HELPER=$HELPERS/team-helper \
   $PYTHON "$INSTALL/scripts/host.py" serve --data-dir "$DATA" --port 8980
 ```
 
@@ -146,8 +155,8 @@ To keep it running, give launchd this file as `/Library/LaunchDaemons/com.acme.c
     <key>USER</key><string>coconutreview</string>
     <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>COCONUT_TUNNEL_PORT</key><string>8981</string>
-    <key>COCONUT_SIDECAR</key><string>/Applications/Coconut.app/Contents/Helpers/tunnel-sidecar</string>
-    <key>COCONUT_TEAM_HELPER</key><string>/Applications/Coconut.app/Contents/Helpers/team-helper</string>
+    <key>COCONUT_SIDECAR</key><string>/Users/coconutreview/Library/Coconuts/Contents/Helpers/tunnel-sidecar</string>
+    <key>COCONUT_TEAM_HELPER</key><string>/Users/coconutreview/Library/Coconuts/Contents/Helpers/team-helper</string>
     <key>PYTHONUNBUFFERED</key><string>1</string>
   </dict>
   <key>RunAtLoad</key><true/>
@@ -166,25 +175,18 @@ sudo launchctl print system/com.acme.coconuts.review | grep -E "state|pid"
 
 Nobody ran this file under launchd yet. If the service does not start, read `$DATA/logs/error.log`.
 
-The helpers are the ones of the Coconut.app of this Mac, so they change when that app updates. The service starts
-its sidecar again only at its own start. After an update of Coconut.app, start the review service again:
-`sudo launchctl kickstart -k system/com.acme.coconuts.review`.
+To update the helpers, repeat the archive step and restart both daemons as in
+[Update the review service](#update-the-review-service).
 
 ### 5. The company and the agent
 
 ```sh
-$AS_REVIEW $PYTHON "$INSTALL/scripts/team.py" --data-dir "$DATA" create --name "$SPACE" --member-name "Review Mac"
-sudo -u $REVIEW_USER -H mkdir -p "$AGENT_HOME"
-$AS_REVIEW $HELPERS/coconuts agent new "Demo" --home "$AGENT_HOME"
-$AS_REVIEW $HELPERS/coconuts agent add "Demo"
-$AS_REVIEW $HELPERS/coconuts company
+as_review_user "$HELPERS/coconuts" setup company --company "$COMPANY" --you "Review Mac" --agent Demo --folder "$AGENT_HOME"
+as_review_user "$HELPERS/coconuts" company
 ```
 
-The last command shows the company as active, with the agent Demo. `scripts/team.py create` is used because the
-`coconut` tool of 2026.12.10 (2303) has no `team create`. A newer tool has `coconuts company create "$SPACE"` and
-`coconuts setup company`, which do the same. They were not run here.
-
-Demo gives the sample widgets a home. Leave the review Mac disconnected from model clients.
+Check that the company is active with one agent called Demo. The desk supplies the sample widgets.
+Leave the agent disconnected from models, MCP clients and skills.
 
 ### 6. The secrets of the relay
 
@@ -221,10 +223,17 @@ name, and the review notes say so.
 
 ```sh
 sudo -u $REVIEW_USER -H cp "$INSTALL/review/desk.example.json" "$DESK/desk.json"
+```
+
+The example reads the relay from the company file and runs `~/Library/Coconuts/Contents/Helpers/coconuts`.
+Adjust `space` (the company), `agent_home` and `install` if you changed those names. The optional `broker`
+and `coconut` keys override the relay and command.
+
+```sh
 sudo -u $REVIEW_USER -H $PYTHON "$INSTALL/scripts/review_desk.py" once --data "$DESK"
 ```
 
-Edit `$DESK/desk.json` first if you chose other names. `once` saves the three sample widgets, removes old members and asks
+Edit `$DESK/desk.json` first if you chose other names. `once` saves the four sample widgets, removes old members and asks
 the relay one time. It prints one line for each thing that it did, and one line for each thing that failed.
 
 To keep it running, `/Library/LaunchDaemons/com.acme.coconuts.review-desk.plist` (owner `root:wheel`, mode 644):
@@ -265,7 +274,7 @@ What the desk does:
   then longer, up to a minute, and tries again.
 - For each request it makes a member "Reviewer <date> <number>" and answers with the link. It deletes the picture
   of the link that the tool writes. It prints no link.
-- Once a day it saves the sample widgets of Finance, Product and Support again (`WIDGETS` in the script). The figures
+- Once a day it saves the sample widgets of Finance, Product, Support and Marketing again (`WIDGETS` in the script). The figures
   are made up, and the line under each widget says so.
 - Each minute it removes the members that never paired. At `quiet_hour` (UTC) it removes the members without a new
   widget for `expire_hours`, in one batch: each removal of a paired member restarts the relay sidecar, and the other
@@ -286,10 +295,10 @@ sudo -u $REVIEW_USER -H tail "$DESK/desk.log"
 2. In Safari on that iPhone open `https://coconuts.acme.example/review` and enter the password.
 3. Tap "Open Coconuts". The phone pairs. If the app does not open, copy the link and paste it under "Or paste a
    pairing link".
-4. The bento shows Finance, Product and Support with the sample figures.
+4. The bento shows Finance, Product, Support and Marketing with the sample figures.
 5. Open a sample widget, check its full display and the line under it, then drag it to a new position.
 6. Hold the empty space under the widgets, then unpair. Do the steps again: the phone gets a new bento.
-7. `$AS_REVIEW $HELPERS/coconuts member` lists the members. `desk.log` has one line for each link.
+7. `as_review_user $HELPERS/coconuts member` lists the members. `desk.log` has one line for each link.
 
 Do this check before each submission, and read the health of step 8: a review Mac that is offline fails the review.
 
@@ -301,11 +310,16 @@ Do this check before each submission, and read the health of step 8: a review Ma
 - The desk of the Mac: `sudo launchctl bootout system/com.acme.coconuts.review-desk`.
 - The service: `sudo launchctl bootout system/com.acme.coconuts.review`. The paired phones then say that the Mac
   is offline.
-- One phone: `$AS_REVIEW $HELPERS/coconuts member remove <member ID>`.
+- One phone: `as_review_user $HELPERS/coconuts member remove <member ID>`.
 
 A phone that paired stays paired after the password changes, until its member is removed.
 
 ## Update the review service
+
+For an existing desk, keep the agent folder. Check the overrides in `$DESK/desk.json`. Remove `coconut` if it
+points into the retired Mac app and `broker` if it points to the example relay. Follow step 2 to stage the
+command. In the service plist, use the two helper paths in step 4. If you changed the plist, reload that
+daemon so launchd reads the new paths.
 
 ```sh
 sudo -u $REVIEW_USER -H git -C "$INSTALL" pull --ff-only

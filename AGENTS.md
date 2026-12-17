@@ -36,7 +36,7 @@ end to end test only for a decision of VISION.md or a core flow.
    ready, and the check `evidence` fails it.
 3. Fetch and rebase onto `origin/main`. Read the commits that came to `main` after your work started. When you
    changed `app/`, run `npm run typecheck` and `npm test` in `app/` on top of them: two changes that each pass can fail together.
-4. A change to the service, to the team record or to how data is kept gets a second reader before the push: one Codex
+4. A change to the service, to the company record or to how data is kept gets a second reader before the push: one Codex
    review (`autoreview`) with the design rules below as its notes. Fix what is true. The author never reviews alone.
 5. If it works, push to `main` at once.
 
@@ -64,118 +64,57 @@ forward. In your report, say what you checked by hand and what you did not.
 
 GitHub runs `mac-release.yml` only when the release agent starts it twice a day. Do not start it yourself.
 
-The Swift apps are gone (the owner, 2026-12-04). The app is `app/`, built with Expo (`docs/app.md`): build each
-feature there. The app built with Exact is gone from the repository since 2026-12-16. `mac/` is the `coconuts` command only, with no app and no
-window (the owner on #800, 2026-12-16: "No need for a Mac app. Just CLI and web app"): its LaunchAgents, its updates and
-its commands. A person on a Mac uses the command and the web app. Add no window, no menu and no app to it.
+Build the app in `app/` with Expo for iPhone, Android and the web ([docs/app.md](docs/app.md)).
+A person on a Mac uses the web app and the `coconuts` command. Keep `mac/` to that command,
+its LaunchAgents and its updates. Add no Mac app, window or menu.
 
-MCP first, the app second (VISION.md, "What is decided", 7): a capability lands as a function of the service with a
-route, then as an MCP tool and a `coconuts` command with the words below, and it is tested through them. The app is a
-client that shows the result and comes after or with them; a pull request that adds a screen for something the command cannot do says why (CONTRIBUTING.md).
+MCP first, the app second (VISION.md, decision 7). Start a capability in the service with a route.
+Expose it through [MCP](docs/mcp.md) and the [command](mac/README.md) and test it through both.
+The app shows the result. If a screen does something the command cannot do, say why in the pull request.
 
 # Words
 
-Use one word for one thing: in code, guides, docs and the app.
+Use the same words in code, guides, the command and the app.
 
-- **company**: the business that uses Coconuts: its people, its agent, its pages and its layouts. It has one folder:
-  the home of the agent is that folder, and the pages of the company are in it. Its company file holds what belongs
-  to its deployment: IDs, hosts, keys (`scripts/company.py`, docs/company.md). A company with one member and a company
-  with many members are the same thing, with the same screens. A Mac can hold more than one company, and that is
-  rare: no text makes a person choose between companies unless their Mac has more than one. Not: space, team, room,
-  owner. The owner decided the word on 2026-12-13: "rename space to company", because "one less concept to have to
-  know to use coconut imo". So a person reads the plain word, or the name of the company where it is known ("your
-  company", "Acme"), and no screen and no line of the help explains what a company is. The word was space until that
-  day, and team before 2026-12.
-- **people**: the members of a company together, where a person reads or types a word for them: the People section
-  of Settings, a page for the people of the company, `--audience people`. The owner, 2026-12-13: "rename team to
-  people". Not: team, teammates. One of the people is a member.
-- **repository**: a GitHub repository of the owner of the company on GitHub (the owner of the repository in `github.json` of its agent folder). A chat may start in one, and works in a checkout of it. A company has no projects.
-- **member**: a person in a company.
-- **agent**: the one agent of a company. Not: bot.
-- **chat**. Not: conversation.
-- **issue**: a GitHub issue. One thing that waits for a member is a GitHub issue assigned to them, with the checkboxes
-  of its body and its comments (docs/issues.md). Coconuts keeps no copy. Not: blocker, card, question, decision.
-- **page**. Not: document.
+- A **company** is the business that uses Coconuts. One member or many, it gets the same app. Only ask a
+  person to choose a company when the Mac has more than one.
+- A **member** is one person in the company. Together they are its **people**.
+- The **agent** is the company's one agent. Claude Code or Codex connects through MCP.
+- A **repository** is a GitHub repository. A request can name one from the company's GitHub account.
+  Without one, the agent takes the request as written.
+- An **issue** is a GitHub issue. People and agents talk on GitHub.
+- A **session** keeps a request, the agent's answer, its display, refresh schedule and cost.
+- A **widget** shows a session on the bento and the Home Screen.
+- A **bento** is one member's ordered list of sessions.
 
-Older names are still in the code, the routes and the stored data. Add no new use of an older name. Some older names
-are not what they look like:
-
-- A `space`, a `team` and a `room` are a company: in a route (`/v1/team/rooms/<room>`), in a field of JSON (`room`,
-  `space`, `spaces`, `team_*`), in a folder of the data (`<data>/spaces/<ID>`), in a link (`coconut://team/`), in a
-  table and in the names of the code (`space_settings.py`). They keep these names, because installed phones, Macs and
-  stored data read them. So does the audience `team` of a page, which a person reads and types as people. The command
-  takes `space` and `team` as earlier names of `company`, and `--audience team` as an earlier form of
-  `--audience people`.
-- A `bot` row is an agent, or a chat of an agent (a row with `chat_of`).
-- A `task` is one run of an agent. It is not an issue.
-- The code lets a Mac keep more than one agent. That is older code, not the model.
-- A `card` and a `decision` are gone. A question for a person is a GitHub issue since 2026-12-10, so `decisions` of
-  `GET /v1/state` is always an empty list (an older app reads it) and the route `/v1/decisions/<card>/answer` is
-  gone. So are `ask` and `close` of a send, `coconut_ask` and `coconut_close_card`.
-
-A rename of a route or of stored data is a one-time change with a way back. The format that crosses between Macs keeps
-its names.
+Installed clients and stored records still use older names. For example, `room`, `space` and `team`
+can mean company, and `turn_usage.chat_id` can hold a session reference. Keep those formats readable.
+Use the current words for new work.
 
 # Design rules
 
-Read these before you change how data is kept or shared. If a change breaks one, say so in the commit message.
-
-- A company owns its agent and its pages. Everything else is a chat, and a thing that waits for a person is a GitHub
-  issue (docs/issues.md).
-- A company has no projects (the owner, 2026-12-16: "maybe we just remove projects entirely", "It is GitHub first after
-  all"). A chat starts in one GitHub repository of the owner of the company on GitHub, or in none: the choice is
-  optional, and the select lists the repositories that GitHub gives that owner. The code holds no fixed list of
-  repositories, companies, agents or chats.
-- No name of a company, a repository or a product of one company is in the code. Such a name is a setting of that
-  company.
-- A screen for one company is a page that its agent writes, pinned as a tab. It is never app code.
-- The company sets what its people see (VISION.md, "What is decided"). A layout is a setting of the company: any
-  number of tabs in any order, each a page or a screen of the app, Chat among them or not. A company has a few
-  layouts, and a member chooses one of them and nothing more. The service keeps each member's choice, and each
-  member of the company can read it and can see the app as that member has it.
-- There is one thing in the app: a session with an agent (VISION.md, "What is decided", 3 and 11). A widget and a
-  chat are two views of it. There are no pages, no tabs, no list of chats and no "new chat": a question starts a
-  session, the app is one bento of widgets, and the same widgets go on the Home Screen. The app is built with Expo.
-  The rules and the words here that speak of pages and tabs describe the service of
-  today, which stays as it is until the bento replaces them. Start nothing new on pages, tabs or the list of
-  chats, and add no new concept: build a new view as a session.
-- Coconuts is for any company. A value of one deployment (an id of an app, a host, a key, a name) comes from the
-  company file (`scripts/company.py`), never from the code.
-- A company has its own vision and values (VISION.md, "What is decided"). They are configuration of the company,
-  never text in the code, and the app shows them.
-- Each chat shows what it cost, and Finance shows what the agents spend. A new way to spend tokens comes with its
-  cost in view.
-- What a person chose for the own screen (which layout of the company, the pins, the text size) is one file of that
-  person, `layout.json`. The tabs are in the `layout.json` of the company. The notification settings are a second
-  file, `notifications.json`. A tab that names a missing page never breaks: it says why. A member cannot remove the
-  tab: the operator changes the layout of the company with `coconuts company settings`, and a member can switch to
-  another layout of the company.
-- The agent and the pages of a company are plain files in one folder. Do not keep them in the database. (Target: pages are
-  files only on a Mac where `pages_in_files` is on.)
-- Only chats and shared pages cross between Macs. Do not change that format without a path for older Macs.
-- One harness runs every agent of a Mac (`coconut harness`). Add no code path for one harness.
-- A harness owns one run: the model calls, the context and its compaction, and the tools inside the run.
-- Coconuts owns what outlives a run: the record of each turn, the agent's files, the calendar, the pages and the usage.
-  (Target: the folder `blockers/` in an agent or member folder goes.)
-- A harness's own store is a copy. Nothing reads it as the source, and no process of a harness rewrites an agent's
-  rules.
-- Before you add code, ask: is it still needed after a change of harness? Then it belongs in Coconuts, behind one
-  interface for each harness.
-- A routine is a calendar file. Coconuts' clock never runs a program.
-- A change that moves a person's data is a one-time command with a way back. It never runs by itself. A copy of a
-  folder to a place outside the Mac (a git repository) is such a change: a person starts it, and a conflict is never
-  settled by itself.
-- A new path names the old path that it deletes. State the net lines of each change.
-
-Each part does one thing. Before you add code, find the part that the change belongs to.
-
-- The fixed parts are people, agents and chats. Coconuts keeps them and their records, such as the usage.
-- A tool reads or changes a fixed part or one of its records. It gives facts and does the sums. It does not decide what a
-  page shows or which words it uses.
-- A guide in `skills/` is plain text that tells an agent how to do one kind of work. What a page shows is in its guide.
-- A page is a file that an agent writes. It has no tools of its own. A new kind of page is a new guide, never new code.
-- A part of a page (a tile, a list, a block) is complete when it stands alone, with its own title and state. A widget
-  is one such part shown outside the app. Do not build a widget as a screen of its own. (Target.)
-- Add a tool only when an agent cannot reach a record at all. Name that record in the commit message.
-- The fixed parts have native screens. Everything else is a page. A page draws no menu, sheet or dialog of its own.
-  It asks the app for one. (Target.)
+- Keep a company's people, repositories, agent and sessions out of the code. Read deployment values
+  such as IDs, hosts and keys from the [company file](docs/company.md) through `scripts/company.py`.
+  The company's vision and values are its configuration. The app shows them.
+- Build each view as a session. The app is one bento. A tap opens a widget at full size.
+  Manage the company in a session or with the command. Add no Settings screen.
+- The company starts with Finance, Product, Support and Marketing. A member can move a session the company gives
+  them and it stays on every bento. The service keeps each member's order.
+- Any member can see another member's bento, requests and answers, and add the same widget to their own.
+  Keep one session when it appears on several bentos. Removing a widget from one leaves the others intact.
+  Keep access within the company.
+- Record usage once for each run, including refreshes. The app shows no cost. An agent reads the usage
+  with `spend` through MCP and reports it. Keep unpriced work visible and never invent a price.
+- A new kind of widget is a guide in `skills/`. Describe the sources, display and refresh there.
+  Use `save_widget`. A widget stands alone with its title and state on the bento and the Home Screen.
+- A tool reads or changes a record and does the sums. Add one only if the client cannot reach the
+  record. Name that record in the commit message. The guide decides what to show and how to say it.
+- Follow [ownership](docs/architecture.md#ownership). The client owns the model, context, credentials
+  and tools of a run. Coconuts keeps what lasts across runs, including the agent's files, sessions,
+  bentos and usage. Keep model calls and execution in the client. A refresh becoming due never starts
+  a program in the service.
+- Keep the agent's files in its folder on the Mac. Preserve the formats that cross between Macs or
+  give older Macs a way to read them. A move of a person's data, including a copy to a Git repository,
+  is a one-time command that a person starts and can undo. Never resolve a conflict automatically.
+- Before adding code, find the part it belongs to. Name the old path that a replacement removes and
+  state the net lines of each change.

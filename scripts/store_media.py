@@ -56,6 +56,12 @@ SEED = [
         {'kind': 'hero', 'label': 'Waiting on a person', 'value': '3'},
         {'label': 'To-dos', 'value': '17'},
         {'label': 'Releases', 'value': '4', 'note': 'this week'}]),
+    ({'key': 'marketing'}, 'The launch post is the best of the month.', [
+        {'kind': 'hero', 'label': 'Visitors · 7 days', 'value': '18,430', 'bars': [22, 25, 24, 28, 31, 27, 33],
+         'delta': {'text': '6% on the week before', 'up': True}},
+        {'label': 'Signups', 'value': '412'},
+        {'label': 'Emails sent', 'value': '3'},
+        {'label': 'Posts', 'value': '5'}]),
     ({'member': MEMBER, 'title': 'Pull requests to review'}, 'From acme/shop and acme/site.', [
         {'kind': 'list', 'label': 'Waiting for a review', 'rows': [
             {'title': 'Checkout: keep the cart after sign-in', 'detail': 'acme/shop · 2 days', 'urgent': True},

@@ -1,7 +1,10 @@
+from contextlib import closing
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -10,6 +13,36 @@ from e2e_support import BACKEND, ScratchCase, wait_for  # noqa: E402
 
 
 class Mcp(ScratchCase):
+    def test_waiting_on_the_agent_refreshes_on_both_bentos(self):
+        """Decisions 5, 6 and 7. A client saves the GitHub guide's tiles and both phones see the same paid refresh."""
+        guide = BACKEND.parent / 'skills/coconut/references/github-reviews.md'
+        sample = json.loads(guide.read_text().split('```json\n')[1].split('```')[0])
+        failed, text = self.tool('save_widget', **sample)
+        self.assertFalse(failed, text)
+        key = json.loads(text)['key']
+        widget = self.ann.get('/v1/bento')['widgets'][0]
+        self.assertEqual((widget['id'], widget['title'], widget['refresh_minutes']), (key, 'Waiting on the agent', 15))
+        hero, items = widget['display']['tiles']
+        self.assertEqual((hero['value'], hero['note'], widget['cost']['cost_usd']), ('2', 'Last refresh $0.02', 0.02))
+        self.assertEqual([(row['title'], row['detail']) for row in items['rows']],
+                         [('acme/shop#18 Fix receipts · @lee · 2d', 'Review'),
+                          ('acme/site#7 Update pricing · @kim · 3h', 'Issue')])
+        self.ben.send('POST', '/v1/bento', {'add': key})
+        with closing(sqlite3.connect(self.scratch.data / 'coconut.sqlite3', isolation_level=None)) as db:
+            db.execute('UPDATE sessions SET next_refresh=0 WHERE id=?', (key,))
+        request = json.loads(self.tool('next_question', wait=0)[1])
+        self.assertEqual((request['key'], request['refresh'], request['original']), (key, True, sample['question']))
+        content = {'tiles': [{'kind': 'hero', 'label': 'Open requests', 'value': '0', 'note': 'Last refresh $0.01'},
+                             {'kind': 'list', 'label': 'Oldest first', 'rows': [], 'empty': 'Nothing waiting'}]}
+        self.assertFalse(self.tool('save_widget', key=key, content=content)[0])
+        self.assertFalse(self.tool('answer', id=request['id'], text='All clear.', usage={'cost_usd': 0.01})[0])
+        for phone in self.ann, self.ben:
+            [updated] = [w for w in phone.get('/v1/bento')['widgets'] if w['id'] == key]
+            hero, items = updated['display']['tiles']
+            self.assertEqual((hero['value'], items['empty'], hero['note']), ('0', 'Nothing waiting', 'Last refresh $0.01'))
+            self.assertEqual((updated['cost']['cost_usd'], updated['refresh_minutes']), (0.03, 15))
+            phone.send('DELETE', '/v1/bento/' + key)
+
     def setUp(self):
         super().setUp()
         self.server = subprocess.Popen(
@@ -36,6 +69,29 @@ class Mcp(ScratchCase):
         result = self.rpc('tools/call', {'name': name, 'arguments': arguments})['result']
         return result['isError'], result['content'][0]['text']
 
+    def test_the_company_gives_each_member_its_vision_and_values(self):
+        """Decisions 7 and 10. The company sets its own words through MCP. Each member sees them."""
+        self.assertIn('company_settings', {tool['name'] for tool in self.rpc('tools/list')['result']['tools']})
+        self.addCleanup(self.reset_settings)
+        before = self.ann.get('/v1/bento')
+        self.assertNotIn('vision', before)
+        words = {'vision': 'Help shops ship orders in a day.', 'values': 'Show the work.\nOwn the result.'}
+        failed, text = self.tool('company_settings', **words)
+        self.assertFalse(failed, text)
+        self.assertEqual(json.loads(text)['room'], self.room)
+        for change in ({'company': 'Other', 'vision': 'Elsewhere'}, {'vision': 'x', 'values': ['x']},
+                       {'values': 'x' * 1001}, {'vision': 'x\ud800'}, {'vision': '\x1b[2J'}, {'features': {}}):
+            self.assertTrue(self.tool('company_settings', **change)[0])
+        self.assertGreaterEqual(self.ann.status('PUT', self.base + '/settings', {'vision': 'No'}), 400)
+        for result in (json.loads(self.tool('company_settings')[1])['settings'],
+                       json.loads(self.tool('bento', member='Ann')[1]), self.ben.get('/v1/bento')):
+            self.assertEqual({name: result[name] for name in words}, words)
+        self.assertFalse(self.tool('company_settings', vision='')[0])
+        after = self.ann.get('/v1/bento')
+        self.assertNotIn('vision', after)
+        self.assertEqual(after['values'], words['values'])
+        self.assertEqual([w['id'] for w in after['widgets']], [w['id'] for w in before['widgets']])
+
     def test_a_client_takes_one_scheduled_refresh_saves_and_answers(self):
         meta = {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}}
         discovery = self.rpc('server/discover', {'_meta': meta})['result']
@@ -47,7 +103,7 @@ class Mcp(ScratchCase):
         self.assertEqual(started['serverInfo']['name'], 'coconuts')
         self.assertEqual(started['protocolVersion'], '2025-06-18')
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
-                         ['next_question', 'answer', 'save_widget', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
+                         ['record_usage', 'company_settings', 'next_question', 'answer', 'save_widget', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
         config = Path(self.home) / 'github.json'
         config.write_text(json.dumps({'repository': 'acme/site'}))
@@ -80,6 +136,28 @@ class Mcp(ScratchCase):
         self.assertFalse(self.tool('spend', range='day')[0])
         self.assertEqual(self.rpc('tools/call', {'name': 'none', 'arguments': {}})['error']['code'], -32602)
 
+
+    def test_the_client_records_work_outside_a_widget_once(self):
+        """Decisions 6 and 7. A measured run reaches AI spend on both phones, even with no price for the model."""
+        self.assertIn('record_usage', {tool['name'] for tool in self.rpc('tools/list')['result']['tools']})
+        now = int(time.time())
+        report = dict(client='codex', model='example', run='checks-114', started_at=now, ended_at=now, cost_usd=0.38)
+        path = f'{self.base}/spend?range=week'
+        before = self.ann.get(path)['total']
+        for change in ({'company': 'Other'}, {'home': '/wrong'}, {'cost_usd': -1}, {'cost_usd': True},
+                       {'cost_usd': None}, {'ended_at': now - 1}, {'input_tokens': 0.5}):
+            self.assertTrue(self.tool('record_usage', **(report | change))[0], change)
+        for recorded in (True, False):
+            failed, text = self.tool('record_usage', **report)
+            self.assertFalse(failed, text)
+            self.assertEqual(json.loads(text), {'run': report['run'], 'recorded': recorded})
+        self.assertTrue(self.tool('record_usage', **dict(report, cost_usd=0.39))[0])
+        total = json.loads(self.tool('spend', range='week')[1])['total']
+        self.assertEqual(total, self.ann.get(path)['total'])
+        self.assertEqual(total, self.ben.get(path)['total'])
+        self.assertEqual(total['turns'], before['turns'] + 1)
+        self.assertAlmostEqual(total['known_usd'], before['known_usd'] + 0.38)
+        self.assertEqual(total['no_price_turns'], before['no_price_turns'])
 
     def test_a_client_can_create_and_refresh_a_shared_widget_without_an_app_question(self):
         content = {'tiles': [{'kind': 'hero', 'label': 'Open issues', 'value': '12'}]}
@@ -164,7 +242,9 @@ class Mcp(ScratchCase):
 
     def test_shared_layout_is_personal_and_every_write_stays_with_the_server_member(self):
         tools = self.rpc('tools/list')['result']['tools']
-        self.assertTrue(all(tool['description'].startswith('For Ann.') for tool in tools[2:]))
+        for tool in tools:
+            self.assertEqual(tool['description'].startswith('For Ann.'), tool['name'] not in
+                             ('next_question', 'answer', 'record_usage', 'company_settings'))
         shared = self.ben.send('POST', '/v1/sessions/display', {'title': 'Queue', 'content': '<p>17</p>'})['key']
         self.addCleanup(self.ben.send, 'DELETE', '/v1/bento/' + shared)
         self.assertFalse(self.tool('add_widget', key=shared)[0])

@@ -221,6 +221,34 @@ class MemberView(unittest.TestCase):
             self.service.phone_request('GET', path, {'range': 'year'}, (ROOM, ANN))
         self.assertEqual(refused.exception.status, 400)
 
+    def test_a_run_outside_a_widget_belongs_to_one_company_of_the_agent(self):
+        other = '9' * 64
+        with self.service.transaction():
+            self.service.db.execute('''INSERT INTO team_rooms (room, relay, name, member, admin, state, epoch, profile, created_at)
+                VALUES (?, '', 'Other', ?, ?, 'active', 0, '{}', '')''', (other, MAC, MAC))
+            self.service.team_store.share(other, 'agent1', 'd' * 32)
+        now = int(time.time())
+        run = dict(harness='test', model='m', run='outside', started_at=now, ended_at=now, cost_usd=0, input_tokens=10)
+        record = self.service.record_outside_run
+        for data in (run, dict(run, company='Unknown')):
+            with self.assertRaises(ServiceError):
+                record('Juno', data)
+        cursor = self.service._phones_cursor
+        before, untouched = cursor(ROOM, ANN), cursor(other, BEN)
+        self.assertTrue(record('Juno', dict(run, company='Acme'))['recorded'])
+        after = cursor(ROOM, ANN)
+        self.assertGreater(after, before)
+        self.assertFalse(record('agent1', dict(run, company=ROOM))['recorded'])
+        with self.assertRaises(ServiceError):
+            record('Juno', dict(run, company=other))
+        self.assertEqual((cursor(ROOM, ANN), cursor(other, BEN)), (after, untouched))
+
+        def turns(company):
+            return [r for r in self.service._phone_spend(company, None, {}, now=now)['turns'] if r['started_at'] == now]
+
+        self.assertEqual([(r['cost_usd'], r['estimated']) for r in turns(ROOM)], [(0, False)])
+        self.assertEqual(turns(other), [])
+
     def test_an_answer_is_kept_until_the_next_turn_is_recorded(self):
         """Finance shows a turn at the next read after it: the kept answer goes when a usage row is written."""
         def add(turn, cost):

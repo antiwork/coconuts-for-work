@@ -2,7 +2,7 @@ import Foundation
 
 public enum SpaceSettingsCommand: Equatable, Sendable {
     case show(space: String?, json: Bool)
-    case set(features: [String: Bool], space: String?, json: Bool)
+    case set(features: [String: Bool], text: [String: String], space: String?, json: Bool)
     case reset(space: String?, json: Bool)
 
     public static let usage = TeamFailure(lines: ["This is not a form of coconuts company settings. Run coconuts help company."],
@@ -14,6 +14,10 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
         while index < arguments.count {
             let argument = arguments[index]
             index += 1
+            if argument == "--" {
+                positional.append(contentsOf: arguments[index...])
+                break
+            }
             if argument == "--json" && !json {
                 json = true
             } else if CompanyOption.names.contains(argument) && space == nil && index < arguments.count && !arguments[index].isEmpty {
@@ -29,15 +33,20 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
         let values = Array(positional.dropFirst())
         if verb == "reset" && values.isEmpty { return .reset(space: space, json: json) }
         guard verb == "set", !values.isEmpty, values.count % 2 == 0 else { throw usage }
-        var features: [String: Bool] = [:]
+        var features: [String: Bool] = [:], text: [String: String] = [:]
         for pair in stride(from: 0, to: values.count, by: 2) {
-            let setting = values[pair].split(separator: ".", omittingEmptySubsequences: false)
-            let value = values[pair + 1]
+            let key = values[pair], value = values[pair + 1]
+            if key == "vision" || key == "values" {
+                guard text[key] == nil else { throw usage }
+                text[key] = value
+                continue
+            }
+            let setting = key.split(separator: ".", omittingEmptySubsequences: false)
             guard setting.count == 2, setting[0] == "feature", !setting[1].isEmpty,
                   ["on", "off"].contains(value) else { throw usage }
             features[String(setting[1])] = value == "on"
         }
-        return .set(features: features, space: space, json: json)
+        return .set(features: features, text: text, space: space, json: json)
     }
 }
 
@@ -46,7 +55,7 @@ extension TeamTool {
         do {
             let space: String?, json: Bool
             switch command {
-            case .show(let chosen, let asJSON), .reset(let chosen, let asJSON), .set(_, let chosen, let asJSON):
+            case .show(let chosen, let asJSON), .reset(let chosen, let asJSON), .set(_, _, let chosen, let asJSON):
                 (space, json) = (chosen, asJSON)
             }
             let room = try choose(space, in: try decode(try await call("GET", "/v1/team/rooms")).rooms)
@@ -56,7 +65,10 @@ extension TeamTool {
                 switch command {
                 case .show: data = try await call("GET", route)
                 case .reset: data = try await call("DELETE", route)
-                case .set(let features, _, _): data = try await call("PUT", route, ["features": features])
+                case .set(let features, let text, _, _):
+                    var fields: [String: Any] = text
+                    if !features.isEmpty { fields["features"] = features }
+                    data = try await call("PUT", route, fields)
                 }
             } catch let failure as TeamFailure where failure == .oldService {
                 throw TeamFailure("The Coconuts service on this Mac has no settings of a company. Run coconuts update, "
@@ -77,7 +89,9 @@ extension TeamTool {
     }
 
     static func settingsLines(_ settings: [String: Any], space: String) -> [String] {
-        let lines = ["Company: \(space)"]
+        var lines = ["Company: \(space)"]
+        if let vision = settings["vision"] as? String { lines.append("Vision: \(vision)") }
+        if let values = settings["values"] as? String { lines.append("Values: \(values)") }
         let features = settings["features"] as? [String: Any] ?? [:]
         return lines + features.keys.sorted().map {
             "Feature \($0): \(features[$0] as? Bool ?? true ? "on" : "off")"

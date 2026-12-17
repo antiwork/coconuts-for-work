@@ -19,13 +19,13 @@ async function useBento(page: Page, member: string) {
   await widget.click();
   const full = page.getByTestId('full-widget');
   await full.getByText('Across all repositories.').waitFor();
-  await full.getByText(/Asked by .* · \$0.01/).waitFor();
+  await full.getByText(/^Asked by \S+$/).waitFor();
   await full.getByText(/^Updated /).waitFor();
   await page.getByTestId('questions').getByText('Count open issues', { exact: true }).waitFor();
   assert.equal(await page.getByRole('textbox').count(), 0);
   assert.equal(await save(39), id);
   await full.getByText('39', { exact: true }).waitFor();
-  await full.getByText(/\$0.02/).waitFor();
+  assert.equal(await full.getByText(/\$/).count(), 0);
   const close = page.getByTestId('session-close');
   await close.click();
   await widget.getByText('39', { exact: true }).waitFor();
@@ -84,7 +84,7 @@ test('one invite pairs the app and a member MCP server, and another member can s
       assert.equal(saved.cost.cost_usd, 0.03);
       await Promise.all([painted('bento', widget.getByText('18', { exact: true }), start),
         painted('active session', full.getByText('18', { exact: true }), start)]);
-      await full.getByText(/Asked by Ivy · \$0.03/).waitFor();
+      await full.getByText(/^Asked by Ivy$/).waitFor();
       assert.equal(await other.getByRole('textbox').count(), 0);
       await other.getByRole('button', { name: 'Add to my bento' }).click();
       await other.getByTestId(id).getByText('18', { exact: true }).waitFor();
@@ -132,7 +132,7 @@ test('one invite pairs the app and a member MCP server, and another member can s
       await Promise.all([painted('open session', opened.getByText('17', { exact: true }), start),
         painted('shared bento', other.getByTestId(id).getByText('17', { exact: true }), start)]);
       assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);
-      await opened.getByText(/Asked by Ivy · \$0.04/).waitFor();
+      await opened.getByText(/^Asked by Ivy$/).waitFor();
       {
         const size = async () => (await call('bento', { member: 'Jay' })).widgets.find((s: { id: string }) => s.id === key).size;
         assert.equal(await size(), 'small');

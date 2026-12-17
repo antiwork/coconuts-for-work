@@ -22,7 +22,6 @@ export interface Session {
   state: 'working' | 'ready' | 'failed';
   reason?: string;
   pinned: boolean;
-  cost?: { cost_usd: number; turns: number; cost_known?: boolean; cost_estimated?: boolean; no_price_turns?: number } | null;
   as_of: string;
   shown_at?: string | null;
   by?: { member: string; name: string };
@@ -32,12 +31,14 @@ export interface Session {
 }
 
 export interface Bento {
+  vision?: string; values?: string;
   viewUntil?: number;
   idle?: Session;
   companyId: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[];
 }
 
 interface Snapshot {
+  vision?: string; values?: string;
   room: string; name: string; agent: Person | null; me: Person; people: Person[]; member: string; member_name: string;
   view_seconds?: number; widgets: Session[];
 }
@@ -51,6 +52,7 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
   const { me, agent, people, widgets } = found;
   const idle = widgets.find((s) => s.active?.length === 0);
   return {
+    vision: found.vision, values: found.values,
     companyId: found.room, company: found.name, of: { id: found.member, name: found.member_name }, agent, me, people, idle,
     sessions: widgets.filter((s) => s !== idle && (s.id !== 'top-priority' || s.line)),
     viewUntil: start + (found.view_seconds ?? 0) * 1000,
@@ -76,14 +78,6 @@ export const putOrder = (mac: Mac, order: string[]): Promise<unknown> => mac.sen
 
 export const toTop = (mac: Mac, bento: Bento, id: string): Promise<unknown> =>
   putOrder(mac, [id, ...bento.sessions.map((s) => s.id).filter((other) => other !== id)]);
-
-export const dollars = (cost: Session['cost']): string => {
-  if (!cost?.turns || cost.cost_known === false) return '';
-  const value = cost.cost_usd;
-  const amount = value === 0 ? '$0.00' : value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`;
-  const shown = cost.cost_estimated ? `≈${amount}` : amount;
-  return cost.no_price_turns ? `${shown} (partial)` : shown;
-};
 
 export const ago = (at: string): string => {
   const then = Date.parse(at);

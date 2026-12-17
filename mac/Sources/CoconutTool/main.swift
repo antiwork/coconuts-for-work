@@ -68,11 +68,14 @@ let commands = [
                     --json prints left as JSON, with space (the company) after a leave, and with effects and commands
                     without --confirm.
           company settings [--company <name or ID>] [--json]
-                    Print the feature switches for the company.
+                    Print the vision, values and features of the company.
+          company settings set vision <text> [values <text>] [--company <name or ID>] [--json]
+          company settings set values <text> [--company <name or ID>] [--json]
+                    Set either or both for everyone in the company. Give up to 1,000 characters each or "" to clear.
           company settings set feature.<name> on|off [--company <name or ID>] [--json]
                     Change a feature listed by company settings.
           company settings reset [--company <name or ID>] [--json]
-                    Restore the defaults for this company.
+                    Clear the vision and values and restore the default features for this company.
         """, example: "printf '%s\\n' '<the invite link>' | coconuts company join", flags: nil),
     Command(name: "member", text: """
           member [--json]
@@ -138,7 +141,7 @@ let commands = [
     Command(name: "spend", text: """
           spend [--days <N>] [--json]
                     Print the spend of the agents of this Mac for the last N days (1 to 42, 7 when not given) as
-                    JSON with totals for each agent, model, harness and starter.
+                    JSON with totals for each agent, model, client and starter.
                     The answer is JSON with and without --json.
           spend --by hour|day|agent|session|model|kind|turn [--range day|week|month] [--tz <minutes>] [--json]
                     Print the spend over time as a table: the total with its change, its estimate and its pace, then
@@ -149,13 +152,13 @@ let commands = [
                     With --json, the one object of the service.
         """, example: "coconuts spend --by session --range week", flags: nil),
     Command(name: "usage", text: """
-          usage record --agent <name or ID> --harness <name> --model <ID> [--provider <name>] --input <N>
-                    --output <N> --cache-read <N> --cache-write <N> [--reasoning <N>] --started <Unix seconds>
-                    --ended <Unix seconds> --run <ID of the run> [--session <text>] [--json]
-                    Record one run of the agent so its cost appears in spend.
-                    Give each run its own ID. Repeating the same run changes nothing.
-        """, example: "coconuts usage record --agent Juno --harness codex --model <ID> --input 20 --output 10 "
-            + "--cache-read 0 --cache-write 0 --started <start> --ended <end> --run <ID>",
+          usage record --agent <name or ID> [--company <name or ID>] --client <name> --model <ID> [--provider <name>]
+                    [--cost-usd <dollars>] [--input <N>] [--output <N>] [--cache-read <N>] [--cache-write <N>]
+                    [--reasoning <N>] --started <Unix seconds> --ended <Unix seconds> --run <ID> [--session <text>] [--json]
+                    Record the measured cost or token counts of one run outside a widget. Give --company when the
+                    agent serves more than one. Give each run its own ID. Repeating the same run changes nothing.
+        """, example: "coconuts usage record --agent Juno --client codex --model <ID> --cost-usd 0.38 "
+            + "--started <start> --ended <end> --run <ID>",
             flags: nil),
     Command(name: "setup", text: """
           setup [--json] [--github]
@@ -185,6 +188,9 @@ let commands = [
           github status [--folder <agent folder>] [--json]
                     Print whether gh is on this Mac, the account that it is signed in as, and the repository of
                     the work of the company. Coconuts signs nobody in: run gh auth login yourself.
+          github reviews [--json]
+                    List open direct review requests and assigned issues for the signed-in gh account across
+                    repositories, oldest wait first. This reads GitHub on demand and starts no agent.
           github use <owner>/<name> [--folder <agent folder>] [--json]
                     Write the repository of the work of the company into github.json of the agent folder, where
                     the agent reads it. --folder can name only the folder of the agent of this Mac. --json prints
@@ -1152,6 +1158,17 @@ case "skills":
 case "github":
     let words = finishWords(command, rest, options: ["--folder"], flags: ["--json"])
     switch (words.positional.first, words.positional.count) {
+    case ("reviews"?, 1) where words.options.isEmpty:
+        let loginPath = LoginEnvironment.loginPath()
+        let environment = commandEnvironment(loginPath: loginPath)
+        let facts = GitHubFacts.account(loginPath: loginPath, environment: environment)
+        do {
+            let waiting = try facts.reviews(environment: environment)
+            if words.flags.contains("--json") { printJSON(waiting) }
+            else { waiting.lines.forEach { print($0) } }
+        } catch let failure as TeamFailure {
+            fail(failure.lines.joined(separator: "\n"), code: failure.status)
+        }
     case ("status"?, 1):
         let loginPath = LoginEnvironment.loginPath()
         var facts = GitHubFacts.account(loginPath: loginPath, environment: commandEnvironment(loginPath: loginPath))

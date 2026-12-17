@@ -30,6 +30,7 @@ Use the Coconuts MCP tools. See `docs/mcp.md` in the install for setup.
 - Set `refresh_minutes` when a member asks for regular updates. Omit it to keep the schedule. Zero stops it.
 - Read current data each time. Use `spend` for the company’s agent costs. For other sources use the
   company’s approved tools. Report a missing permission or a stale source honestly.
+- For GitHub review requests and assigned issues, follow [Waiting on the agent](references/github-reviews.md).
 
 ## Refresh a scheduled widget on the company’s Mac
 

@@ -5,6 +5,7 @@ then the app).
 These tests need the command of `cd mac && swift build --product CoconutTool`, so they run on a Mac. A machine
 without it skips them, and test_e2e_core.py covers the same routes there.
 """
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
@@ -12,6 +13,7 @@ import shutil
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -69,7 +71,7 @@ class Command(ScratchCase):
         text = self.scratch.tool('member', 'widgets', 'Ann', '--company', 'Acme').stdout
         self.assertEqual([widget['id'] for widget in read['widgets']], [widget['id'] for widget in phone['widgets']])
         for words in ('Widgets of Ann in Acme', 'Active sessions', 'Top priority', 'AI spend', 'AI spend today',
-                      'Last 7 days', 'Finance', 'Product', 'Support'):
+                      'Finance', 'Product', 'Support', 'Marketing'):
             self.assertIn(words, text)
         out = self.scratch.base / 'widget.png'
         self.scratch.mac('POST', '/v1/sessions/display', {'home': self.home, 'key': 'finance', 'title': 'Finance',
@@ -123,6 +125,22 @@ class Command(ScratchCase):
         self.assertNotIn(asked['id'], [w['id'] for w in self.scratch.tool_json('member', 'widgets', 'Ann')['widgets']])
         self.assertNotEqual(self.scratch.tool('member', 'widgets', 'remove', 'Ann', asked['id'], check=False).returncode, 0)
 
+    def test_company_settings_keep_vision_values_and_switches_together(self):
+        """Decision 10. An operator can change either text without resetting the other settings."""
+        self.set('feature.release_log', 'off')
+        self.set('vision', 'Faster delivery', 'values', 'Be honest')
+        self.set('values', 'Keep promises')
+        settings = self.scratch.tool_json('company', 'settings')['settings']
+        self.assertFalse(settings['features']['release_log'])
+        self.assertEqual((settings['vision'], settings['values']), ('Faster delivery', 'Keep promises'))
+        self.assertIn('Vision: Faster delivery', self.scratch.tool('company', 'settings').stdout)
+        self.assertEqual(self.scratch.tool_json('member', 'widgets', 'Ann')['values'], 'Keep promises')
+        self.assertNotIn('values', self.set('values', '')['settings'])
+        self.scratch.tool('company', 'settings', 'set', 'vision', '--', '--help')
+        self.assertEqual(self.ann.get('/v1/bento')['vision'], '--help')
+        self.scratch.tool('company', 'settings', 'reset')
+        self.assertNotIn('vision', self.ben.get('/v1/bento'))
+
     def test_the_operator_reads_who_looked_as_whom(self):
         """Decision 5 through the command: after a member looks at the app as another member, `coconuts member
         views` shows the line."""
@@ -154,6 +172,60 @@ class Command(ScratchCase):
         self.assertEqual(self.scratch.answer(self.home, 'Two issues.')['repository'], 'acme/shop')
         self.assertIn('asked by Ann, in the repository acme/shop, ready', self.scratch.tool('member', 'widgets', 'Ann').stdout)
 
+    def test_github_reviews_reads_the_agent_account_once_without_a_model(self):
+        """Decision 7. An operator can read the widget's sources with gh, including reassignments and drafts."""
+        home = self.scratch.home
+        shell, gh = home / 'login', home / 'gh'
+        shell.write_text('#!/bin/sh\nPATH="$HOME:$PATH" /bin/sh -c "$3"\n')
+        gh.write_text("""#!/bin/sh
+case "$*" in
+  'api user --jq .login') echo juno ;;
+  'api graphql --paginate --slurp '*"q=is:open is:pr user-review-requested:@me") cat "$HOME/reviews" ;;
+  'api graphql --paginate --slurp '*"q=is:open is:issue assignee:@me") cat "$HOME/issues" ;;
+  *) exit 1 ;;
+esac
+""")
+        for file in shell, gh:
+            file.chmod(0o700)
+
+        def event(hours, who, target='juno'):
+            at = datetime.now(timezone.utc) - timedelta(hours=hours, minutes=5)
+            return dict(createdAt=at.strftime('%Y-%m-%dT%H:%M:%SZ'), actor=dict(login=who), target=dict(login=target))
+
+        def page(repo, number, title, *events, count=1, draft=None):
+            item = dict(repository=dict(nameWithOwner=repo), number=number, title=title, isDraft=draft,
+                        events=dict(nodes=events))
+            return dict(data=dict(viewer=dict(login='juno'), search=dict(issueCount=count, nodes=[item])))
+
+        first = page('acme/shop', 18, 'Fix receipts', event(48, 'lee'), count=2, draft=True)
+        more = page('acme/books', 18, 'Close books', event(1, 'sam'), count=2, draft=False)
+        issue = page('acme/site', 7, 'Update pricing', event(72, 'sam'), event(3, 'kim'), event(1, 'lee', 'other'))
+        (home / 'reviews').write_text(json.dumps([more, first]))
+        (home / 'issues').write_text(json.dumps([issue]))
+        with patch.dict(self.scratch.environment, SHELL=str(shell)):
+            report = self.scratch.tool_json('github', 'reviews')
+            self.assertEqual(report['account'], 'juno')
+            self.assertEqual([(row['repository'], row['number'], row['kind'], row['askedBy'], row['age'])
+                              for row in report['requests']], [('acme/shop', 18, 'Review', 'lee', '2d'),
+                              ('acme/site', 7, 'Issue', 'kim', '3h'), ('acme/books', 18, 'Review', 'sam', '1h')])
+            text = self.scratch.tool('github', 'reviews').stdout
+            self.assertIn('Review (draft)  acme/shop#18  Fix receipts  · @lee', text)
+            self.assertIn('Issue  acme/site#7  Update pricing  · @kim', text)
+            (home / 'reviews').write_text(json.dumps([first]))
+            self.assertNotEqual(self.scratch.tool('github', 'reviews', check=False).returncode, 0)
+            (home / 'reviews').write_text(json.dumps([first, more]))
+            issue['data']['viewer']['login'] = 'other'
+            (home / 'issues').write_text(json.dumps([issue]))
+            failed = self.scratch.tool('github', 'reviews', '--json', check=False)
+            self.assertEqual((failed.returncode, failed.stdout), (1, ''))
+            empty = dict(data=dict(viewer=dict(login='juno'), search=dict(issueCount=0, nodes=[])))
+            for name in ('reviews', 'issues'):
+                (home / name).write_text(json.dumps([empty]))
+            self.assertEqual(self.scratch.tool_json('github', 'reviews')['requests'], [])
+            (home / 'issues').unlink()
+            failed = self.scratch.tool('github', 'reviews', '--json', check=False)
+            self.assertEqual((failed.returncode, failed.stdout), (1, ''))
+
     def test_the_spend_of_the_command_agrees_with_the_phone(self):
         """Decision 6 through the command: after a turn, `coconuts spend --by turn --json` gives the same total of
         the day as the spend route of the phone, and `coconuts spend --json` counts the turn under its agent."""
@@ -171,6 +243,28 @@ class Command(ScratchCase):
         self.assertIn('Ann', self.scratch.tool('spend', '--by', 'session').stdout)
         days = self.scratch.tool_json('spend', '--days', '1')
         self.assertIn('Juno', json.dumps(days))
+
+    def test_usage_and_spend_agree_on_the_measured_cost(self):
+        """Decision 6. The command keeps measured dollars over estimates and accepts earlier client names."""
+        now = str(int(time.time()))
+        prices = self.scratch.data / 'prices.json'
+        prices.write_text(json.dumps({'models': [dict(model='example', provider='*', input=2, output=10,
+                                                      cache_read=1, cache_write=4)]}))
+        self.addCleanup(prices.unlink)
+        args = ['usage', 'record', '--agent', self.AGENT, '--model', 'example', '--input', '1000',
+                '--started', now, '--ended', now, '--company', self.COMPANY, '--run']
+        for value in ('inf', 'nan', '-1', '1000001'):
+            bad = self.scratch.tool(*args, 'checks-115', '--client', 'codex', '--cost-usd', value, check=False)
+            self.assertEqual(bad.returncode, 64)
+        self.assertTrue(self.scratch.tool_json(*args, 'checks-114', '--client', 'codex')['recorded'])
+        args.extend(['checks-115', '--cost-usd', '0.38'])
+        self.assertTrue(self.scratch.tool_json(*args, '--client', 'codex')['recorded'])
+        self.assertFalse(self.scratch.tool_json(*args, '--harness', 'codex')['recorded'])
+        turns = self.scratch.tool_json('spend', '--by', 'turn', '--range', 'week')['turns']
+        self.assertEqual([(r['cost_usd'], r['estimated']) for r in turns if r['kind'] == 'work'],
+                         [(0.38, False), (0.002, True)])
+        self.assertEqual(self.ben.get(f'{self.base}/spend?range=week')['total']['turns'],
+                         self.scratch.tool_json('spend', '--range', 'week')['total']['turns'])
 
     def test_the_earlier_names_still_work(self):
         """Compatibility: `coconuts space`, `coconuts team`, `--space` and `--team` do what the

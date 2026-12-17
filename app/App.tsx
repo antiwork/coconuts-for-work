@@ -12,7 +12,7 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
   useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, ago, dollars, loadBento, loadSession, moved, pictureOf, putOrder, remove, resize, toTop, type Bento, type Session, type Size, type Tile } from './lib/data';
+import { add, ago, loadBento, loadSession, moved, pictureOf, putOrder, remove, resize, toTop, type Bento, type Session, type Size, type Tile } from './lib/data';
 import { RELAY, Unpaired, inviteOf, pairingCode, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
 import { CONNECT, Connect, Invite, useInvite } from './lib/invite';
@@ -370,7 +370,7 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
   const small = session.size === 'small';
   const large = session.size === 'large';
   const answered = !!(session.line || session.display || session.picture);
-  const foot = [answered && session.state === 'working' ? 'Working…' : '', session.by?.name, dollars(session.cost), ago(session.as_of)].filter(Boolean).join(' · ');
+  const foot = [answered && session.state === 'working' ? 'Working…' : '', session.by?.name, ago(session.as_of)].filter(Boolean).join(' · ');
   return (
     <GestureDetector gesture={pan} {...web}>
     <Animated.View layout={settle}
@@ -541,10 +541,9 @@ function Expanded({ mac, bento, session: opened, onAdd, onClose }: {
   const [detail, setDetail] = useState(opened);
   const listed = bento.sessions.find((s) => s.id === opened.id);
   const session = listed ?? detail;
-  const { id, title, state, by, cost } = session;
+  const { id, title, state, by } = session;
   const updated = session.shown_at === undefined ? session.as_of : session.shown_at;
   const asked = [...new Set([session.question, ...(detail.history ?? []).map((item) => item.question)].filter(Boolean))];
-  const price = dollars(cost);
   const time = updated && new Date(updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
   useEffect(() => {
@@ -570,8 +569,14 @@ function Expanded({ mac, bento, session: opened, onAdd, onClose }: {
         {session.url && <Pressable onPress={() => Linking.openURL(session.url!)}><Text style={{ color: t.ink, fontSize: 16 }}>Open on GitHub ↗</Text></Pressable>}
         <View style={{ borderTopColor: t.faint, borderTopWidth: 1, paddingTop: 14, gap: 5 }}>
           <Text style={{ color: t.soft, fontSize: 14 }}>{time ? `Updated ${time}` : 'No update yet'}</Text>
-          <Text style={{ color: t.soft, fontSize: 14 }}>{by ? `Asked by ${by.name}` : bento.company}{by || price ? ` · ${price || 'Cost unavailable'}` : ''}</Text>
+          <Text style={{ color: t.soft, fontSize: 14 }}>{by ? `Asked by ${by.name}` : bento.company}</Text>
         </View>
+        {session.pinned && [['Vision', bento.vision], ['Values', bento.values]].map(([label, words]) => words ? (
+          <View key={label} style={{ gap: 5 }}>
+            <Text accessibilityRole="header" style={{ color: t.soft, fontSize: 14, fontWeight: '600' }}>{label}</Text>
+            <Text selectable style={{ color: t.ink, fontSize: 16, lineHeight: 23 }}>{words}</Text>
+          </View>
+        ) : null)}
       </View>
       {!session.pinned && (!listed || bento.of.id !== bento.me.id) && (
         <Pressable accessibilityRole="button" onPress={onAdd} style={{ backgroundColor: t.mine, borderRadius: 24, padding: 14, alignItems: 'center' }}>

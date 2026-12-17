@@ -126,7 +126,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(refused.exception.status, 400)
         self.service.team_request('PUT', BASE + '/settings', {'features': {'ai_spend': False}})
         off = self.phone('GET', BASE + '/widgets')
-        self.assertEqual((off['spend'], [widget['id'] for widget in off['widgets']]), (None, ['sessions', 'top-priority', 'finance', 'product', 'support']))
+        self.assertEqual((off['spend'], [widget['id'] for widget in off['widgets']]), (None, ['sessions', 'top-priority', 'finance', 'product', 'support', 'marketing']))
 
     def test_prices_are_unknown_or_partial_even_with_no_token_counts(self):
         total = dict(cost_usd=0, turns=1, no_price_turns=1, change=None)

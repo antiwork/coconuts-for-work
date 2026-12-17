@@ -29,7 +29,9 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
     case 'order': return putOrder(mac, args.order as string[]);
     case 'spend': {
       const { room } = await mac.member();
-      return mac.get(`/v1/team/rooms/${encodeURIComponent(room)}/spend?range=${encodeURIComponent(String(args.range ?? 'week'))}`);
+      const params = new URLSearchParams({ range: String(args.range ?? 'week') });
+      if (args.tz !== undefined) params.set('tz', String(args.tz));
+      return mac.get(`/v1/team/rooms/${encodeURIComponent(room)}/spend?${params}`);
     }
     default: throw new Error('No such tool.');
   }
