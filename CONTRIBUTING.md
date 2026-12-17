@@ -17,8 +17,9 @@ See [ownership](docs/architecture.md#ownership).
 ## The service first, then the command, then the app
 
 1. Add the capability to the service with a route for a Mac client.
-2. Expose it in the `coconuts` command. The agent uses the same records through MCP.
-3. Build the phone and web view in `app/`.
+2. Expose it as an MCP tool (`backend/coconut/mcp.py`) and in the `coconuts` command, and test it through them.
+   Claude Code and Codex are how a person makes and changes widgets.
+3. Build the phone and web view in `app/`. The app shows; it is second.
 
 Use the same words in the app and the command. Commands start with a noun, then a verb, as in
 `coconuts company join`, `coconuts member pair` and `coconuts widget draw`.

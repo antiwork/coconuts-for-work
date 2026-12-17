@@ -69,9 +69,9 @@ feature there. The app built with Exact is gone from the repository since 2026-1
 window (the owner on #800, 2026-12-16: "No need for a Mac app. Just CLI and web app"): its LaunchAgents, its updates and
 its commands. A person on a Mac uses the command and the web app. Add no window, no menu and no app to it.
 
-The service first, then the command, then the app: a capability lands as a function of the service with a route for a
-tool of the Mac, then as a `coconuts` command with the words below, and the phone app is a client that comes after or
-with them; a pull request that adds a screen for something the command cannot do says why (CONTRIBUTING.md).
+MCP first, the app second (VISION.md, "What is decided", 7): a capability lands as a function of the service with a
+route, then as an MCP tool and a `coconuts` command with the words below, and it is tested through them. The app is a
+client that shows the result and comes after or with them; a pull request that adds a screen for something the command cannot do says why (CONTRIBUTING.md).
 
 # Words
 
