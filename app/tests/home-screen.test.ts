@@ -35,6 +35,18 @@ test('each thing of the bento becomes an item, a display with a picture name for
   assert.equal(lineOf(session({ id: 'x', title: 't', line: 'w'.repeat(400) })).length, 280);
 });
 
+test('a widget shows its cost and last good update through a refresh, with no update time for a first request', () => {
+  const working = session({ id: 'ask:x', title: 'Open issues', shown_at: null, state: 'working' });
+  const [initial] = itemsOf(bento([working]));
+  assert.deepEqual([initial.line, initial.at, initial.caption], ['Working…', '', '']);
+  const previous = { ...working, shown_at: working.as_of, cost: { cost_usd: 0.03, turns: 2 },
+    display: { tiles: [{ id: '1', kind: 'list' as const, label: 'Open', rows: [], empty: 'All answered' }] } };
+  const [refreshing, failed] = itemsOf(bento([previous, { ...previous, state: 'failed',
+    cost: { ...previous.cost, no_price_turns: 1 } }]));
+  assert.deepEqual([refreshing.at, refreshing.caption], [working.as_of, 'Refreshing… · $0.03']);
+  assert.deepEqual([failed.line, failed.at, failed.caption], ['Open\nAll answered', working.as_of, 'Update failed · $0.03 (partial)']);
+});
+
 const shelf = (kept: string[] = []): Shelf & { saved: { json: string; pictures: Record<string, string> }[] } => {
   const saved: { json: string; pictures: Record<string, string> }[] = [];
   return { saved, has: (name) => kept.includes(name), save: async (json, pictures) => { saved.push({ json, pictures }); } };

@@ -150,7 +150,7 @@ Add a small, medium or large Coconuts widget. Pick a session from your bento usi
 iPhone or the list on Android. A tap opens the session in the app (`coconut://widget/<id>`).
 
 The app owns the tunnel and pairing keys. Whenever the app reads your bento, `lib/home-screen.ts` passes a
-snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the time and
+snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the cost, the last successful update and
 the pictures the Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a session prompts the member to choose another. Unpairing clears the snapshot and images.

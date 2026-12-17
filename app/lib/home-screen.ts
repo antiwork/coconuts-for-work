@@ -1,5 +1,5 @@
 import type { Choice, Shelf } from '../modules/coconut-widgets';
-import { pictureOf, type Bento, type Session, type Tile } from './data';
+import { dollars, pictureOf, type Bento, type Session, type Tile } from './data';
 import type { Mac } from './mac';
 
 export const SIZES = ['small', 'medium', 'large'] as const;
@@ -13,6 +13,7 @@ export interface Item {
   title: string;
   line: string;
   at: string;
+  caption: string;
   url: string;
   // `<size>-<appearance>` -> the file of the picture, for an HTML display.
   pictures: Record<string, string>;
@@ -33,8 +34,12 @@ export const idOfLink = (url: string): string | null => {
 };
 
 const tileLine = (tile: Tile): string => {
-  if (tile.kind === 'list') return [tile.label, ...(tile.rows ?? []).slice(0, 3).map((row) => row.title)].join('\n');
-  return [tile.label, [tile.value, tile.unit].filter(Boolean).join(' '), tile.note ?? ''].filter((part) => part !== '').join(': ');
+  if (tile.kind === 'list') {
+    const rows = (tile.rows ?? []).slice(0, 3).map((row) => row.title);
+    return [tile.label, ...(rows.length ? rows : [tile.empty ?? 'Nothing yet'])].join('\n');
+  }
+  const value = [tile.value, tile.unit].filter(Boolean).join(' ');
+  return [[tile.label, value].filter(Boolean).join(': '), tile.note].filter(Boolean).join('\n');
 };
 
 // What a widget shows of a session when it has no picture: the words of the answer, or the first tiles.
@@ -62,7 +67,9 @@ export const itemsOf = (bento: Bento): Item[] => widgetSessions(bento).map((s) =
   kind: 'session',
   title: s.id === 'top-priority' ? s.line || s.title : s.title,
   line: s.id === 'top-priority' ? 'Top priority' : lineOf(s),
-  at: s.as_of,
+  at: s.shown_at === undefined ? s.as_of : s.shown_at ?? '',
+  caption: [s.shown_at && (s.state === 'working' ? 'Refreshing…' : s.state === 'failed' ? 'Update failed' : ''),
+    dollars(s.cost) || (s.cost ? 'Cost unavailable' : '')].filter(Boolean).join(' · '),
   url: linkOf(s.id),
   pictures: !s.picture ? {} : Object.fromEntries(SIZES.flatMap((size) => APPEARANCES.map((appearance) => [`${size}-${appearance}`, pictureName(s, size, appearance)]))),
 }));

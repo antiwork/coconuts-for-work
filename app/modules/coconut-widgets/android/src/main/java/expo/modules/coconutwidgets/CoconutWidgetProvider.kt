@@ -20,9 +20,6 @@ import java.time.Instant
 import kotlin.math.max
 import kotlin.math.sqrt
 
-// The Home Screen widget of the Android app (docs/app.md, Home Screen widgets): one thing of the bento of the member,
-// which the person picks when adding it (CoconutWidgetConfigure). A page of any HTML shows as the picture that the Mac
-// drew for the size and the appearance; anything else as its title and line. A tap opens the thing in the app.
 class CoconutWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, widgets: IntArray) {
     for (widget in widgets) draw(context, manager, widget)
@@ -62,7 +59,8 @@ class CoconutWidgetProvider : AppWidgetProvider() {
       }
       views.setTextViewText(R.id.coconut_widget_title, item.title)
       views.setTextViewText(R.id.coconut_widget_line, item.line)
-      views.setTextViewText(R.id.coconut_widget_time, timeOf(context, item))
+      val footer = listOf(item.caption, timeOf(context, item)).filter { it.isNotEmpty() }.joinToString("\n")
+      views.setTextViewText(R.id.coconut_widget_time, footer)
       val size = sizeOf(manager.getAppWidgetOptions(widget))
       val light = pictureOf(context, item, size, "light")
       val dark = pictureOf(context, item, size, "dark")
@@ -89,8 +87,6 @@ class CoconutWidgetProvider : AppWidgetProvider() {
       }
     }
 
-    // A picture of the page, made smaller when needed: the system refuses a widget update whose bitmaps pass
-    // 1.5 times the bytes of the screen, and both appearances go in each update, so each gets at most a third.
     private fun pictureOf(context: Context, item: Item, size: String, appearance: String): Bitmap? {
       val picture = item.pictures["$size-$appearance"]
         ?.let { File(Shelf.folder(context), it) }?.takeIf { it.exists() }
