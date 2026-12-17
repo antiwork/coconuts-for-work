@@ -45,8 +45,8 @@ Two things are settings of a space:
 
 3. No projects (the owner, 2026-12-16: "maybe we just remove projects entirely", "select
    project just lists repos in org"). A new chat of a phone may start in one GitHub repository of the company, or in
-   none (`repo` of its first message, team_phones.py): the select lists the repositories of the owner of the
-   repository of the company (org_repos.py, `GET /v1/team/rooms/<space>/repos`). The chat works in the folder of that
+   none (`repo` of its first message, team_phones.py): the select lists the repositories that the GitHub
+   sign-in of this Mac reaches (org_repos.py, `GET /v1/team/rooms/<space>/repos`). The chat works in the folder of that
    repository, `repos/<owner>/<name>` in the folder of the space (the folder of its starter agent, as for the
    layouts), a checkout that the service clones and keeps fresh (repo_checkouts.py). The `projects` of a file of
    before 2026-12-16 do nothing; their folders and their chats stay, the chats in no repository.
@@ -374,9 +374,9 @@ class SpaceSettings:
 
     def space_repo_folder(self, space: str, repo: str) -> Path | None:
         """The folder of a chat in the repository `repo` of the space, `repos/<owner>/<name>` in the folder of the
-        space, in lower case, made (0700) when it is not there. None for a repository of another owner, a space with no
+        space, in lower case, made (0700) when it is not there. None for a repository that the select does not list, a space with no
         folder of its own, or a folder that is a link or no folder."""
-        if not org_repos.of_owner(repo, self.space_owner(space)):
+        if not org_repos.allowed(repo, self.space_owner(space)):
             return None
         with self.lock:
             row = self.team_store.room(space)

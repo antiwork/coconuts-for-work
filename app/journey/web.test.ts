@@ -161,7 +161,7 @@ test('pair by a link, see the bento, ask, open the session and go back', { timeo
 test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => journey('repo', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Ann'));
   await page.getByTestId('ask').waitFor({ timeout: 60_000 });
-  // The select lists the repositories of acme, the owner of the repository of the company, the newest push first.
+  // The select lists the repositories that the scratch Mac reaches on GitHub, the newest push first.
   // It is in the ask box: a placeholder until the member chooses, and the select of the platform.
   const select = page.getByTestId('repo-select');
   await select.waitFor({ state: 'attached', timeout: 30_000 });

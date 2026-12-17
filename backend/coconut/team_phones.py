@@ -524,7 +524,7 @@ class TeamPhones:
         reply or agent) answers 409, as in Team.team_request. `thread` names the conversation (`main`, `new` or one of
         the chat). A message about a page (`about_document_id`, the ID of a space page of the agent) goes to the
         conversation of that page (_phone_about). A message with `thread` `new` may name `repo`, a GitHub repository
-        `owner/name` of the owner of the space (org_repos.py): the new conversation is in that repository."""
+        `owner/name` that the select lists (org_repos.py): the new conversation is in that repository."""
         text = message_text(data.get('text'))
         reply_to = data.get('reply_to')
         if reply_to is not None and not entry_id(reply_to):
@@ -536,7 +536,7 @@ class TeamPhones:
         about = page and page[1]
         repo = data.get('repo')
         if repo is not None and (data.get('thread') != 'new' or about
-                                 or not org_repos.of_owner(repo, self.space_owner(space))):
+                                 or not org_repos.allowed(repo, self.space_owner(space))):
             raise ServiceError(400, NO_REPO)
         entry = digest(f'{space}:phone:{member}:{repeat}')[:32] if repeat else token_hex(16)
         named, asked = False, data.get('thread')

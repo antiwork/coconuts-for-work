@@ -177,8 +177,9 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                 elif parts.path == '/code':
                     stack.answer_code(query['code'], member)
                     body = 'sent\n'
-                elif parts.path.startswith('/github/orgs/acme/repos'):
-                    # GitHub for the service (COCONUT_GITHUB_API): the repositories of the owner of the company.
+                elif parts.path.startswith(('/github/user/repos', '/github/orgs/acme/repos')):
+                    # GitHub for the service (COCONUT_GITHUB_API): the repositories that the sign-in of the Mac reaches,
+                    # or with no sign-in those of the owner of the company.
                     body = json.dumps(REPOS)
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms

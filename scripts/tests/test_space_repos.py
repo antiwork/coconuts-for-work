@@ -81,8 +81,17 @@ class SpaceRepos(unittest.TestCase):
         self.assertEqual(self.service.team_request('GET', f'{ROOMS}/repos', {}), want)
         self.read.assert_called_once_with('acme')  # The second read is the kept list.
 
-    def test_a_space_with_no_repository_lists_none(self):
+    def test_a_space_with_no_repository_lists_what_the_sign_in_of_the_mac_reaches(self):
         (self.home / 'github.json').unlink()
+        self.assertEqual(self.service.phone_request('GET', f'{ROOMS}/repos', {}, (ROOM, ANN)),
+                         {'room': ROOM, 'owner': None, 'repos': LISTED, 'error': None})
+        self.read.assert_called_once_with(None)
+        self.send({'text': 'A.', 'thread': 'new', 'repo': 'acme/shop'})
+        self.assertEqual([t.get('repo') for t in self.threads().values()], ['acme/shop'])
+
+    def test_a_mac_with_no_sign_in_and_no_repository_lists_none(self):
+        (self.home / 'github.json').unlink()
+        self.read.side_effect = org_repos.NoSignIn()
         self.assertEqual(self.service.phone_request('GET', f'{ROOMS}/repos', {}, (ROOM, ANN)),
                          {'room': ROOM, 'owner': None, 'repos': [], 'error': org_repos.NO_OWNER})
         with self.assertRaises(ServiceError) as refused:
@@ -123,9 +132,11 @@ class SpaceRepos(unittest.TestCase):
         self.assertEqual(first['thread'], again['thread'])
         self.assertEqual([t.get('repo') for t in self.threads().values()], ['acme/site'])
 
-    def test_a_chat_whose_company_moved_to_another_owner_is_in_none(self):
+    def test_a_chat_whose_repository_the_mac_reaches_no_more_is_in_none(self):
         thread = self.send({'text': 'Plan the sale.', 'thread': 'new', 'repo': 'acme/shop'})['thread']
         (self.home / 'github.json').write_text(json.dumps({'repository': 'other/site'}))
+        self.read.return_value = [{'repo': 'other/site', 'private': False}]
+        self.service.space_repos(ROOM)
         self.assertNotIn('GitHub repository', self.rules(thread))
 
 

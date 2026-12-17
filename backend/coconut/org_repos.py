@@ -1,14 +1,16 @@
 """The GitHub repositories of a company, for the select of a new chat (the owner, 2026-12-16:
 "maybe we just remove projects entirely", "select project just lists repos in org", "It is GitHub first after all").
 
-A company has no projects. Its owner on GitHub is the owner of the repository of the work of the company, `repository`
-of `github.json` in the folder of its agent (`coconuts github use <owner>/<name>`). The select of a new chat lists the
-repositories of that owner that this Mac can read, the most recently pushed first, and a chat may start in one of them
-or in none (team_phones.py). Its folder is a checkout of the repository (repo_checkouts.py, space_settings.py).
+A company has no projects, and nobody sets its repositories (the owner, 2026-12-16: "it can list all projects
+connected via gh"). The select of a new chat lists each repository that the GitHub sign-in of this Mac reaches: its
+own, those that it works on with others, and those of its organizations (`/user/repos`), the most recently pushed
+first. A chat may start in one of them or in none (team_phones.py). Its folder is a checkout of the repository
+(repo_checkouts.py, space_settings.py).
 
 The list comes from the API of GitHub as the Mac: the token is `GH_TOKEN` or `GITHUB_TOKEN`, else what `gh auth token`
-prints, else none (then only public repositories come). An organization answers `/orgs/<owner>/repos`, a person
-`/users/<owner>/repos`. Archived repositories are left out. One list is kept FRESH seconds for each owner; a read that
+prints. A Mac with no sign-in lists the public repositories of the owner of the repository of the work of the company
+(`repository` of `github.json` in the folder of its agent, `coconuts github use <owner>/<name>`): an organization
+answers `/orgs/<owner>/repos`, a person `/users/<owner>/repos`. Archived repositories are left out. One list is kept FRESH seconds for each owner; a read that
 fails keeps the last list and says why in `error`. `COCONUT_GITHUB_API` replaces `https://api.github.com` for the tests.
 """
 from __future__ import annotations
@@ -32,8 +34,8 @@ PAGES = 10
 FILE = 'github.json'
 # A GitHub repository, `owner/name`, as GitHub names them.
 REPO = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}')
-NO_OWNER = ('This company has no repository on GitHub yet, so there is no repository to choose. The operator of the Mac '
-            'sets it with coconuts github use <owner>/<name>.')
+NO_OWNER = ('This Mac is not signed in to GitHub, so there is no repository to choose. The operator of the Mac signs in '
+            'with gh auth login.')
 
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
@@ -75,17 +77,25 @@ def _get(url: str, token: str | None) -> list:
     return value
 
 
-def _read(owner: str) -> list[dict]:
+class NoSignIn(ValueError):
+    pass
+
+
+def _read(owner: str | None) -> list[dict]:
     base, token = os.environ.get('COCONUT_GITHUB_API') or API, _token()
-    found, kind = [], 'orgs'
+    if not token and not owner:
+        raise NoSignIn()
+    # With a sign-in: each repository that the account reaches. With none: the public ones of the owner.
+    found, kind = [], 'user' if token else 'orgs'
     for page in range(1, PAGES + 1):
-        url = f'{base}/{kind}/{quote(owner)}/repos?per_page=100&sort=pushed&page={page}'
+        where = 'user' if kind == 'user' else f'{kind}/{quote(owner or "")}'
+        url = f'{base}/{where}/repos?per_page=100&sort=pushed&page={page}'
         try:
             items = _get(url, token)
         except HTTPError as error:
             if error.code == 404 and kind == 'orgs' and page == 1:
                 kind = 'users'
-                items = _get(f'{base}/{kind}/{quote(owner)}/repos?per_page=100&sort=pushed&page=1', token)
+                items = _get(f'{base}/{kind}/{quote(owner or "")}/repos?per_page=100&sort=pushed&page=1', token)
             else:
                 raise
         for item in items:
@@ -100,20 +110,22 @@ def _read(owner: str) -> list[dict]:
 
 
 def listed(owner: str | None) -> dict:
-    """`{"owner", "repos", "error"}`: the repositories of `owner` for the select, each `{"repo", "private"}`."""
-    if not owner:
-        return {'owner': None, 'repos': [], 'error': NO_OWNER}
-    key = owner.lower()
+    """`{"owner", "repos", "error"}`: the repositories for the select, each `{"repo", "private"}`. `owner` is the
+    owner of the repository of the work of the company, or None: a Mac with no GitHub sign-in lists only its public
+    repositories."""
+    key = (owner or '').lower()
     with _lock:
         kept = _lists.get(key)
         if kept and time.monotonic() - kept['at'] < FRESH:
             return {'owner': owner, 'repos': list(kept['repos']), 'error': kept['error']}
     try:
         repos, error = _read(owner), None
+    except NoSignIn:
+        repos, error = [], NO_OWNER
     except (HTTPError, URLError, OSError, ValueError) as failure:
         log.warning('the repositories of %s did not read: %s', owner, failure)
         repos = list(kept['repos']) if kept else []
-        error = f'GitHub did not list the repositories of {owner} ({getattr(failure, "code", None) or failure}).'
+        error = f'GitHub did not list the repositories{f" of {owner}" if owner else ""} ({getattr(failure, "code", None) or failure}).'
     with _lock:
         _lists[key] = {'repos': repos, 'error': error, 'at': time.monotonic()}
     return {'owner': owner, 'repos': list(repos), 'error': error}
@@ -123,3 +135,17 @@ def of_owner(repo, owner: str | None) -> bool:
     """True when `repo` is one GitHub repository `owner/name` of `owner`, as GitHub names are not case sensitive."""
     return (isinstance(repo, str) and bool(REPO.fullmatch(repo)) and owner is not None
             and repo.split('/')[0].lower() == owner.lower())
+
+
+def allowed(repo, owner: str | None) -> bool:
+    """True when a chat may be in `repo`: one GitHub repository `owner/name` that the select lists, or one of the owner
+    of the company. It reads the list that is kept, of any age, and asks GitHub only when none was ever kept, so a
+    caller that holds a lock waits for GitHub at most once."""
+    if not isinstance(repo, str) or not REPO.fullmatch(repo):
+        return False
+    if of_owner(repo, owner):
+        return True
+    with _lock:
+        kept = _lists.get((owner or '').lower())
+    names = kept['repos'] if kept else listed(owner)['repos']
+    return repo.lower() in {item['repo'].lower() for item in names}
