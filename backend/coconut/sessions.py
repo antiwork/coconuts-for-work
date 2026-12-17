@@ -5,6 +5,7 @@ import threading
 import time
 from secrets import token_hex
 
+from . import org_repos
 from .service_base import ServiceError, now, require_text, uid
 from .team_phones import checked_key
 from .team_store import unicode_text
@@ -58,7 +59,8 @@ class Sessions:
         self._draining = False
         self.db.executescript(SCHEMA)
         columns = {row[1] for row in self.db.execute('PRAGMA table_info(sessions)')}
-        for field, kind in [('reason', 'TEXT'), ('refresh_minutes', 'INTEGER NOT NULL DEFAULT 0'), ('next_refresh', 'REAL')]:
+        for field, kind in [('reason', 'TEXT'), ('refresh_minutes', 'INTEGER NOT NULL DEFAULT 0'),
+                            ('next_refresh', 'REAL'), ('repo', 'TEXT')]:
             if field not in columns:
                 self.db.execute(f'ALTER TABLE sessions ADD COLUMN {field} {kind}')
         self._expire_questions(time.time())
@@ -77,21 +79,25 @@ class Sessions:
 
     def _request_display(self, company, member, data, repeat, ident=None):
         question = text(data, 'text', 16000)
+        repo = data.get('repo')
         checked_key(repeat)
         with self.transaction():
             if repeat:
-                saved = self.db.execute('''SELECT q.session, q.question FROM questions q JOIN sessions s
+                saved = self.db.execute('''SELECT q.session, q.question, s.repo FROM questions q JOIN sessions s
                     ON s.company=q.company AND s.id=q.session WHERE q.company=? AND s.member=? AND q.repeat=?''',
                                         (company, member, repeat)).fetchone()
                 if saved:
-                    if saved[1] != question or ident and ident != saved[0]:
+                    same_target = saved[2] == repo if ident is None else saved[0] == ident
+                    if saved[1] != question or not same_target:
                         raise ServiceError(409, 'This request ID was already used.')
                     return self._bento_session(company, saved[0])
             if not self._team_live_agents(company):
                 raise ServiceError(409, 'Add the agent to the company first.')
             if ident is None:
+                if repo is not None and not org_repos.of_owner(repo, self.github_owner(company)):
+                    raise ServiceError(400, 'Choose a GitHub repository of this company as owner/name, or none.')
                 ident = 'ask:' + token_hex(16)
-                self._create_session(company, member, ident, question)
+                self._create_session(company, member, ident, question, repo)
             elif self._session(company, ident)['member'] != member:
                 raise ServiceError(403, 'Only the member who asked can change this widget.')
             if self._working(company, ident):
@@ -160,8 +166,12 @@ class Sessions:
                         self.db.execute('UPDATE questions SET started_at=? WHERE id=?', (time.time(), request))
                         item = self._session(company, ident)
                         view = self._bento_session(company, ident)
+                        repo = item['repo']
+                        if repo and not org_repos.of_owner(repo, self.github_owner(company)):
+                            repo = None
                         self._phones_tell(room=company)
                         return {'id': request, 'key': ident, 'session': item['title'], 'question': question,
+                                'repository': repo,
                                 'asked_by': view.get('by', {}).get('name'), 'original': item['question'],
                                 'refresh': bool(due), 'refresh_minutes': item['refresh_minutes'],
                                 'history': self._history(company, ident),

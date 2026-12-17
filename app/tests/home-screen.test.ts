@@ -9,7 +9,7 @@ const session = (fields: Partial<Session> & Pick<Session, 'id' | 'title'>): Sess
   state: 'ready', pinned: false, as_of: '2026-12-16T10:00:00Z', ...fields,
 });
 const me = { id: 'm1', name: 'Juno' };
-const bento = (sessions: Session[], of = me): Bento => ({ company: 'Acme', agent: null, me, people: [me], of, sessions });
+const bento = (sessions: Session[], of = me): Bento => ({ companyId: 'acme', company: 'Acme', agent: null, me, people: [me], of, sessions });
 
 test('a link of a widget gives back its id, and other links give none', () => {
   assert.equal(linkOf('ask:t 1/x'), 'coconut://widget/ask%3At%201%2Fx');

@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActionSheetIOS, ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   useColorScheme, useWindowDimensions, type HostInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -12,7 +12,7 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
   useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, ago, ask, changeSession, dollars, loadBento, loadSession, moved, pictureOf, putOrder, remove, toTop, type Bento, type Session, type Tile } from './lib/data';
+import { add, ago, ask, changeSession, dollars, loadBento, loadRepos, loadSession, moved, pictureOf, putOrder, remove, toTop, type Bento, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -468,7 +468,40 @@ function DraftProvider({ children, idle }: { children: React.ReactNode; idle: Be
   );
 }
 
-function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number }) {
+function RepoSelect({ repos, value, onChange, onMenu }: { repos: string[]; value: string | null; onChange: (repo: string | null) => void; onMenu: (menu: MenuOf) => void }) {
+  const t = useTheme();
+  const none = 'No repository';
+  const choose = (): void => {
+    const names = value === null ? repos : [...repos, none];
+    const pick = (name: string): void => onChange(name === none ? null : name);
+    if (Platform.OS === 'web') return;
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { title: 'Select repository', options: [...names, 'Cancel'], cancelButtonIndex: names.length },
+        (index) => { if (index < names.length) pick(names[index]); },
+      );
+    } else {
+      onMenu({ title: 'Select repository', choices: names.map((name) => ({ text: name, onPress: () => pick(name) })) });
+    }
+  };
+  const chevron = (turn: string) => <View style={{ width: 6, height: 6, borderColor: t.soft, borderTopWidth: 1.5, borderLeftWidth: 1.5, transform: [{ rotate: turn }] }} />;
+  return (
+    <Pressable testID="repo" onPress={choose} accessibilityRole="button" accessibilityLabel={`Repository: ${value ?? 'none'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingHorizontal: 12, borderRadius: 18, flexShrink: 1 }}>
+      <Text testID="repo-name" numberOfLines={1} style={{ color: value === null ? t.soft : t.ink, fontSize: 15, fontWeight: '500', flexShrink: 1 }}>{value === null ? 'Select repository' : value.split('/')[1]}</Text>
+      <View style={{ gap: 3, alignItems: 'center' }}>{chevron('45deg')}{chevron('225deg')}</View>
+      {Platform.OS === 'web' && React.createElement('select', {
+        'data-testid': 'repo-select', 'aria-label': 'Select repository', value: value ?? '',
+        onChange: (event: { target: { value: string } }) => onChange(event.target.value === '' ? null : event.target.value),
+        style: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', fontSize: 16 },
+      }, [
+        <option key="" value="">{value === null ? 'Select repository' : none}</option>,
+        ...repos.map((name) => <option key={name} value={name}>{name}</option>),
+      ])}
+    </Pressable>
+  );
+}
+
+function Ask({ draft, placeholder, onSend, bottom, select }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number; select?: React.ReactNode }) {
   const t = useTheme();
   const action = draft === 'ask' ? 'Watch' : 'Apply';
   const [drafts, setDrafts] = React.useContext(Drafts)!;
@@ -492,16 +525,31 @@ function Ask({ draft, placeholder, onSend, bottom }: { draft: string; placeholde
   return (
     <View style={{ paddingBottom: bottom + 8, backgroundColor: t.ground, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       {failure !== '' && <Text testID="ask-failure" style={{ color: t.bad, fontSize: 13, paddingHorizontal: 22, paddingTop: 8 }}>{failure}</Text>}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: draft === 'ask' ? 12 : 0, paddingTop: draft === 'ask' ? 8 : 0 }}>
-        <TextInput
-          testID="ask" accessibilityLabel={placeholder} value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
-          style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
-        />
-        <Pressable testID="ask-send" accessibilityRole="button" accessibilityLabel={action} onPress={send} disabled={words.trim() === '' || busy}
-          style={{ minWidth: 78, height: 46, paddingHorizontal: 14, borderRadius: 23, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
-          {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 16, fontWeight: '600' }}>{action}</Text>}
-        </Pressable>
-      </View>
+      {select === undefined ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: draft === 'ask' ? 12 : 0, paddingTop: draft === 'ask' ? 8 : 0 }}>
+          <TextInput
+            testID="ask" accessibilityLabel={placeholder} value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+            style={{ flex: 1, maxHeight: 140, backgroundColor: t.card, color: t.ink, borderRadius: 22, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 12, fontSize: 17 }}
+          />
+          <Pressable testID="ask-send" accessibilityRole="button" accessibilityLabel={action} onPress={send} disabled={words.trim() === '' || busy}
+            style={{ minWidth: 78, height: 46, paddingHorizontal: 14, borderRadius: 23, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
+            {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 16, fontWeight: '600' }}>{action}</Text>}
+          </Pressable>
+        </View>
+      ) : (
+        <View style={{ marginHorizontal: 12, marginTop: 8, backgroundColor: t.card, borderRadius: 24 }}>
+          <TextInput
+            testID="ask" accessibilityLabel={placeholder} value={words} onChangeText={(value) => update({ words: value })} placeholder={placeholder} placeholderTextColor={t.soft} multiline rows={1} onSubmitEditing={Platform.OS === 'web' ? send : undefined}
+            style={[{ maxHeight: 140, color: t.ink, paddingHorizontal: 18, paddingTop: 14, paddingBottom: 6, fontSize: 17 }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingLeft: 6, paddingRight: 8, paddingBottom: 8 }}>
+            {select}
+            <Pressable testID="ask-send" accessibilityRole="button" accessibilityLabel={action} onPress={send} disabled={words.trim() === '' || busy} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: words.trim() === '' ? t.faint : t.mine, alignItems: 'center', justifyContent: 'center' }}>
+              {busy ? <ActivityIndicator color={t.onMine} /> : <Text style={{ color: words.trim() === '' ? t.soft : t.onMine, fontSize: 19, fontWeight: '700', marginTop: -2 }}>↑</Text>}
+            </Pressable>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -577,9 +625,24 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   const [member, setMember] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
   const [open, setOpen] = useState<Session | null>(null);
+  const [repos, setRepos] = useState<string[]>([]);
+  const [repo, setRepo] = useState<string | null>(null);
   const [change, setChange] = useState(0);
   const [pulling, setPulling] = useState(false);
   const [menu, setMenu] = useState<MenuOf | null>(null);
+
+  const companyId = company?.companyId;
+  useEffect(() => {
+    if (!companyId || pulling) return;
+    let current = true;
+    loadRepos(mac, companyId).then((names) => {
+      if (!current) return;
+      setRepos(names);
+      setRepo((value) => value && names.includes(value) ? value : null);
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, [mac, companyId, pulling]);
+
   const openSession = useCallback((session: Session) => {
     const active = session.active;
     setMenu(null);
@@ -778,12 +841,9 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         onScroll={drag.onScroll}
         onContentSizeChange={(_, h) => { drag.content.value = h; }}
         onLayout={(e) => { drag.viewport.value = e.nativeEvent.layout.height; }}
-        style={{ flex: 1 }} contentContainerStyle={{ padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+        style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: 12, paddingTop: band !== '' ? 12 : insets.top + 12, gap: 14, width: '100%', maxWidth: 720, alignSelf: 'center' }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
       >
-        <Pressable onLongPress={unpair} style={{ paddingHorizontal: 6 }}>
-          <Text testID="company" style={{ color: t.ink, fontSize: 34, fontWeight: '700' }}>{company?.company ?? 'Coconuts'}</Text>
-        </Pressable>
         {company !== null && company.people.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 6 }}>
             {[company.me, ...company.people].map((person) => {
@@ -801,12 +861,14 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
           <Text style={{ color: t.soft, fontSize: 17, paddingHorizontal: 6, paddingTop: 30 }}>{mine ? 'Tell us what to watch. The answer stays here as a widget.' : `${bento.of.name} has nothing here yet.`}</Text>
         )}
         {bento !== null && <Grid key={bento.of.id} sessions={bento.sessions.filter((s) => s.id !== 'top-priority')} onOpen={openSession} drag={drag} />}
+        <Pressable testID="space" accessibilityLabel="This phone" onLongPress={unpair} style={{ flexGrow: 1, minHeight: 96 }} />
       </Animated.ScrollView>
       {bento !== null && mine && bento.agent && !open && (
         <Ask
           draft="ask" placeholder="What do you want to watch?" bottom={insets.bottom}
+          select={repos.length > 0 ? <RepoSelect repos={repos} value={repo} onChange={setRepo} onMenu={setMenu} /> : undefined}
           onSend={async (words) => {
-            const made = await ask(mac, words);
+            const made = await ask(mac, words, repo);
             setBento((latest) => latest?.of.id === bento.me.id ? { ...latest, sessions: [made, ...latest.sessions.filter((s) => s.id !== made.id)] } : latest);
             drag.scroller.current?.scrollTo({ y: 0, animated: false });
             changed();

@@ -12,6 +12,7 @@ export interface Session {
   id: string;
   title: string;
   question?: string;
+  repo?: string | null;
   line?: string;
   display?: { tiles: Tile[] } | null;
   picture?: boolean;
@@ -30,11 +31,11 @@ export interface Session {
 export interface Bento {
   viewUntil?: number;
   idle?: Session;
-  company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[];
+  companyId: string; company: string; agent: Person | null; me: Person; people: Person[]; of: Person; sessions: Session[];
 }
 
 interface Snapshot {
-  name: string; agent: Person | null; me: Person; people: Person[]; member: string; member_name: string;
+  room: string; name: string; agent: Person | null; me: Person; people: Person[]; member: string; member_name: string;
   view_seconds?: number; widgets: Session[];
 }
 
@@ -47,7 +48,7 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
   const { me, agent, people, widgets } = found;
   const idle = widgets.find((s) => s.active?.length === 0);
   return {
-    company: found.name, of: { id: found.member, name: found.member_name }, agent, me, people, idle,
+    companyId: found.room, company: found.name, of: { id: found.member, name: found.member_name }, agent, me, people, idle,
     sessions: widgets.filter((s) => s !== idle && (s.id !== 'top-priority' || s.line)),
     viewUntil: start + (found.view_seconds ?? 0) * 1000,
   };
@@ -55,8 +56,13 @@ export const loadBento = async (mac: Mac, member: string | null): Promise<Bento>
 
 export const loadSession = (mac: Mac, id: string): Promise<Session> => mac.get(pathOf(id));
 
-export const ask = async (mac: Mac, words: string): Promise<Session> =>
-  (await mac.send<{ widget: Session }>('POST', '/v1/bento', { text: words })).widget;
+export const loadRepos = async (mac: Mac, companyId: string): Promise<string[]> => {
+  const listed = await mac.get<{ repos: { repo: string }[] }>(`/v1/team/rooms/${enc(companyId)}/repos`);
+  return listed.repos.map((item) => item.repo);
+};
+
+export const ask = async (mac: Mac, words: string, repo: string | null = null): Promise<Session> =>
+  (await mac.send<{ widget: Session }>('POST', '/v1/bento', { text: words, ...(repo ? { repo } : {}) })).widget;
 
 export const changeSession = (mac: Mac, id: string, words: string): Promise<Session> =>
   mac.send('POST', pathOf(id), { text: words });

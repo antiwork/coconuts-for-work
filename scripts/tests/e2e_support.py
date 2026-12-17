@@ -246,6 +246,7 @@ class Scratch:
             'HOME': str(self.home), 'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'PYTHONUNBUFFERED': '1',
             'PYTHONDONTWRITEBYTECODE': '1', 'COCONUT_TEAM_HELPER': str(helper), 'COCONUT_INSTALL_DIR': str(self.install),
             'COCONUT_AGENTS_HOME': str(self.home / 'agents'), 'TMPDIR': str(self.base), 'LC_ALL': 'C',
+            'COCONUT_GITHUB_API': os.environ.get('COCONUT_GITHUB_API', 'http://127.0.0.1:9'),
         }
         if self.deployment is not None:
             if self.deployment['relay']['url'] == self.STAND_IN:

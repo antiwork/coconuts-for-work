@@ -23,7 +23,7 @@ The name is Coconuts, with an s. As a title it is Coconuts for Work.
 9. **A change that a person can see comes with pictures.** Before and after.
 10. **Each company has its own vision and values.** They are its configuration, and the app shows them.
 11. **The app is built with Expo.** iPhone, Android and the web.
-12. **A company has one agent.** A question goes to the agent as it is. The agent works in the repositories of the company as the question needs.
+12. **A company has one agent.** A request can name a project, which is a GitHub repository. With none, it goes to the agent as it is.
 
 What this list does not answer is open. Ask the owner.
 

@@ -31,7 +31,12 @@ a schedule. Everyone who added it gets the same update.
 - `GET /v1/bento` reads the member’s ordered sessions. Finance, Product and Support are company
   sessions. Active sessions shows work in progress. AI spend shows recent costs. The top band links
   to the top priority when there is one, or lets you retry a lost connection.
-- `POST /v1/bento` with `text` creates the widget. `GET /v1/sessions/<id>` opens a member’s session
+- Under **What do you want to watch?**, tap **Select repository** to choose a GitHub repository.
+  Choose **No repository** to clear it. If the Mac lists none, only the field and send button appear.
+  The browser uses its own select, iPhone uses an action sheet and Android uses the app menu.
+- `GET /v1/team/rooms/<company>/repos` lists the company’s repositories. `POST /v1/bento` with
+  `text` and an optional `repo` (`owner/name`) creates the widget. The session keeps that choice
+  for changes and refreshes. `GET /v1/sessions/<id>` opens a member’s session
   with its recent questions and answers. The same path takes a change with `POST` and `text`.
 - Tiles render directly. For HTML, the Mac sends a PNG from `GET /v1/sessions/<id>/picture`.
   A failed refresh keeps the last good display and its time. The member who asked can try again.
@@ -41,7 +46,7 @@ a schedule. Everyone who added it gets the same update.
   feedback on the phone. `PUT /v1/bento` saves the order across devices. A long press without a
   drag opens the menu. You can move any widget to the top and remove one you added
   (`DELETE /v1/bento/<id>`). Company widgets stay.
-- Hold the company name to see the build or unpair the phone.
+- Hold the empty space below the widgets to see the build or unpair the phone.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
 there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address.
@@ -63,7 +68,7 @@ build with that path.
 
 `npm run typecheck` and `npm test` in `app/` check the Expo client, pairing, encrypted notifications,
 the bento and the Home Screen data. `npm run journey` pairs a browser with a scratch Mac using the real
-local relay and Swift tunnel. It checks a request, the working widget, the display and a change. It also
+local relay and Swift tunnel. It checks requests with and without a repository, the working widget, the display and a change. It also
 checks that dragging survives a reload and another device. It needs Xcode, Chrome, Node 22 and
 `npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.
 

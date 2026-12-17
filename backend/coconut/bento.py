@@ -37,12 +37,12 @@ class Bento(Sessions):
             raise ServiceError(409, FULL)
         self.db.execute('INSERT OR REPLACE INTO bentos VALUES (?, ?, ?)', (company, member, json.dumps(ids)))
 
-    def _create_session(self, company: str, member: str, ident: str, question: str) -> None:
+    def _create_session(self, company: str, member: str, ident: str, question: str, repo: str | None = None) -> None:
         title = question.splitlines()[0].strip()
         if len(title) > 72:
             title = title[:71].rstrip() + '…'
-        self.db.execute('''INSERT INTO sessions (company, id, title, question, member, asked_at)
-                           VALUES (?, ?, ?, ?, ?, ?)''', (company, ident, title, question, member, now()))
+        self.db.execute('''INSERT INTO sessions (company, id, title, question, member, asked_at, repo)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)''', (company, ident, title, question, member, now(), repo))
         self._keep_bento(company, member, [ident, *self.bento_of(company, member)])
 
     def _bento_session(self, company: str, ident: str) -> dict:
@@ -60,6 +60,7 @@ class Bento(Sessions):
         if member:
             name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (company, member)).fetchone()
             view['by'] = {'member': member, 'name': name[0] if name else 'Former member'}
+            view['repo'] = item['repo']
         if self._working(company, ident):
             view['state'] = 'working'
         elif item['reason'] or not display and not item['line']:
@@ -141,6 +142,6 @@ class Bento(Sessions):
             return super().phone_request(method, path, data, place, repeat)
         if 'member' in data:
             raise ServiceError(400, 'A phone changes only the bento of its own member.')
-        if method == 'POST' and not rest and set(data) == {'text'}:
+        if method == 'POST' and not rest and 'text' in data and set(data) <= {'text', 'repo'}:
             return {'widget': self._request_display(company, member, data, repeat)}
         return self._bento_write(method, company, member, rest, data)

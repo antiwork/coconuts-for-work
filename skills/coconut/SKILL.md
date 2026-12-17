@@ -30,7 +30,8 @@ Use the Coconuts MCP tools. The connection and a working client loop are in `doc
 ## Answer a request from the app
 
 1. Call `next_question`. Stop if `question` is null. The request ID identifies this run. The key identifies
-   the widget. Use the original request, recent changes and current display as context.
+   the widget. Use the original request, recent changes and current display as context. If the request
+   gives a [repository](references/repos.md), work in it.
 2. Read the sources. Keep the display useful at a glance. Put the number, time period or exception first.
 3. Use `save_widget` with the returned key, then `answer` with the request ID and a short line. Use the
    same connection for both calls. A change replaces the old display. A scheduled request refreshes it.

@@ -18,15 +18,17 @@ const macOf = (routes: Record<string, unknown>): { mac: Mac; calls: Call[] } => 
   };
   return { mac: { send } as unknown as Mac, calls };
 };
-test('watch makes a working widget and a change keeps its ID', async () => {
+test('watch makes a working widget with the chosen repository and a change keeps its ID', async () => {
   const widget = { id: 'ask:9', title: 'Cash?', question: 'Cash?', state: 'working', by: { name: 'Ann', member: 'ann' } };
   const { mac, calls } = macOf({ 'POST /v1/bento': { widget }, 'POST /v1/sessions/ask%3A9': widget });
-  const made = await ask(mac, 'Cash?');
+  const made = await ask(mac, 'Cash?', 'acme/shop');
   assert.deepEqual(made, widget);
   assert.deepEqual(await changeSession(mac, made.id, 'Use dollars'), widget);
+  await ask(mac, 'Churn?', null);
   assert.deepEqual(calls, [
-    { method: 'POST', path: '/v1/bento', body: { text: 'Cash?' } },
+    { method: 'POST', path: '/v1/bento', body: { text: 'Cash?', repo: 'acme/shop' } },
     { method: 'POST', path: '/v1/sessions/ask%3A9', body: { text: 'Use dollars' } },
+    { method: 'POST', path: '/v1/bento', body: { text: 'Churn?' } },
   ]);
 });
 

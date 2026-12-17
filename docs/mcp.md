@@ -31,8 +31,9 @@ Set `refresh_minutes` on either save when the member asks for a schedule. Omit i
 ## Answer the company
 
 1. Call `next_question` with `wait` from 0 to 25 seconds. Stop if `question` is null. A request has a unique `id`, the widget’s `key`, who asked, the original request, recent changes and the current display. A scheduled request has `refresh` set to true.
-2. Read the company’s sources again. Call `save_widget` with the key and content in the same MCP client.
-3. Call `answer` with the request ID and a short `text`. This publishes the display and the line together. On failure, send `failed` as true and explain why in `text`. The last good display stays. A claimed request fails after 30 minutes or a service restart. A waiting request survives a restart.
+2. When `repository` names a GitHub repository such as `acme/shop`, work in that repository for the initial request, changes and refreshes. Use the client’s approved GitHub tools or manage a checkout in the client if you need local files. The service supplies the name only. When `repository` is null, take the request as written.
+3. Read the company’s sources again. Call `save_widget` with the key and content in the same MCP client.
+4. Call `answer` with the request ID and a short `text`. This publishes the display and the line together. On failure, send `failed` as true and explain why in `text`. The last good display stays. A claimed request fails after 30 minutes or a service restart. A waiting request survives a restart.
 
 Pass measured `usage` to `answer`, or to `save_widget` for a standalone save. For example, `{"model":"example","input_tokens":500,"output_tokens":80,"cost_usd":0.01}`. When only tokens and a known model are available, the price file supplies an estimate. Unpriced work is counted separately. Never invent a price. Read a member’s widgets with `bento` and the company’s totals with `spend` for `day`, `week` or `month`.
 

@@ -4,11 +4,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
-from coconut import bento  # noqa: E402
+from coconut import bento, org_repos  # noqa: E402
 from coconut.service import Service  # noqa: E402
 from coconut.service_base import ServiceError  # noqa: E402
 
@@ -63,6 +63,68 @@ class Member(unittest.TestCase):
         self.assertIn(made['id'], request['rules'])
         self.assertEqual(self.service.next_question(dict(agent, wait=0)), {'question': None})
         self.refused(409, 'POST', '/v1/sessions/' + made['id'], {'text': 'Again'})
+
+    def test_the_phone_and_command_list_only_the_company_repositories(self):
+        home = Path(self.agent()['home'])
+        home.mkdir()
+        path = BASE + '/repos'
+        self.assertEqual(self.phone('GET', path), {'room': ROOM, 'owner': None, 'repos': [], 'error': org_repos.NO_OWNER})
+        self.refused(400, 'POST', '/v1/bento', {'text': 'Watch issues', 'repo': 'acme/shop'})
+        (home / 'github.json').write_text(json.dumps({'repository': 'acme/site'}))
+        listed = [{'repo': 'acme/shop', 'private': True}, {'repo': 'acme/site', 'private': False}]
+        want = {'room': ROOM, 'owner': 'acme', 'repos': listed, 'error': None}
+        with patch.dict(org_repos._lists, clear=True), patch.object(org_repos, '_read', return_value=listed) as read:
+            self.assertEqual(self.phone('GET', path), want)
+            self.assertEqual(self.service.team_request('GET', path, {}), want)
+            read.assert_called_once_with('acme')
+        for repo in ('other/shop', 'shop', 'acme/..', ['acme/shop']):
+            self.refused(400, 'POST', '/v1/bento', {'text': 'Watch issues', 'repo': repo})
+        self.assertEqual(self.on(), list(bento.FIXED))
+
+    def test_a_request_its_changes_and_refreshes_keep_one_repository(self):
+        agent = self.agent()
+        home = Path(agent['home'])
+        home.mkdir()
+        (home / 'github.json').write_text(json.dumps({'repository': 'acme/site'}))
+        body = {'text': 'Watch issues', 'repo': 'acme/shop'}
+        repeat = '5b1f3c9e-6a2d-4c1b-9e7a-0d2f1b3c4a5e'
+
+        def send(request):
+            return self.service.phone_request('POST', '/v1/bento', request, (ROOM, ANN), repeat)['widget']
+
+        widget = send(body)
+        self.assertEqual(send(body), widget)
+        with self.assertRaises(ServiceError) as refused:
+            send(dict(body, repo='acme/site'))
+        self.assertEqual(refused.exception.status, 409)
+        key = widget['id']
+        path = '/v1/sessions/' + key
+
+        def answer(words):
+            request = self.service.next_question(dict(agent, wait=0))
+            self.assertEqual((request['key'], request['question'], request['repository']), (key, words, 'acme/shop'))
+            self.service.save_display(dict(agent, key=key, id=request['id'], content='<b>4</b>', refresh_minutes=5))
+            self.service.answer_question(dict(agent, id=request['id'], text='Four issues.'))
+
+        answer('Watch issues')
+        self.refused(400, 'POST', path, dict(body, repo='acme/site'))
+        self.phone('POST', path, {'text': 'Only open ones'})
+        answer('Only open ones')
+        self.assertEqual(self.phone('GET', path, member=BEN)['repo'], 'acme/shop')
+        self.service.db.execute('UPDATE sessions SET next_refresh=0 WHERE id=?', (key,))
+        refresh = self.service.next_question(dict(agent, wait=0))
+        self.assertEqual((refresh['refresh'], refresh['repository']), (True, 'acme/shop'))
+
+    def test_a_change_of_github_owner_does_not_send_the_old_repository_to_the_agent(self):
+        agent = self.agent()
+        home = Path(agent['home'])
+        home.mkdir()
+        config = home / 'github.json'
+        config.write_text(json.dumps({'repository': 'acme/site'}))
+        widget = self.phone('POST', '/v1/bento', {'text': 'Watch issues', 'repo': 'acme/shop'})['widget']
+        config.write_text(json.dumps({'repository': 'other/site'}))
+        self.assertIsNone(self.service.next_question(dict(agent, wait=0))['repository'])
+        self.assertEqual(self.phone('GET', '/v1/sessions/' + widget['id'])['repo'], 'acme/shop')
 
     def test_an_answer_notifies_only_the_requesting_members_phones_while_the_widget_is_kept(self):
         service, agent = self.service, self.agent()
@@ -157,7 +219,7 @@ class Member(unittest.TestCase):
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'An add needs no look first.')
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'A second add changes nothing.')
         mine = [widget for widget in self.phone('GET', BASE + '/widgets')['widgets'] if widget['kind'] == 'asked']
-        self.assertEqual([(w['id'], w['by']) for w in mine], [('ask:' + ONE, {'member': BEN, 'name': 'Ben'})])
+        self.assertEqual([(w['id'], w['by'], w['repo']) for w in mine], [('ask:' + ONE, {'member': BEN, 'name': 'Ben'}, None)])
         self.assertEqual((mine[0]['line'], mine[0]['state']), ('', 'failed'), 'Each reader has the line and the reason.')
         self.assertEqual(mine[0]['reason'], bento.NO_ANSWER)
         self.assertEqual(self.on(BEN, reader=ANN)[0], 'ask:' + ONE)

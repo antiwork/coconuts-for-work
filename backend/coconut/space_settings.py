@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from secrets import token_hex
 
+from . import org_repos
 from .service_base import ServiceError
 
 NAME = 'settings.json'
@@ -85,6 +86,14 @@ class SpaceSettings:
         except ServiceError:
             return True
 
+    def github_owner(self, company: str) -> str | None:
+        with self.lock:
+            home = next((agent['home'] for _, agent in self._team_live_agents(company).values()), None)
+        return org_repos.owner_of(Path(home) if home else None)
+
+    def company_repos(self, company: str) -> dict:
+        return {'room': company, **org_repos.listed(self.github_owner(company))}
+
     def _space_settings_write(self, space: str, settings: dict | None) -> None:
         """Write the file whole (0600) in its folders (0700), or remove it for None."""
         path = self._space_settings_path(space)
@@ -107,12 +116,15 @@ class SpaceSettings:
 
     def _team_route(self, method: str, path: str, data: dict) -> dict:
         parts = path.strip('/').split('/')[2:]
-        if len(parts) != 3 or parts[0] != 'rooms' or parts[2] != 'settings' or method not in ('GET', 'PUT', 'DELETE'):
+        if len(parts) != 3 or parts[0] != 'rooms' or (parts[2], method) not in (
+                ('repos', 'GET'), ('settings', 'GET'), ('settings', 'PUT'), ('settings', 'DELETE')):
             return super()._team_route(method, path, data)
         space = parts[1]
         with self.lock:
             if self.team_store.room(space) is None:
                 raise ServiceError(404, NO_SPACE)
+        if parts[2] == 'repos':
+            return self.company_repos(space)
         with _LOCK:
             if method == 'PUT':
                 if not isinstance(data, dict) or set(data) != {'features'}:
@@ -131,6 +143,8 @@ class SpaceSettings:
         if len(parts) >= 5 and parts[:3] == ['v1', 'team', 'rooms'] and parts[3] == space:
             if parts[4:] == ['settings'] and method == 'GET':
                 return self.space_settings(space)
+            if parts[4:] == ['repos'] and method == 'GET':
+                return self.company_repos(space)
             if parts[4:] == ['spend'] and method == 'GET' and not self.space_feature(space, 'ai_spend'):
                 raise ServiceError(404, SPEND_OFF)
         return super().phone_request(method, path, data, place, repeat)

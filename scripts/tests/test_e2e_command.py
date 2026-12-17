@@ -131,12 +131,17 @@ class Command(ScratchCase):
         for old in ['feature.chat_costs', 'feature.group_chats']:
             self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', old, 'on', check=False).returncode, 0)
 
-    def test_a_company_has_no_projects_and_an_ask_names_no_repository(self):
-        """A company has no projects and a question names no repository (the owner, 2026-12-16): `coconuts company
-        settings set project.<ID>` fails, the settings have no `projects`, and an ask with `repo` is refused."""
+    def test_a_session_asked_in_a_repository_of_the_company_names_it(self):
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'project.shop', 'Shop', check=False).returncode, 0)
         self.assertNotIn('projects', self.ann.get(f'{self.base}/settings')['settings'])
-        self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'acme/shop'}), 400)
+        self.scratch.tool('github', 'use', 'acme/site', '--folder', self.home)
+        self.addCleanup((Path(self.home) / 'github.json').unlink)
+        self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'other/shop'}), 400)
+        asked = self.ann.send('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'acme/shop'})['widget']
+        self.assertEqual(asked['repo'], 'acme/shop')
+        self.assertEqual(self.scratch.answer(self.home, 'Two issues.')['repository'], 'acme/shop')
+        self.assertIn('asked by Ann, in the repository acme/shop, ready', self.scratch.tool('member', 'widgets', 'Ann').stdout)
+        self.ann.send('DELETE', f'{self.base}/widgets/{asked["id"]}')
 
     def test_the_spend_of_the_command_agrees_with_the_phone(self):
         """Decision 6 through the command: after a turn, `coconuts spend --by turn --json` gives the same total of

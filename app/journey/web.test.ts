@@ -107,7 +107,7 @@ async function useBento(page: Page, question: string): Promise<void> {
   const close = page.getByTestId('session-close');
   const full = page.getByTestId('full-widget');
   await field.waitFor({ timeout: 60_000 });
-  assert.equal(await page.getByTestId('company').textContent(), 'Acme');
+  assert.equal(await page.getByTestId('company').count(), 0);
   await field.fill(question);
   await page.getByRole('button', { name: 'Watch' }).click();
   const working = page.locator('[data-testid^="widget-ask:"]', { hasText: question });
@@ -169,6 +169,25 @@ test('pair by a link, watch sales, change the widget and reopen it', { timeout: 
   await useBento(page, 'How many sales came in today?');
 }));
 
+test('ask in a GitHub repository of the company', { timeout: 180_000 }, () => journey('repo', async (page) => {
+  await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Fay'));
+  await page.getByTestId('ask').waitFor({ timeout: 60_000 });
+  const select = page.getByTestId('repo-select');
+  await select.waitFor({ state: 'attached', timeout: 30_000 });
+  assert.equal(await page.getByTestId('repo-name').textContent(), 'Select repository');
+  assert.deepEqual(await select.locator('option').evaluateAll((items) => items.map((item) => (item as HTMLOptionElement).value)),
+    ['', 'acme/shop', 'acme/site', 'acme/books']);
+  await select.selectOption('acme/site');
+  await select.selectOption('');
+  assert.equal(await page.getByTestId('repo-name').textContent(), 'Select repository');
+  await select.selectOption('acme/shop');
+  assert.equal(await page.getByTestId('repo-name').textContent(), 'shop');
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: join(OUT, 'repos.png') });
+  await useBento(page, 'Which issues are open in the shop?');
+  assert.equal((await serviceWidgets('Fay'))[0].repo, 'acme/shop');
+}));
+
 test('pair by code and watch a widget update in place', { timeout: 180_000 }, () => journey('code', async (page) => {
   const command = (await page.getByTestId('pair-code').textContent({ timeout: 30_000 })) ?? '';
   const code = /coconuts member pair (\S+) /.exec(command)?.[1];
@@ -225,10 +244,14 @@ test('share a working widget, then see a refresh from MCP on both bentos', { tim
 }));
 
 // The sessions that a question started on the bento of a member, in the order of the service.
-async function serviceOrder(name: string): Promise<string[]> {
+async function serviceWidgets(name: string): Promise<{ id: string; repo?: string | null }[]> {
   const room = (JSON.parse(await control('/mac?path=/v1/team/rooms')).rooms as { room: string; state: string }[]).find((r) => r.state === 'active')!.room;
   const found = JSON.parse(await control(`/mac?path=${encodeURIComponent(`/v1/team/rooms/${room}/widgets?member=${name}`)}`));
-  return (found.widgets as { id: string }[]).map((w) => w.id).filter((id) => id.startsWith('ask:'));
+  return found.widgets;
+}
+
+async function serviceOrder(name: string): Promise<string[]> {
+  return (await serviceWidgets(name)).map((w) => w.id).filter((id) => id.startsWith('ask:'));
 }
 
 // Where each widget of a question stands on the screen.
@@ -236,8 +259,7 @@ async function places(page: Page): Promise<Record<string, string>> {
   const all = page.locator('[data-testid^="widget-ask:"]');
   await all.first().waitFor({ timeout: 60_000 });
   await page.waitForTimeout(1000);
-  // From the name of the company, so that the scroll of the bento does not count.
-  const top = (await page.getByTestId('company').boundingBox())!;
+  const top = (await page.locator('[data-testid^="person-"]').first().boundingBox())!;
   const out: Record<string, string> = {};
   for (const one of await all.all()) {
     const box = (await one.boundingBox())!;

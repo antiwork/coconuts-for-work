@@ -49,7 +49,7 @@ the QR code or paste the link in the app. Use `coconuts member` to find an exist
 use that ID instead of the name to pair another device. Include the company if the Mac has several.
 Give pairing links only to the intended member. Pairing gives access to the company’s bentos.
 
-To disconnect, hold the company name and choose **Unpair this phone**. On the Mac,
+To disconnect, hold the empty space below the widgets and choose **Unpair this phone**. On the Mac,
 `coconuts member remove <phone ID>` revokes one device. A member ID revokes all of that member’s devices.
 
 ## Check the first widget

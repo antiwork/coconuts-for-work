@@ -11,9 +11,10 @@ Run `coconuts` on the company’s Mac. The installed command is
 | List companies | `coconuts company` |
 | Check the company’s features | `coconuts company settings` |
 | Check the GitHub account | `coconuts github status` |
+| Set the repository whose owner supplies the [repository list](repos.md) | `coconuts github use acme/site` |
 | List members and paired phones | `coconuts member` |
 | See who viewed another bento | `coconuts member views` |
-| Read a bento and its session IDs | `coconuts member widgets Ann --json` |
+| Read a bento, session IDs and each session’s chosen `repo` | `coconuts member widgets Ann --json` |
 | Add an existing widget | `coconuts member widgets add Ann <session ID>` |
 | Move a widget to the top | `coconuts member widgets order Ann <session ID>` |
 | Remove a member-added widget | `coconuts member widgets remove Ann <session ID>` |

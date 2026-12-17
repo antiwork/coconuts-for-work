@@ -174,11 +174,17 @@ class Company(ScratchCase):
         self.scratch.mac('POST', '/v1/sessions/display', {
             'home': self.home, 'key': ident, 'title': 'Sales this week', 'content': '<h1>Sold $1,300</h1>'})
         self.assertTrue(self.ben.get(path)['picture'])
-        for body in ({'text': 'More', 'repo': 'acme/shop'}, {'text': 'More', 'agent': self.agent},
+        self.assertIsNone(turn['repository'])
+        self.assertIsNone(first['repo'])
+        config = Path(self.home) / 'github.json'
+        config.write_text(json.dumps({'repository': 'acme/site'}))
+        self.addCleanup(config.unlink)
+        for body in ({'text': 'More', 'repo': 'other/shop'}, {'text': 'More', 'agent': self.agent},
                      {}, {'text': ''}, {'text': 'More', 'member': self.ben.member}):
             self.assertEqual(self.ann.status('POST', '/v1/bento', body), 400, body)
-        failed = self.ann.send('POST', '/v1/bento', {'text': 'And last week?'})['widget']
-        self.harness('', outcome='error')
+        failed = self.ann.send('POST', '/v1/bento', {'text': 'And last week?', 'repo': 'acme/shop'})['widget']
+        self.assertEqual(failed['repo'], 'acme/shop')
+        self.assertEqual(self.harness('', outcome='error')['repository'], 'acme/shop')
         reason = wait_for(lambda: [item.get('reason') for item in self.asked(self.ann) if item['id'] == failed['id']
                                    and item['state'] == 'failed'], 'the session of the turn that failed')[0]
         self.assertIn('could not finish', reason)
@@ -212,7 +218,7 @@ class Company(ScratchCase):
         self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + key)
         self.assertEqual(eve.status('POST', '/v1/bento', {'add': key}), 404)
         self.assertEqual(eve.status('GET', '/v1/sessions/' + key), 404)
-        for path in (f'{self.base}/widgets', f'{self.base}/settings', f'{self.base}/spend?range=day&tz=0',
+        for path in (f'{self.base}/widgets', f'{self.base}/repos', f'{self.base}/settings', f'{self.base}/spend?range=day&tz=0',
                      f'/v1/bento?member={self.ann.member}'):
             self.assertGreaterEqual(eve.status('GET', path), 400, path)
         self.assertNotIn('Acme', json.dumps(eve.get('/v1/team/rooms')))
