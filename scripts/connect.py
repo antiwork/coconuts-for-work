@@ -12,15 +12,22 @@ from coconut.company import URL
 from coconut.mcp import VERSIONS, hello, widget_tools
 
 
-def build(folder: Path, web: str, relay: str) -> None:
+def bundle(destination: Path, web: str, relay: str, *, callbacks=None) -> None:
     if not URL.fullmatch(web) or not URL.fullmatch(relay):
         raise ValueError('Give the addresses of the web app and relay.')
     spec = json.dumps({'versions': VERSIONS, 'hello': hello(), 'tools': widget_tools(paired=True)})
-    subprocess.run(['node_modules/.bin/esbuild', 'mcp.ts', '--bundle', '--platform=node', '--target=node22',
-                    '--minify', f'--outfile={folder.resolve()}/mcp.cjs', f'--define:MCP={spec}',
+    entry = ['mcp.ts', '--platform=node', '--target=node22'] if callbacks is None else [
+        'connector/worker.ts', '--platform=browser', '--target=es2022', '--format=esm',
+        f'--define:CALLBACKS={json.dumps(callbacks)}']
+    subprocess.run(['node_modules/.bin/esbuild', *entry, '--bundle', '--minify',
+                    f'--outfile={destination.resolve()}', f'--define:MCP={spec}',
                     f'--define:process.env.EXPO_PUBLIC_COCONUTS_RELAY={json.dumps(relay)}',
                     f'--define:process.env.EXPO_PUBLIC_COCONUTS_WEB={json.dumps(web)}',
                     '--define:process.env.EXPO_PUBLIC_COCONUTS_DIRECT=""', '--define:location=undefined'], cwd=APP, check=True)
+
+
+def build(folder: Path, web: str, relay: str) -> None:
+    bundle(folder / 'mcp.cjs', web, relay)
     sha = hashlib.sha256((folder / 'mcp.cjs').read_bytes()).hexdigest()
     (folder / 'mcp.cjs.sha256').write_text(sha + '\n')
     (folder / 'setup.txt').write_text(f"""Coconuts for Work shows your company's GitHub work as live widgets.

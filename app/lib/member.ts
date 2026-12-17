@@ -1,6 +1,6 @@
 import { add, putOrder, remove, resize, type Size } from './data';
 import { Unpaired, type Mac } from './mac';
-import { toBase64, utf8 } from './tunnel';
+import { text } from './tunnel';
 
 interface Tool { name: string; description: string; inputSchema: { required: string[]; properties: Record<string, { type?: string }> } }
 declare const MCP: { versions: string[]; hello: { protocolVersion: string; serverInfo: object; capabilities: object; instructions: string }; tools: Tool[] };
@@ -47,6 +47,13 @@ const protocol = 'io.modelcontextprotocol/protocolVersion';
 const capabilities = 'io.modelcontextprotocol/clientCapabilities';
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
+function headerName(value: string | null) {
+  if (!value?.startsWith('=?base64?') || !value.endsWith('?=')) return value;
+  try {
+    return text(Uint8Array.from(atob(value.slice(9, -2)), (c) => c.charCodeAt(0)));
+  } catch { return undefined; }
+}
+
 export async function respond(mac: Mac, request: unknown, headers?: Headers) {
   const { id, method, params = {} } = record(request) ? request : {};
   const valid = typeof id === 'string' || Number.isSafeInteger(id);
@@ -67,8 +74,7 @@ export async function respond(mac: Mac, request: unknown, headers?: Headers) {
   if (modern) {
     if (meta[protocol] !== current || !record(meta[capabilities])) return fail(-32602, 'Missing MCP request metadata');
     const name = method === 'resources/read' ? params.uri : ['tools/call', 'prompts/get'].includes(method) ? params.name : null;
-    const encoded = typeof name === 'string' && (/[^ -~]/.test(name) || name.trim() !== name) ? '=?base64?' + toBase64(utf8(name)) + '?=' : name;
-    if (headers && (headers.get('Mcp-Method') !== method || headers.get('Mcp-Name') !== encoded))
+    if (headers && (headers.get('Mcp-Method') !== method || headerName(headers.get('Mcp-Name')) !== name))
       return fail(-32020, 'MCP header mismatch');
   }
   if (!valid) return method.startsWith('notifications/') ? { status: 202, body: null } : fail(-32600, 'Request ID required');

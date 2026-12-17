@@ -1,87 +1,44 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
-import { createServer, request as httpRequest, type Server } from 'node:http';
-import { connect } from 'node:net';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { mkdirSync, mkdtempSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { computer } from './computer';
+import { hosted } from './connector';
 
 const APP = resolve(import.meta.dirname, '..');
 const RELAY_PORT = Number(process.env.JOURNEY_RELAY_PORT ?? 8797);
 const CONTROL_PORT = Number(process.env.JOURNEY_CONTROL_PORT ?? 8798);
 const CONTROL = `http://127.0.0.1:${CONTROL_PORT}`;
 const OUT = process.env.JOURNEY_OUT ?? mkdtempSync(join(tmpdir(), 'coconuts-journey-'));
-const TYPES: Record<string, string> = { '.html': 'text/html', '.txt': 'text/plain', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png', '.ttf': 'font/ttf' };
 
 let scratch: ChildProcess | undefined;
-let server: Server | undefined;
 let browser: Browser | undefined;
-let site = '';
+const site = `http://127.0.0.1:${RELAY_PORT}`;
 
 // The scratch Mac prints one line of JSON when its relay, tunnel and company are up.
 function startScratch(): Promise<ChildProcess> {
-  const child = spawn('python3', ['../scripts/app_scratch.py', '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT)], {
+  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT)], {
     cwd: APP, stdio: ['ignore', 'pipe', 'inherit'], detached: true,
   });
   return new Promise((done, failed) => {
-    const timer = setTimeout(() => failed(new Error('The scratch Mac did not start in 240 seconds.')), 240_000);
-    child.once('exit', (code) => failed(new Error(`The scratch Mac stopped with ${code}.`)));
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      failed(new Error('The scratch Mac did not start in 240 seconds.'));
+    }, 240_000);
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      failed(new Error(`The scratch Mac stopped with ${code}.`));
+    });
     createInterface({ input: child.stdout! }).once('line', () => {
       clearTimeout(timer);
       done(child);
     });
   });
-}
-
-// The web build of the app, for the relay of the scratch Mac, served with the index for every path.
-function serveBuild(): Promise<string> {
-  const folder = mkdtempSync(join(tmpdir(), 'coconuts-web-'));
-  execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', folder], {
-    cwd: APP, stdio: 'inherit', env: { ...process.env, CI: '1', EXPO_NO_DOTENV: '1', COCONUTS_COMPANY: resolve(APP, '../company.example.json'),
-      EXPO_PUBLIC_COCONUTS_DIRECT: '', EXPO_PUBLIC_COCONUTS_RELAY: `http://127.0.0.1:${RELAY_PORT}` },
-  });
-  // `/relay/...` goes on to the relay of the scratch Mac, as the Worker of the updates does (scripts/app.py).
-  server = createServer((request, answer) => {
-    if (request.url?.startsWith('/relay/')) {
-      const onward = httpRequest({ host: '127.0.0.1', port: RELAY_PORT, path: request.url.slice(6), method: request.method, headers: { ...request.headers, host: `127.0.0.1:${RELAY_PORT}` } }, (reply) => {
-        answer.writeHead(reply.statusCode ?? 502, reply.headers);
-        reply.pipe(answer);
-      });
-      onward.on('error', () => answer.destroy());
-      request.pipe(onward);
-      return;
-    }
-    const name = new URL(request.url ?? '/', 'http://x').pathname;
-    const html = request.headers.accept?.includes('text/html') && !/curl/i.test(request.headers['user-agent'] ?? '');
-    const path = join(folder, name === '/setup' ? (html ? 'setup.html' : 'setup.txt') : decodeURIComponent(name));
-    const file = path.startsWith(folder) && existsSync(path) && statSync(path).isFile() ? path : join(folder, 'index.html');
-    answer.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
-    answer.end(readFileSync(file));
-  });
-  server.on('upgrade', (request, socket, head) => {
-    const onward = connect(RELAY_PORT, '127.0.0.1', () => {
-      const lines = [`${request.method} ${(request.url ?? '').slice(6)} HTTP/1.1`];
-      for (let i = 0; i < request.rawHeaders.length; i += 2) {
-        const [name, value] = [request.rawHeaders[i], request.rawHeaders[i + 1]];
-        lines.push(`${name}: ${name.toLowerCase() === 'host' ? `127.0.0.1:${RELAY_PORT}` : value}`);
-      }
-      onward.write(lines.join('\r\n') + '\r\n\r\n');
-      onward.write(head);
-      onward.pipe(socket).pipe(onward);
-    });
-    onward.on('error', () => socket.destroy());
-    socket.on('error', () => onward.destroy());
-  });
-  return new Promise((done) => server!.listen(0, '127.0.0.1', () => {
-    const address = server!.address();
-    const origin = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
-    execFileSync('python3', ['../scripts/connect.py', folder, origin, `http://127.0.0.1:${RELAY_PORT}`], { cwd: APP });
-    done(origin);
-  }));
 }
 
 async function control(path: string): Promise<string> {
@@ -145,14 +102,16 @@ async function journey(name: string, steps: (page: Page) => Promise<void>): Prom
 }
 
 before(async () => {
-  [scratch, site] = await Promise.all([startScratch(), serveBuild()]);
+  scratch = await startScratch();
   browser = await chromium.launch({ channel: 'chrome', headless: true });
 }, { timeout: 420_000 });
 
 after(async () => {
   await browser?.close();
-  server?.close();
-  if (scratch?.pid && scratch.exitCode === null) process.kill(-scratch.pid, 'SIGTERM');
+  if (scratch?.pid && scratch.exitCode === null) {
+    scratch.kill('SIGTERM');
+    await once(scratch, 'exit');
+  }
 });
 
 async function painted(label: string, value: Locator, start: number) {
@@ -253,7 +212,7 @@ test('one invite pairs the app and a member MCP server, and another member can s
         painted('shared bento', other.getByTestId(id).getByText('17', { exact: true }), start)]);
       assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);
       await opened.getByText(/Asked by Ivy · \$0.04/).waitFor();
-      if (process.platform === 'darwin' && existsSync(join(APP, '../mac/.build/debug/CoconutTool'))) {
+      {
         await other.getByTestId(id).click({ delay: 750 });
         await other.getByTestId('resize-small').click();
         await other.getByTestId('menu-close').waitFor({ state: 'hidden' });
@@ -434,4 +393,10 @@ test('drag a session to another place: the order stays after a restart and on a 
   await steps.getByText(/First on my bento/).waitFor();
   await page.getByRole('button', { name: 'Done' }).click();
   assert.deepEqual(await serviceOrder('Cy'), want);
+}));
+
+test('hosted connector uses OAuth, saves as the paired member and stops on command revocation', { timeout: 150_000 }, () => journey('hosted', async (page) => {
+  await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Rey'));
+  await page.getByTestId('widget-finance').waitFor();
+  await hosted(page, site, CONTROL);
 }));

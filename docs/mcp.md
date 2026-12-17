@@ -78,3 +78,32 @@ coconuts member widgets Ann
 ```
 
 `coconuts member widgets save Ann` reads the same JSON fields as `save_widget` from standard input.
+
+## What the hosted connector can see
+
+The optional connector runs at `/mcp` on the company’s app updates Worker.
+It uses [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+with JSON responses and [OAuth](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+It speaks the 2026-07-28 protocol and accepts the earlier 2025 handshakes.
+The computer’s stdio server and the hosted server use the same member tools.
+
+A local server opens its own encrypted tunnel. The relay sees routing, timing and sizes.
+The hosted Worker is itself a paired device. It sees the client registration and callback,
+the OAuth request and tokens, the one-use pairing link on approval, the device keys,
+and each tool name, argument and reply in the clear. That can include people’s names,
+questions, displays, company spending and anything a client puts in a widget. The client
+also receives tool replies. Sharing a connector never grants another person your approval.
+
+The Worker does not log or store tool inputs or results. Its Durable Object keeps only
+the state of sign-in and then the device pairing, client, callback, token generation and
+expiry. It encrypts each record with ChaCha20-Poly1305 under a key derived from the
+Worker secret `MCP_KEY`, bound to this deployment and the individual record. Anyone
+with that secret and access to the store could act as a connected member. Keep Worker
+logs, traces and request capture off. The Mac keeps its usual records.
+
+Sign-in expires in ten minutes. A code lasts one minute and requires the registering
+client and S256 PKCE. Access lasts one hour. A refresh rotates both tokens and renews
+the 30-day lifetime. Reusing a spent refresh token invalidates the grant. The Worker
+checks the device with the Mac on each call, including on an open tunnel. Run
+`coconuts member` to find the connector device and `coconuts member remove <device-ID>`
+to revoke it. The next call fails. The Worker deletes the grant on that refusal or at expiry.

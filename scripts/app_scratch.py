@@ -26,6 +26,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import secrets
 import signal
 import subprocess
 import sys
@@ -42,7 +43,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'backend'))
 
 from coconut.mcp import Server
-from e2e_support import Scratch  # noqa: E402
+from e2e_support import Scratch, tool_path  # noqa: E402
 import pairing  # noqa: E402
 
 SIDECAR_SOURCES = [ROOT / 'scripts/tunnel-sidecar.swift', ROOT / 'tunnel/Noise.swift',
@@ -75,10 +76,13 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
 
 
 class Stack:
-    def __init__(self, relay_port: int):
+    def __init__(self, relay_port: int, web=False):
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
+        self.web = web
+        if web and tool_path() is None:
+            subprocess.run(['swift', 'build', '--product', 'CoconutTool'], cwd=ROOT / 'mac', check=True, stdout=sys.stderr)
         self.scratch = Scratch().start(pictures=True)
         try:
             self.start()
@@ -86,10 +90,40 @@ class Stack:
             self.stop()
             raise
 
+    def build(self):
+        import app
+        import connect
+
+        folder = self.scratch.base / 'worker'
+        public = folder / 'public'
+        folder.mkdir(mode=0o700)
+        (self.scratch.install / 'backend').symlink_to(ROOT / 'backend')
+        company = json.loads((ROOT / 'company.example.json').read_text())
+        company['app_updates']['url'] = company['relay']['url'] = self.relay_url
+        subprocess.run(['npx', '--no-install', 'expo', 'export', '--platform', 'web', '--output-dir', str(public)],
+                       cwd=ROOT / 'app', check=True, stdout=sys.stderr, env=dict(os.environ, CI='1', EXPO_NO_DOTENV='1',
+                           EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
+                           EXPO_PUBLIC_COCONUTS_DIRECT=''))
+        connect.build(public, self.relay_url, self.relay_url)
+        app.worker(folder, company, {})
+        (folder / 'local.js').write_text("""import worker from './worker.js';
+export { ConnectorGrant } from './worker.js';
+export default {fetch(request, env) {
+  const path = new URL(request.url).pathname;
+  if (path === '/health' || path.startsWith('/v1/')) return env.RELAY.fetch(request);
+  return worker.fetch(request, env);
+}};
+""")
+        config = folder / 'wrangler.toml'
+        config.write_text(config.read_text().replace('"worker.js"', '"local.js"'))
+        (folder / '.dev.vars').write_text('MCP_KEY=' + secrets.token_hex(32) + '\n')
+        return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
+
     def start(self) -> None:
         scratch = self.scratch
         # The relay keeps its Durable Objects inside the scratch folder.
-        self.spawn(['npx', 'wrangler', 'dev', '--ip', '127.0.0.1', '--port', str(self.relay_port),
+        configs = self.build() if self.web else []
+        self.spawn(['npx', '--no-install', 'wrangler', 'dev', '--local', *configs, '--ip', '127.0.0.1', '--port', str(self.relay_port),
                     '--persist-to', str(scratch.base / 'relay')], cwd=ROOT / 'relay', log='relay.log',
                    env=dict(os.environ, WRANGLER_SEND_METRICS='false', CI='1'))
         wait_for_health(self.relay_url + '/health')
@@ -146,6 +180,16 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
         def log_message(self, format, *args):
             pass
 
+        def do_POST(self):
+            if not stack.web or self.path != '/remove' or 'Origin' in self.headers or self.headers.get('Content-Type') != 'application/json':
+                return self.send_error(404)
+            device = json.loads(self.rfile.read(min(1024, int(self.headers['Content-Length']))))['device']
+            if device not in {d['id'] for member in stack.scratch.tool_json('member')['members'] for d in member['phones']}:
+                return self.send_error(404)
+            stack.scratch.tool('member', 'remove', device)
+            self.send_response(204)
+            self.end_headers()
+
         def do_GET(self):
             parts = urlsplit(self.path)
             query = {key: values[0] for key, values in parse_qs(parts.query).items()}
@@ -165,6 +209,8 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                         'content': {'tiles': [{'kind': query.get('kind', 'stat'), 'label': 'Open', 'value': query['value']}]},
                         'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}}
                     body = Server(stack.scratch.data, stack.home, member).run('save_widget', {**where, **change})['key']
+                elif stack.web and parts.path == '/members':
+                    body = json.dumps(stack.scratch.tool_json('member'))
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms
                     body = json.dumps(stack.scratch.mac('GET', query['path'])) + '\n'
@@ -190,20 +236,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--relay-port', type=int, default=8797)
     parser.add_argument('--control-port', type=int, default=8798)
+    parser.add_argument('--web', action='store_true')
     args = parser.parse_args()
     if shutil.which('swiftc') is None or shutil.which('npx') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
-    stack = Stack(args.relay_port)
-    server = serve(stack, args.control_port)
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    print(json.dumps({'relay': stack.relay_url, 'control': f'http://127.0.0.1:{args.control_port}',
-                      'company': COMPANY, 'folder': str(stack.scratch.base)}), flush=True)
+    stack = Stack(args.relay_port, args.web)
     try:
-        server.serve_forever(poll_interval=.2)
+        with serve(stack, args.control_port) as server:
+            print(json.dumps({'relay': stack.relay_url, 'control': f'http://127.0.0.1:{args.control_port}',
+                              'company': COMPANY, 'folder': str(stack.scratch.base)}), flush=True)
+            server.serve_forever(poll_interval=.2)
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
         stack.stop()
 
 
