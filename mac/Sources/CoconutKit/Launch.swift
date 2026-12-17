@@ -74,23 +74,6 @@ public struct Launch: Equatable {
                       arguments: [python.path, "-c", script, "--data-dir", install.data.path] + arguments,
                       environment: environment, directory: install.backend, standardOutput: nil, standardError: nil)
     }
-
-    /// `coconuts confine ... -- <command>`: backend/coconut/confine.py runs the command of an agent run in a sandbox. It
-    /// keeps the folder and the environment of the caller, and the process ID, because each step replaces the process.
-    /// `-I -S` keeps Python from loading code of the user. The run cannot change `bundle`, the folder of this command
-    /// (~/Library/Coconuts).
-    public static func confine(install: Install, python: URL, environment: [String: String], bundle: URL,
-                               arguments: [String]) -> Launch {
-        let script = "import sys; sys.path.insert(0, sys.argv.pop(1)); from coconut.confine import main; "
-            + "sys.exit(main(sys.argv[1:]))"
-        return Launch(executable: python,
-                      arguments: [python.path, "-I", "-S", "-c", script, install.backend.path, "--data-dir",
-                                  install.data.path, "--read-only", bundle.path] + arguments,
-                      environment: environment,
-                      directory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true),
-                      standardOutput: nil, standardError: nil)
-    }
-
 }
 
 /// The environment of a LaunchAgent. launchd gives an agent only a short PATH, but the bots need the tools of the

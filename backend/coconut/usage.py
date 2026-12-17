@@ -4,13 +4,14 @@ from datetime import date, datetime, timedelta
 import json
 import logging
 import math
+import os
 from pathlib import Path
+from stat import S_ISREG
 import threading
 import time
 import unicodedata
 from urllib.parse import unquote
 
-from .profiles import ProfileError, read_regular
 from .service_base import OWN, WORK_CHAT
 
 MODEL_CALLS = ('decide', 'title')
@@ -63,16 +64,24 @@ def _price_file(path: Path) -> dict:
         stat = path.stat(follow_symlinks=False)
     except OSError:
         return {}
-    key, hit = (stat.st_mtime_ns, stat.st_size), _PRICES.get(path)
+    key, hit = (stat.st_ino, stat.st_mtime_ns, stat.st_size), _PRICES.get(path)
     if hit and hit[0] == key:
         return hit[1]
     try:
-        data = json.loads(read_regular(path, path.name, 1024 * 1024, 'The price file'))
+        if not S_ISREG(stat.st_mode) or stat.st_size > 1024 * 1024:
+            raise ValueError()
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), 'rb') as handle:
+            if not S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise ValueError()
+            raw = handle.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError()
+        data = json.loads(raw)
         prices = {} if data.get('placeholder') else {
             (str(entry['model']), str(entry['provider'])): dict(
                 {field: _rate(entry[name]) for field, name in PRICE_NAMES.items()},
                 reasoning_tokens=_rate(entry.get('reasoning', entry['output']))) for entry in data['models']}
-    except (OSError, ValueError, OverflowError, KeyError, TypeError, AttributeError, ProfileError):
+    except (OSError, ValueError, OverflowError, KeyError, TypeError, AttributeError):
         LOG.warning('The price file %s cannot be read. Coconuts uses the prices of the default file.', path)
         prices = {}
     _PRICES[path] = (key, prices)

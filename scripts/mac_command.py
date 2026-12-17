@@ -158,9 +158,6 @@ def source_files() -> dict[str, bytes]:
     # The tunnel sidecar compiles the shared Noise and frame code with scripts/tunnel-sidecar.swift.
     candidates += list((ROOT / 'tunnel').glob('*.swift'))
     candidates += list((ROOT / 'docs').rglob('*.md'))
-    # The copy of mote that the runner starts (backend/coconut/runner/mote.py, scripts/vendor_mote.py).
-    mote = ROOT / 'vendor/mote'
-    candidates += [path for path in mote.rglob('*') if path.suffix in ('.py', '.md')] + [mote / 'LICENSE', mote / 'VERSION']
     # The skills that the agents read from the install folder.
     candidates += [path for path in (ROOT / 'skills').rglob('*') if path.suffix in ('.md', '.html')]
     # The loader of the company file (scripts/company.py) reads these two.
@@ -180,7 +177,7 @@ def source_files() -> dict[str, bytes]:
     files['company.json'] = (json.dumps(COMPANY, indent=2) + '\n').encode()
     for name in files:
         # A guide names the hosts and the ids of the example company. The install gets the ones of its own.
-        if name.endswith('.md') and not name.startswith('vendor/'):
+        if name.endswith('.md'):
             files[name] = companies.render_text(files[name].decode('utf-8'), COMPANY).encode('utf-8')
     for name in companies.PACKAGED:
         files[name] = companies.render(name, files[name].decode('utf-8'), COMPANY).encode('utf-8')

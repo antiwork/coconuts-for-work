@@ -4,7 +4,7 @@ A session is the widget you keep. An MCP client can put one on a member’s bent
 
 ## Connect on the company’s Mac
 
-Run `coconuts status` and `coconuts agent` to find the install and the agent’s home. Set these two paths for your company. Use the same account that runs the service.
+Run `coconuts setup` to find the install and the agent’s home. Set these two paths for your company. Use the same account that runs the service.
 
 ```sh
 source_dir="${COCONUT_INSTALL_DIR:-$HOME/Coconut}"

@@ -9,7 +9,6 @@ public struct TeamServiceStatus: Codable, Equatable, Sendable {
     public var rooms: [Room]
     /// The names of the bots that this Mac declared.
     public var botNames: [String] = []
-    /// Whether each bot answers in the team chat, and whether the adapter of its agent runner takes the messages now.
 
     enum CodingKeys: String, CodingKey {
         case version, helper, rooms
@@ -39,9 +38,6 @@ public struct TeamServiceStatus: Codable, Equatable, Sendable {
         struct Bot: Decodable {
             var id: String?
             var name: String
-            var adapter: Bool?
-            /// True when an adapter outside Coconuts answers for the agent folder, so the runner of Coconuts does not.
-            var outside: Bool?
             var home: String?
         }
         var bots: [Bot]

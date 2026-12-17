@@ -1,13 +1,5 @@
-import CryptoKit
 import Foundation
 
-/// `coconuts usage record`: the usage of one run that Coconuts did not start, for example a helper `mote` that a script
-/// of an agent starts. The service keeps it as a turn of the agent (backend/coconut/usage.py, record_outside_run), so
-/// the spend widget counts it. It is a bridge: when Coconuts starts helpers through its runner, the runner records them,
-/// and this command goes.
-///
-/// `coconuts spend [--days N]` prints the spend of this Mac as JSON (usage.py, usage_summary), for an agent that a
-/// harness outside Coconuts runs. Such an agent has no coconut_read_usage tool.
 public struct UsageRun: Equatable, Sendable {
     public var agent = ""
     /// The days of `coconuts spend`, or nil for `coconuts usage record`.
@@ -38,7 +30,7 @@ public struct UsageRun: Equatable, Sendable {
             return UsageRun(days: days)
         }
         guard arguments.first == "record" else { throw TeamFailure(lines: [usage], status: 64) }
-        var run = UsageRun(), session: String?, index = 1
+        var run = UsageRun(), index = 1
         while index < arguments.count {
             let option = arguments[index]
             index += 1
@@ -46,78 +38,29 @@ public struct UsageRun: Equatable, Sendable {
                 run.json = true
                 continue
             }
-            guard index < arguments.count, option == "--agent" || option == "--from-mote-session"
+            guard index < arguments.count, option == "--agent"
                     || options[option].map({ run.fields[$0] == nil }) == true else {
                 throw TeamFailure(lines: [usage], status: 64)
             }
             let value = arguments[index]
             index += 1
-            if option == "--agent" { run.agent = value } else if option == "--from-mote-session" { session = value }
+            if option == "--agent" { run.agent = value }
             else { run.fields[options[option]!] = value }
         }
         guard !run.agent.isEmpty else { throw TeamFailure(lines: [usage], status: 64) }
-        if let session { try run.read(moteSession: session) }
         return run
     }
 
-    /// The model, the tokens and the times of a mote session: its first line names the model, and each line of the
-    /// `.usage` file beside it is one model call ({in, out, read, write, secs}), as `mote usage` counts them. A line that
-    /// is not whole yet does not count. The run ends at the last call, and starts the model time of all calls before
-    /// that, but not before the session file was made: a resume days later counts on its own day. The model is that of
-    /// the first line, so give --model for a resume on another model. An option given on the command line stays.
-    ///
-    /// A script can resume a session, and mote then adds calls to the same files. So the numbers are the counters of
-    /// the whole session (`total`): the service counts what they added since the last row of the session. The run is
-    /// the session and its number of calls, so the same import twice changes nothing and a resume is a new run. Both
-    /// keys start with a short hash of the sessions folder, so two mote homes never share a session.
-    mutating func read(moteSession path: String) throws {
-        let file = URL(fileURLWithPath: path)
-        let calls = file.deletingPathExtension().appendingPathExtension("usage")
-        guard let text = try? String(contentsOf: file, encoding: .utf8),
-              let head = text.split(separator: "\n").first.flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) })
-                as? [String: Any],
-              let lines = try? String(contentsOf: calls, encoding: .utf8),
-              let made = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
-              let last = (try? calls.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        else {
-            throw TeamFailure("This is not a mote session with a .usage file beside it: \(path)")
-        }
-        let home = SHA256.hash(data: Data(file.deletingLastPathComponent().resolvingSymlinksInPath().path.utf8))
-        let session = home.prefix(6).map { String(format: "%02x", $0) }.joined() + "/"
-            + file.deletingPathExtension().lastPathComponent
-        var sums: [String: Int] = [:], seconds = 0.0
-        let entries = lines.split(separator: "\n").compactMap {
-            (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
-        }
-        for call in entries {
-            seconds += call["secs"] as? Double ?? 0
-            for (key, field) in ["in": "input_tokens", "out": "output_tokens", "read": "cache_read_tokens",
-                                 "write": "cache_write_tokens"] {
-                sums[field, default: 0] += call[key] as? Int ?? 0
-            }
-        }
-        let found = sums.mapValues(String.init).merging([
-            "harness": "mote", "model": head["model"] as? String ?? "", "provider": head["provider"] as? String ?? "",
-            "run": "\(session):\(entries.count)", "total": "true", "session": session,
-            "started_at": String(Int(max(made.timeIntervalSince1970, last.timeIntervalSince1970 - seconds))),
-            "ended_at": String(Int(last.timeIntervalSince1970)),
-        ]) { first, _ in first }
-        fields.merge(found) { given, _ in given }
-    }
-
-    /// The body of the request: each number as a number. A value that is not one prints one line.
     func body() throws -> [String: Any] {
         let missing = [("--run", "run"), ("--harness", "harness"), ("--model", "model"), ("--started", "started_at"),
                        ("--ended", "ended_at")].filter { (fields[$0.1] ?? "").isEmpty }.map(\.0)
         guard missing.isEmpty else {
             throw TeamFailure(lines: ["coconuts usage record needs " + missing.joined(separator: ", ")
-                                      + ", or --from-mote-session. Run coconuts help usage."], status: 64)
+                                      + ". Run coconuts help usage."], status: 64)
         }
         var body: [String: Any] = [:]
         for (field, value) in fields {
-            if field == "total" {
-                body[field] = value == "true"
-            } else if field.hasSuffix("_tokens") {
+            if field.hasSuffix("_tokens") {
                 guard let number = Int(value), number >= 0 else {
                     throw TeamFailure(lines: ["coconuts usage: \(TeamTool.shellWord(value)) is not a token count. Give a "
                                               + "whole number, 0 or more."], status: 64)

@@ -153,7 +153,6 @@ def allowed_path(name):
         or re.fullmatch(r'scripts/[A-Za-z0-9_-]+\.(?:py|swift)', name)
         or re.fullmatch(r'tunnel/[A-Za-z0-9_-]+\.swift', name)
         or re.fullmatch(r'docs/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.md', name)
-        or re.fullmatch(r'vendor/mote/(?:(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z_][A-Za-z0-9_]*\.(?:py|md)|LICENSE|VERSION)', name)
         or re.fullmatch(r'skills/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_.-]+\.(?:md|html)', name)
     )
 
@@ -168,6 +167,7 @@ RETIRED_PATHS = frozenset({
     'backend/coconut/hermes_versions.json',
 })
 RETIRED_PATTERN = re.compile(r'hermes_plugin/coconut/(?:[A-Za-z_][A-Za-z0-9_]*\.py|plugin\.yaml)'
+                             r'|vendor/mote/(?:(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z_][A-Za-z0-9_]*\.(?:py|md)|LICENSE|VERSION)'
                              r'|ios/Tunnel/[A-Za-z0-9_-]+\.swift'
                              r'|(?:kit|ios/Coconut/Resources/Library)/[A-Za-z0-9_.-]+\.(?:js|css|txt)')
 
