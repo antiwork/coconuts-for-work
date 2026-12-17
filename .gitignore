@@ -26,6 +26,16 @@ __pycache__/
 *.p12
 *.mobileprovision
 
+# Android signing and Google Play: upload keys, service account keys, the Firebase file of a company and store bundles.
+# A service account key is named <project>-<12 hex>.json when Google makes it; give a renamed one a name below.
+*.jks
+*.keystore
+google-services.json
+*service-account*.json
+*play-key*.json
+*-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json
+*.aab
+
 # Xcode user state and build products
 xcuserdata/
 *.xcuserstate
