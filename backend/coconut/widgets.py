@@ -1,71 +1,3 @@
-"""What a widget shows: the data of the Home Screen widgets of a phone member (the owner, 2026-12-15 and 2026-12-16:
-"each widget is a mote session using the display primitive, and when tapped it opens that chat", and "active
-sessions, most important thing, and other things any html").
-
-A widget is a part of the app shown outside the app (AGENTS.md, the design rules). It holds no data of its own: it
-shows one of three things that the service already keeps, as the member whose phone it is on has them.
-
-- **Sessions**: the turns of the agents of the company that wait or run now (`team_triggers`, team_turns.py). A chat
-  of a member has its title, and so has a group chat: nothing is closed between the members of a company
-  (view_as.py). A turn in a chat of another member names that member (`member`), and the routes of view_as.py read
-  that chat. `private` is false in each row, and stays for an app of before that rule. A run that an agent starts by
-  itself has no trigger, so it is no row here.
-- **The top priority**: the open issue with the label `top priority` that the Mac last read from GitHub as the member
-  (team_phone_github.py, `github_top`), with the time of that read.
-- **The AI spend**: what the agents of the company spent today and in the last 7 days, from the same sums as
-  `GET .../spend` (spend.py), because money is in view (VISION.md, 6). It comes as tiles, as a display does: today
-  with the change against yesterday up to the same hour and a bar for each of the 7 days, the 7 days, and the dearest
-  sessions of the 7 days. A company with `ai_spend` off (space_settings.py) has no such widget.
-- **Displays**: the pages of the company that the member sees. A page that an agent saved from the display of a
-  session (a board or a dashboard, skills/coconut/references/board-page.md) holds its data as the script
-  `display-state`, and the widget gets its tiles from there, cut to what a widget can show (TILES tiles, BARS bars,
-  ROWS rows, TEXT characters). Each other page has no tile, and a widget shows it as a picture.
-
-A widget cannot run a web view, so a page of any HTML reaches it as a picture: the service gives the file of the page
-(page_index.py, as the app shows it) to the drawing tool of the Mac, which answers a PNG of the top of the page in the
-size and the appearance that the widget has. The tool is `coconut widget draw` of the coconuts command (WebKit, with no access
-to the network: the page is a closed file). A service that the command does not run (a checkout, a test) has no tool, and the route says
-so with 503. The service keeps each picture in `<data>/widget-pictures`, by the page, its version, the kit, the size
-and the appearance, PICTURES files at most, so a widget that asks again gets the same bytes with no second drawing.
-
-Each answer says how old it is: `as_of` of the whole answer is the time of the service, the top priority has the time
-of its read, and a display has `updated_at`, the time of the save of its page. A widget shows that time.
-
-One list serves the Home Screen and a grid in the app: `widgets`, the widgets of the member in their order. Each has
-`id`, `kind` (`sessions`, `top_priority`, `spend`, `display`, or `asked` for a session that a member started with a
-question, bento.py), `title`, `size` (the size that fits what it shows: `small`,
-`medium` or `large`), `as_of`, `open` (what a tap opens: `{"kind": "chat", "chat", "page"}`, `{"kind": "issue", "key",
-"url"}`, `{"kind": "page", "page"}`, `{"kind": "chats"}`, `{"kind": "issues"}` or `{"kind": "spend"}`), the spend
-also `display` (`{"tiles"}`), and a display also `page` (its key
-in `displays`) and `picture` (true when it has no tile, so the widget asks for the picture). `pinned` is true for a
-session that the company keeps on the bento: a member moves it and does not remove it. `layout` is true for a
-session on the bento of the member, and false for a session of the company that the member can add. The bento is the
-starting set of the layout of the member (the company sets the layouts and a member chooses one), as the member
-changed it: asked, added, moved and removed (bento.py). The service keeps both, and `coconuts member prefs` shows them.
-
-Each entry is one session with an agent, seen as a widget (VISION.md, "What is decided", 3). Until the harness gives a
-session a display, a page of the agent is what a session shows: a page for the people of the company is a session of
-the company, and its chat is the conversation of the member about that page.
-
-A member looks into the widgets of another member of the company with `?member=<member ID>`. It is a view of that
-member (view_as.py): it only reads, it shows each chat of the member, the log gets its line, and the top priority is
-the read of the viewer.
-
-Routes of the phone of a member of the company:
-- `GET /v1/team/rooms/<company>/widgets[?member=<member ID>]`: `{"room", "name", "member", "member_name", "as_of",
-  "layout", "widgets", "sessions", "top_priority", "spend", "displays", "sizes"}`, and `viewer` and `view_seconds` for another
-  member. The latter gives the seconds left in the recorded view. `tz`, the minutes that the clock of the reader is east of UTC, says where the day of the spend starts
-  (without it: the clock of the Mac). `spend` is null with `ai_spend` off, else `{"today": {"cost_usd", "turns",
-  "no_price_turns", "change"}, "week": {"cost_usd", "turns", "no_price_turns", "change"}}`.
-- `GET /v1/team/rooms/<company>/widgets/picture?page=<key>&size=<small|medium|large>&appearance=<light|dark>`
-  (optional `scale`, 1 to 3): the PNG.
-
-Routes of a tool of this Mac (`coconuts member widgets`), with `member`, a member ID or a name that one member has:
-- `GET /v1/team/rooms/<company>/widgets?member=<member>`: the same answer, as that member has it.
-- `GET /v1/team/rooms/<company>/widgets/picture?member=<member>&page=<key>&...`: the same PNG.
-
-Each route reads. No route here writes anything of a member.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -77,23 +9,21 @@ import tempfile
 import threading
 from pathlib import Path
 
-from .member_prefs import OTHER_SPACE
+from .view_as import OTHER_SPACE
 from .service_base import ServiceError, now
 from .space_settings import NO_SPACE
 from .team_files import FileContent
 
 # The content size of a widget of each family, in points, as an iPhone of 6.1 inches has it. A picture is drawn this
-# wide, so a page lays itself out for the widget, and cut to this height.
+# wide, so a display lays itself out for the widget, and cut to this height.
 SIZES = {'small': (170, 170), 'medium': (364, 170), 'large': (364, 382)}
 APPEARANCES = ('light', 'dark')
 TILES, BARS, ROWS, TEXT = 12, 30, 4, 80
 PICTURES = 200
 FOLDER = 'widget-pictures'
 DRAW_SECONDS = 20
-NO_DRAWING = ('This Mac cannot draw a page as a picture: the service does not run from the coconuts command '
-              '(coconuts install). A widget of this page shows its title.')
-NOT_DRAWN = 'The page could not be drawn as a picture. Try again.'
-NO_PAGE = 'This company shows this member no page with this key.'
+NO_DRAWING = 'This Mac cannot draw a display. Run coconuts install on the Mac.'
+NOT_DRAWN = 'The display could not be drawn. Try again.'
 NOT_ONE = '{!r} is not one phone member of this company. Give a member ID of coconuts member.'
 STATE = re.compile(r'<script\b[^>]*\bid="display-state"[^>]*>(.*?)</script>', re.DOTALL | re.IGNORECASE)
 PNG = b'\x89PNG\r\n\x1a\n'
@@ -192,13 +122,13 @@ def _tile(ident: str, tile: dict) -> dict:
 
 
 def display_of(content) -> dict | None:
-    """The display that a page holds as its script `display-state`, as a widget gets it: `{"accent", "tiles"}`, or
-    None for a page with no such script or with one that does not read. `tiles` is a list (a board that an agent
+    """The display that HTML holds as its script `display-state`, as a widget gets it: `{"accent", "tiles"}`, or
+    None for a display with no such script or with one that does not read. `tiles` is a list (a board that an agent
     saved) or an object by ID with `order`, `edits` and `hide` (the display of a session): board.html reads both the
     same way. The object of a plain dashboard (dashboard-page.md) is read in the order of its keys."""
     found = STATE.search(content) if isinstance(content, str) else None
     try:
-        data = json.loads(found.group(1)) if found else None
+        data = json.loads(found.group(1)) if found else content
     except ValueError:
         return None
     tiles = data.get('tiles') if isinstance(data, dict) else None
@@ -218,7 +148,7 @@ def display_of(content) -> dict | None:
 
 
 def drawing_tool(environment=None) -> Path | None:
-    """The `coconut` tool of the coconuts command whose LaunchAgent runs this service, which draws a page, else None."""
+    """The `coconut` tool of the coconuts command whose LaunchAgent runs this service, which draws a display, else None."""
     environment = os.environ if environment is None else environment
     helper = environment.get('COCONUT_TEAM_HELPER') or ''
     tool = Path(helper).parent / 'coconut' if helper else None
@@ -226,7 +156,7 @@ def drawing_tool(environment=None) -> Path | None:
 
 
 def draw_with_tool(html: str, width: int, height: int, scale: int, dark: bool) -> bytes:
-    """The PNG of the top of a page file, drawn by the tool of the coconuts command. No shell reads the arguments."""
+    """The PNG of the top of a display, drawn by the tool of the coconuts command. No shell reads the arguments."""
     tool = drawing_tool()
     if tool is None:
         raise ServiceError(503, NO_DRAWING)
@@ -246,7 +176,7 @@ def draw_with_tool(html: str, width: int, height: int, scale: int, dark: bool) -
 class Widgets:
     """The routes of the widgets. Service mixes this class in before ViewAs."""
 
-    # What draws a page: `(html, width, height, scale, dark) -> PNG`. A test puts its own in its place.
+    # What draws a display: `(html, width, height, scale, dark) -> PNG`. A test puts its own in its place.
     widget_draw = staticmethod(draw_with_tool)
     _widget_drawing = threading.Lock()
 
@@ -290,20 +220,6 @@ class Widgets:
         return {'working': sum(1 for item in items if item['state'] == 'working'),
                 'waiting': sum(1 for item in items if item['state'] == 'waiting'), 'items': items}
 
-    def _widget_displays(self, space: str, member: str) -> list[dict]:
-        """The pages that the member sees, the pinned first, each with the tiles of its display when it has one."""
-        library = self._phone_library(space, member)
-        agents = {agent['id']: agent['name'] for agent in library['team_bots']}
-        displays = []
-        for page in library['documents']:
-            found = self._phone_find(space, member, page['id']) if page.get('format') == 'html' else None
-            display = display_of(found[1]) if found else None
-            displays.append({'key': page['key'], 'title': page['title'], 'updated_at': page['updated_at'],
-                             'pinned': page['pinned'], 'agent': agents.get(page['bot_id'], ''),
-                             'chat': page['bot_id'], 'accent': display['accent'] if display else '',
-                             'tiles': display['tiles'] if display else []})
-        return displays
-
     def _widget_spend(self, space: str, member: str, offset=None) -> dict | None:
         """The AI spend of the company for a widget: the sums of today and of the last 7 days, and their tiles. None
         while the company has `ai_spend` off. Each member of a company sees each sum (spend.py)."""
@@ -313,41 +229,6 @@ class Widgets:
         fields = ('cost_usd', 'turns', 'no_price_turns', 'change')
         return {'today': {name: day['total'][name] for name in fields},
                 'week': {name: week['total'][name] for name in fields}, 'tiles': spend_tiles(day, week)}
-
-    def _widget_list(self, space: str, member: str, sessions: dict, top: dict, displays: list[dict], at: str,
-                     spend: dict | None = None) -> tuple:
-        """The widgets of a member, in their order, and the layout that orders them: the sessions, the top priority,
-        the pages of the layout of the member as its tabs have them, as the member changed that set (bento.py), then
-        each other page that the member sees. The company sets the layouts and a member chooses one
-        (space_settings.py, member_prefs.py), and the service keeps what the member changed of it, so it knows the
-        bento of each member. Each widget says what a tap opens."""
-        prefs = self.member_prefs(space, member)['layout']
-        layouts = self.space_layouts(space)['layouts']
-        layout = next((item for item in layouts if item['id'] == prefs['id']), layouts[0])
-        placed = [tab.get('key') for tab in layout['tabs'] if tab.get('kind') == 'page']
-        listed = [{'id': 'sessions', 'kind': 'sessions', 'title': 'Sessions', 'size': 'medium', 'as_of': at,
-                   'layout': True, 'open': {'kind': 'chats'}},
-                  {'id': 'top-priority', 'kind': 'top_priority', 'title': 'Top priority', 'size': 'medium',
-                   'as_of': top.get('as_of') or at, 'layout': True,
-                   'open': {'kind': 'issue', 'key': top['key'], 'url': top['url']} if top['state'] == 'ok'
-                   else {'kind': 'issues'}}]
-        if spend is not None:
-            listed.append({'id': 'spend', 'kind': 'spend', 'title': 'AI spend', 'size': 'medium', 'as_of': at,
-                           'layout': True, 'display': {'tiles': spend['tiles']}, 'open': {'kind': 'spend'}})
-        start, others = listed, []
-        for display in sorted(displays, key=lambda display: placed.index(display['key']) if display['key'] in placed
-                              else len(placed)):
-            first = display['tiles'][0] if display['tiles'] else None
-            size = 'large' if first is None or first['kind'] == 'list' else \
-                'medium' if first['kind'] == 'hero' or first.get('bars') else 'small'
-            (start if display['key'] in placed else others).append({
-                'id': f'page:{display["key"]}', 'kind': 'display', 'title': display['title'], 'size': size,
-                'as_of': display['updated_at'], 'layout': True, 'page': display['key'], 'picture': not display['tiles'],
-                'open': {'kind': 'chat', 'chat': display['chat'], 'page': display['key']} if display['chat']
-                else {'kind': 'page', 'page': display['key']}})
-        # The member makes the starting set their own: bento.py adds, orders and removes.
-        listed = self.bento_arrange(space, member, start, others)
-        return listed, {'id': layout['id'], 'name': layout['name'], 'by': prefs['by']}
 
     def widget_glance(self, space: str, member: str, viewer: str | None = None, offset=None) -> dict:
         """What the widgets of a phone member of the company show now. With `viewer`, another member of the company
@@ -360,35 +241,40 @@ class Widgets:
             if row is None or name is None:
                 raise ServiceError(404, NO_SPACE if row is None else NOT_ONE.format(member))
             sessions = self._widget_sessions(space, member)
-        at, top, displays = now(), self.github_top(viewer or member), self._widget_displays(space, member)
+        at, top = now(), self.github_top(viewer or member)
         spend = self._widget_spend(space, member, offset)
-        widgets, layout = self._widget_list(space, member, sessions, top, displays, at, spend)
+        fixed = {'sessions': {'kind': 'sessions', 'title': 'Active sessions'},
+                 'top-priority': {'kind': 'top_priority', 'title': 'Top priority',
+                                  'open': {'kind': 'issue', 'key': top['key'], 'url': top['url']}
+                                  if top['state'] == 'ok' else {'kind': 'issues'}}}
+        if spend:
+            fixed['spend'] = {'kind': 'spend', 'title': 'AI spend', 'display': {'tiles': spend['tiles']}}
+        with self.lock:
+            widgets = [dict(fixed[ident], id=ident, pinned=True, size='medium', as_of=at)
+                       if ident in fixed else self._bento_session(space, ident)
+                       for ident in self.bento_of(space, member) if ident != 'spend' or spend]
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,
-                **view, 'layout': layout, 'widgets': widgets,
-                'sessions': sessions, 'top_priority': top,
-                'spend': spend and {name: spend[name] for name in ('today', 'week')}, 'displays': displays,
+                **view, 'widgets': widgets, 'sessions': sessions, 'top_priority': top,
+                'spend': spend and {name: spend[name] for name in ('today', 'week')},
                 'sizes': {size: {'width': width, 'height': height} for size, (width, height) in SIZES.items()}}
 
     def widget_picture(self, space: str, member: str, data: dict, viewer: str | None = None) -> FileContent:
-        """The picture of a page for a widget of the member: a PNG of its top in one size and one appearance."""
+        """The picture of a display for a widget of the member: a PNG of its top in one size and one appearance."""
         if viewer is not None:
             self._view_seen(space, viewer, member)
-        key, size = data.get('page'), data.get('size', 'medium')
+        key, size = data.get('session'), data.get('size', 'medium')
         appearance, scale = data.get('appearance', 'light'), str(data.get('scale', '2'))
         if not isinstance(key, str) or size not in SIZES or appearance not in APPEARANCES or scale not in ('1', '2', '3'):
-            raise ServiceError(400, 'Give page, the key of a page, size (small, medium or large), appearance (light or '
+            raise ServiceError(400, 'Give a session ID, size (small, medium or large), appearance (light or '
                                     'dark) and scale (1, 2 or 3).')
         with self.lock:
             if self.db.execute('SELECT 1 FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone() is None:
                 raise ServiceError(404, NOT_ONE.format(member))
-        found = self._phone_find(space, member, key)
-        if found is None or found[0]['key'] != key:
-            raise ServiceError(404, NO_PAGE)
-        from .page_index import kit_hash, page as page_html
-        view, content = found
-        name = hashlib.sha256('\n'.join((view['id'], str(view.get('version')), view['updated_at'], kit_hash(),
-                                         hashlib.sha256(content.encode()).hexdigest(), size, appearance,
-                                         scale)).encode()).hexdigest()
+            item = self._session(space, key)
+            html = json.loads(item['display']).get('html') if item['display'] else None
+        if not html:
+            raise ServiceError(404, 'This session has no HTML display.')
+        name = hashlib.sha256('\n'.join((space, key, item['shown_at'], size, appearance, scale, html)).encode()).hexdigest()
         folder = Path(self.root) / FOLDER
         path = folder / f'{name}.png'
         # One drawing at a time: a WebKit view for each request of each widget would be many at once.
@@ -396,10 +282,6 @@ class Widgets:
             if not folder.is_symlink() and not path.is_symlink() and path.is_file():
                 os.utime(path)
                 return FileContent(path.read_bytes(), f'{key}.png', 'image/png')
-            try:
-                html = page_html(dict(view, content=content), content, None, app=True)
-            except OSError:
-                raise ServiceError(503, 'Coconuts on your Mac is missing the files that show a page. Update Coconuts.')
             width, height = SIZES[size]
             picture = self.widget_draw(html, width, height, int(scale), appearance == 'dark')
             if not isinstance(picture, bytes) or not picture.startswith(PNG):

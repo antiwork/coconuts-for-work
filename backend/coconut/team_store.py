@@ -1,69 +1,3 @@
-"""The copy of the team log on this Mac: spaces, members and entries in coconut.sqlite3 (docs/team-log.md).
-
-Each table has the space ID in its key, because a Mac can be in more than one space.
-
-- `team_rooms`: one row for each space of this Mac: its relay, its name, this Mac's member ID, the admin, and how far
-  the sync read (`seq`). `profile` is what this Mac writes about itself in its `member` entry. `notifications` is the
-  choice of the person of this Mac: a new message of the space notifies the phone. It never goes into the log.
-- `team_entries`: the newest accepted write of each entry ID, with the payload as its member wrote it and the epoch of
-  its body.
-- `team_members`: the members that the app shows. It is a view of `team_entries`: the newest valid `member` entry
-  of each member.
-- `team_pending`: bodies that this Mac cannot open yet. It keeps the bytes and tries again later.
-- `team_shares`: the agents of this Mac that author a page in the space, each with the entry ID of its `bot` entry. A
-  tool adds and removes the row (TeamPages.team_share).
-- `team_page_shares`: the pages that the person of an older full install shared with the space. This Mac writes no
-  row here, and nothing reads the table: the audience of a page names the space.
-- `team_page_entries`: the entry ID of each page of this Mac that the space has or had as a `page` entry.
-- `team_bots` and `team_pages`: views of `team_entries` for the Library: the valid `bot` entries and the `page`
-  entries of the other members. The Library list reads them and parses no payload. A page row also keeps the pin of
-  this Mac and the time of the first write that this Mac saw.
-- `team_names`: the last name that the store showed for each member and each agent. It stays after a `delete` entry,
-  so a message of a member that left keeps a name, and a message of an agent can still name a valid `bot` entry.
-- `team_reads`: the `first` of the own `member` entry of this Mac in each space. A notice notifies only after it
-  (_note_notice_fresh), so the board that a Mac reads after a join notifies nothing.
-- `team_direct_pins`: the direct chats that the person of an older full install pinned. This Mac writes no row here,
-  and nothing reads the table.
-- `team_triggers`: the direct messages that start a turn of an agent of this Mac, in the order in which this Mac accepted them (team_turns.py). `started` marks a trigger whose turn began, and `runs` counts its runs that began.
-- `team_directs`: the direct messages that this Mac shows: one row for each `direct` entry whose box opens for this
-  Mac, with `member`, the other member of the chat. `bot` is the `bot` entry of a chat with an agent, or null for a
-  chat of two people, `page` the page that a message is about, and `preview` the link preview of the message as JSON,
-  or null. Each row is a message of a chat of a person with an agent of this Mac: `member` is the person.
-- `team_direct_threads`: the conversations of a direct chat with an agent (docs/team-log.md, "Conversations with an
-  agent"): one row for each conversation that the person started (`thread`, the entry ID of its first message), made
-  when that message first shows, and the read position (`read`) and the archive mark (`archived`, the `first` of the
-  newest message at the archive) that the person set. `thread` is empty for the original conversation.
-- `team_direct_reads`: the read position of this Mac in each direct chat of two people: one row for each space and
-  other member.
-- `team_bot_direct_reads`: the read position of this Mac in each direct chat with an agent: one row for each space and
-  `bot` entry.
-- `team_marks`: the lasting marks of this Mac. The mark `direct` of an older person's Mac stays, and nothing reads it.
-  `corrected:<room>` means that the open of the store corrected a row of the space, and its event did not go out yet.
-  `seat:<room>:<entry>` means that the Coconut agent of the writer's Mac wrote that direct message (`by` of its box),
-  while its trigger waits or runs.
-- `team_direct_waits`: the `direct` entries that the sync could not try with the key that they need yet, because the
-  `member` entry of that key came later in the read. The end of the read tries each one again, then removes it.
-- `team_removed`: the members that a `remove` entry of the admin took out of the space, each with the entry ID of that
-  entry. A member here shows in no list, also when the store still has its `member` entry.
-- `team_invites`: the invites that this Mac made: the hash of the ticket and its end. A removal by the admin removes
-  the open ones on the relay first. The relay deletes the tickets of the other members at the removal.
-- `team_reactions`: the reactions on the direct messages: one row for each `direct` entry whose box is a reaction,
-  from its newest write. An empty emoji (taken back) keeps its row. `peer` and `bot` name the direct chat of the box,
-  as `member` and `bot` of `team_directs` do. A view takes the row with the highest `seq` for each message, member and
-  chat. The rows of `reaction` entries of the Team chat stay, and nothing reads them. A reaction of
-  a phone member is a row with no entry of the log behind it (TeamPhones._phone_react): an ID that starts with
-  `phone-`, `seq` 0, and `peer` and `member` the phone member.
-- `team_message_files`: the files that the messages of the Team chat named, until 2026-12-04. Nothing reads it.
-
-A space has no Team chat and no named chats since 2026-12-04. These tables stay in the database, and no code reads or
-writes them: `team_messages`, `team_chats`, `team_chat_reads`, `team_thread_reads`, `team_chat_pins`,
-`team_chat_mutes`, `team_erased`, `team_agent_mail`, `team_file_pieces` and `team_file_drafts`.
-
-This Mac reads no typing sign of an agent and no reaction in the box of a `direct` entry (TeamSync._team_open_boxes).
-
-`TeamStore.accept` holds the "Rules for a Mac that reads an entry" of the contract. The secrets of a space are not
-here: team_keys.py keeps them in a private file. The caller holds the transaction of each write.
-"""
 from __future__ import annotations
 
 import base64
@@ -84,7 +18,7 @@ SCHEMA = '''
 CREATE TABLE IF NOT EXISTS team_rooms (room TEXT PRIMARY KEY, relay TEXT NOT NULL, name TEXT NOT NULL,
     member TEXT NOT NULL, admin TEXT NOT NULL, state TEXT NOT NULL, epoch INTEGER NOT NULL,
     seq INTEGER NOT NULL DEFAULT 0, profile TEXT NOT NULL, created_at TEXT NOT NULL,
-    notifications INTEGER NOT NULL DEFAULT 1, layout_agent TEXT);
+    notifications INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS team_entries (room TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL,
     first INTEGER NOT NULL, member TEXT NOT NULL, kind TEXT NOT NULL, rev INTEGER NOT NULL, at INTEGER NOT NULL,
     kept INTEGER NOT NULL, payload TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (room, id));
@@ -96,17 +30,9 @@ CREATE TABLE IF NOT EXISTS team_pending (room TEXT NOT NULL, id TEXT NOT NULL, s
     reason TEXT NOT NULL, PRIMARY KEY (room, id));
 CREATE TABLE IF NOT EXISTS team_shares (room TEXT NOT NULL, bot TEXT NOT NULL, entry TEXT NOT NULL,
     PRIMARY KEY (room, bot));
-CREATE TABLE IF NOT EXISTS team_page_shares (room TEXT NOT NULL, document TEXT NOT NULL,
-    PRIMARY KEY (room, document));
-CREATE INDEX IF NOT EXISTS team_page_shares_document ON team_page_shares (document);
-CREATE TABLE IF NOT EXISTS team_page_entries (room TEXT NOT NULL, document TEXT NOT NULL, entry TEXT NOT NULL,
-    PRIMARY KEY (room, document));
 CREATE TABLE IF NOT EXISTS team_bots (room TEXT NOT NULL, entry TEXT NOT NULL, member TEXT NOT NULL,
     name TEXT NOT NULL, avatar TEXT NOT NULL, color TEXT NOT NULL, open INTEGER NOT NULL DEFAULT 0,
     direct INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (room, entry));
-CREATE TABLE IF NOT EXISTS team_pages (room TEXT NOT NULL, entry TEXT NOT NULL, member TEXT NOT NULL,
-    valid INTEGER NOT NULL, bot TEXT, version INTEGER, key TEXT, title TEXT, format TEXT, summary TEXT, size INTEGER, rev INTEGER,
-    expires_at TEXT, created_at TEXT, updated_at TEXT, pinned INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (room, entry));
 CREATE TABLE IF NOT EXISTS team_messages (room TEXT NOT NULL, entry TEXT NOT NULL, first INTEGER NOT NULL,
     member TEXT NOT NULL, bot TEXT, text TEXT NOT NULL, reply_to TEXT, mentions TEXT NOT NULL, created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL, edited INTEGER NOT NULL, chat TEXT, PRIMARY KEY (room, entry));
@@ -162,8 +88,7 @@ INSERT OR IGNORE INTO team_names (room, entry, member, kind, name)
 INSERT OR IGNORE INTO team_names (room, entry, member, kind, name)
     SELECT room, entry, member, 'bot', name FROM team_bots;
 '''
-TABLES = ('team_rooms', 'team_entries', 'team_members', 'team_pending', 'team_shares', 'team_page_shares',
-          'team_page_entries', 'team_bots', 'team_pages', 'team_messages', 'team_names', 'team_reads', 'team_triggers',
+TABLES = ('team_rooms', 'team_entries', 'team_members', 'team_pending', 'team_shares', 'team_bots', 'team_messages', 'team_names', 'team_reads', 'team_triggers',
           'team_directs', 'team_direct_threads', 'team_direct_reads', 'team_bot_direct_reads', 'team_direct_waits', 'team_removed',
           'team_invites', 'team_agent_mail',
           'team_erased', 'team_chats', 'team_chat_reads', 'team_thread_reads', 'team_chat_mutes', 'team_chat_pins',
@@ -175,19 +100,10 @@ TABLES = ('team_rooms', 'team_entries', 'team_members', 'team_pending', 'team_sh
 REACTIONS_TABLE = '''CREATE TABLE team_reactions (room TEXT NOT NULL, entry TEXT NOT NULL, message TEXT NOT NULL,
     member TEXT NOT NULL, emoji TEXT NOT NULL, seq INTEGER NOT NULL, peer TEXT, bot TEXT, PRIMARY KEY (room, entry))'''
 ROOM_FIELDS = ('room', 'relay', 'name', 'member', 'admin', 'state', 'epoch', 'seq', 'profile', 'created_at',
-               'notifications', 'layout_agent')
+               'notifications')
 ENTRY_FIELDS = ('id', 'seq', 'first', 'member', 'kind', 'rev', 'at', 'kept', 'payload')
 MEMBER_FIELDS = ('member', 'name', 'avatar', 'color', 'agreement', 'entry', 'bot_only', 'direct')
 PENDING_FIELDS = ('id', 'seq', 'first', 'member', 'at', 'kept', 'body', 'reason')
-PAGE_FIELDS = ('key', 'title', 'format', 'summary', 'size', 'rev', 'expires_at', 'created_at', 'updated_at', 'pinned')
-# What the Library of the phone gets for a space page and a space agent. TeamStore.library reads these rows.
-LIBRARY_PAGE = ('room', 'entry', 'bot', 'team', *PAGE_FIELDS)
-# The key of a space page that the Library does not list starts with one of these: an agent's copy of a support
-# conversation or of the customer satisfaction, and of the to-do lists. The screens of the app that read these pages
-# went on 2026-12-04, and the Library still leaves the pages out. `widget-` is the page that a session of a question
-# shows on its widget (bento.py).
-APP_PAGES = ('support-', 'todos-', 'widget-')
-LIBRARY_BOT = ('room', 'entry', 'name', 'avatar', 'color', 'team', 'member', 'member_name')
 TEAM_BOT = ('entry', 'member', 'name', 'avatar', 'color', 'open', 'direct')
 # What a direct chat of the phone gets for a message. TeamStore.directs reads these rows. `member` is the other
 # member of the chat, and `writer` is the member that wrote the message. `bot` is the entry ID of the `bot` entry of a
@@ -265,7 +181,6 @@ TRIGGER_CHAT = f'''COALESCE((SELECT 'direct:' || d.member || ':' || COALESCE({TH
 GROUP_TRIGGER_CHAT = f'''COALESCE((SELECT 'group:' || g.grp FROM team_group_messages g WHERE g.room=t.room
     AND g.entry=t.entry), {TRIGGER_CHAT})'''
 # The end date of a page as documents.end_time writes it.
-PAGE_END = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ')
 
 # The states of a space on this Mac.
 JOINING = 'joining'  # The Mac has its keys, and the relay did not answer the join yet.
@@ -384,43 +299,6 @@ def member_fields(fields: dict) -> dict | None:
         return None
     return dict(result, agreement=agreement, bot_only=fields.get('bot_only') is True,
                 direct=fields.get('direct') is True)
-
-
-def page_fields(fields: dict) -> dict | None:
-    """What the Library shows of a `page` payload, or None when the page breaks a rule of a local save.
-
-    The writer checked the page too, but this Mac does not trust that check. The rules are the ones of
-    documents.page_to_save, and the text must be valid Unicode text before a rule or SQLite reads it.
-    """
-    from .documents import page_to_save
-    from .service_base import ServiceError
-    agent, ends, summary = fields.get('bot'), fields.get('expires_at'), fields.get('summary')
-    if not isinstance(agent, str) or not HEX32.fullmatch(agent):
-        return None
-    if ends is not None and not page_end(ends):
-        return None
-    if not all(unicode_text(fields.get(name)) for name in ('key', 'title', 'format', 'content')):
-        return None
-    if summary is not None and not unicode_text(summary):
-        return None
-    try:
-        key, title, page_format, content, summary = page_to_save(fields)
-    except ServiceError:
-        return None
-    return dict(bot=agent, key=key, title=title, format=page_format, summary=(summary or '').strip() or None,
-                size=len(content.encode()), expires_at=ends)
-
-
-def page_end(value) -> bool:
-    """True when an end date of a page is a real UTC time as documents.end_time writes it. The pattern alone takes,
-    for example, a 13th month, and strptime alone takes a month of one digit."""
-    if not isinstance(value, str) or not PAGE_END.fullmatch(value):
-        return False
-    try:
-        datetime.strptime(value, '%Y-%m-%dT%H:%M:%SZ')
-    except ValueError:
-        return False
-    return True
 
 
 def relay_time(at: int) -> str | None:
@@ -696,7 +574,7 @@ def key_fields(fields: dict, epoch) -> dict | None:
     return dict(epoch=new, agreement=agreement, boxes=boxes)
 
 
-SHOWN = {'member': member_fields, 'bot': bot_fields, 'page': page_fields, 'remove': remove_fields, 'file': piece_fields,
+SHOWN = {'member': member_fields, 'bot': bot_fields, 'remove': remove_fields, 'file': piece_fields,
          'notice': notice_fields, 'seen': seen_fields, 'usage': usage_fields}
 
 
@@ -785,9 +663,6 @@ class TeamStore:
         if 'bot_only' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_members)')}:
             self.db.execute('ALTER TABLE team_members ADD COLUMN bot_only INTEGER NOT NULL DEFAULT 0')
         room_columns = {row[1] for row in self.db.execute('PRAGMA table_info(team_rooms)')}
-        # NULL keeps the folder choice of an older or joined space. A new local space waits for its agent.
-        if 'layout_agent' not in room_columns:
-            self.db.execute('ALTER TABLE team_rooms ADD COLUMN layout_agent TEXT')
         if 'notifications' not in room_columns:
             self.db.execute('ALTER TABLE team_rooms ADD COLUMN notifications INTEGER NOT NULL DEFAULT 1')
         if 'direct' not in {row[1] for row in self.db.execute('PRAGMA table_info(team_members)')}:
@@ -945,6 +820,9 @@ class TeamStore:
         self.db.execute(f'INSERT INTO team_rooms ({", ".join(fields)}) VALUES ({", ".join("?" * len(fields))})',
                         tuple(fields.values()))
 
+        from .bento import start_sessions
+        start_sessions(self.db, fields['room'])
+
     def update_room(self, room: str, **fields) -> None:
         self.db.execute(f'UPDATE team_rooms SET {", ".join(name + "=?" for name in fields)} WHERE room=?',
                         (*fields.values(), room))
@@ -967,6 +845,8 @@ class TeamStore:
             for table in ('team_groups', 'team_group_members', 'team_group_messages'):
                 if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
                     self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
+        for table in ('sessions', 'bentos'):
+            self.db.execute(f'DELETE FROM {table} WHERE company=?', (room,))
         for table in TABLES:
             self.db.execute(f'DELETE FROM {table} WHERE room=?', (room,))
 
@@ -1062,9 +942,6 @@ class TeamStore:
         # the names stay, and no event goes to the phone. Only the version of a page, the `rev`, moves.
         if existing and existing['kind'] == fields['kind'] and fields['kind'] in WRITTEN_AGAIN and same_fields(
                 existing['payload'], fields):
-            if fields['kind'] == 'page':
-                self.db.execute('UPDATE team_pages SET rev=? WHERE room=? AND entry=?',
-                                (fields['rev'], room['room'], entry['id']))
             return STORED, None
         kinds = {fields['kind'], existing['kind'] if existing else None}
         other = entry['member'] != room['member']
@@ -1109,16 +986,11 @@ class TeamStore:
         # The Space screen shows the agents of the other members. It takes the own agents from the shares of this Mac.
         if other and 'bot' in kinds:
             self.changed.add(room['room'])
-        # The rows of the own entries keep the form that the publish step compares (see `written`). The Library
-        # leaves them out: the Mac that wrote a page has the page already.
-        if kinds & {'bot', 'page'}:
+        if 'bot' in kinds:
             if fields['kind'] == 'bot':
                 self._show_agent(room['room'], entry, fields if not other else shown)
-            elif fields['kind'] == 'page':
-                self._show_page(room['room'], entry, fields, shown, other)
             else:
-                for table in ('team_bots', 'team_pages'):
-                    self.db.execute(f'DELETE FROM {table} WHERE room=? AND entry=?', (room['room'], entry['id']))
+                self.db.execute('DELETE FROM team_bots WHERE room=? AND entry=?', (room['room'], entry['id']))
             if other:
                 self.touched.add(room['room'])
         # The last step, so a failure of an earlier step leaves no note of an entry that the savepoint takes back.
@@ -1321,7 +1193,6 @@ class TeamStore:
     def _show_agent(self, space: str, entry: dict, profile: dict | None) -> None:
         """Set the row of a `bot` entry: the profile that read_entry found valid for another member, or the profile
         of an own entry as this Mac wrote it. No row when a field does not fit."""
-        self.db.execute('DELETE FROM team_pages WHERE room=? AND entry=?', (space, entry['id']))
         if profile is None:
             self.db.execute('DELETE FROM team_bots WHERE room=? AND entry=?', (space, entry['id']))
             return
@@ -1425,32 +1296,6 @@ class TeamStore:
                 self.directed.add((space, member))
             else:
                 self.bot_directed.add((space, agent))
-
-    def _show_page(self, space: str, entry: dict, fields: dict, page: dict | None, other: bool) -> None:
-        """Set the row of a `page` entry. `page` is what read_entry found valid, or None.
-
-        A page that breaks a rule keeps a row that is not valid, so the pin of this Mac and the time of the first
-        write stay. The relay gives the times: `updated_at` is the `at` of this write. The row of an own page keeps
-        the agent and the version that this Mac wrote, also when the page is not valid, so that the publish step does
-        not write it again in each pass.
-        """
-        at = relay_time(entry['at'])
-        if page is None or at is None:
-            page = dict.fromkeys(('bot', 'key', 'title', 'format', 'summary', 'size', 'expires_at'))
-        valid = page['bot'] is not None
-        agent, version = (page['bot'], None) if other else (fields.get('bot'), fields.get('version'))
-        # This Mac wrote the own payload, but its row keeps only values that SQLite stores as they are.
-        agent = agent if isinstance(agent, str) and HEX32.fullmatch(agent) else None
-        version = version if number(version) else None
-        self.db.execute('DELETE FROM team_bots WHERE room=? AND entry=?', (space, entry['id']))
-        self.db.execute('''INSERT INTO team_pages (room, entry, member, valid, bot, version, key, title, format,
-            summary, size, rev, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (room, entry) DO UPDATE SET member=excluded.member, valid=excluded.valid, bot=excluded.bot,
-            version=excluded.version, key=excluded.key, title=excluded.title, format=excluded.format,
-            summary=excluded.summary, size=excluded.size, rev=excluded.rev, expires_at=excluded.expires_at,
-            updated_at=excluded.updated_at, created_at=COALESCE(team_pages.created_at, excluded.created_at)''',
-                        (space, entry['id'], entry['member'], int(valid), agent, version, page['key'], page['title'],
-                         page['format'], page['summary'], page['size'], fields['rev'], page['expires_at'], at, at))
 
     def _note_direct_fresh(self, space: dict, entry: dict) -> None:
         """Note a direct message of another member that can notify the phone of the person (docs/team-log.md,
@@ -1601,11 +1446,6 @@ class TeamStore:
     def shared(self, bot: str) -> bool:
         return self.db.execute('SELECT 1 FROM team_shares WHERE bot=? LIMIT 1', (bot,)).fetchone() is not None
 
-    def layout_owned_elsewhere(self, room: str, bot: str) -> bool:
-        """A space keeps its layout when its agent joins or leaves another space."""
-        return self.db.execute('SELECT 1 FROM team_rooms WHERE layout_agent=? AND room<>? LIMIT 1',
-                               (bot, room)).fetchone() is not None
-
     def rooms_of(self, bot: str) -> list[str]:
         """The spaces that this Mac shares the agent with."""
         return [row[0] for row in self.db.execute('SELECT room FROM team_shares WHERE bot=? ORDER BY room', (bot,))]
@@ -1619,25 +1459,12 @@ class TeamStore:
         """Stop sharing an agent with the space. True when the space had the agent."""
         return self.db.execute('DELETE FROM team_shares WHERE room=? AND bot=?', (room, bot)).rowcount > 0
 
-    def page_entries(self, room: str) -> dict[str, str]:
-        """The entry ID of each page of this Mac that the space has or had as a `page` entry."""
-        return dict(self.db.execute('SELECT document, entry FROM team_page_entries WHERE room=?', (room,)).fetchall())
-
-    def add_page_entry(self, room: str, page: str, entry: str) -> None:
-        self.db.execute('INSERT INTO team_page_entries (room, document, entry) VALUES (?, ?, ?)', (room, page, entry))
-
-    def drop_page_entry(self, room: str, page: str) -> None:
-        self.db.execute('DELETE FROM team_page_entries WHERE room=? AND document=?', (room, page))
-
-    def written(self, room: str, member: str) -> dict[str, tuple]:
-        """The `bot` and `page` entries that this Mac wrote and did not delete, each with its form: the profile and
-        the marks `open` and `direct` of an agent, or the agent and the version of a page. `accept` keeps the form in
-        columns, so no payload is parsed."""
-        agents = self.db.execute('SELECT entry, name, avatar, color, open, direct FROM team_bots WHERE room=? AND member=?',
-                               (room, member)).fetchall()
-        pages = self.db.execute('SELECT entry, bot, version FROM team_pages WHERE room=? AND member=?',
-                                (room, member)).fetchall()
-        return {entry: ('bot', *form) for entry, *form in agents} | {entry: ('page', *form) for entry, *form in pages}
+    def written(self, room: str, member: str) -> dict[str, dict]:
+        rows = self.db.execute('SELECT entry, name, avatar, color, open, direct FROM team_bots WHERE room=? AND member=?',
+                               (room, member))
+        return {entry: dict(kind='bot', name=name, avatar=avatar, color=color,
+                            **({'open': True} if opened else {}), **({'direct': True} if direct else {}))
+                for entry, name, avatar, color, opened, direct in rows}
 
     def shows(self, room: str) -> bool:
         """True when the Library shows something of the space now: an agent of another member."""
@@ -1739,42 +1566,3 @@ class TeamStore:
         return [('', rows.pop('', None)), *rows.items()]
 
     # The Library of the phone
-
-    def library(self, current: str) -> tuple[list[dict], list[dict]]:
-        """The space pages that this Mac shows, without the pages past their end, and the space agents.
-
-        A page shows only while its `bot` entry is valid and belongs to the member of the page, and while that
-        member is in the member list. So a `delete` over the bot entry or over the `member` entry hides the page.
-        The Library shows a space only while it is active on this Mac, and never the own entries of this Mac.
-        """
-        # An agent shares some pages for a screen of the app, not for the Library: an agent's copy of each support
-        # conversation, of the customer satisfaction and of the to-do lists (APP_PAGES).
-        hidden = ''.join(' AND substr(p.key, 1, ?) != ?' for _ in APP_PAGES)
-        pages = self._pages('(p.expires_at IS NULL OR p.expires_at > ?)' + hidden,
-                            (current, *(value for prefix in APP_PAGES for value in (len(prefix), prefix))))
-        agents = self._rows(LIBRARY_BOT, f'''SELECT b.room, b.entry, b.name, b.avatar, b.color, r.name, b.member, m.name
-            FROM team_bots b JOIN team_members m ON m.room=b.room AND m.member=b.member
-            JOIN team_rooms r ON r.room=b.room WHERE b.member!=r.member AND r.state='{ACTIVE}'
-            ORDER BY r.created_at, b.room, b.name, b.entry''')
-        return pages, agents
-
-    def page(self, room: str, entry: str) -> dict | None:
-        """A space page that this Mac shows, also one past its end. Else None."""
-        rows = self._pages('p.room=? AND p.entry=?', (room, entry))
-        return rows[0] if rows else None
-
-    def content(self, room: str, entry: str) -> str:
-        """The content of a valid space page, from the payload of its entry."""
-        payload = self.db.execute('SELECT payload FROM team_entries WHERE room=? AND id=?', (room, entry)).fetchone()[0]
-        # Python reads the payload as page_fields did. SQLite can take another value of a key that comes twice.
-        return json.loads(payload)['content']
-
-    def pin(self, room: str, entry: str, pinned: bool) -> None:
-        self.db.execute('UPDATE team_pages SET pinned=? WHERE room=? AND entry=?', (int(pinned), room, entry))
-
-    def _pages(self, where: str, values: tuple) -> list[dict]:
-        columns = ', '.join('p.' + name for name in PAGE_FIELDS)
-        return self._rows(LIBRARY_PAGE, f'''SELECT p.room, p.entry, p.bot, r.name, {columns} FROM team_pages p
-            JOIN team_bots b ON b.room=p.room AND b.entry=p.bot AND b.member=p.member
-            JOIN team_members m ON m.room=p.room AND m.member=p.member JOIN team_rooms r ON r.room=p.room
-            WHERE p.valid=1 AND p.member!=r.member AND r.state='{ACTIVE}' AND {where}''', values)

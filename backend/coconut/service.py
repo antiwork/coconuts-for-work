@@ -1,62 +1,3 @@
-"""The one service of Coconuts on a Mac: the spaces of the Mac and the harness agents that they share (docs/team-log.md, "Mac").
-
-`python3 -m coconut` runs this service object in server.py. This service does four things:
-
-1. It keeps the spaces of this Mac in step with the relay: the store, the sync thread, the socket watcher and the
-   helper of team.py.
-2. It serves the space routes on the main listener with the token of <data>/gateway/bridge.json, so `coconuts company` and
-   scripts/team.py work against it.
-3. It keeps the agents that this Mac declares for the space, and it saves their pages for the space.
-4. It gives the messages of the team chat that name an agent with its chat connected to the agent runner of that agent,
-   and writes the replies into the chat (team_turns.py). The `coconut` adapter of the harness takes the turns with
-   the routes poll, events and messages of the bridge (gateway_bridge.py).
-
-It imports no harness module. It reads and changes no file
-under an agent folder, starts no harness, copies no key, runs no scheduler, worker or kanban adapter,
-opens no tunnel listener, pairs no phone and sends no push notification. Its only child process is the team helper.
-The runner of Coconuts is an exception: unless the setting `harness` says `off` (runner/__init__.py), server.main
-starts one more child, the runner, which runs the harness. The service still imports no harness module, and the runner
-is one more adapter of the bridge. It takes no turn of a home with an outside adapter (gateway_bridge.Homes).
-The setting `team-phones` (team_phones.SETTING) is the exception: with it, the service pairs the phone of a member of
-a space, serves it on the tunnel listener (team_phones.py) and notifies it (team_phone_push.py).
-Only the operator's command `coconuts agent connect-chat` sets `chat` on the record of an agent
-(scripts/team_chat.py), in a process of its own. It changes no file in the agent folder.
-The one exception is the setting `pages_in_files` (page_files.py): with it, the pages of an agent are files in
-`<home>/pages/`.
-
-An agent of this Mac is a record that the person declares (`POST /v1/team/bots`): a name, an avatar and a color with the
-rules of a `member` entry, and the agent folder that the agent stands for. The service stores the path of the home and
-compares it. It never opens it. A page (`POST /v1/gateway/document`) names the home, so the home names the agent. No
-person reads the Library on this Mac, so each page names the audience "team". A page of an agent that no space has yet
-waits on this Mac, and the sync writes it when the agent is shared. The tooling deletes a page with
-`DELETE /v1/gateway/document` and `{home, key}`, without an audience.
-
-Routes, each with the token of the bridge file:
-
-- `GET /v1/team/status`: the mode, the version of the code, whether the helper is there, the count of the agents and of
-  the agents that answer in their direct chats, and the spaces in short form.
-- `GET /v1/team/bots`, `POST /v1/team/bots` with `{name, avatar, color, home}`,
-  `PATCH /v1/team/bots/<bot>` with `{name, avatar, color, chat, plugin}`, `DELETE /v1/team/bots/<bot>`. `plugin` is
-  the mark of an earlier version, which `coconuts agent disconnect-chat` sets to false. Each agent in `GET`
-  also has `adapter`: whether the adapter of its agent runner polls now.
-
-`chat` says that the agent answers in the team chat. A declared agent starts with false. The step that connects the agent
-to its harness agent sets it to true. While it is true, the `bot` entry of the agent has `open: true`, so the app offers
-the agent after `@`. A change of `chat` writes the entry again in each space of the agent at the next pass.
-- `GET`, `PUT` and `DELETE /v1/team/rooms/<space>/settings` for `coconuts company settings` (space_settings.py).
-- `GET /v1/team/rooms/<space>/prefs` for `coconuts member prefs` (member_prefs.py).
-- `GET /v1/team/rooms/<space>/view-as` for `coconuts member views` (view_as.py).
-- `GET /v1/team/rooms/<space>/widgets` and `.../widgets/picture` for `coconuts member widgets` (widgets.py): what the Home
-  Screen widgets of a member show, and a page as a picture. `POST`, `PUT` and `DELETE` there for `coconuts member
-  widgets add|order|remove` (bento.py): the sessions on the bento of a member.
-- The routes of team.py, `POST /v1/gateway/document` and `DELETE /v1/gateway/document`.
-- `POST /v1/agents/<name or ID>/usage` for `coconuts usage record` (usage.record_outside_run), and
-  `GET /v1/agents/usage` for `coconuts spend` (usage.usage_summary), with `GET /v1/agents/spend` for
-  `coconuts spend --range` (spend.spend_report). Coconuts opens no agent folder here, so the
-  spend of an agent is its rows of the usage record. `GET /v1/agents` stays refused: the agents of this Mac are in
-  `GET /v1/team/bots`.
-- `POST /v1/gateway/poll`, `/v1/gateway/events` and `/v1/gateway/messages` for the team adapter.
-"""
 from __future__ import annotations
 
 import contextlib
@@ -66,21 +7,17 @@ from pathlib import Path
 import re
 import threading
 
-from .documents import SCHEMA as DOCUMENTS_SCHEMA, Documents
 from .gateway_bridge import GatewayBridge
 from .runner import setting as runner_setting
-from .page_files import FilePages, scan, taken
 from .service_base import (MODE_MARK, TEAM_MODE, ServiceError, check_data_folder, encoded, now, open_store,
                            release_data_folder, take_data_folder, uid)
 from .service_restart import ServiceRestart
 from .team import SCHEMA as TEAM_SCHEMA, Team, member_profile
 from .team_store import ACTIVE, BOT_DIRECTS_EVENT, unicode_text
-from .member_prefs import MemberPrefs
 from .view_as import ViewAs
-from .bento import Bento
+from .bento import Bento, SCHEMA as SESSION_SCHEMA, start_sessions
 from .widgets import Widgets
-from .team_phone_files import TeamPhoneFiles
-from .team_phone_pages import TeamPhonePages
+from .member_files import MemberFiles
 from .team_phone_people import TeamPhonePeople
 from .team_phone_github import TeamPhoneGithub
 from .team_phone_push import TeamPhonePush
@@ -97,7 +34,6 @@ REFUSAL = 'Coconuts on this Mac does not serve this request.'
 MAX_HOME = 4096
 HOME = 'Give the agent folder of the agent as a full path that starts with /.'
 TEAM_FOLDER = 'Give the folder of the company as a full path that starts with /.'
-TEAM_PAGE = 'Each page of an agent here is for the people of its companies. Save the page with audience "people".'
 UNKNOWN_HOME = ('This agent folder is not the home of an agent of this Mac. Declare the agent first: coconuts agent new '
                 '<name> --home <path>.')
 CHAT_CONNECTED = ('The agent folder of the agent {name} has the chat of Coconuts. Run coconuts agent disconnect-chat '
@@ -106,7 +42,7 @@ NO_BOT = {'name': None, 'avatar': '', 'color': ''}
 # The answer to a send of an agent that names no person (gateway_message): an alert or a report for the
 # whole space. A space has no chat of people since 2026-12-04.
 NO_PERSON = ('A company has no chat for everyone, so Coconuts sent nothing. Write a thing that needs a person as a GitHub '
-             'issue, or send it to the direct chat of that person. Write a report as a page.')
+             'issue, or send it to the direct chat of that person.')
 # A send of an agent that carries an ask or a close: the question of a person is a GitHub issue since 2026-12-10.
 OLD_QUESTION = ('A question for a person is a GitHub issue now, so this send carries no ask and no close. Open an '
                 'issue on the private repo and ask there.')
@@ -163,18 +99,14 @@ def code_version(project: Path) -> str | None:
         return None
 
 
-class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithub, TeamPhonePush, TeamPhoneFiles,
-              TeamPhonePages, TeamPhonePeople, TeamPhones, TeamTurns, Documents, Team, Usage, Spend):
+class Service(Bento, Widgets, ViewAs, SpaceSettings, TeamPhoneGithub, TeamPhonePush, MemberFiles,
+              TeamPhonePeople, TeamPhones, TeamTurns, Team, Usage, Spend):
     """The one service object. server.Handler serves it with Handler._service_routes."""
 
     # An update waits for a running turn of an agent (TeamTurns._team_poll_drain, host.drain_for_update).
     drains = True
     restart_enabled = False
-    # What the phone of a member can do here (`has` of GET /v1/state, TeamPhones.phone_request): its own layout
-    # (TeamPhoneFiles._phone_layout), its notification settings and work hours (team_phone_push.py) and the list of
-    # pages (_phone_library), and its deleted chats (TeamPhones._phone_threads). `phone_request` serves no choice of a
-    # main agent.
-    has = {'layout': True, 'main_agent': False, 'deleted_chats': True, 'work_hours': True, 'all_pages': True}
+    has = {'work_hours': True}
 
     def __init__(self, data_dir, phones: bool = False):
         self.root, self.process_lock = take_data_folder(data_dir)
@@ -187,10 +119,11 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
         try:
             # The mark makes this folder the folder of this service (service_base.check_data_folder).
             self.db.executescript(MODE_MARK)
-            # The tables of the agents, the pages and the spaces.
             self.db.execute('CREATE TABLE IF NOT EXISTS bots (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
-            self.db.executescript(DOCUMENTS_SCHEMA)
             self.db.executescript(TEAM_SCHEMA)
+            self.db.executescript(SESSION_SCHEMA)
+            for company, in self.db.execute('SELECT room FROM team_rooms').fetchall():
+                start_sessions(self.db, company)
             # The rows of `coconuts usage record` (usage.record_outside_run) and of the `usage` of a gateway `done`.
             open_turn_usage(self.db)
         except BaseException:
@@ -213,8 +146,6 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
         self._init_team_turns()
         # The setting `team-phones`: the phones of the members (team_phones.py).
         self._init_team_phones(phones)
-
-    # What the space modules, Documents and Usage need of a service
 
     @contextlib.contextmanager
     def _read_view(self):
@@ -364,9 +295,6 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
             if 'folder' in data:
                 folder = checked_folder(data['folder'])
                 if folder != agent.get('folder'):
-                    if isinstance(self._pages, FilePages) and any(scan(self._pages.home(agent), False)):
-                        raise ServiceError(409, 'Coconuts found pages of the agent in its folder, or could not read it. '
-                                                'Move them with --back and --move.')
                     self._check_folder(folder, bot_id)
                 agent['folder'] = folder
             self._check_agent(agent['name'], agent['home'], agent['id'])
@@ -378,7 +306,7 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
         return answer
 
     def team_remove_bot(self, bot_id: str) -> dict:
-        """Remove an agent and its pages. It first stops sharing the agent with each space, as team_unshare does, in the
+        """Remove an agent. It first stops sharing the agent with each space, as team_unshare does, in the
         same transaction. The next pass replaces its entries with `delete` entries."""
         with self.transaction():
             agent = self._declared_agent(bot_id)
@@ -387,9 +315,6 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
                 raise ServiceError(409, CHAT_CONNECTED.format(name=agent['name']))
             for space in self.team_store.rooms_of(bot_id):
                 self.team_store.unshare(space, bot_id)
-            # The page files of a space folder stay. The sync deletes their entries.
-            if not (isinstance(self._pages, FilePages) and agent.get('folder')):
-                self._remove_agent_pages(bot_id)
             self.db.execute('DELETE FROM bots WHERE id=?', (bot_id,))
         self.team_wake()
         return {'bot': bot_id, 'removed': True}
@@ -413,29 +338,9 @@ class Service(Bento, Widgets, ViewAs, MemberPrefs, SpaceSettings, TeamPhoneGithu
                                         'name.')
 
     def _check_folder(self, folder: str, bot_id: str | None = None) -> None:
-        """Refuse a folder of pages that another agent has, or whose pages/ holds pages or cannot be read. The caller
-        holds the transaction."""
-        if taken(self._all('bots'), bot_id, folder):
+        if any(agent['id'] != bot_id and folder in (agent['home'], agent.get('folder'))
+               for agent in self._all('bots')):
             raise ServiceError(409, 'Another agent has this folder.')
-        if isinstance(self._pages, FilePages) and any(scan(folder, False)):
-            raise ServiceError(409, 'The folder has pages of another agent.')
-
-    def gateway_document(self, data: dict) -> dict:
-        """POST /v1/gateway/document: a page of a declared agent for its spaces. The rules are those of
-        Documents.publish_page, and each page names the audience "team"."""
-        # The raw text, as at the declaration: a strip would change a home whose folder name ends with a space.
-        home = checked_home(data.get('home'))
-        if data.get('audience') == 'people':
-            # The word that a person reads and types. The stored value and each answer keep `team`.
-            data = dict(data, audience='team')
-        if data.get('audience') != 'team':
-            raise ServiceError(400, TEAM_PAGE)
-        return self.publish_page(self._home_agent(home), data)
-
-    def gateway_document_delete(self, data: dict) -> dict:
-        """DELETE /v1/gateway/document: the tooling deletes a page of a declared agent (Documents.unpublish_page). A
-        delete names no audience. The next pass of the sync replaces the entry of a space page with a `delete` entry."""
-        return self.unpublish_page(self._home_agent(checked_home(data.get('home'))), data)
 
     def _home_agent(self, home: str) -> str:
         """The ID of the declared agent of a checked home, or the reason to refuse it."""

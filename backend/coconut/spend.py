@@ -296,7 +296,7 @@ class Spend:
         (a conversation with an agent: `bot`, `thread`, `title`; one of another member also has `member` and
         `member_name`), `group` (a group chat of the space: `group`, `title`), `work` (the runs outside a chat of one
         agent) or `coconuts` (the model calls of Coconuts for the members of the space: titles, suggestions)."""
-        from .team_pages import team_id
+        from .company_agents import team_id
         from .usage import member_names
         with self.lock:
             people = member_names(self.db)

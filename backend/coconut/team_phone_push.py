@@ -180,19 +180,11 @@ class TeamPhonePush:
             self._push_later(SETTLE, room, member, share, entry, None, 0)
 
     def _push_settings(self, member: str, data: dict | None = None) -> dict:
-        """The notification settings of a member, the same on each of its phones (notification_settings.py), in the
-        file `<data>/members/<member>/notifications.json` (SETTINGS_FILE). A missing file, a link, a file of more than
-        16 KB and a file that is no JSON object give the defaults (arrangement.read). With `data`, PUT
-        /v1/settings/notifications: change SETTINGS, write them as the file, whole, as layout.json is written
-        (_phone_member_write), and answer them.
-
-        The old path is the `settings` row `notifications:<member>`. Nothing reads it now: the one-time command
-        `python3 -m coconut.notification_files` copies each row into a missing file."""
-        from .arrangement import read
+        from .member_files import read
         path = self.root / 'members' / member / SETTINGS_FILE
         with self.lock:
             linked = any(folder.is_symlink() for folder in self._phone_member_folders(path))
-            settings = normalized(None if linked else read(path)['arrangement'])
+            settings = normalized(None if linked else read(path))
             if data is not None:
                 settings = changed(settings, data, SETTINGS)
                 self._phone_member_write(path, json.dumps({name: settings[name] for name in SETTINGS}).encode())

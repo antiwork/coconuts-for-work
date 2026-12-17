@@ -23,7 +23,6 @@ from .team_store import preview_view
 # The answers when an agent cannot get a direct message now (docs/team-log.md, "Who can write to an agent"), and when
 # `about_document_id` does not name a page of the agent of the chat.
 BOT_SILENT = 'This agent does not answer direct messages now.'
-CHOOSE_PAGE = 'Choose a page of this agent in the Library.'
 # The answer of this Mac to each route of a direct chat.
 TEAM_ONLY = 'No person uses Coconuts on this Mac, so it has no direct messages.'
 # The conversations of a chat with an agent (docs/team-log.md, "Conversations with an agent"). `main` names the original
@@ -44,13 +43,6 @@ def thread_field(thread: str | None) -> dict:
 
 class TeamDirects:
     """The write and the views of a direct message. Team mixes this class in."""
-
-    def _team_shown_page(self, room_id: str, entry: str) -> dict | None:
-        """A space page that the Library of this Mac shows now, by the rules of the Library, or None. The caller holds
-        the service lock."""
-        from .documents import expired
-        page = self.team_store.page(room_id, entry)
-        return page if page is not None and not expired(page, self._now()) else None
 
     def _team_write_direct(self, space: dict, entry: str, member: str, agreement: str, fields: dict, text: str,
                            reply_to: str | None, agent: str | None = None, page: str | None = None,
@@ -77,10 +69,7 @@ class TeamDirects:
                            threads: bool = False) -> list[dict]:
         """The messages of a direct chat as the app gets them. `reply` quotes the message of the same chat that
         `reply_to` names, or is null when the chat does not show it. One query reads the answered messages of the
-        page. A message of a chat with an agent also has `page`: null, the ID and the title of
-        a page that the Library shows now, or `{"id": null, "title": null}` for a page that no longer shows. The caller
-        holds the service lock."""
-        from .team_pages import team_id
+        batch."""
         answered = self.team_store.directs_of(space['room'], member,
                                               [row['reply_to'] for row in rows if row['reply_to']], agent)
 
@@ -88,11 +77,6 @@ class TeamDirects:
             row = answered.get(entry)
             return row and {'id': row['entry'], 'this_mac': row['writer'] == space['member'], 'text': row['text'][:PREVIEW]}
 
-        def about(entry):
-            if entry is None:
-                return None
-            page = self._team_shown_page(space['room'], entry)
-            return {'id': team_id(space['room'], entry), 'title': page['title']} if page else {'id': None, 'title': None}
         views = [{'id': row['entry'], 'first': row['first'], 'this_mac': row['writer'] == space['member'],
                   'text': row['text'], 'reply_to': row['reply_to'], 'reply': quote(row['reply_to']),
                   'preview': preview_view(row['preview']),
@@ -100,7 +84,6 @@ class TeamDirects:
                  for row in rows]
         if agent is not None:
             for view, row in zip(views, rows):
-                view['page'] = about(row['page'])
                 # Only an app that asks for conversations gets their fields, so the answers of today stay the same.
                 if threads:
                     view.update(thread=row['thread'] or MAIN)

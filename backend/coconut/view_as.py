@@ -1,51 +1,3 @@
-"""View as a member: each member of a space sees what another member of it sees, so that people who work together,
-and a person who manages people, know what the other has on the screen (the owner, 2026-12-13: "anyone can see anyone
-else's, managing up is more impt than managing down").
-
-Who can. Each phone member of the space, of each other phone member of the same space. A phone of another space gets
-403: the service decides this for each request, from the space of the phone.
-
-Inside a company nothing is closed between its members (the owner, 2026-12-16: "no privacy here it's a work app
-meant for collab on work"). Each session and its chat is open to each member of the company: a member reads the
-chats of another member with the agents, and the group chats of that member, with each message. A company that needs
-a closed conversation has it elsewhere. Nobody outside the company reads anything: the company of the phone decides.
-
-What a member sees of another member:
-- the layout of the member (its tabs or the one bar) and whether the member chose it, the text size and the pins;
-- the pages of the space as the member has them, with the pins of the member first (each member of a space sees the
-  same pages);
-- the chats of the member as a list, the newest first: each chat with an agent (`kind` `direct`, `id` the ID of the
-  agent) and each group chat (`kind` `group`, `id` its ID), with `name`, `line` (the start of its last message) and
-  `at`. `private` is false in each row, and stays for an app of before this rule;
-- the messages of each of them, with the routes below.
-
-It is a view and nothing else: the routes below read. No route takes the member for a write, so nobody sends a
-message, changes a layout or answers anything in the name of another member. A member writes only as that member,
-in the own chats (a message of a second member in the chat of a member with an agent is not built: team_directs
-has the member of the chat and the agent as its two writers).
-
-The log records who looked, and no access depends on it. A look at a member that has no line in the last
-START_SECONDS writes one line of `<data>/spaces/<space ID>/view-as.log`: the time, the viewer (ID and name) and the
-member (ID and name), apart by a tab. So each hour of looking has its line, and no look is refused for a missing
-start. The operator reads the log with `coconuts member views`, and a member reads who looked at the own view.
-
-Routes of the phone of a member of the space:
-- `POST /v1/team/rooms/<space>/view-as` with `{"member": "<member ID>"}`: writes the line now. Never of the viewer's
-  own member (400). An app of before this rule sends it before each view.
-- `GET /v1/team/rooms/<space>/view-as/<member ID>`: the view, `{"room", "member", "name", "layout", "text", "pins",
-  "pages", "chats"}`. `layout` is `{"id", "name", "by", "oneBar", "tabs"}`.
-- `GET /v1/team/rooms/<space>/view-as/<member ID>/directs/<agent ID>/messages` (and `/threads`, `/usage`): the chat
-  of that member with the agent, as the routes of the own chat answer it (team_phones.py: `thread`, `before`,
-  `limit`), with `member` and `name` of the member whose chat it is. `this_mac` of a message is true for a message
-  that this member wrote, not the reader. `unread` and `typing` are those of that member.
-- `GET /v1/team/rooms/<space>/view-as/<member ID>/groups/<group ID>/messages`: the messages of a group chat that
-  the member is in, as the member reads them.
-- `GET /v1/team/rooms/<space>/view-as`: `{"room", "views"}`, the starts of views of the reader's own member, the newest
-  first: `at`, `viewer`, `viewer_name`.
-
-Route of a tool of this Mac:
-- `GET /v1/team/rooms/<space>/view-as`: `{"room", "views"}`, each line of the log, the newest first, at most 200.
-"""
 from __future__ import annotations
 
 import os
@@ -53,16 +5,16 @@ import time
 from pathlib import Path
 
 from .service_base import ServiceError, now
-from .member_prefs import OTHER_SPACE
 from .space_settings import NO_SPACE, SPACE_ID
 
+OTHER_SPACE = 'This phone is not in this company.'
 LOG = 'view-as.log'
 START_SECONDS = 3600
 NO_MEMBER = 'This company has no such phone member.'
 
 
 class ViewAs:
-    """The routes of a view as a member. Service mixes this class in before MemberPrefs."""
+    """The routes of a view as a member. """
 
     _view_started: dict = {}
 
@@ -145,16 +97,7 @@ class ViewAs:
             chats.append({'kind': 'group', 'private': False, 'at': at, 'id': group['id'], 'name': group['name'],
                           'line': last['text'] if last else ''})
         chats.sort(key=lambda chat: chat['at'], reverse=True)
-        prefs = self.member_prefs(space, member)
-        # The layouts can change between the two reads: then the first layout stands in, and the next read is right.
-        layouts = self.space_layouts(space)['layouts']
-        layout = next((item for item in layouts if item['id'] == prefs['layout']['id']), layouts[0])
-        pages = [{key: page.get(key) for key in ('id', 'key', 'title', 'pinned', 'updated_at')}
-                 for page in self._phone_library(space, member)['documents']]
-        return {'room': space, 'member': member, 'name': name[0],
-                'layout': dict(prefs['layout'], oneBar=layout['oneBar'], tabs=layout['tabs']),
-                'text': prefs['text'], 'pins': [page['key'] for page in pages if page['pinned']],
-                'pages': pages, 'chats': chats}
+        return {'room': space, 'member': member, 'name': name[0], 'chats': chats}
 
     def _team_route(self, method: str, path: str, data: dict) -> dict:
         parts = path.strip('/').split('/')[2:]

@@ -1,32 +1,3 @@
-"""The phones of the members of a space on this Mac (docs/team-log.md, "Phones of a Mac with no person").
-
-A member of a space can have no Mac of their own. With the setting `team-phones`, a file in the data folder, the
-service (service.py) pairs a phone of such a member and serves it on the tunnel listener, so the member
-writes to the agents of this Mac in a private chat. Without the setting, nothing of this module runs, and the store has
-none of its tables. `coconuts settings phones on|off` of the coconuts command writes and removes the file.
-
-- The operator makes a pairing code for a named member of a space of this Mac (`phone_pairing`, the command
-  `--team-only --pair --tunnel --member <name> [--team <team>]`). A new name makes the member: a member ID of 64
-  random hex characters, in `team_phones` with the space and the name, and the name in `team_names`, as for a member
-  of the log. A second phone of the member pairs with the member ID in place of the name (phone_pairing).
-- A phone pairs with the code through the tunnel (pairing.py). Its row in `devices` keeps the member of the code
-  (`member`). A device without a member of `team_phones` gets 401 on each route.
-- The chat of a phone member with an agent is the direct chat of today: rows of `team_directs` with `member` the member
-  ID and `bot` the `bot` entry of the agent. A message of the member starts the same trigger and the same turn as a
-  `direct` entry of a member with a Mac (team_turns.py), with the session `<bot>:team:<room>:direct:<member>`. The rows
-  never go into the log: the other members and their Macs do not see that the chat exists.
-- Each route reads and writes only the chat of the member of the device. A route names the agent, never the member.
-
-A question of an agent for the member is a GitHub issue (docs/issues.md), as for each member: the phone has no question
-of its own. The pages of the agents are in team_phone_pages.py.
-
-A chat has conversations, as a chat with an agent of another Mac (team_directs.py): the routes take `thread`, and
-`GET .../threads` and `PUT .../threads/<id>` list and archive them. The turn of a message in a conversation has the
-session `...:direct:<member>:<thread>`. An app without conversations sends and reads without `thread`, so it sees each
-message of the chat in one list.
-
-While a turn of an agent for the member waits or runs, the chat has `typing` (_phone_typing). Notifications are in team_phone_push.py.
-"""
 from __future__ import annotations
 
 import copy
@@ -46,10 +17,10 @@ from uuid import UUID
 from .agent_chats import TITLE_SETTINGS, chat_title, model_title
 from .pairing import SCHEMA as PAIRING_SCHEMA, device_for_token, issue_pairing_code, migrate_device_peers, pair_device
 from .service_base import TEAM_MODE, ServiceError, digest, folder_mode, instant, now
-from .team_directs import BOT_SILENT, CHOOSE_PAGE, MAIN, NO_THREAD, thread_field
+from .team_directs import BOT_SILENT, MAIN, NO_THREAD, thread_field
 from .team_phone_admin import relay_full
 from .team_messages import GONE_MESSAGE, MAX_PAGE, PAGE, PREVIEW, message_text, query_number
-from .team_pages import team_id, team_ids
+from .company_agents import team_id, team_ids
 from .team_relay import MAX_NUMBER, number
 from .team_store import (ACTIVE, DIRECT_FIELDS, MAX_TEXT, OWN_BOT_DIRECT, THREAD_OF, THREAD_READ,
                          TeamStore, entry_id, same_name)
@@ -191,11 +162,6 @@ def phone_pairing(data_dir, name: str, team: str | None = None, lifetime: int = 
             db.execute('ROLLBACK')
             raise
     return code, expires, note
-
-
-def page_thread(room: str, member: str, share: str, page: str) -> str:
-    """The ID of the conversation of a member about a page (its `page` entry) with the agent of the `bot` entry."""
-    return digest(f'{room}:{member}:{share}:page:{page}')[:32]
 
 
 class TeamPhones:
@@ -343,13 +309,16 @@ class TeamPhones:
             with self.lock:
                 row = self.team_store.room(space)
                 return {'rooms': [self._phone_space(row, member)] if row else []}
+        if method == 'GET' and len(parts) == 5 and parts[:3] == ['v1', 'team', 'rooms'] and parts[4] == 'prefs':
+            if parts[3] != space:
+                raise ServiceError(403, NO_TEAM)
+            with self.lock:
+                return {'members': [{'member': person['member'], 'name': person['name']}
+                                    for person in self._team_phone_members(space)]}
         if method == 'GET' and len(parts) == 5 and parts[:3] == ['v1', 'team', 'rooms'] and parts[4] == 'spend':
             if parts[3] != space:
                 raise ServiceError(404, NO_TEAM)
             return self._phone_spend(space, member, data)
-        pages = self._phone_pages(space, member, method, parts, data, repeat)
-        if pages is not None:
-            return pages
         if len(parts) < 7 or parts[:3] != ['v1', 'team', 'rooms'] or parts[4] != 'directs':
             self.refuse()
         if parts[3] != space:
@@ -514,31 +483,24 @@ class TeamPhones:
         return {'room': space, 'bot': team_id(space, share), **thread_field(thread),
                 **chat_costs(runs, replies, self.root)}
 
-    def _phone_send(self, space: str, member: str, share: str, data: dict, repeat: str) -> dict:
+    def _phone_send(self, space: str, member: str, share: str, data: dict, repeat: str, session=False) -> dict:
         """A message of the member to the agent, and its trigger. With an `Idempotency-Key`, the entry ID comes from
         the space, the member and the key, so a repeat finds the first write. A key of another message (other text,
         reply or agent) answers 409, as in Team.team_request. `thread` names the conversation (`main`, `new` or one of
-        the chat). A message about a page (`about_document_id`, the ID of a space page of the agent) goes to the
-        conversation of that page (_phone_about)."""
+        the chat)."""
         text = message_text(data.get('text'))
         reply_to = data.get('reply_to')
         if reply_to is not None and not entry_id(reply_to):
             raise ServiceError(400, GONE_MESSAGE)
         checked_key(repeat)
-        page = team_ids(data.get('about_document_id'))
-        if data.get('about_document_id') is not None and (page is None or page[0] != space):
-            raise ServiceError(400, 'Name one page of this chat that the message is about.')
-        about = page and page[1]
         entry = digest(f'{space}:phone:{member}:{repeat}')[:32] if repeat else token_hex(16)
         named, asked = False, data.get('thread')
         with self.transaction():
-            first = self.db.execute('''SELECT member, writer, bot, text, reply_to, page, thread FROM team_directs
+            first = self.db.execute('''SELECT member, writer, bot, text, reply_to, thread FROM team_directs
                 WHERE room=? AND entry=?''', (space, entry)).fetchone()
-            # A repeat names the conversation of the first write, or `new` for a conversation that it started. A
-            # message about a page can have gone to the conversation of that page in place of the one that it named.
-            if first is not None and (tuple(first[:6]) != (member, member, share, text, reply_to, about)
-                                      or asked not in (None, first[6] or MAIN)
-                                      and not (asked == 'new' and first[6] == entry) and not about):
+            if first is not None and (tuple(first[:5]) != (member, member, share, text, reply_to)
+                                      or asked not in (None, first[5] or MAIN)
+                                      and not (asked == 'new' and first[5] == entry)):
                 raise ServiceError(409, 'This idempotency key belongs to a different request.')
             if first is None:
                 room_row = self.team_store.room(space)
@@ -549,14 +511,14 @@ class TeamPhones:
                     raise ServiceError(409, BOT_SILENT)
                 if reply_to is not None and not self._phone_rows(space, member, share, 'AND d.entry=?', (reply_to,)):
                     raise ServiceError(409, 'The message that you answer is no longer in the chat.')
-                thread = self._phone_about(space, member, share, agents, about) if about else None
-                if thread is None:
-                    thread = self._phone_thread(space, member, share, asked, entry)
+                thread = self._phone_thread(space, member, share, asked, entry)
                 if thread and thread == entry:
                     self.db.execute('''INSERT INTO team_direct_threads (room, member, bot, thread, title)
                         VALUES (?, ?, ?, ?, ?)''', (space, member, share, thread, chat_title(text) or None))
+                    if session:
+                        self._create_session(space, member, 'ask:' + thread, text)
                     named = chat_title(text) and os.path.lexists(self.root / TITLE_SETTINGS)
-                self._phone_write(space, entry, member, member, share, text, reply_to, thread or None, page=about)
+                self._phone_write(space, entry, member, member, share, text, reply_to, thread or None)
                 for agent in agents:
                     self.team_store._queue(space, agent, entry)
                 # A turn that the full queue skipped gets no title call either.
@@ -622,25 +584,9 @@ class TeamPhones:
             raise ServiceError(404, NO_THREAD)
         return '' if value == MAIN else value
 
-    def _phone_about(self, space: str, member: str, share: str, agents: list[str], entry: str) -> str:
-        """The conversation of a message about a space page of the agent of the chat (`entry`): one conversation for
-        each page and member, with the title of the page. The caller holds the transaction."""
-        from .documents import expired
-        page = next((page for page, of in self.team_store.page_entries(space).items() if of == entry), None)
-        page = self._pages.get(page) if page else None
-        # Only a space page: a page that its agent made private keeps its entry ID (TeamPages._team_publish).
-        if (page is None or page.get('bot_id') not in agents or page.get('audience') != 'team'
-                or expired(page, self._now())):
-            raise ServiceError(409, CHOOSE_PAGE)
-        thread = page_thread(space, member, share, entry)
-        self.db.execute('''INSERT OR IGNORE INTO team_direct_threads (room, member, bot, thread, title)
-            VALUES (?, ?, ?, ?, ?)''', (space, member, share, thread, chat_title(page['title']) or None))
-        return thread
-
     def _phone_threads(self, space: str, member: str, share: str, archived_too: bool = False) -> dict:
         """GET .../threads: the conversations of the chat, newest first, each with `typing` (_phone_typing). The title
-        is the one in team_direct_threads: the first line of the first message, the model title (_phone_model_title) or
-        the title of the page (_phone_about). The original conversation has none. With
+        is the one in team_direct_threads: the first line of the first message, or the model title (_phone_model_title). The original conversation has none. With
         `?archived=include` (`archived_too`), the conversations that the member deleted come too, each with
         `archived: true`, for the Deleted chats of Settings. `changed` differs whenever a message of the conversation
         differs (a new row of any kind, an edit, a removal, a move to another conversation), so

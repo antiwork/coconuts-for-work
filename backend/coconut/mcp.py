@@ -1,21 +1,3 @@
-"""Coconuts as an MCP server: Claude Code, Codex or another client answers the questions of a company.
-
-    python -m coconut.mcp --data-dir <data folder> --home <agent folder>
-
-The server speaks MCP on standard input and output (JSON-RPC 2.0, one message on each line), with the standard
-library only. It is one more adapter of the gateway bridge (gateway_bridge.py): each tool calls a loopback route of
-the service with the token of `<data>/gateway/bridge.json`, read at each call. It keeps nothing of its own.
-
-- `next_question` waits for the next question for the agent of `--home` and takes it. While the client works on it,
-  the server tells the service every BEAT seconds that the turn still runs.
-- `answer` writes the answer of a question that was taken, and ends it.
-- `save_widget` saves a page of the agent for the people of its company: the display of a session, by its key.
-- `bento` reads what a member has on the bento.
-- `spend` reads what the agents spend.
-
-A home for which this server asked for a question once is the home of an outside adapter from then on: the runner
-of Coconuts gets no turn of it (gateway_bridge.Homes). No log line has a text or a name.
-"""
 from __future__ import annotations
 
 import argparse
@@ -44,13 +26,11 @@ TOOLS = [
                      'properties': {'id': {'type': 'string'}, 'text': {'type': 'string'},
                                     'failed': {'type': 'boolean', 'description': 'True when there is no answer.'}}}},
     {'name': 'save_widget',
-     'description': 'Save a page of the agent for the people of the company. A session shows the page with its key '
-                    'as its widget. A page of any HTML shows as a picture; a board (the skill coconut, '
-                    'references/board-page.md) shows as tiles.',
+     'description': 'Set the display of a session. Give its key, a title and either self-contained HTML or tiles.',
      'inputSchema': {'type': 'object', 'required': ['key', 'title', 'content'],
                      'properties': {'key': {'type': 'string'}, 'title': {'type': 'string'},
-                                    'content': {'type': 'string'}, 'summary': {'type': 'string'},
-                                    'format': {'type': 'string', 'enum': ['html', 'markdown']}}}},
+                                    'content': {'oneOf': [{'type': 'string'}, {'type': 'object', 'required': ['tiles'],
+                                                'properties': {'tiles': {'type': 'array', 'items': {'type': 'object'}}}}]}}}},
     {'name': 'bento',
      'description': 'Read the bento of a member of a company: the widgets in their order, with what each shows.',
      'inputSchema': {'type': 'object', 'properties': {
@@ -132,12 +112,9 @@ class Server:
             raise Refused('Coconuts no longer runs this question. Nothing was written.')
         return {'answered': True}
 
-    def save_widget(self, key, title, content, summary=None, format='html', **_) -> dict:
-        page = {'home': self.home, 'key': key, 'title': title, 'content': content, 'format': format,
-                'audience': 'people'}
-        if summary:
-            page['summary'] = summary
-        return self.call('POST', '/v1/gateway/document', page)
+    def save_widget(self, key, title, content, **_) -> dict:
+        return self.call('POST', '/v1/sessions/display',
+                         {'home': self.home, 'key': key, 'title': title, 'content': content})
 
     def bento(self, company=None, member=None, **_) -> dict:
         rooms = [room for room in self.call('GET', '/v1/team/rooms').get('rooms', []) if room.get('state') == 'active']

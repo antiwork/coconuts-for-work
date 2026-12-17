@@ -28,11 +28,10 @@ from .service_base import ServiceError
 from .team_files import FileContent
 
 PEER_KEY = re.compile(r'[0-9a-f]{64}')
-# The page route of the tooling of the Mac. POST saves a page, and DELETE deletes it.
-PAGE_ROUTE = '/v1/gateway/document'
 # The routes of the adapter that the service serves: the turns of the agents of the spaces (team_turns.py), and the
 # sends of the harness outside a turn. No other tool, no cron and no file of a phone.
-TEAM_GATEWAY_ROUTES = ('/v1/gateway/poll', '/v1/gateway/events', '/v1/gateway/tools', '/v1/gateway/messages')
+TEAM_GATEWAY_ROUTES = ('/v1/gateway/poll', '/v1/gateway/events', '/v1/gateway/tools', '/v1/gateway/messages',
+                       '/v1/sessions/display')
 # The routes of the spaces (team.py). A paired device calls them on each listener. A tool on this Mac calls them
 # on the main listener with the token of the bridge file.
 TEAM_ROUTES = '/v1/team/'
@@ -186,8 +185,6 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def _gateway(self, bridge, path, method):
-        """The routes of the `coconut` adapter of the agent runner on this Mac, and the page route of the tooling.
-        See gateway_bridge."""
         if not bridge.authorized(self.headers.get('Authorization', '')):
             raise ServiceError(401, 'Use the token in <data>/gateway/bridge.json.')
         data = self._body()
@@ -196,11 +193,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self.server.service.gateway_tool(data))
             elif path == '/v1/gateway/messages':
                 self._json(200, self.server.service.gateway_message(data))
-            elif path == PAGE_ROUTE:
-                # Only this route takes DELETE (_serve).
-                service = self.server.service
-                self._json(200, service.gateway_document_delete(data) if method == 'DELETE'
-                           else service.gateway_document(data))
+            elif path == '/v1/sessions/display':
+                self._json(200, self.server.service.save_display(data))
             else:
                 self._json(200, bridge.poll(data) if path == '/v1/gateway/poll' else bridge.event(data))
         except (TypeError, ValueError) as error:
@@ -220,29 +214,19 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, answer)
 
     def _service_routes(self, service, method, url):
-        """The routes of the service (service.py): the space routes and the page route (POST saves, DELETE
-        deletes), for a tool of this Mac, the usage routes of `coconuts usage record` and `coconuts spend`, and
-        the routes of the adapter (TEAM_GATEWAY_ROUTES), each with the token of the bridge file. Each other route gets
-        the refusal of the service (Service.refuse). The tunnel
-        listener, which only the setting `team-phones` opens, serves the phones of the members (_team_phone)."""
         if self.server.tunnel:
             self._team_phone(service, method, url)
             return
-        page = method in ('POST', 'DELETE') and url.path == PAGE_ROUTE
         gateway = method == 'POST' and url.path in TEAM_GATEWAY_ROUTES
         parts = url.path.strip('/').split('/')
         usage = method == 'POST' and len(parts) == 4 and parts[:2] == ['v1', 'agents'] and parts[3] == 'usage'
         read = method == 'GET' and parts == ['v1', 'agents', 'usage']
         spend = method == 'GET' and parts == ['v1', 'agents', 'spend']
-        if not page and not gateway and not usage and not read and not spend and not url.path.startswith(TEAM_ROUTES):
+        if not gateway and not usage and not read and not spend and not url.path.startswith(TEAM_ROUTES):
             service.refuse()
         if not service.gateway_bridge.authorized(self.headers.get('Authorization', '')):
             raise ServiceError(401, 'Use the token in <data>/gateway/bridge.json.')
-        if page:
-            data = self._body()
-            self._json(200, service.gateway_document_delete(data) if method == 'DELETE'
-                       else service.gateway_document(data))
-        elif gateway:
+        if gateway:
             self._gateway(service.gateway_bridge, url.path, method)
         elif usage:
             self._json(200, service.record_outside_run(parts[2], self._body()))
