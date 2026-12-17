@@ -74,11 +74,19 @@ esac
       return reply;
     };
     try {
-      const { instructions } = (await rpc('initialize')).result;
+      const _meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} };
+      const discovery = (await rpc('server/discover', { _meta })).result;
+      assert.equal(discovery.resultType, 'complete');
+      assert.equal(discovery._meta['io.modelcontextprotocol/serverInfo'].name, 'coconuts');
+      assert.ok(discovery.supportedVersions.includes('2025-11-25'));
+      assert.equal((await rpc('server/discover')).error.code, -32602);
+      const { instructions, protocolVersion } = (await rpc('initialize', { protocolVersion: '2025-11-25' })).result;
+      assert.equal(protocolVersion, '2025-11-25');
       assert.equal(instructions.split('\n').length, 3);
       assert.match(instructions, /save_widget.*\n.*170.*364/);
       const tools = (await rpc('tools/list')).result.tools;
-      const { me } = JSON.parse((await rpc('tools/call', { name: 'bento' })).result.content[0].text);
+      const { me } = JSON.parse((await rpc('tools/call', { name: 'bento', _meta })).result.content[0].text);
+      assert.deepEqual((await rpc('tools/list', { _meta })).result.tools, tools);
       assert.ok(tools.every((tool: { description: string }) => tool.description.startsWith(`For ${me.name}.`)));
       assert.deepEqual(tools.map((tool: { name: string }) => tool.name),
         ['save_widget', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend']);

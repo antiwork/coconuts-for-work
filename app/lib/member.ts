@@ -1,10 +1,11 @@
 import { add, putOrder, remove, resize, type Size } from './data';
-import { type Mac } from './mac';
+import { Unpaired, type Mac } from './mac';
+import { toBase64, utf8 } from './tunnel';
 
 interface Tool { name: string; description: string; inputSchema: { required: string[]; properties: Record<string, { type?: string }> } }
-declare const MCP: { hello: { protocolVersion: string }; tools: Tool[] };
+declare const MCP: { versions: string[]; hello: { protocolVersion: string; serverInfo: object; capabilities: object; instructions: string }; tools: Tool[] };
 
-export const hello = MCP.hello;
+const hello = MCP.hello;
 
 async function company(mac: Mac) {
   const { rooms } = await mac.get<{ rooms: { room: string; member: string; member_name: string }[] }>('/v1/team/rooms');
@@ -12,12 +13,12 @@ async function company(mac: Mac) {
   return rooms[0];
 }
 
-export async function tools(mac: Mac) {
+async function tools(mac: Mac) {
   const { member_name } = await company(mac);
   return MCP.tools.map((item) => ({ ...item, description: `For ${member_name}. ${item.description}` }));
 }
 
-export const known = (name: unknown) => MCP.tools.some((item) => item.name === name);
+const known = (name: unknown) => MCP.tools.some((item) => item.name === name);
 
 export async function call(mac: Mac, name: string, args: Record<string, unknown>) {
   const spec = MCP.tools.find((item) => item.name === name)?.inputSchema;
@@ -37,5 +38,55 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
       return mac.get(`/v1/team/rooms/${encodeURIComponent(room)}/spend?range=${encodeURIComponent(String(args.range ?? 'week'))}`);
     }
     default: throw new Error('No such tool.');
+  }
+}
+
+const supported = MCP.versions;
+const [current, ...legacy] = supported;
+const protocol = 'io.modelcontextprotocol/protocolVersion';
+const capabilities = 'io.modelcontextprotocol/clientCapabilities';
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+
+export async function respond(mac: Mac, request: unknown, headers?: Headers) {
+  const { id, method, params = {} } = record(request) ? request : {};
+  const valid = typeof id === 'string' || Number.isSafeInteger(id);
+  const reply = { jsonrpc: '2.0', ...(valid && { id }) };
+  const fail = (code: number, message: string, status = 400, data?: object) =>
+    ({ status, body: { ...reply, error: { code, message, data } } });
+  if (!record(request) || request.jsonrpc !== '2.0' || typeof method !== 'string' || (!valid && id !== undefined)
+    || 'result' in request || 'error' in request) return fail(-32600, 'Invalid request');
+  if (!record(params)) return fail(-32602, 'Invalid params');
+  const meta = record(params._meta) ? params._meta : {};
+  const header = headers?.get('MCP-Protocol-Version');
+  const version = meta[protocol] ?? header;
+  const modern = version === current || method === 'server/discover';
+  if (headers && ((header && meta[protocol] && header !== meta[protocol]) || (modern && !header)))
+    return fail(-32020, 'MCP-Protocol-Version mismatch');
+  if (version != null && (typeof version !== 'string' || !supported.includes(version)))
+    return fail(-32022, 'Unsupported protocol version', 400, { requested: version, supported });
+  if (modern) {
+    if (meta[protocol] !== current || !record(meta[capabilities])) return fail(-32602, 'Missing MCP request metadata');
+    const name = method === 'resources/read' ? params.uri : ['tools/call', 'prompts/get'].includes(method) ? params.name : null;
+    const encoded = typeof name === 'string' && (/[^ -~]/.test(name) || name.trim() !== name) ? '=?base64?' + toBase64(utf8(name)) + '?=' : name;
+    if (headers && (headers.get('Mcp-Method') !== method || headers.get('Mcp-Name') !== encoded))
+      return fail(-32020, 'MCP header mismatch');
+  }
+  if (!valid) return method.startsWith('notifications/') ? { status: 202, body: null } : fail(-32600, 'Request ID required');
+  const ok = (result: object) => ({ status: 200, body: { ...reply, result: modern
+    ? { resultType: 'complete', _meta: { 'io.modelcontextprotocol/serverInfo': hello.serverInfo }, ...result } : result } });
+  if (!modern && method === 'initialize') return ok({ ...hello, protocolVersion:
+    typeof params.protocolVersion === 'string' && legacy.includes(params.protocolVersion) ? params.protocolVersion : hello.protocolVersion });
+  if (method === 'server/discover') return ok({ supportedVersions: supported, capabilities: hello.capabilities, instructions: hello.instructions });
+  if (!modern && method === 'ping') return ok({});
+  try {
+    if (method === 'tools/list') return ok({ tools: await tools(mac) });
+    if (method !== 'tools/call') return fail(-32601, 'No such method.', modern ? 404 : 200);
+    if (!known(params.name) || (params.arguments !== undefined && !record(params.arguments))) return fail(-32602, 'No such tool or invalid arguments.', modern ? 400 : 200);
+    const data = await call(mac, String(params.name), params.arguments ?? {});
+    return ok({ content: [{ type: 'text', text: JSON.stringify(data) }], isError: false });
+  } catch (error) {
+    if (headers && error instanceof Unpaired) throw error;
+    const message = error instanceof Error ? error.message : 'Could not reach the company Mac.';
+    return method === 'tools/list' ? fail(-32603, message, 200) : ok({ content: [{ type: 'text', text: message }], isError: true });
   }
 }

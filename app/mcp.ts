@@ -3,7 +3,7 @@ import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { call, hello, known, tools } from './lib/member';
+import { call, respond } from './lib/member';
 import { computerLink, inviteOf, Mac, pairDevice, RELAY, setupOfLink, type Pairing } from './lib/mac';
 
 const folder = join(homedir(), '.coconuts');
@@ -96,30 +96,8 @@ async function serve() {
       let request;
       try { request = JSON.parse(line); } catch { continue; }
       if (request?.id == null) continue;
-      const { id, method, params } = request;
-      const reply = { jsonrpc: '2.0', id };
-      let result;
-      if (method === 'initialize') result = hello;
-      else if (method === 'ping') result = {};
-      else if (method === 'tools/list') {
-        try { result = { tools: await tools(mac) }; }
-        catch (error) {
-          console.log(JSON.stringify({ ...reply, error: { code: -32603, message: message(error) } }));
-          continue;
-        }
-      } else if (method === 'tools/call' && known(params?.name)) {
-        try {
-          const data = await call(mac, params.name, params.arguments ?? {});
-          result = { content: [{ type: 'text', text: JSON.stringify(data) }], isError: false };
-        } catch (error) {
-          result = { content: [{ type: 'text', text: message(error) }], isError: true };
-        }
-      } else {
-        const error = method === 'tools/call' ? { code: -32602, message: 'No such tool.' } : { code: -32601, message: 'No such method.' };
-        console.log(JSON.stringify({ ...reply, error }));
-        continue;
-      }
-      console.log(JSON.stringify({ ...reply, result }));
+      const { body } = await respond(mac, request);
+      if (body) console.log(JSON.stringify(body));
     }
   } finally {
     mac.close();

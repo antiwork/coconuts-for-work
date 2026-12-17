@@ -37,8 +37,15 @@ class Mcp(ScratchCase):
         return result['isError'], result['content'][0]['text']
 
     def test_a_client_takes_one_scheduled_refresh_saves_and_answers(self):
+        meta = {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}}
+        discovery = self.rpc('server/discover', {'_meta': meta})['result']
+        self.assertIn('2025-06-18', discovery['supportedVersions'])
+        self.assertEqual(discovery['resultType'], 'complete')
+        self.assertEqual(self.rpc('server/discover')['error']['code'], -32602)
+        self.assertEqual(self.rpc('tools/list', {'_meta': meta})['result']['tools'], self.rpc('tools/list')['result']['tools'])
         started = self.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}})['result']
         self.assertEqual(started['serverInfo']['name'], 'coconuts')
+        self.assertEqual(started['protocolVersion'], '2025-06-18')
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
                          ['next_question', 'answer', 'save_widget', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))

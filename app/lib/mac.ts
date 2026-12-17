@@ -17,13 +17,24 @@ export interface Pairing {
 
 export class Unpaired extends Error {}
 
-const socketOf = async (route: string, authorization: string): Promise<{ link: Link; close: () => void }> => {
+export type Socket = (route: string, authorization: string) => Promise<{ link: Link; close: () => void }>;
+
+const socketOf: Socket = async (route, authorization) => {
   const minted = await fetch(`${RELAY}/v1/tunnels/${route}/client-ticket`, { method: 'POST', headers: { Authorization: authorization } });
   if (minted.status === 401 || minted.status === 404) throw new Unpaired('This device is no longer paired with your Mac.');
   if (!minted.ok) throw new Error(`Coconuts could not connect (error ${minted.status}).`);
   const { ticket } = (await minted.json()) as { ticket: string };
   const ws = new WebSocket(`${RELAY.replace(/^http/, 'ws')}/v1/tunnels/${route}/client?ticket=${ticket}`);
   ws.binaryType = 'arraybuffer';
+  await new Promise<void>((resolve, reject) => {
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error('Your Mac is not reachable. Check that Coconuts runs on it.'));
+    ws.onclose = () => reject(new Error('Your Mac is not reachable. Check that Coconuts runs on it.'));
+  });
+  return socketLink(ws);
+};
+
+export const socketLink = (ws: WebSocket) => {
   const queue: Uint8Array[] = [];
   const waiters: { resolve: (bytes: Uint8Array) => void; reject: (error: Error) => void }[] = [];
   let ended = '';
@@ -32,12 +43,7 @@ const socketOf = async (route: string, authorization: string): Promise<{ link: L
     ended = why;
     for (const w of waiters.splice(0)) w.reject(new Error(why));
   };
-  await new Promise<void>((resolve, reject) => {
-    ws.onopen = () => resolve();
-    ws.onerror = () => reject(new Error('Your Mac is not reachable. Check that Coconuts runs on it.'));
-    ws.onclose = () => reject(new Error('Your Mac is not reachable. Check that Coconuts runs on it.'));
-  });
-  ws.onmessage = (event) => {
+  ws.addEventListener('message', (event) => {
     if (typeof event.data === 'string') {
       try {
         if ((JSON.parse(event.data) as { type?: string }).type === 'error') end('The connection to your Mac ended.');
@@ -50,9 +56,9 @@ const socketOf = async (route: string, authorization: string): Promise<{ link: L
     const waiter = waiters.shift();
     if (waiter) waiter.resolve(bytes);
     else queue.push(bytes);
-  };
-  ws.onclose = () => end('The connection to your Mac ended.');
-  ws.onerror = () => end('The connection to your Mac ended.');
+  });
+  ws.addEventListener('close', () => end('The connection to your Mac ended.'));
+  ws.addEventListener('error', () => end('The connection to your Mac ended.'));
   const link: Link = {
     send: (bytes) => ws.send(bytes),
     next: (patience) => {
@@ -97,7 +103,7 @@ export class Mac {
   private pairing: Pairing | null;
   private tunnel: Promise<Open> | null = null;
 
-  constructor(pairing: Pairing | null) {
+  constructor(pairing: Pairing | null, private readonly socket: Socket = socketOf) {
     this.pairing = pairing;
     this.name = pairing?.macName ?? 'This Mac';
   }
@@ -105,7 +111,7 @@ export class Mac {
   private open(): Promise<Open> {
     const p = this.pairing as Pairing;
     const keys: Keys = { privateKey: fromBase64Url(p.privateKey) as Uint8Array, publicKey: fromBase64Url(p.publicKey) as Uint8Array };
-    const made = socketOf(p.route, `Bearer ${p.client}`).then(async ({ link, close }) => {
+    const made = this.socket(p.route, `Bearer ${p.client}`).then(async ({ link, close }) => {
       try {
         return { tunnel: await connect(link, keys, fromBase64Url(p.macKey) as Uint8Array, null), close, alive: link.open };
       } catch (error) {
@@ -244,10 +250,10 @@ export function computerLink(link: string) {
   return `${web}/setup#connect/${link.slice('coconut://pair/'.length)}`;
 }
 
-export const pairDevice = async (setup: Setup, device: string): Promise<Pairing> => {
+export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf): Promise<Pairing> => {
   if (setup.relay !== GIVEN) throw new Error('This Mac uses another Coconuts server, which this app cannot reach.');
   const keys = await newKeys();
-  const { link, close } = await socketOf(setup.route, `Ticket ${relayTicket(setup.secret)}`).catch((error) => {
+  const { link, close } = await socket(setup.route, `Ticket ${relayTicket(setup.secret)}`).catch((error) => {
     throw error instanceof Unpaired ? new Error('This code no longer works.') : error;
   });
   try {

@@ -9,13 +9,13 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
 sys.path.insert(0, str(ROOT / 'backend'))
 from coconut.company import URL
-from coconut.mcp import hello, widget_tools
+from coconut.mcp import VERSIONS, hello, widget_tools
 
 
 def build(folder: Path, web: str, relay: str) -> None:
     if not URL.fullmatch(web) or not URL.fullmatch(relay):
         raise ValueError('Give the addresses of the web app and relay.')
-    spec = json.dumps({'hello': hello(), 'tools': widget_tools(paired=True)})
+    spec = json.dumps({'versions': VERSIONS, 'hello': hello(), 'tools': widget_tools(paired=True)})
     subprocess.run(['node_modules/.bin/esbuild', 'mcp.ts', '--bundle', '--platform=node', '--target=node22',
                     '--minify', f'--outfile={folder.resolve()}/mcp.cjs', f'--define:MCP={spec}',
                     f'--define:process.env.EXPO_PUBLIC_COCONUTS_RELAY={json.dumps(relay)}',

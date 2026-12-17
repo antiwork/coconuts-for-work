@@ -7,7 +7,7 @@ import sys
 import urllib.error
 import urllib.request
 
-PROTOCOL = '2025-06-18'
+VERSIONS = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26']
 INSTRUCTIONS = ('Coconuts for Work keeps your company’s GitHub, finance and support widgets on your bento. Everyone in your company can see it.\n'
                 'For new widgets call save_widget(title, question, working=true) before gathering data. Finish with key and content. Report only measured usage.\n'
                 'Fit the main number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382.')
@@ -38,8 +38,8 @@ DISPLAY = {'title': STRING, 'question': STRING, 'key': STRING, 'line': STRING, '
 RANGES = {'range': {'type': 'string', 'enum': ['day', 'week', 'month']}}
 
 
-def hello():
-    return {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}},
+def hello(version=None):
+    return {'protocolVersion': version if version in VERSIONS[1:] else VERSIONS[1], 'capabilities': {'tools': {}},
             'serverInfo': {'name': 'coconuts', 'version': '1'},
             'instructions': INSTRUCTIONS}
 
@@ -149,15 +149,25 @@ class Server:
         method, ident = message.get('method'), message.get('id')
         if ident is None:
             return None
-        if method == 'initialize':
-            result = hello()
-        elif method == 'ping':
+        params = message.get('params', {})
+        meta = params.get('_meta') if isinstance(params, dict) else None
+        version = meta.get('io.modelcontextprotocol/protocolVersion') if isinstance(meta, dict) else None
+        if version is not None and version not in VERSIONS:
+            return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': -32022, 'message': 'Unsupported protocol version',
+                    'data': {'requested': version, 'supported': VERSIONS}}}
+        modern = version == VERSIONS[0]
+        if not isinstance(params, dict) or (modern or method == 'server/discover') and (
+                not modern or not isinstance(meta.get('io.modelcontextprotocol/clientCapabilities'), dict)):
+            return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': -32602, 'message': 'Invalid params'}}
+        if method == 'server/discover':
+            result = {'supportedVersions': VERSIONS, 'capabilities': hello()['capabilities'], 'instructions': INSTRUCTIONS}
+        elif not modern and method == 'initialize':
+            result = hello(params.get('protocolVersion'))
+        elif not modern and method == 'ping':
             result = {}
         elif method == 'tools/list':
             result = {'tools': self.tools()}
         elif method == 'tools/call':
-            params = message.get('params')
-            params = params if isinstance(params, dict) else {}
             name, given = params.get('name'), params.get('arguments', {})
             if not isinstance(name, str) or name not in {tool['name'] for tool in TOOLS} or not isinstance(given, dict):
                 return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': -32602, 'message': 'No such tool.'}}
@@ -170,6 +180,8 @@ class Server:
             result = {'content': [{'type': 'text', 'text': text}], 'isError': failed}
         else:
             return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': -32601, 'message': 'No such method.'}}
+        if modern:
+            result.update(resultType='complete', _meta={'io.modelcontextprotocol/serverInfo': hello()['serverInfo']})
         return {'jsonrpc': '2.0', 'id': ident, 'result': result}
 
 
