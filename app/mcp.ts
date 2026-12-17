@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { add, putOrder, remove } from './lib/data';
 import { Mac, pairDevice, RELAY, setupOfLink, type Pairing } from './lib/mac';
 
-interface Tool { name: string; inputSchema: { required: string[]; properties: Record<string, unknown> } }
+interface Tool { name: string; inputSchema: { required: string[]; properties: Record<string, { type?: string }> } }
 declare const MCP: { hello: object; tools: Tool[] };
 
 const folder = join(homedir(), '.coconuts');
@@ -77,7 +77,8 @@ async function install(link?: string) {
 async function call(mac: Mac, name: string, args: Record<string, unknown>) {
   const spec = MCP.tools.find((item) => item.name === name)?.inputSchema;
   if (!spec || !args || typeof args !== 'object' || Array.isArray(args)
-      || Object.keys(args).some((key) => !Object.hasOwn(spec.properties, key))
+      || Object.keys(args).some((key) => !Object.hasOwn(spec.properties, key)
+        || (spec.properties[key].type === 'string' && typeof args[key] !== 'string'))
       || spec.required.some((key) => !Object.hasOwn(args, key))) throw new Error('The arguments do not fit this tool.');
   switch (name) {
     case 'save_widget': return mac.send('POST', '/v1/sessions/display', args);

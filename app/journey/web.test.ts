@@ -202,11 +202,13 @@ test('one invite pairs the app and a member MCP server, and another member can s
       await other.getByTestId('full-widget').getByText(/Asked by Ivy · \$0.03/).waitFor();
       assert.equal((await call('bento')).me.name, 'Ivy');
       assert.equal((await call('bento', { member: 'Jay' })).member_name, 'Jay');
+      await assert.rejects(call('bento', { member: ['Jay'] }));
       const shared = await control('/save?member=Jay&value=7');
       await call('add_widget', { key: shared });
       await call('order', { order: [shared, key] });
       assert.deepEqual(await serviceOrder('Ivy'), [shared, key]);
       await assert.rejects(call('save_widget', { key: shared, content: '<p>8</p>' }));
+      await assert.rejects(call('remove_widget', { key: [shared] }));
       await call('remove_widget', { key: shared });
       assert.deepEqual(await serviceOrder('Ivy'), [key]);
       const changed = await call('save_widget', { key, content: '<h1>17</h1>', usage: { cost_usd: 0.01 } });
