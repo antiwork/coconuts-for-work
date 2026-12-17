@@ -14,7 +14,7 @@ The widget shows the session. Keep the display, history, refresh and usage in th
 Use Claude Code or Codex through [MCP](docs/mcp.md) for model calls and tools. Prefer deleting code.
 See [ownership](docs/architecture.md#ownership).
 
-## The service first, then the command, then the app
+## MCP and the command first, then the app
 
 1. Add the capability to the service with a route for a Mac client.
 2. Expose it as an MCP tool (`backend/coconut/mcp.py`) and in the `coconuts` command, and test it through them.
@@ -113,8 +113,8 @@ flow, and its docstring names it, so a failure says in plain words what broke. K
 - Add one only for a decision of VISION.md or a core flow, never for a detail that a unit test can hold.
 - A test that fails now and then is worse than none. It has no sleep, only a wait with a limit, and it depends on
   nothing of the Mac that runs it.
-- A new route of the app gets a line in `scripts/tests/test_e2e_contract.py`, with the command that does the same.
-  That test fails until it has one ("The service first, then the command, then the app", above).
+- For a new app capability, exercise it through a stand-in client in `scripts/tests/test_e2e_mcp.py`
+  and the built command in `scripts/tests/test_e2e_command.py` first. Check that the phone sees the same result.
 
 Add a unit test only where that part of the code already has tests.
 
