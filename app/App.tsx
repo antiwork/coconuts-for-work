@@ -3,7 +3,7 @@ import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, Dimensions, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  ActivityIndicator, AppState, Dimensions, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   useColorScheme, useWindowDimensions, type HostInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
@@ -473,7 +473,7 @@ function DraftProvider({ children, idle }: { children: React.ReactNode; idle: Be
   const cancelUpdate = useUpdates(busy ? null : idle);
   return (
     <Drafts.Provider value={drafts}>
-      <KeyboardAvoidingView onTouchStart={cancelUpdate} behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
+      <KeyboardAvoidingView onTouchStart={cancelUpdate} behavior="padding" style={{ flex: 1, backgroundColor: t.ground }}>
         {children}
       </KeyboardAvoidingView>
     </Drafts.Provider>
@@ -491,9 +491,22 @@ function RepoSelect({ repos, value, onChange }: { repos: string[]; value: string
   );
 }
 
+// While the keyboard is up it covers the bottom inset of the screen, so the composer sits right on the keyboard.
+function useKeyboardShown(): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const ios = Platform.OS === 'ios';
+    const up = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setShown(true));
+    const down = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setShown(false));
+    return () => { up.remove(); down.remove(); };
+  }, []);
+  return shown;
+}
+
 function Ask({ draft, placeholder, onSend, bottom, select }: { draft: string; placeholder: string; onSend: (words: string) => Promise<void>; bottom: number; select?: React.ReactNode }) {
   const t = useTheme();
   const action = draft === 'ask' ? 'Ask' : 'Reply';
+  const typing = useKeyboardShown();
   const [drafts, setDrafts] = React.useContext(Drafts)!;
   const { words, busy, failure } = drafts[draft] ?? emptyDraft;
   const update = (change: Partial<Draft>) => setDrafts((all) => ({
@@ -513,7 +526,7 @@ function Ask({ draft, placeholder, onSend, bottom, select }: { draft: string; pl
     }
   };
   return (
-    <View style={{ paddingBottom: bottom + 8, backgroundColor: t.ground, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
+    <View style={{ paddingBottom: (typing ? 0 : bottom) + 8, backgroundColor: t.ground, width: '100%', maxWidth: 720, alignSelf: 'center' }}>
       {failure !== '' && <Text testID="ask-failure" style={{ color: t.bad, fontSize: 13, paddingHorizontal: 22, paddingTop: 8 }}>{failure}</Text>}
       {select === undefined ? (
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: draft === 'ask' ? 12 : 0, paddingTop: draft === 'ask' ? 8 : 0 }}>
@@ -566,7 +579,7 @@ function Expanded({ mac, bento, session: opened, onChange, onAdd, onClose }: {
   }, [mac, id, by?.member, listed?.state, listed?.as_of, listed ? null : bento]);
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: t.ground }}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.ground }}>
       <ScrollView style={{ flex: 1 }} keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ width: '100%', maxWidth: 720, alignSelf: 'center', padding: 16, paddingTop: Platform.OS === 'ios' ? 20 : insets.top + 18, gap: 18, paddingBottom: insets.bottom + 20 }}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingHorizontal: 4 }}>

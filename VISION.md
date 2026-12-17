@@ -18,7 +18,7 @@ The name is Coconuts, with an s. As a title it is Coconuts for Work.
 4. **What each person chose is known and kept.** The service saves each bento.
 5. **Anyone can see what anyone else sees.** Open any member’s bento, see what they asked and what the agent answered and add the same widget to yours. Nothing is private inside a company.
 6. **Money is in view.** Each session shows what it cost in dollars, and one session shows what the agents spend.
-7. **The service first, then the command, then the app.** No feature is in the app alone.
+7. **MCP first, the app second.** Each feature is built and tested through MCP and the command first: a person makes and changes widgets with Claude Code or Codex, and the app shows them. No feature is in the app alone.
 8. **A company starts with Finance, Product and Support.** Three sessions on the first bento.
 9. **A change that a person can see comes with pictures.** Before and after.
 10. **Each company has its own vision and values.** They are its configuration, and the app shows them.

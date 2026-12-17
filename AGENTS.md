@@ -32,7 +32,7 @@ end to end test only for a decision of VISION.md or a core flow.
 2. QA it by hand: build and use the change the way a person would, in the app (`app/`, its web build is the fastest) or the running service. Check
    the exact thing you changed and the screen or flow around it. When a person can see the change, take a screenshot
    or a video of before and of after, on the phone and the Mac where both show it, in light and in dark. They go into
-   the pull request (`CONTRIBUTING.md`, "Show a change that a person can see"): a pull request without them is not
+   a pull request artifact (`CONTRIBUTING.md`, "Show a change that a person can see"): a pull request without them is not
    ready, and the check `evidence` fails it.
 3. Fetch and rebase onto `origin/main`. Read the commits that came to `main` after your work started. When you
    changed `app/`, run `npm run typecheck` and `npm test` in `app/` on top of them: two changes that each pass can fail together.
@@ -69,9 +69,9 @@ feature there. The app built with Exact is gone from the repository since 2026-1
 window (the owner on #800, 2026-12-16: "No need for a Mac app. Just CLI and web app"): its LaunchAgents, its updates and
 its commands. A person on a Mac uses the command and the web app. Add no window, no menu and no app to it.
 
-The service first, then the command, then the app: a capability lands as a function of the service with a route for a
-tool of the Mac, then as a `coconuts` command with the words below, and the phone app is a client that comes after or
-with them; a pull request that adds a screen for something the command cannot do says why (CONTRIBUTING.md).
+MCP first, the app second (VISION.md, "What is decided", 7): a capability lands as a function of the service with a
+route, then as an MCP tool and a `coconuts` command with the words below, and it is tested through them. The app is a
+client that shows the result and comes after or with them; a pull request that adds a screen for something the command cannot do says why (CONTRIBUTING.md).
 
 # Words
 

@@ -5,6 +5,8 @@
     python3 scripts/app.py iphone     Build the app and install it on the iPhone that is connected to this Mac.
     python3 scripts/app.py android    Build the app and install it on the Android phone that is connected to this Mac.
     python3 scripts/app.py env        Write app/.env.local from the company file, for `npx expo start`.
+    python3 scripts/app.py ipa        Build the app for the App Store: app/ios/build/store/Coconuts.ipa.
+    python3 scripts/app.py store      Build the app for the App Store and upload it to App Store Connect.
 
 An update is a Cloudflare Worker with static assets, in the Expo Updates protocol: the bundles and the assets of
 `expo export`, and a script that answers `/manifest` with the manifest of the platform and the runtime version that
@@ -17,6 +19,12 @@ the Worker `app_updates.worker` online in the Cloudflare account of the company.
 
 A company whose updates are at http://127.0.0.1:<port> (a scratch company, docs/app.md) gets the same Worker with
 `wrangler dev` on that port of this Mac, in place of `wrangler deploy`.
+
+A build for the App Store has the bundle ID `bundle_ids.phone` of the company file, the date of the day as its version
+and the minute as its build number. Xcode signs it for the team of the company with an App Store Connect API key:
+`COCONUTS_ASC_KEY` (the .p8 file), `COCONUTS_ASC_KEY_ID` and `COCONUTS_ASC_ISSUER`. When that key may not make
+the profiles of the store, `COCONUTS_STORE_PROFILES` names the installed ones (`<bundle ID>=<profile name>,...`). `store` uploads the build and
+nothing else: the listing, the screenshots and the submission for review are steps of a person.
 
 A change of native code (a new native module, a new Expo SDK) needs a new build and a new `runtimeVersion` in
 app/app.config.ts: an app takes only the updates of its own runtime version.
@@ -180,6 +188,8 @@ def android(found: dict) -> None:
     run('npx', 'expo', 'prebuild', '--platform', 'android', '--clean')
     # The release variant of the template is signed with the debug key of the project: right for a phone on the cable,
     # and a store build is signed elsewhere. It has the bundle in it and takes updates, as a store build does.
+    if not (APP / 'android/app/google-services.json').is_file():
+        print('No google-services.json was found (docs/app.md, Notifications): this build gets no notifications.')
     run('./gradlew', 'assembleRelease', f'-PreactNativeArchitectures={abi}', cwd=APP / 'android')
     run(adb, '-s', serial, 'install', '-r', str(APP / 'android/app/build/outputs/apk/release/app-release.apk'))
     # A scratch company has its relay and its updates on this Mac: the phone reaches them on the same ports.
@@ -191,8 +201,57 @@ def android(found: dict) -> None:
     print(f'Coconuts is on {model} ({serial}).')
 
 
+def ipa(found: dict) -> Path:
+    missing = [name for name in ('COCONUTS_ASC_KEY', 'COCONUTS_ASC_KEY_ID', 'COCONUTS_ASC_ISSUER') if not os.environ.get(name)]
+    if missing:
+        sys.exit(f'Set {", ".join(missing)}: the App Store Connect API key that signs and uploads the build.')
+    key = ['-allowProvisioningUpdates', '-authenticationKeyPath', str(Path(os.environ['COCONUTS_ASC_KEY']).expanduser().resolve()),
+           '-authenticationKeyID', os.environ['COCONUTS_ASC_KEY_ID'], '-authenticationKeyIssuerID', os.environ['COCONUTS_ASC_ISSUER']]
+    now = datetime.now(timezone.utc)
+    os.environ.update(COCONUTS_STORE='1', COCONUTS_STORE_VERSION=os.environ.get('COCONUTS_STORE_VERSION') or now.strftime('%Y.%-m.%-d'),
+                      COCONUTS_STORE_BUILD=now.strftime('%Y%m%d%H%M'))
+    env(found)
+    run('npx', 'expo', 'prebuild', '--platform', 'ios', '--clean')
+    out = APP / 'ios' / 'build' / 'store'
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    archive = out / 'Coconuts.xcarchive'
+    run('xcodebuild', '-workspace', 'Coconuts.xcworkspace', '-scheme', 'Coconuts', '-configuration', 'Release',
+        '-destination', 'generic/platform=iOS', '-archivePath', str(archive), *key,
+        f'DEVELOPMENT_TEAM={found["apple_team_id"]}', 'CODE_SIGN_STYLE=Automatic', 'archive', cwd=APP / 'ios')
+    # Xcode makes the profiles of the store itself when the key may (an Admin key). With another key, name the
+    # profiles that are installed on this Mac: COCONUTS_STORE_PROFILES="<bundle ID>=<profile name>,...".
+    profiles = [pair.split('=', 1) for pair in os.environ.get('COCONUTS_STORE_PROFILES', '').split(',') if '=' in pair]
+    signing = '<key>signingStyle</key><string>automatic</string>' if not profiles else (
+        '<key>signingStyle</key><string>manual</string>\n  <key>provisioningProfiles</key><dict>'
+        + ''.join(f'<key>{bundle.strip()}</key><string>{name.strip()}</string>' for bundle, name in profiles) + '</dict>')
+    options = out / 'ExportOptions.plist'
+    options.write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>export</string>
+  <key>teamID</key><string>{found["apple_team_id"]}</string>
+  {signing}
+</dict></plist>
+''')
+    run('xcodebuild', '-exportArchive', '-archivePath', str(archive), '-exportOptionsPlist', str(options),
+        '-exportPath', str(out), *key, cwd=APP / 'ios')
+    print(f'{out / "Coconuts.ipa"}: version {os.environ["COCONUTS_STORE_VERSION"]}, build {os.environ["COCONUTS_STORE_BUILD"]}.')
+    return out / 'Coconuts.ipa'
+
+
+def store(found: dict) -> None:
+    # altool finds the key file by its ID in ~/.appstoreconnect/private_keys, or in the folder that API_PRIVATE_KEYS_DIR names.
+    os.environ.setdefault('API_PRIVATE_KEYS_DIR', str(Path(os.environ.get('COCONUTS_ASC_KEY', '')).expanduser().resolve().parent))
+    run('xcrun', 'altool', '--upload-app', '-f', str(ipa(found)), '--type', 'ios',
+        '--apiKey', os.environ['COCONUTS_ASC_KEY_ID'], '--apiIssuer', os.environ['COCONUTS_ASC_ISSUER'])
+    print('Uploaded to App Store Connect. The build shows there when Apple has processed it.')
+
+
 if __name__ == '__main__':
+    actions = {'update': update, 'iphone': iphone, 'android': android, 'env': env, 'ipa': ipa, 'store': store}
     action = sys.argv[1] if len(sys.argv) == 2 else ''
-    if action not in ('update', 'iphone', 'android', 'env'):
+    if action not in actions:
         sys.exit(__doc__)
-    {'update': update, 'iphone': iphone, 'android': android, 'env': env}[action](company())
+    actions[action](company())
