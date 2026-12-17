@@ -237,7 +237,7 @@ let usage = """
     \(commands.filter(\.appOnly).map(\.text).joined(separator: "\n"))
 
     The install script puts this command in ~/Library and runs coconuts install. Coconuts keeps the companies of this
-    Mac and their sessions. A member works in the web app or the iPhone app.
+    Mac and their sessions. A member works in the web app or the phone app.
     coconuts member invite prints the link.
     coconuts uninstall removes the install. See docs/install-and-update.md.
 
@@ -743,7 +743,7 @@ func pairPhone(code: PairingCode, member: String, launch: Launch, json: Bool) ->
         print(line)
         fflush(stdout)
     }
-    say("Sending the setup to the iPhone.")
+    say("Sending the setup to the phone.")
     let semaphore = DispatchSemaphore(value: 0)
     var failure: Error?
     // Detached: this top-level code runs on the main thread, which waits below.
@@ -753,18 +753,18 @@ func pairPhone(code: PairingCode, member: String, launch: Launch, json: Bool) ->
     }
     semaphore.wait()
     if let failure { fail("\(failure)") }
-    say("Waiting for the iPhone to pair.")
+    say("Waiting for the phone to pair.")
     // The service marks this setup's secret when its iPhone pairs. The service refuses the secret after the expiry, so a
     // few seconds more cover a pairing request that started just before it.
     while Date().timeIntervalSince1970 < expires + 5 {
         if pairingSecretUsed(install: install, secret: secret) == true {
             if json { printJSON(PairReport(paired: true, member: member)) }
-            say("The iPhone is paired with this Mac.")
+            say("The phone is paired with this Mac.")
             exit(0)
         }
         sleep(1)
     }
-    fail("The iPhone did not pair before the code expired. Make a new code on the iPhone, then try again.")
+    fail("The phone did not pair before the code expired. Make a new code on the phone, then try again.")
 }
 
 /// `coconuts settings phones on|off`: see TeamPhones.set in CoconutKit. A failure exits with 1.
