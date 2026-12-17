@@ -69,7 +69,9 @@ coconuts spend --by session --range week
 ```
 
 Use `coconuts help member` for bento order, pictures and pairing another device. Use `coconuts help usage`
-for runs reported by other clients. `coconuts github status` checks the Mac’s GitHub CLI login. See
+for runs reported by other clients. `coconuts github status` checks the Mac’s GitHub CLI login.
+`coconuts github reviews` lists that account’s direct review requests and assigned issues across repositories.
+Use `--json` for the [Waiting on the agent widget](../skills/coconut/references/github-reviews.md). See
 [install and update](../docs/install-and-update.md) and [the app](../docs/app.md).
 
 ## Build

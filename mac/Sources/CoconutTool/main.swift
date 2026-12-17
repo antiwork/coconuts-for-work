@@ -172,6 +172,9 @@ let commands = [
           github status [--folder <agent folder>] [--json]
                     Print whether gh is on this Mac, the account that it is signed in as, and the repository of
                     the work of the company. Coconuts signs nobody in: run gh auth login yourself.
+          github reviews [--json]
+                    List open direct review requests and assigned issues for the signed-in gh account across
+                    repositories, oldest wait first. This reads GitHub on demand and starts no agent.
           github use <owner>/<name> [--folder <agent folder>] [--json]
                     Write the repository of the work of the company into github.json of the agent folder, where
                     the agent reads it. --folder can name only the folder of the agent of this Mac. --json prints
@@ -1103,6 +1106,17 @@ case "skills":
 case "github":
     let words = finishWords(command, rest, options: ["--folder"], flags: ["--json"])
     switch (words.positional.first, words.positional.count) {
+    case ("reviews"?, 1) where words.options.isEmpty:
+        let loginPath = LoginEnvironment.loginPath()
+        let environment = commandEnvironment(loginPath: loginPath)
+        let facts = GitHubFacts.account(loginPath: loginPath, environment: environment)
+        do {
+            let waiting = try facts.reviews(environment: environment)
+            if words.flags.contains("--json") { printJSON(waiting) }
+            else { waiting.lines.forEach { print($0) } }
+        } catch let failure as TeamFailure {
+            fail(failure.lines.joined(separator: "\n"), code: failure.status)
+        }
     case ("status"?, 1):
         let loginPath = LoginEnvironment.loginPath()
         var facts = GitHubFacts.account(loginPath: loginPath, environment: commandEnvironment(loginPath: loginPath))

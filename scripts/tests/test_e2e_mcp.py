@@ -2,8 +2,10 @@
 
 The test starts `python -m coconut.mcp` as Claude Code or Codex would, and speaks MCP to it on its standard input and
 output. The service is the real one of a scratch Mac."""
+from contextlib import closing
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -14,6 +16,36 @@ from e2e_support import BACKEND, ScratchCase, wait_for  # noqa: E402
 
 
 class Mcp(ScratchCase):
+    def test_waiting_on_the_agent_refreshes_on_both_bentos(self):
+        """Decisions 5, 6 and 7. A client saves the GitHub guide's tiles and both phones see the same paid refresh."""
+        guide = BACKEND.parent / 'skills/coconut/references/github-reviews.md'
+        sample = json.loads(guide.read_text().split('```json\n')[1].split('```')[0])
+        failed, text = self.tool('save_widget', **sample)
+        self.assertFalse(failed, text)
+        key = json.loads(text)['key']
+        widget = self.ann.get('/v1/bento')['widgets'][0]
+        self.assertEqual((widget['id'], widget['title'], widget['refresh_minutes']), (key, 'Waiting on the agent', 15))
+        hero, items = widget['display']['tiles']
+        self.assertEqual((hero['value'], hero['note'], widget['cost']['cost_usd']), ('2', 'Last refresh $0.02', 0.02))
+        self.assertEqual([(row['title'], row['detail']) for row in items['rows']],
+                         [('acme/shop#18 Fix receipts · @lee · 2d', 'Review'),
+                          ('acme/site#7 Update pricing · @kim · 3h', 'Issue')])
+        self.ben.send('POST', '/v1/bento', {'add': key})
+        with closing(sqlite3.connect(self.scratch.data / 'coconut.sqlite3', isolation_level=None)) as db:
+            db.execute('UPDATE sessions SET next_refresh=0 WHERE id=?', (key,))
+        request = json.loads(self.tool('next_question', wait=0)[1])
+        self.assertEqual((request['key'], request['refresh'], request['original']), (key, True, sample['question']))
+        content = {'tiles': [{'kind': 'hero', 'label': 'Open requests', 'value': '0', 'note': 'Last refresh $0.01'},
+                             {'kind': 'list', 'label': 'Oldest first', 'rows': [], 'empty': 'Nothing waiting'}]}
+        self.assertFalse(self.tool('save_widget', key=key, content=content)[0])
+        self.assertFalse(self.tool('answer', id=request['id'], text='All clear.', usage={'cost_usd': 0.01})[0])
+        for phone in self.ann, self.ben:
+            [updated] = [w for w in phone.get('/v1/bento')['widgets'] if w['id'] == key]
+            hero, items = updated['display']['tiles']
+            self.assertEqual((hero['value'], items['empty'], hero['note']), ('0', 'Nothing waiting', 'Last refresh $0.01'))
+            self.assertEqual((updated['cost']['cost_usd'], updated['refresh_minutes']), (0.03, 15))
+            phone.send('DELETE', '/v1/bento/' + key)
+
     def setUp(self):
         super().setUp()
         self.server = subprocess.Popen(
