@@ -8,23 +8,20 @@ Coconuts is the app to run your business on GitHub, in a natural way, with an ag
 
 VISION.md also lists what is decided: questions that were open and that the owner settled. A pull request builds to that list. It does not argue one of them again, and it does not settle a question that the list leaves open.
 
-## Principle: a thin client over the harness
+## A session with an agent
 
-Coconuts is a client for the harness of each agent. The harness runs each turn and takes it from the service over `/v1/gateway/*` (`backend/coconut/gateway_bridge.py`).
-
-- Before you add a feature, check if the harness already has it. Use the native feature or setting.
-- Prefer to delete code. A change that removes a Coconuts layer is better than a change that adds one.
-- Keep a Coconuts copy of the data of a harness only when an app must show it. The agent folder owns the files of an agent, and Coconuts changes none of them except the pages with `pages_in_files` (see the table in [architecture](docs/architecture.md#ownership)).
+The widget shows the session. Keep the display, history, refresh and usage in the service.
+Use Claude Code or Codex through [MCP](docs/mcp.md) for model calls and tools. Prefer deleting code.
+See [ownership](docs/architecture.md#ownership).
 
 ## The service first, then the command, then the app
 
-A capability lands in this order:
+1. Add the capability to the service with a route for a Mac client.
+2. Expose it in the `coconuts` command. The agent uses the same records through MCP.
+3. Build the phone and web view in `app/`.
 
-1. A function of the service, with a route for a tool of the Mac (the token of the bridge file, as `backend/coconut/team_groups.py`, `_team_route`).
-2. A `coconuts` command that calls the route (`mac/Sources/CoconutTool`, `mac/Sources/CoconutKit`). The command line is the full client of the service, and it is what an agent uses: an agent has no special tools, it runs the command in a shell (`skills/coconut`).
-3. The phone app, which is one more client. It comes after the command, or with it.
-
-A command is one noun, then a verb, and the noun alone lists: `coconuts company`, `coconuts company join`, `coconuts chat create`. The nouns are the words that the app shows a person: company, member, agent, chat, page, spend. Add no command with an older word (space, team, direct, phones, group, card). An earlier name keeps working, and the help does not list it.
+Use the same words in the app and the command. Commands start with a noun, then a verb, as in
+`coconuts company join`, `coconuts member pair` and `coconuts widget draw`.
 
 A pull request that adds a screen for something that the command cannot do says why.
 
@@ -46,8 +43,8 @@ Design rules: none broken
 
 AI-Model: claude-opus-5-5
 AI-Provider: Anthropic
-AI-Prompt: Let a person give a chat a color.
-AI-Prompt: Keep the choice in layout.json, as the bar does.
+AI-Prompt: Let a member move a widget.
+AI-Prompt: Keep the order on the Mac.
 ```
 
 - `AI-Model` is the exact ID of the model, as the tool reports it (`claude-opus-5-5`, `gpt-5.4`). It is not the name of a product or of a tool. Write the line again for each more model that wrote a part.
@@ -76,7 +73,7 @@ The check `provenance` (`scripts/provenance_check.py`) fails a pull request, or 
 
 Each pull request that changes what a person sees has a screenshot or a video of **before** and of **after**. This is a requirement, and a pull request without them is not ready for review.
 
-- What a person sees: a screen, a tab, a page of the fixture, a text, a color or a motion of the app (`app/`), the site (`site/`), a page of the relay or the links.
+- What a person sees: a screen, a text, a color or a motion of the app (`app/`), the site (`site/`), a page of the relay or the links.
 - Show the phone and the Mac where both show the change, in light and in dark. For a flow or a motion, a video is better than stills.
 - Take them from the change as it runs: `npx expo export --platform web` in `app/` builds the app for a browser, and `scripts/app_scratch.py` gives it a scratch Mac (`docs/app.md`). For "before", use a second worktree at `origin/main`.
 - Put them in the description, under "Before / After", in a table. Attach the files with `gh pr create --attach ./before.png --attach ./after.png` or `gh pr edit --attach`, or drop them into the description. Never commit them to the repository.
@@ -108,7 +105,7 @@ journey of a new member with `npm run journey`.
 An end to end test starts the real service on a scratch folder (`scripts/tests/e2e_support.py`) and talks to it as its
 clients do: the operator and the agent on the routes of the `coconuts` command, or through the built command on a Mac
 (`cd mac && swift build --product CoconutTool`); the phone of a member on the routes that the app reads; and a stand-in
-harness, so no model runs. Nothing leaves the machine. Each one protects a decision of [VISION.md](VISION.md) or a core
+MCP client, so no model runs. Nothing leaves the machine. Each one protects a decision of [VISION.md](VISION.md) or a core
 flow, and its docstring names it, so a failure says in plain words what broke. Keep them few:
 
 - Add one only for a decision of VISION.md or a core flow, never for a detail that a unit test can hold.
@@ -126,7 +123,7 @@ people, their agents, their customers, their numbers, their internal issues. Her
 decides, "Acme" for a company in an example and "Juno" for an agent in an example.
 
 The check `generic` (`scripts/generic_check.py`) fails a pull request with a line that names the company outside of an
-allowed use. An allowed use is structural (this repository, its code owner, the harness, the publisher of the
+allowed use. An allowed use is structural (this repository, its code owner, the publisher of the
 license), and the script lists each one with its reason. No value of a deployment is one: not a bundle ID, not a host. A new kind of use needs a new entry there, in a pull request
 that says why. Run the check on each commit with `git config core.hooksPath .githooks`, once for each clone. That
 also turns on the hook of the check `provenance`.

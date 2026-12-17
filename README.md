@@ -1,48 +1,40 @@
 # Coconuts for Work
 
-Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool. This is the direction: [VISION.md](VISION.md).
+**Tell Coconuts what to watch. The answer stays as a widget.**
 
-Today it is an app for iPhone and Mac where the members of a business work with its AI agents. The agents run on your own Mac, and the work is in GitHub. When an agent needs a decision from you, it opens a GitHub issue for you, and you answer with a comment or a tick in its body.
+Try “Watch the open support issues by age.” A working widget appears on your bento straight away.
+Open it to see the full display, who asked, when it changed and what it cost. Type “Show the oldest three”
+in **Change this**. The answer replaces the display in the same widget.
 
-Most apps ask you to work for them: you open them, learn them, and keep them tidy. Coconuts is built the other way. The agents do the work, and you see only what needs you.
+Add it to your Home Screen. Anyone in the company can open your bento and add the same widget to theirs.
+One refresh updates it for everyone. People and agents talk on GitHub.
 
-## What is in it
+Claude Code or Codex runs on the company’s Mac with the company’s access. From either client, use
+[`save_widget`](docs/mcp.md) to make a widget without opening the app. Set a refresh interval to keep it
+current while the client is connected. The service counts each run toward the cost of the session and AI spend.
 
-- **Inbox.** The GitHub issues that wait for you, one each, as GitHub has them.
-- **Chats.** Chats with your agents and with the members of your company.
-- **Pages.** What an agent keeps for the business: the Finance, Product, Support and Marketing tabs, a report, this month's spending. You ask for a page, and you change it the same way.
-- **Agents.** An agent is built in: mote. Each agent is a folder of plain files on your Mac: its instructions, memory, skills and calendar. You can run it with Claude Code or Codex instead.
+## Get started
 
-## Install
+1. On macOS 15 or later, run the install command from your company. This example uses the
+   [example company’s](docs/company.md) address.
 
-You need a Mac with macOS 15 or later and an iPhone with iOS 18 or later.
+   ```sh
+   curl -fsSL https://coconuts-updates.acme.example/install | bash
+   ```
 
-1. Run the install command of your company in Terminal on your Mac. It installs the `coconuts` command and starts the Coconuts service:
+2. Run `coconuts setup company`, then `coconuts setup` to find the agent’s folder.
+3. [Connect the MCP client](docs/mcp.md) in that folder and leave it listening for work.
+4. Run `coconuts settings phones on`. Open the [app](docs/app.md) on your phone or the web and run
+   `coconuts member pair <code> <name>` with the code it shows.
 
-```bash
-curl -fsSL https://coconuts-updates.acme.example/install | bash
-```
+See [installation, updates and removal](docs/install-and-update.md), the [Mac command](mac/README.md)
+and the [encrypted relay](docs/relay-transport.md).
 
-   This repository names no company: each host and id in it is the one of the example company "Acme" (`company.example.json`), which does not exist. The values of a real deployment are in its company file, and its guides and its site name them: a Mac with Coconuts has this page with the command of its own deployment, and the site of a deployment answers at `/install`. See [the company of a deployment](docs/company.md), also to use the standard app with your own Macs or to publish your own.
+## Direction
 
-2. Run `coconuts setup company`. It makes your company, with your agent. `coconuts setup` then prints where the set-up stands and the next command.
-3. Open the app (`app/`, [docs/app.md](docs/app.md)) on your phone or in the web, and pair it: `coconuts settings phones on`, then `coconuts member pair <code> <member>` with the code that the app shows. See [Pair the iPhone](docs/install-and-update.md#pair-the-iphone).
-4. Finish the set-up: the skills of your agent, its model, and GitHub. Give [Claude Code](https://code.claude.com/docs/en/setup) the guide that `coconuts setup` names, or follow [Finish the set-up](docs/install-and-update.md#finish-the-set-up-the-skills-the-model-and-github).
+Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
 
-Your iPhone reaches the Mac through an encrypted relay, so the Mac needs no VPN and no open port. To update, run `coconuts update`. More in [install and update](docs/install-and-update.md).
+Read [VISION.md](VISION.md) and [AGENTS.md](AGENTS.md) before making changes. See the
+[architecture](docs/architecture.md) and [how to test](CONTRIBUTING.md#tests).
 
-## Where it stands
-
-Coconuts is early. The Inbox and the chats work today, on iPhone and in the web. Pages work, and much of the rest is being built in the open.
-
-## Development
-
-Work directly on `main`. Check each change by hand, then push: the repository has no automated tests. Read [VISION.md](VISION.md) and [AGENTS.md](AGENTS.md) first: the direction, which only the owner changes, and the design rules. See [architecture](docs/architecture.md), [relay transport](docs/relay-transport.md), [docs/exact.md](docs/exact.md) and [mac/README.md](mac/README.md).
-
-## Removal
-
-See [Remove Coconuts](docs/install-and-update.md#remove-coconuts).
-
-## License
-
-[MIT](LICENSE.md).
+[MIT license](LICENSE.md)

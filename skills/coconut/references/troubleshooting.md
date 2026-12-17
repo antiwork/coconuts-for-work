@@ -40,6 +40,13 @@ When the phone lost the Mac, find out why the connection ended:
 
 Read `tunnel.log` and `tunnel-error.log` for more details.
 
+## A widget stays working
+
+Read `coconuts setup` for the company and agent folder. Check that the MCP client is connected in that
+folder. A waiting request needs a client to claim it. A client that claimed one must save the widget
+and call `answer` on the same connection. Check `coconuts member widgets <member>` before asking again.
+A failed change leaves the last good display in place.
+
 ## An update failed
 
 `coconuts status` shows the error on the `Last update error` line. A failed update restores the earlier source, so Coconuts keeps running.
@@ -59,5 +66,5 @@ All Coconuts data is in the install folder (default `~/Coconut`).
 | `.runtime/host/logs/tunnel.log`, `tunnel-error.log` | The relay sidecar. |
 | `.runtime/host/tunnel/events.log`, `events.log.1` | The connection events of the relay sidecar, as JSON lines. |
 | `.runtime/host/tunnel/status.json` | The state of the relay sidecar, with the last disconnect and its cause. |
-| `.runtime/host/coconut.sqlite3` | The Coconuts database: the companies, the agents, the chats and the usage. |
+| `.runtime/host/coconut.sqlite3` | The Coconuts database: the companies, the agents, the sessions and the usage. |
 | `skills/coconut` | This skill. |

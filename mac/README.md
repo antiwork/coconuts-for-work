@@ -45,73 +45,32 @@ The command carries the Coconuts source: `Contents/Resources/coconut-source.tar.
 
 - `coconuts install` loads the two LaunchAgents, then installs the source. The service tool waits until the source
   exists. A second run is safe.
-- An update lets the running turns finish first, for up to ten minutes (`host.drain_for_update`). Then `host.py` writes `.runtime/host/update-hold` and stops the service. The service gets two minutes to stop its agent runner and its workers. Then it gets SIGKILL, and `host.py` stops the child processes that remain. `deploy.py` uses the `host.py` of the new source for this stop, so a fix to the stop also stops the service of an older source. launchd starts the tool again, and the tool waits while the hold lasts. After the source changes, the hold goes away, the service starts, and `deploy.py` checks its health on the main listener. A failed check restores the earlier source. `deploy.py` adds the output of each run, with the traceback of a failure, to `.runtime/host/logs/install-source.log`.
+- An update waits for claimed questions, for up to ten minutes (`host.drain_for_update`). Then `host.py` writes `.runtime/host/update-hold` and stops the service. The service gets two minutes to stop its agent runner and its workers. Then it gets SIGKILL, and `host.py` stops the child processes that remain. `deploy.py` uses the `host.py` of the new source for this stop, so a fix to the stop also stops the service of an older source. launchd starts the tool again, and the tool waits while the hold lasts. After the source changes, the hold goes away, the service starts, and `deploy.py` checks its health on the main listener. A failed check restores the earlier source. `deploy.py` adds the output of each run, with the traceback of a failure, to `.runtime/host/logs/install-source.log`.
 - The hold ends after 30 minutes, also when an update stops halfway.
 - `coconuts settings phones on` runs `scripts/tunnel.py route` with the sidecar of the command (`COCONUT_SIDECAR`). It registers a relay route once. It compiles nothing.
 - The service uses the team helper of the command (`Contents/Helpers/team-helper`), which `coconuts service` and `coconuts update` name in `COCONUT_TEAM_HELPER`. So `scripts/team.py build` in an update compiles nothing. See [team log](../docs/team-log.md#mac).
 
 An update builds the notification helper only while the phones are on. That build needs the Command Line Tools. Without them, the update goes on, and the phones get no notifications.
 
-`coconuts status` shows the state of the service, the relay, the agents and the companies. The phone of a member shows a one-time code in a message for the harness. With that code, `coconuts member pair` seals a new setup for the phone, sends it through the relay, and waits until the phone pairs. It prints one plain line for each step. `docs/relay-transport.md`, "Pairing code from the iPhone", describes the protocol.
-
-```sh
-~/Library/Coconuts/Contents/Helpers/coconuts member pair <code> <member>
-```
-
 ## Set up a Mac
 
-Each step is a function of CoconutKit (`mac/Sources/CoconutKit/Setup.swift`), which the tool runs. Nothing stores how far the set-up is: `coconuts setup` reads it from the Mac. The guide `skills/coconut/references/set-up-a-mac.md` of the install folder takes an agent in a terminal (for example Claude Code) through the same steps, from the agent folder to GitHub.
+Run `coconuts setup company` to make a company, declare the agent for its folder and add it to that
+company. A repeat reuses the same folder. `coconuts setup` reads the current state, including the paths of
+Claude Code and Codex if installed. Follow [the MCP guide](../docs/mcp.md) in that folder. The client
+runs the agent. The service keeps the sessions and tells the client when work is waiting.
 
 ```sh
-curl -fsSL https://coconuts-updates.acme.example/install | bash   # step 1: the command, its LaunchAgents and the source
-coconuts setup                                       # where the set-up stands, and the next step
-coconuts setup company --you "Ada Lovelace"          # step 2
-coconuts settings phones on                     # step 3
-coconuts member invite "Ada Lovelace"
-coconuts agent folder                                # the end of the set-up: the starter file that says who the agent is
-coconuts skills install                              # the skills of Coconuts, into the agent folder
-pbpaste | coconuts agent key --stdin                 # the key of a model, from standard input, never as an argument
-coconuts agent use claude-code                       # or: answer with the Claude Code of this Mac
-coconuts github status                               # gh, its account, the repository
-coconuts github use ada/engine                       # the repository of the work of the company, into github.json
+coconuts status
+coconuts settings phones on
+coconuts member pair <code> <name>
+coconuts member
+coconuts member widgets Ann
+coconuts spend --by session --range week
 ```
 
-`coconuts setup` prints these lines, in this order. A line that needs an action ends with `Run: <command>`. `--json` prints the same facts.
-
-```
-Python: /opt/homebrew/bin/python3
-Coconuts: installed in /Users/<you>/Coconut
-Service: running
-Company: Ada’s company
-Agent: Coconuts (/Users/<you>/coconuts/ada-s-company)
-Chat of the agent: on
-Agent runner: not connected. Nothing answers a chat yet.
-Phones: on
-Paired phones: 1
-Claude Code is on this Mac: /Users/<you>/.local/bin/claude
-Agent folder: ready
-Skills: 1 of 1 installed
-Model: mote has its key
-GitHub: repository ada/engine. For gh and its account, run: coconuts github status
-Guide: /Users/<you>/Coconut/skills/coconut/references/set-up-a-mac.md
-Next step: none
-```
-
-The five lines from `Agent folder` to `Guide` show only on a Mac with an agent. In the JSON they are `harness`, `harness_installed`, `key` (true, false, or null for a harness that takes no key; never the key), `signed_in` (for Claude Code: what `claude auth status` said in the last minute), `outside` (true when a program of your own answers for the agent), `model_by` (`key`, `login`, `outside` or null), `persona` (the file of the agent folder that says who the agent is), `skills`, `github` (`gh`, `login`, `repository`, `ready`, `asked`), `guide`, `answers`, and `finish` with one true or false for each of `agent_folder`, `skills`, `model` and `github`. `coconuts setup` asks `gh` only with `--github`: without it, `github.ready` and `finish.github` are null, and the line says to run `coconuts github status`. Claude Code that is signed out is not a model: `finish.model` is false, and the line says what to run. They are no step of `Next step`.
-
-- `coconuts skills install` copies each skill of the install folder into `<agent folder>/skills/`. It keeps a record of what it copied (`skills/.coconut-skills.json`): a copy that nobody changed gets the newer skill of an update (`updated`), a copy that a person changed stays (`kept`), and so does each hidden file. `coconuts skills list` changes nothing.
-- `coconuts agent folder` writes the starter file (`skills/coconut/references/starter-persona.md`, with the names of the agent, the company and the person) under the name that the runner gives, only when no file is there, and never through a link.
-- `coconuts agent key --stdin` gives the key to the runner (`python -m coconut.runner key`), which writes it for its harness: for mote, `<data>/mote/mote.env` with mode 0600. No output and no log has the key. `--remove` removes it. `coconuts agent use <harness>` writes the setting and, when the LaunchAgent runs the service, starts the service again after its running turns. `coconuts agent status` prints `python -m coconut.runner status`.
-- `coconuts github status` asks `gh api user` who is signed in. Coconuts signs nobody in and reads no token. `coconuts github use <owner>/<name>` writes `<agent folder>/github.json`, only in the folder of the agent of this Mac: with `--folder` and another folder it changes nothing. The inbox of the phone needs nothing on the Mac; the phone hands its GitHub token to the paired Mac only for the notices of new items ([issues](../docs/issues.md), "Notices on the phone").
-
-`Next step` is `install`, `company`, `joining`, `phone`, `none` or `unknown`. `--json` keeps the names of before: the company is in `space`, and `next_step` says `space` for `company`. Only an active company counts: a company that is removed or gone is no company, and a join that still runs gives `joining`. A company of which this Mac is the admin, with no agent at all, gives `company`: a set-up stopped there, and the line of the agent names the command that goes on with it. When another Mac runs the agent of the company, the set-up is complete, and the line of the agent names that agent and the member whose Mac runs it. A chat that is off is a choice and no step: the line of the chat says `off` with the command that turns it on (`scripts/team_chat.py connect --confirm`). On a Mac with no agent, the lines of the chat and of the agent runner say `none`, with the reason. When the service does not answer, the lines of the company, the agent, the chat and the agent runner say `unknown`, `Next step` is `unknown`, and the tool ends with status 1 and the reason on the standard error. A Mac that is a member of another person's company, with no agent of its own, is complete: `Next step` is `none`, and the line of the agent names `coconuts setup company` as a choice.
-
-`coconuts setup company` prints one line for each of its four steps, for example `This Mac made Ada’s company.` or `Ada’s company is already on this Mac.` It never takes a thing that you did not make with it:
-
-- It uses a company again only when the company is active, has exactly this name, and this Mac is its admin. Else it makes a new company, also on a Mac that is a member of another company. One more case: before 2026-12-13 the suggested name was `<first name>’s space`. A run with the suggested names of today (no `--company`, no `--folder`) goes on with the company that this Mac made under that name, in its folder, and makes no second one.
-- It uses an agent again only when the agent has this folder. An agent with the same name for another folder stops the command before any change.
-- It turns the chat on only for an agent that this run declared. For an agent that was there with its chat off, it leaves the chat off and prints the command that turns it on.
-
+Use `coconuts help member` for bento order, pictures and pairing another device. Use `coconuts help usage`
+for runs reported by other clients. `coconuts github status` checks the Mac’s GitHub CLI login. See
+[install and update](../docs/install-and-update.md) and [the app](../docs/app.md).
 
 ## Build
 
