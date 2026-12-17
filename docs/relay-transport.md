@@ -150,7 +150,6 @@ The token is unpadded lowercase base32 (RFC 4648) of these bytes:
 | Length of `relay` | `relay`, UTF-8 |
 | The rest | `name`, UTF-8 |
 
-The harness masks text that looks like a secret before its agent sends the link. Base64url JSON always starts with `eyJ`, so the harness masks it as a JSON Web Token. No rule of the harness 0.22.4 or 0.22.5 matches the token.
 
 The iPhone and the Mac derive these values with HKDF-SHA256, an empty salt, and a 32-byte output:
 
@@ -182,9 +181,9 @@ The backend accepts a tunnel secret only with an `X-Coconut-Peer` key, and a TLS
 
 ## Pairing code from the iPhone
 
-The iPhone can start pairing without a link from the Mac. It makes a one-time pairing code, and the person sends the code to their harness. On the Mac, `coconuts member pair <code>` sends a version 2 setup to the iPhone through a rendezvous box on the relay. Then the iPhone pairs with the steps of pairing v2.
+The iPhone can start pairing without a link from the Mac. It makes a one-time pairing code, and the person gives the code to the operator of the Mac. On the Mac, `coconuts member pair <code> <member>` sends a version 2 setup to the iPhone through a rendezvous box on the relay. Then the iPhone pairs with the steps of pairing v2.
 
-The code is 16 random bytes (128 bits), written as 26 characters of unpadded lowercase base32. No redaction rule of the harness matches lowercase base32. The iPhone and the Mac derive these values from the 16 code bytes with HKDF-SHA256, an empty salt, and a 32-byte output:
+The code is 16 random bytes (128 bits), written as 26 characters of unpadded lowercase base32. The iPhone and the Mac derive these values from the 16 code bytes with HKDF-SHA256, an empty salt, and a 32-byte output:
 
 | Value | Label |
 | --- | --- |
@@ -210,41 +209,23 @@ The relay keeps the message until the iPhone deletes the box or the box expires.
 
 The pairing steps:
 
-1. The iPhone makes the code and the phone token, makes the box, and shows the message for the harness.
-2. The harness runs `coconuts member pair <code>` on the Mac. The command makes a version 2 setup, seals it, and sends it to the box.
+1. The iPhone makes the code and the phone token, makes the box, and shows the pairing command.
+2. The operator runs `coconuts member pair <code> <member>` on the Mac. The command makes a version 2 setup, seals it, and sends it to the box.
 3. The iPhone reads the message, opens it with the box key, and deletes the box.
 4. The iPhone pairs with the setup, as in steps 3 to 7 of pairing v2.
 
-The relay sees only the box ID and the ciphertext, so it cannot read the setup or seal another one. The code passes through the chat service that carries the message to the harness, for example Telegram, which does not encrypt a chat with a Telegram bot end to end. Someone who reads the code there within 10 minutes could seal a setup for another Mac. The code works for one box only, the box expires after 10 minutes, and the iPhone deletes it after it receives a setup. After that, the code is useless.
+The relay sees only the box ID and ciphertext. Share the one-time code only with the operator of the company’s Mac.
 
-## iPhone
+## App
 
-`app/lib/tunnel.ts` is the end of the app (`docs/app.md`).
-
-- The app keeps one socket while it is in the foreground. Each request is one stream, with a 1 MB window in each direction. The phone extends the Mac's window after it reads 256 KB.
-- A short foreground read has 6 seconds, including the connection. Writes, long polls (`updates?wait=20`), and full downloads have 45 seconds. A timeout sends CANCEL and keeps the socket.
-- The phone sends a text `ping` after 20 silent seconds, and ends a socket that stays silent for 45 seconds.
-- The phone asks for gzip and removes it itself, because URLSession is not in the path.
-- A failed socket fails its streams. The next request opens a new socket with a new handshake.
-- In the background, read streams end at once. The socket closes after the writes in flight finish. The relay delivers encrypted notifications through APNs or FCM.
-
-The app shows these connection states:
-
-| State | Cause | What the app does |
-| --- | --- | --- |
-| `connecting` | A handshake is in progress, or an open socket ended (`connectionLost`). | Shows the cached state, and no banner. The next request connects again. |
-| `connected` | The last request succeeded. | Normal use. |
-| `macOffline` | The relay sends `mac_offline` during the handshake (no Mac for 5 seconds), the Mac does not answer the handshake on an open socket, or the backend is down. | A calm banner. The cached state stays visible, and the phone tries again. |
-| `relayUnreachable` | The phone cannot open a socket, a request times out, or the Mac sends data that is not valid. | A calm banner. The phone tries again. |
-| `needsRepair` | The relay refuses the token or route (401 or 404, or `revoked`), the Mac refuses the phone key or answers with another Mac key, or the backend answers 401. | A banner with Pair. The phone stops polling until it pairs again. |
-
-The phone's static key and the relay client token live in the Keychain (`local.coconut.tunnel`). Each pairing makes a new key. `pairing.json` holds `{version: 2, relay, route, macKey, deviceId, macName}`.
-
-`pairing.json` and the saved state have complete file protection. A locked iPhone refuses to read them. An update often starts the app again behind a locked screen. An app that starts then keeps its pairing and shows no pairing page. It reads the files again each second, and it connects when the read works. The app writes each such start to the system log (subsystem `com.acme.coconuts`, category `pairing`).
+`app/lib/tunnel.ts` handles encrypted requests. `app/lib/mac.ts` connects a paired device and handles
+a lost connection. The app keeps pairing data in SecureStore on phones and local storage in a browser.
+The background refresh uses the phone’s key after first unlock when the member has a Home Screen widget.
+See [the app](app.md#home-screen-widgets).
 
 ## Backend listeners
 
 The backend listens with plain HTTP on two loopback ports:
 
-- `127.0.0.1:8960` for the tools on this Mac. A tool pairs there with a code from `host.py pair`.
+- `127.0.0.1:8960` for the tools on this Mac. A tool reads the service token from `<data>/gateway/bridge.json`.
 - `127.0.0.1:8961` for the sidecar. Only this listener reads `X-Coconut-Peer`. The deploy checks `/health` here.

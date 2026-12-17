@@ -87,7 +87,6 @@ PORT = port_setting("COCONUT_PORT", 8960)
 TUNNEL_PORT = port_setting("COCONUT_TUNNEL_PORT", 8961)
 if PORT == TUNNEL_PORT:
     raise SystemExit("COCONUT_PORT and COCONUT_TUNNEL_PORT must be two ports.")
-MODEL_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY")
 
 
 def private_directory(path: Path) -> None:
@@ -120,20 +119,10 @@ def stopped_service(data: Path, action: str):
         yield
 
 
-def backend_module(name: str):
-    """Load one module of backend/coconut alone. It must use the standard library only, so any Python can run it."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("coconut_" + name, ROOT / f"backend/coconut/{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    # dataclasses look the module up by name.
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def service_path(value: str) -> str:
-    """Return the PATH of the service. host.py serve sets it before the service starts."""
-    return backend_module("terminal_setup").command_path(value)
+    preferred = [p for p in ('/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', '/usr/local/sbin',
+                             str(Path.home() / '.orbstack/bin')) if Path(p).is_dir()]
+    return ':'.join(dict.fromkeys([*preferred, *(p for p in value.split(':') if p), '/usr/bin', '/bin', '/usr/sbin', '/sbin']))
 
 
 def service_args(args: argparse.Namespace) -> list[str]:
@@ -144,23 +133,13 @@ def service_args(args: argparse.Namespace) -> list[str]:
     if not 1 <= args.port <= 65535:
         raise SystemExit("Use a port from 1 through 65535.")
     return [sys.executable, "-m", "coconut", "--data-dir", str(args.data_dir), "--port", str(args.port),
-            "--provider", args.provider, "--tunnel-port", str(TUNNEL_PORT)]
+            "--tunnel-port", str(TUNNEL_PORT)]
 
 
 def pair(args: argparse.Namespace) -> None:
     """Print a one-time code with which a tool on this Mac pairs on the main listener. A phone pairs with pairing.py."""
     command = [sys.executable, "-m", "coconut", "--data-dir", str(args.data_dir), "--pair"]
     subprocess.run(command, cwd=ROOT / "backend", check=True)
-
-
-def load_credentials(data: Path) -> None:
-    path = data / "credentials.json"
-    if path.exists():
-        if path.is_symlink() or path.stat().st_mode & 0o077:
-            raise SystemExit("The model credential file must be private to this Mac account.")
-        for name, value in json.loads(path.read_text()).items():
-            if name in MODEL_KEYS and isinstance(value, str) and value:
-                os.environ.setdefault(name, value)
 
 
 def start(args: argparse.Namespace) -> None:
@@ -174,7 +153,7 @@ def start(args: argparse.Namespace) -> None:
             return
     service_args(args)
     command = [sys.executable, str(Path(__file__).resolve()), "serve", "--data-dir", str(args.data_dir),
-               "--port", str(args.port), "--provider", args.provider]
+               "--port", str(args.port)]
     environment = dict(os.environ, PATH=service_path(os.environ.get("PATH", "")))
     with (args.data_dir / "service.log").open('ab') as log:
         process = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, env=environment,
@@ -278,12 +257,12 @@ def owned_process(verified: tuple[int, str] | None = None) -> tuple[int, dict] |
         return None
     pattern = (
         r"(?P<python>.+?) -m coconut --data-dir " + re.escape(str(DEFAULT_DATA))
-        + r" --port (?P<port>\d+) --provider (?P<provider>mote|hermes|fixture) --tunnel-port " + str(TUNNEL_PORT)
+        + r" --port (?P<port>\d+)(?: --provider (?:mote|hermes|fixture))? --tunnel-port " + str(TUNNEL_PORT)
     )
     match = re.fullmatch(pattern, state[1])
     if not match or not re.fullmatch(r"python[0-9.]*", Path(match["python"]).name, re.IGNORECASE):
         raise SystemExit("The recorded process does not match Coconuts' launch command. No process was stopped.")
-    return pid, {"port": int(match["port"]), "provider": match["provider"]}
+    return pid, {"port": int(match["port"])}
 
 
 def owned_agent(data_dir: Path | None = None) -> tuple[Path, bool]:
@@ -346,9 +325,6 @@ def managed_current_process(data_dir: Path | None = None) -> bool:
     return launchd_pid(LABEL) == os.getpid()
 
 
-# The service stops its agent runner, the placeholders of its Kanban claims and its Kanban runtime before it exits
-# (Service.close). Each one can take many seconds, so a stop waits this long for a clean exit. Then it sends SIGKILL.
-# An update drains the turns first, so little work is lost.
 STOP_GRACE_SECONDS = 120
 # After SIGKILL, the kernel ends a process at once. The wait covers a slow ps.
 KILL_WAIT_SECONDS = 10
@@ -392,11 +368,9 @@ def record_descendants(known: dict[int, tuple[str, str]], table: dict) -> None:
     """Add to `known` the processes that provably belong to the service, with their start time and command.
 
     A process belongs when its parent is a known process that still runs as itself, or when it is in the process group
-    that such a process leads. `known` starts with the service. The service starts its agent runner and the Kanban
-    dispatcher in sessions of their own, and a turn of the gateway starts its background commands in further
-    sessions, so a signal to the service reaches none of them. A process ID that now runs another process proves nothing,
-    so its children and its group are never added. Only processes of the same session can join a group, so a member of a
-    group whose leader still runs as itself is a process of that leader. A gateway that a person started has no such link.
+    that such a process leads. `known` starts with the service. A process ID that now runs another process proves
+    nothing, so its children and its group are never added. Only processes of the same session can join a group, so a
+    member of a group whose leader still runs as itself is a process of that leader.
     """
     proven = set(alive_processes(known, table))
     while True:
@@ -423,8 +397,7 @@ def stop_descendants(service: int, known: dict[int, tuple[str, str]]) -> None:
     """Stop the processes of an ended service that are still alive: SIGTERM, then SIGKILL. Check each one before each
     signal, and add the processes that they started meanwhile.
 
-    A agent runner of the old source that keeps running blocks the gateway of the new source. A background command of
-    the old source can change the files of the new one. So the update waits until each one has ended.
+    A background command of the old source can change the files of the new one. The update waits for each to end.
     """
     def remaining(table):
         record_descendants(known, table)
@@ -522,7 +495,7 @@ DRAIN_SECONDS = 600
 
 
 def drain_for_update(timeout: float = DRAIN_SECONDS) -> bool:
-    """Ask a running service to finish its turns, and wait until it says none is left. Return whether it did.
+    """Ask a running service to finish its claimed questions, and wait until it says none is left. Return whether it did.
 
     The request ends by itself, so a failed update cannot leave the service paused. A service that does not say
     "drain" in its process record is stopped at once, as before.
@@ -704,10 +677,10 @@ def restore_after_update(state: dict) -> None:
             raise SystemExit("launchctl did not load Coconuts. Its LaunchAgent file and data remain available.")
         return
     options = state.get("options")
-    if (not isinstance(options, dict) or set(options) != {"port", "provider"}
-            or type(options["port"]) is not int or options["provider"] not in {"mote", "hermes", "fixture"}):
+    if (not isinstance(options, dict) or set(options) not in ({"port"}, {"port", "provider"})
+            or type(options["port"]) is not int or options.get("provider") not in {None, "mote", "hermes", "fixture"}):
         raise SystemExit("The saved manual launch options are invalid.")
-    if loaded or (current and current[1] != options):
+    if loaded or (current and current[1]["port"] != options["port"]):
         raise SystemExit("A different Coconuts service is running. Coconuts did not start another process.")
     if current:
         return
@@ -727,7 +700,7 @@ def install(args: argparse.Namespace) -> None:
     service_args(args)
     private_directory(args.data_dir)
     command = [sys.executable, str(Path(__file__).resolve()), "serve", "--data-dir", str(args.data_dir),
-               "--port", str(args.port), "--provider", args.provider]
+               "--port", str(args.port)]
     private_directory(args.data_dir / "logs")
     agents = Path.home() / "Library/LaunchAgents"
     agents.mkdir(parents=True, exist_ok=True)
@@ -754,28 +727,17 @@ def install(args: argparse.Namespace) -> None:
 def main() -> None:
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["serve", "start", "stop", "restart", "pair", "save-model-access",
+    parser.add_argument("command", choices=["serve", "start", "stop", "restart", "pair",
                                             "install-service", "status", "migrate-to-app"])
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--port", type=int, default=PORT, help="The port of the main listener on 127.0.0.1.")
-    # An earlier version named the provider of the agents `hermes`. The service runs them on mote (server.main).
-    parser.add_argument("--provider", choices=["mote", "hermes", "fixture"], default="mote")
+    parser.add_argument("--provider", choices=["mote", "hermes", "fixture"], help=argparse.SUPPRESS)
     args = parser.parse_args()
     args.data_dir = args.data_dir.expanduser().resolve()
-    load_credentials(args.data_dir)
     if args.command == "pair":
         pair(args)
     elif args.command == "install-service":
         install(args)
-    elif args.command == "save-model-access":
-        private_directory(args.data_dir)
-        configured = {key: os.environ[key] for key in MODEL_KEYS if os.environ.get(key)}
-        if not configured:
-            raise SystemExit("Configure a model API key in this shell before saving model access.")
-        path = args.data_dir / "credentials.json"
-        path.write_text(json.dumps(configured))
-        path.chmod(0o600)
-        print("Saved configured model access in the private local runtime.")
     elif args.command == "start":
         start(args)
     elif args.command == "migrate-to-app":

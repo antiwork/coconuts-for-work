@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "The company of one deployment of Coconuts: its server, and the apps and services of a company that publishes its own",
-  "description": "Two things, apart. A server: the Coconuts service on the Macs of a company reads `relay.url` and `relay.public_pages_domain`, the relay that its phones reach, and its helper is built with `links.host`, the host of its invite links. A company that uses the standard app fills in nothing else, and takes these two values from the publisher of that app. A publisher: a company that builds its own apps (a fork) and hosts their services fills in each key of `x-publisher` too: who signs, the ids of the apps, the feed of the updates, the Workers. A new key is a new key at the top: an earlier commit accepts a file with a top key that it does not know, and no new key inside an object that it knows. Nothing here is a secret: each value is in a shipped app or in a public address. company.example.json is the example company that a fresh clone builds with. docs/company.md says where the file of a real deployment goes.",
+  "description": "Two things, apart. A server: the Coconuts service on the Macs of a company reads `relay.url`, the relay that its phones reach, and its helper is built with `links.host`, the host of its invite links. A company that uses the standard app fills in nothing else, and takes these two values from the publisher of that app. A publisher: a company that builds its own apps (a fork) and hosts their services fills in each key of `x-publisher` too: who signs, the ids of the apps, the feed of the updates, the Workers. A new key is a new key at the top: an earlier commit accepts a file with a top key that it does not know, and no new key inside an object that it knows. Nothing here is a secret: each value is in a shipped app or in a public address. company.example.json is the example company that a fresh clone builds with. docs/company.md says where the file of a real deployment goes.",
   "type": "object",
   "required": ["relay"],
   "x-publisher": ["publisher", "apple_team_id", "bundle_ids", "cloudflare_account_id", "relay.worker", "links.host", "links.zone", "links.worker", "updates", "mac", "site"],
@@ -36,11 +36,11 @@
     "relay": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["url", "public_pages_domain"],
+      "required": ["url"],
       "properties": {
         "url": { "type": "string", "pattern": "^https://[a-z0-9.-]+$", "description": "Server. The address of the relay (relay/), without a slash at the end: where this Mac makes a new company, registers the route of its phones and sends notifications. The app of a phone reaches one relay only, the one of its publisher." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "Publisher. The name of its Worker." },
-        "public_pages_domain": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "Server. The zone of the public pages, which the relay serves: <company>.<domain>/<page key>." }
+        "public_pages_domain": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "Ignored. Older company files may contain this field." }
       }
     },
     "links": {

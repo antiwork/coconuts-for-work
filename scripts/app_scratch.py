@@ -4,7 +4,7 @@
 It starts, in one temporary folder and on this machine only:
 
 - the real service, with the phones on and no runner (scripts/tests/e2e_support.py), and the company Acme with its
-  agent Juno and its starter pages;
+  agent Juno and its starter sessions;
 - the real relay Worker of `relay/`, with `wrangler dev`, on 127.0.0.1;
 - the real tunnel sidecar of the Mac (scripts/tunnel-sidecar.swift), registered with that relay;
 - a small control server, which gives a pairing link of a member and answers a pairing code of the phone, and
@@ -40,7 +40,9 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ['COCONUTS_COMPANY'] = str(ROOT / 'company.example.json')
 sys.path.insert(0, str(ROOT / 'scripts/tests'))
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'backend'))
 
+from coconut.mcp import Server
 from e2e_support import Scratch  # noqa: E402
 import pairing  # noqa: E402
 
@@ -48,7 +50,6 @@ SIDECAR_SOURCES = [ROOT / 'scripts/tunnel-sidecar.swift', ROOT / 'tunnel/Noise.s
                    ROOT / 'tunnel/TunnelFrames.swift', ROOT / 'scripts/tunnel-events.swift']
 MAC_NAME = 'Mac of Acme'
 COMPANY, AGENT = 'Acme', 'Juno'
-# The repositories of the owner of the company on GitHub, as GitHub answers them, the most recently pushed first.
 REPOS = [{'full_name': 'acme/shop', 'private': True, 'archived': False, 'pushed_at': '2026-12-15T10:00:00Z'},
          {'full_name': 'acme/site', 'private': False, 'archived': False, 'pushed_at': '2026-12-14T10:00:00Z'},
          {'full_name': 'acme/books', 'private': True, 'archived': False, 'pushed_at': '2026-12-01T10:00:00Z'}]
@@ -104,12 +105,9 @@ class Stack:
         # The steps of `coconuts setup company`, as the routes that the command sends (e2e_support.ScratchCase).
         self.room = scratch.company(COMPANY)['room']
         home = str(scratch.home / 'coconuts' / COMPANY.lower())
+        self.home = home
         agent = scratch.mac('POST', '/v1/team/bots', {'name': AGENT, 'home': home})['bot']['id']
         scratch.mac('POST', f'/v1/team/rooms/{self.room}/bots', {'bot_id': agent})
-        scratch.mac('PATCH', f'/v1/team/bots/{agent}', {'chat': True})
-        # The company works in acme/site (`coconuts github use`), so a new chat may start in a repository of acme,
-        # which the control server lists as GitHub would (REPOS).
-        Path(home).mkdir(parents=True, exist_ok=True)
         (Path(home) / 'github.json').write_text(json.dumps({'repository': REPOS[1]['full_name']}))
 
     def spawn(self, command: list[str], cwd: Path, log: str, env: dict) -> None:
@@ -134,12 +132,7 @@ class Stack:
         if result.returncode:
             raise RuntimeError(f'No pairing for {member}: {(result.stderr.strip() or result.stdout.strip())[-160:]}')
         secret, expires = result.stdout.split()
-        ticket_hash, psk = pairing.tunnel_ticket(secret)
-        tickets = scratch.data / 'tunnel/tickets'
-        tickets.mkdir(mode=0o700, exist_ok=True)
-        path = tickets / f'{ticket_hash}.json'
-        path.write_text(json.dumps({'psk': psk, 'expires': int(expires)}))
-        path.chmod(0o600)
+        pairing.save_ticket(scratch.data, secret, int(expires))
         return pairing.validate(dict(version=2, relay=route['relay'], route=route['route'], mac_key=route['mac_key'],
                                      secret=secret, expires=int(expires), name=MAC_NAME))
 
@@ -177,9 +170,18 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                 elif parts.path == '/code':
                     stack.answer_code(query['code'], member)
                     body = 'sent\n'
-                elif parts.path.startswith(('/github/user/repos', '/github/orgs/acme/repos')):
-                    # GitHub for the service (COCONUT_GITHUB_API): the repositories that the sign-in of the Mac reaches,
-                    # or with no sign-in those of the owner of the company.
+                elif parts.path == '/answer':
+                    result = stack.scratch.answer(stack.home, 'From all stores.',
+                        {'model': 'test', 'harness': 'test', 'input_tokens': 50, 'cost_usd': 0.02}, 'Sales today',
+                        {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': query['value']}]})
+                    body = result['key']
+                elif parts.path == '/save':
+                    where = {'key': query['key']} if 'key' in query else {'member': member, 'title': 'Open issues'}
+                    result = Server(stack.scratch.data, stack.home).run('save_widget', {
+                        **where, 'content': {'tiles': [{'label': 'Open', 'value': query['value']}]},
+                        'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}})
+                    body = result['key']
+                elif parts.path in ('/github/user/repos', '/github/orgs/acme/repos'):
                     body = json.dumps(REPOS)
                 elif parts.path == '/mac':
                     # A route of the operator, as the `coconuts` command sends it: /mac?path=/v1/team/rooms
@@ -209,7 +211,6 @@ def main() -> None:
     args = parser.parse_args()
     if shutil.which('swiftc') is None or shutil.which('npx') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
-    # Set before the service starts, so that it asks the control server, never GitHub, for the repositories.
     os.environ['COCONUT_GITHUB_API'] = f'http://127.0.0.1:{args.control_port}/github'
     stack = Stack(args.relay_port)
     server = serve(stack, args.control_port)

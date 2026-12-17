@@ -1,28 +1,9 @@
 import Foundation
 
-/// `coconuts company settings`: what the company shows its people. The layouts that its members choose from
-/// (the tabs of each, or the one bar) with the default, and the switches for the parts of the app that the space uses
-/// (the AI spend, the group chats, what a chat cost). The service keeps them and checks each change:
-/// `GET`, `PUT` and `DELETE /v1/team/rooms/<space>/settings` on the main listener, with the token of the bridge file
-/// (backend/coconut/space_settings.py). No rule of a setting is in the tool: a refusal prints the text of the service.
 public enum SpaceSettingsCommand: Equatable, Sendable {
     case show(space: String?, json: Bool)
-    case set(changes: [Change], space: String?, json: Bool)
+    case set(features: [String: Bool], space: String?, json: Bool)
     case reset(space: String?, json: Bool)
-
-    /// One change of `set`.
-    public enum Change: Equatable, Sendable {
-        /// `feature.<name> on|off`.
-        case feature(name: String, on: Bool)
-        /// `default <layout ID>`.
-        case defaultLayout(String)
-        /// `layout.<ID> <JSON object>`: a new layout, or the layout with this ID as the object says.
-        case layout(id: String, json: String)
-        /// `layout.<ID> remove`.
-        case remove(id: String)
-        /// `layouts <ID>,<ID>...`: the order of the layouts.
-        case order([String])
-    }
 
     public static let usage = TeamFailure(lines: ["This is not a form of coconuts company settings. Run coconuts help company."],
                                           status: 64)
@@ -48,64 +29,15 @@ public enum SpaceSettingsCommand: Equatable, Sendable {
         let values = Array(positional.dropFirst())
         if verb == "reset" && values.isEmpty { return .reset(space: space, json: json) }
         guard verb == "set", !values.isEmpty, values.count % 2 == 0 else { throw usage }
-        var changes: [Change] = []
+        var features: [String: Bool] = [:]
         for pair in stride(from: 0, to: values.count, by: 2) {
-            changes.append(try change(values[pair], values[pair + 1]))
+            let setting = values[pair].split(separator: ".", omittingEmptySubsequences: false)
+            let value = values[pair + 1]
+            guard setting.count == 2, setting[0] == "feature", !setting[1].isEmpty,
+                  ["on", "off"].contains(value) else { throw usage }
+            features[String(setting[1])] = value == "on"
         }
-        return .set(changes: changes, space: space, json: json)
-    }
-
-    static func change(_ setting: String, _ value: String) throws -> Change {
-        let parts = setting.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
-        switch (parts.first, parts.count) {
-        case ("feature", 2) where !parts[1].isEmpty && ["on", "off"].contains(value):
-            return .feature(name: parts[1], on: value == "on")
-        case ("default", 1) where !value.isEmpty:
-            return .defaultLayout(value)
-        case ("layout", 2) where !parts[1].isEmpty:
-            return value == "remove" ? .remove(id: parts[1]) : .layout(id: parts[1], json: value)
-        case ("layouts", 1):
-            return .order(value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
-        default:
-            throw usage
-        }
-    }
-
-    /// The body of the PUT for these changes, from the layouts that the space has now. The service takes the list
-    /// whole, so a change of one layout sends each. A later change of one thing wins.
-    static func body(_ changes: [Change], layouts current: [[String: Any]]) throws -> [String: Any] {
-        var layouts = current, touched = false, features: [String: Bool] = [:], body: [String: Any] = [:]
-        func index(_ id: String) -> Int? { layouts.firstIndex { $0["id"] as? String == id } }
-        for change in changes {
-            switch change {
-            case .feature(let name, let on): features[name] = on
-            case .defaultLayout(let id): body["default"] = id
-            case .layout(let id, let json):
-                guard var layout = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else {
-                    throw TeamFailure(lines: ["The value of layout.\(id) is one JSON object, such as "
-                                              + #"'{"name": "Support desk", "tabs": [{"kind": "page", "name": "Queue", "#
-                                              + #""symbol": "", "key": "support"}, {"kind": "chat", "name": "Chat"}]}', "#
-                                              + "or the word remove."], status: 64)
-                }
-                layout["id"] = id
-                if let at = index(id) { layouts[at] = layout } else { layouts.append(layout) }
-                touched = true
-            case .remove(let id):
-                guard let at = index(id) else { throw TeamFailure("The company has no layout \(id).") }
-                layouts.remove(at: at)
-                touched = true
-            case .order(let ids):
-                guard Set(ids).count == ids.count, Set(ids) == Set(layouts.compactMap { $0["id"] as? String }) else {
-                    throw TeamFailure("layouts names each layout of the company once: "
-                                      + layouts.compactMap { $0["id"] as? String }.joined(separator: ",") + ".")
-                }
-                layouts = ids.compactMap { id in index(id).map { layouts[$0] } }
-                touched = true
-            }
-        }
-        if touched { body["layouts"] = layouts }
-        if !features.isEmpty { body["features"] = features }
-        return body
+        return .set(features: features, space: space, json: json)
     }
 }
 
@@ -124,10 +56,7 @@ extension TeamTool {
                 switch command {
                 case .show: data = try await call("GET", route)
                 case .reset: data = try await call("DELETE", route)
-                case .set(let changes, _, _):
-                    let now = try Self.object(try await call("GET", route))["settings"] as? [String: Any]
-                    data = try await call("PUT", route, try SpaceSettingsCommand.body(
-                        changes, layouts: now?["layouts"] as? [[String: Any]] ?? []))
+                case .set(let features, _, _): data = try await call("PUT", route, ["features": features])
                 }
             } catch let failure as TeamFailure where failure == .oldService {
                 throw TeamFailure("The Coconuts service on this Mac has no settings of a company. Run coconuts update, "
@@ -135,7 +64,7 @@ extension TeamTool {
             }
             if json { return TeamOutput(lines: [try AgentTool.text(data)]) }
             let answer = try Self.object(data)
-            guard let settings = answer["settings"] as? [String: Any] else { throw ChatAnswer() }
+            guard let settings = answer["settings"] as? [String: Any] else { throw InvalidAnswer() }
             var lines = Self.settingsLines(settings, space: room.name)
             if let error = answer["error"] as? String { lines.append(error) }
             return TeamOutput(lines: lines)
@@ -147,19 +76,8 @@ extension TeamTool {
         }
     }
 
-    /// One line for the space, one for each layout with its tabs in their order, and one for each switch.
     static func settingsLines(_ settings: [String: Any], space: String) -> [String] {
-        var lines = ["Company: \(space)"]
-        let standard = settings["default"] as? String
-        for layout in settings["layouts"] as? [[String: Any]] ?? [] {
-            let id = layout["id"] as? String ?? "?"
-            let tabs = (layout["tabs"] as? [[String: Any]] ?? []).map { tab -> String in
-                let name = tab["name"] as? String ?? ""
-                return tab["kind"] as? String == "chat" ? "\(name) (the chats)" : "\(name) (the page \(tab["key"] as? String ?? ""))"
-            }
-            let shows = layout["oneBar"] as? Bool == true ? "the one bar" : tabs.joined(separator: ", ")
-            lines.append("Layout \(id)\(id == standard ? ", the default" : ""): \(layout["name"] as? String ?? id): \(shows)")
-        }
+        let lines = ["Company: \(space)"]
         let features = settings["features"] as? [String: Any] ?? [:]
         return lines + features.keys.sorted().map {
             "Feature \($0): \(features[$0] as? Bool ?? true ? "on" : "off")"
@@ -169,10 +87,10 @@ extension TeamTool {
 
 extension TeamTool {
     /// An answer of the service that is no object.
-    struct ChatAnswer: Error {}
+    struct InvalidAnswer: Error {}
 
     static func object(_ data: Data) throws -> [String: Any] {
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ChatAnswer() }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw InvalidAnswer() }
         return object
     }
 }

@@ -1,402 +1,102 @@
-"""The bento of a member: the sessions on the screen of the member, in their order (VISION.md, "What is decided", 2 to
-5; the owner, 2026-12-16: "sessions = widgets = chats just diff views of the same thing", "question → widget via
-[a] session with display to answer q → can be updated via chat turns both ways and that's the entry point", and
-"any member can see and switch between theirs and any other members and add a widget they like to their own screen",
-"there's only one agent but you can specify a project when creating a session/widget/chat"; and then,
-later that day: "select project just lists repos in org", so that choice is a GitHub repository).
-A bento has three changes: add a session, move, and remove one that the member added. A question adds the session
-that it starts.
-
-There is one thing, a session with an agent. A widget is how it shows and a chat is its turns. This module adds no
-second thing: it keeps which sessions a member has on the own bento, and it starts a session from a question.
-
-What a session is in the service today:
-
-- **A session that a member asked for** is a conversation of the direct chat of the member with the agent
-  (team_phones.py, `thread`). The question is its first message, written by the member, so it starts the same trigger
-  and the same turn as each message of the chat (team_turns.py). The ID of the session is `ask:` and the ID of that
-  conversation. Each chat route works for it with `thread=<conversation>`: a message of the member there starts a
-  turn, and the agent answers there.
-- **What it shows** is a page of the agent (documents.py) with the key that the service gives the session: `widget-`
-  and the first KEY_HEX characters of the conversation. The service has no display of its own. A display of a session
-  lives in the harness, and it reaches the service only as a page that the agent saves. So the turn of each message
-  of such a conversation gets one rule more (RULES_SESSION): save the answer as the page with that key, for the
-  people of the company, and save it again whenever the answer changes. A harness with a display of its own must
-  write it to that key (`coconuts page save --home <agent folder> --key <key> --audience people`, or
-  `POST /v1/gateway/document`). The Library hides the keys that start with `widget-` (team_store.APP_PAGES), and a
-  read by the key shows the page. When the harness gives a session its display, this page is what goes.
-- **A session of the company** (Finance, Product, Support and each other page that an agent saved for the people of
-  the company) shows its page in the same way, with the ID `page:<key>`, and its chat is the conversation of the
-  member about that page (`about_document_id` of a message, team_phones._phone_about). The company gives the
-  starting set as the layouts of space_settings.py.
-
-The bento of a member is the starting set of the layout of the member, changed by the member: the file
-`<data>/members/<member ID>/bento.json`, beside `layout.json`:
-
-    {"added": [{"id": "ask:<conversation>", "room", "agent", "member", "asked_at"}, {"id": "page:<key>", "room"}],
-     "order": ["ask:...", "top-priority"], "asked": ["<conversation>"]}
-
-`added` are the sessions that the member put there, at most MOST: a session of a question (`member` is the member who
-asked, this member or another), or a session of the company that the layout does not have. The member removes only
-these. The sessions of the starting set are pinned: the company keeps them on each bento of the layout, a member
-moves them, and nobody removes one from the bento of a member (the owner, 2026-12-16: "cannot delete these at least,
-can move"). The company changes the starting set with its layouts (`coconuts company settings`). A file of before
-that rule, or one that an agent wrote, can name `removed`: nothing reads it. Each entry of `widgets` has `pinned`, so
-an app offers no remove for a pinned session. `order` is the order of the member: a
-session that it does not name keeps its place after the others. `asked` are the conversations that the member
-started with a question, also after one left the bento, so that its turns keep the rule of the display. The company
-knows each bento: `coconuts member prefs` and the prefs of a phone have `bento` for each member, and a look into the
-widgets of a member has the list.
-
-A session that a member asked for, as one entry of `widgets` (widgets.py):
-
-    {"id": "ask:<conversation>", "kind": "asked", "title", "size", "state", "as_of", "asked_at", "layout": true, "page": "<key>" or null, "picture": false, "display": {"accent", "tiles"} or null,
-     "pinned": false, "by": {"member", "name"}, "line": "...", "cost": {...} or null,
-     "repo": "<owner>/<name>" or null,
-     "open": {"kind": "chat", "chat": "<agent>", "thread": "<conversation>", "member": "<member who asked>"}}
-
-- `state` is `working` while a turn of the conversation waits or runs; `failed`, with `reason`, a line for a person,
-  when the last turn ended with a notice of the service (team_turns.UNAVAILABLE, UNFINISHED, OUTDATED) or with no word
-  of the agent; else `ready`. A session that is ready has its page when the agent saved it (`page`, and `display`
-  with the tiles of a board, or `picture` true for a page with none), and always `line`, the first line of the last
-  message of the agent, so an answer in words is an answer too.
-- `title` is the title of the conversation, which starts as the question, until the page names the session.
-- `cost` is what the session cost (usage.chat_costs: `cost_usd`, `cost_known`, `cost_estimated`, `tokens`, and
-  `turns`, a count), because money is in view. Null while the company has `chat_costs` off.
-- `by` names the member who asked. A session is one session on each bento that has it.
-
-- `repo` is the GitHub repository of the company that the session is in, when the ask named one. Its conversation is
-  in that repository, as a conversation of a chat is (team_phones._phone_send), so each turn works in a checkout of
-  it (team_turns.RULES_REPO). An ask without one is in no repository, as a chat without one. The repositories for
-  the select of an app are `GET /v1/team/rooms/<company>/repos` (space_settings.py, org_repos.py), which each phone
-  of the company reads.
-
-Nothing of a session is closed inside the company (view_as.py): each reader gets the same entry, with the title,
-`line`, `reason`, the cost and who asked, and `open` is the chat. `open.member` is the member whose chat it is, the
-member who asked: that member reads and writes it with the routes of the chat, and each other member reads it with
-`GET /v1/team/rooms/<company>/view-as/<member>/directs/<agent>/messages?thread=<conversation>`. Only the member who
-asked writes in it.
-
-Each member changes the own bento, always: the company has no switch for it.
-
-Routes of the phone of a member of the company, each for the own bento of that member:
-- `POST /v1/team/rooms/<company>/widgets` with `{"text", "repo"}`: ask. A company has one agent, and the ask
-  goes to it: the body names no agent. (While more than one agent answers in a company, the ask goes to the first of
-  them by name.) `repo` is optional, a GitHub repository of the company. The answer is `{"room", "widget"}` at
-  once, with the state `working`. An `Idempotency-Key` makes a repeat find the first ask.
-- `POST /v1/team/rooms/<company>/widgets` with `{"add": "<session ID>"}`: add a session to the own bento: a session
-  of the company, or a session of a question that the bento of a member of the company has. The session is then on
-  both bentos, so a member follows the work of another.
-- `PUT /v1/team/rooms/<company>/widgets` with `{"order": ["<session ID>", ...]}`: the order.
-- `DELETE /v1/team/rooms/<company>/widgets/<session ID>`: remove a session that the member added from the own
-  bento. A pinned session answers 403 and says why. The session stays: its chat, its page, and its place on the
-  bento of each other member.
-
-Routes of a tool of this Mac (`coconuts member widgets add|order|remove`): the same add, order and remove with
-`member` in the body, under the rules of the member: the tool removes no pinned session either, and the company
-changes what it gives with its layouts. No tool asks: an ask is a message of the member, and no command writes a
-message in the name of a member.
-"""
 from __future__ import annotations
 
 import json
 from urllib.parse import unquote
 
-from .agent_chats import chat_title
-from .service_base import ServiceError, digest, instant
-from .member_prefs import OTHER_SPACE
-from .team_pages import team_id
-from .team_store import APP_PAGES, entry_id
+from .service_base import ServiceError, now, require_text
+from .sessions import NO_ANSWER, NO_SESSION, Sessions
+from .view_as import OTHER_SPACE
 
-FILE = 'bento.json'
-PREFIX = 'widget-'
-KEY_HEX = 16
+STARTERS = {
+    'Finance': ('GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'),
+    'Product': ('Waiting on a person', 'To-dos', 'Releases'),
+    'Support': ('Incoming · 7 days', 'Open', 'Unassigned', 'Closed · 24 hours'),
+}
+FIXED = ('sessions', 'top-priority', 'spend', *(title.lower() for title in STARTERS))
 MOST = 20
-ORDER = 60
-ASKED = 100
-LINE = 200
-FIXED = ('sessions', 'top-priority', 'spend')
 FULL = f'This bento has {MOST} sessions that the member added. Remove one first.'
-NO_SESSION = 'This bento has no such session.'
 PINNED = 'The company keeps this one on every bento. You can move it.'
-NO_ANSWER = 'The agent did not answer. Write in the chat of this session to ask again.'
-QUESTION = 'A question'
-# The rule of a turn in a conversation that a question started, after the rules of the direct chat.
-RULES_SESSION = (
-    'This conversation shows as a widget on the screen of {name}: a tile that shows your answer. Answer with a '
-    'display, not with a long message. Save the answer as the page with the key `{key}`, for the people of the '
-    'company, with a short title that names what it shows: `coconuts page save --home {home} --key {key} --title '
-    '"<title>" --audience people --format html --file <file>`. A board (references/board-page.md of the skill '
-    'coconut) shows best in a tile. Save the page with the same key again whenever the answer changes, also when '
-    'nobody asked. Each member of the company can open the tile and read this conversation. Then say in one or two '
-    'lines what it shows.')
 
 
-def session_key(thread: str) -> str:
-    """The key of the page that a session of a question shows."""
-    return PREFIX + thread[:KEY_HEX]
+def start_sessions(db, company: str) -> None:
+    at = now()
+    for title, labels in STARTERS.items():
+        tiles = [{'kind': 'hero' if i == 0 else 'stat', 'id': str(i + 1), 'label': label, 'value': '—'}
+                 for i, label in enumerate(labels)]
+        db.execute('''INSERT OR IGNORE INTO sessions (company, id, title, question, asked_at, display, shown_at)
+                      VALUES (?, ?, ?, '', ?, ?, ?)''', (company, title.lower(), title, at, json.dumps({'tiles': tiles}), at))
 
 
-def _ident(value) -> bool:
-    """True for the ID of a session: `sessions`, `top-priority`, `spend`, `page:<key>` or `ask:<conversation>`."""
-    if not isinstance(value, str):
-        return False
-    kind, _, rest = value.partition(':')
-    return value in FIXED or (kind == 'ask' and bool(entry_id(rest))) or (kind == 'page' and 0 < len(rest) <= 64)
+class Bento(Sessions):
+    def bento_of(self, company: str, member: str) -> list[str]:
+        row = self.db.execute('SELECT sessions FROM bentos WHERE company=? AND member=?', (company, member)).fetchone()
+        return list(dict.fromkeys([*(json.loads(row[0]) if row else []), *FIXED]))
 
-
-def kept(value) -> dict:
-    """The bento of a file, as far as it is valid: an agent can write the folder of a member."""
-    value = value if isinstance(value, dict) else {}
-    added, seen = [], set()
-    for item in value.get('added') if isinstance(value.get('added'), list) else []:
-        ident = item.get('id') if isinstance(item, dict) else None
-        if not _ident(ident) or ident in FIXED or ident in seen or not isinstance(item.get('room'), str):
-            continue
-        if ident.startswith('ask:'):
-            if not entry_id(item.get('agent')) or not isinstance(item.get('member'), str) \
-                    or not isinstance(item.get('asked_at'), str):
-                continue
-            item = {'id': ident, 'room': item['room'], 'agent': item['agent'], 'member': item['member'],
-                    'asked_at': item['asked_at']}
-        else:
-            item = {'id': ident, 'room': item['room']}
-        seen.add(ident)
-        added.append(item)
-    listed = lambda name, most, valid: list(dict.fromkeys(  # noqa: E731
-        item for item in (value.get(name) if isinstance(value.get(name), list) else []) if valid(item)))[:most]
-    return {'added': added[:MOST], 'order': listed('order', ORDER, _ident),
-            'asked': listed('asked', ASKED, lambda item: bool(entry_id(item)))[-ASKED:]}
-
-
-class Bento:
-    """The bento of each member. Service mixes this class in before Widgets."""
-
-    def _bento_read(self, member: str) -> dict:
-        from .arrangement import read
-        path = self.root / 'members' / member / FILE
-        if any(folder.is_symlink() for folder in self._phone_member_folders(path)):
-            return kept(None)
-        return kept(read(path)['arrangement'])
-
-    def bento_of(self, space: str, member: str) -> dict:
-        """What the member changed of the starting set, in this company."""
-        if not self.team_phones:
-            return kept(None)
-        own = self._bento_read(member)
-        return dict(own, added=[item for item in own['added'] if item['room'] == space])
-
-    def _bento_change(self, space: str, member: str, change) -> dict:
-        """Write the bento that `change` makes of the file of the member, under the service lock. `change` gets the
-        bento and returns it, or raises."""
-        with self.lock:
-            own = change(self._bento_read(member))
-            text = json.dumps(kept(own), indent=2, ensure_ascii=False) + '\n'
-            self._phone_member_write(self.root / 'members' / member / FILE, text.encode())
-        self._phones_tell(member)
-        return own
-
-    def _bento_start(self, space: str, member: str) -> list[str]:
-        """The IDs of the starting set of the member: the two of each member, then the pages of the layout."""
-        prefs = self.member_prefs(space, member)['layout']
-        layouts = self.space_layouts(space)['layouts']
-        layout = next((item for item in layouts if item['id'] == prefs['id']), layouts[0])
-        return [*FIXED, *dict.fromkeys(f'page:{tab["key"]}' for tab in layout['tabs']
-                                       if tab.get('kind') == 'page' and isinstance(tab.get('key'), str))]
-
-    def bento_arrange(self, space: str, member: str, start: list[dict], others: list[dict]) -> list[dict]:
-        """The list of widgets.py for a member: the sessions on the bento (`layout` true) in the order of the member,
-        then each other session of the company (`layout` false), which the member can add. `start` are the entries
-        of the starting set and `others` those of the other pages."""
-        bento = self.bento_of(space, member)
-        pages = {entry['id']: entry for entry in others}
-        on = [dict(entry, pinned=True) for entry in start]
-        for item in bento['added']:
-            if item['id'].startswith('ask:'):
-                on.append(dict(self._bento_asked(space, item), pinned=False))
-            elif item['id'] in pages:
-                on.append(dict(pages.pop(item['id']), pinned=False))
-        place = {ident: number for number, ident in reversed(list(enumerate(bento['order'])))}
-        on.sort(key=lambda entry: place.get(entry['id'], len(place)))
-        return [dict(entry, layout=True) for entry in on] + [dict(entry, layout=False, pinned=False)
-                                                             for entry in pages.values()]
-
-    def _bento_asked(self, space: str, item: dict) -> dict:
-        """A session of a question as each reader of the company has it."""
-        from .team_phones import IN_THREAD
-        from .team_turns import OUTDATED, UNAVAILABLE, UNFINISHED, chat_id
-        from .usage import chat_costs, runs_of_chat
-        from .widgets import display_of
-        thread, share, member = item['id'][4:], item['agent'], item['member']
-        with self.lock:
-            working = self._phone_typing(space, member, share, thread) is not None
-            rows = self._phone_rows(space, member, share, IN_THREAD, (thread,), 1)
-            replies = self._phone_rows(space, member, share, f'AND d.writer!=? {IN_THREAD}', (member, thread), 400)
-            bot = next((bot for bot, entry in self.team_store.shares(space).items() if entry == share), None)
-            runs = runs_of_chat(self.db, chat_id(space, bot, member, thread)) if bot else []
-            title = self.db.execute('''SELECT title, repo FROM team_direct_threads WHERE room=? AND member=? AND
-                bot=? AND thread=?''', (space, member, share, thread)).fetchone()
-            name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (space, member)).fetchone()
-        last, said = rows[0] if rows else None, replies[0] if replies else None
-        key = session_key(thread)
-        found = self._phone_find(space, member, key) if bot and name else None
-        if found is not None and found[0].get('bot_id') != team_id(space, share):
-            found = None  # A page of another agent with this key is not what this session shows.
-        reason = None
-        if working:
-            state = 'working'
-        elif said is None or last is None or last['writer'] == member:
-            state, reason = 'failed', NO_ANSWER
-        elif said['text'].startswith((UNAVAILABLE, UNFINISHED, OUTDATED)):
-            state, reason = 'failed', said['text']
-        else:
-            state = 'ready'
-        display = display_of(found[1]) if found else None
-        first = display['tiles'][0] if display and display['tiles'] else None
-        costs = None
-        if self.space_feature(space, 'chat_costs'):
-            moments = [(row['entry'], moment.timestamp()) for row in replies for moment in [instant(row['created_at'])]
-                       if moment]
-            spent = chat_costs(runs, moments, self.root)
-            costs = {**{field: spent[field] for field in ('cost_usd', 'cost_known', 'cost_estimated', 'tokens')},
-                     'turns': len(spent['turns'])}
-        view = {
-            'id': item['id'], 'kind': 'asked',
-            'title': found[0]['title'] if found else (title and title[0]) or QUESTION,
-            'size': 'small' if found is None else 'large' if first is None or first['kind'] == 'list'
-            else 'medium' if first['kind'] == 'hero' or first.get('bars') else 'small',
-            'state': state,
-            'as_of': found[0]['updated_at'] if found else last['created_at'] if last else item['asked_at'],
-            'asked_at': item['asked_at'], 'layout': True,
-            'by': {'member': member, 'name': name[0] if name else ''},
-            'page': key if found else None, 'picture': bool(found) and first is None, 'display': display, 'cost': costs,
-            'repo': title[1] if title else None,
-            'open': {'kind': 'chat', 'chat': team_id(space, share), 'thread': thread, 'member': member},
-            'line': chat_title(said['text'])[:LINE] if said is not None and state == 'ready' else '',
-        }
-        return dict(view, reason=reason) if reason else view
-
-    def _bento_agent(self, space: str) -> str:
-        """The `bot` entry of the agent of the company: a company has one. While more than one answers there, the
-        first by name, so that no ask makes a person choose."""
-        with self.lock:
-            row = self.team_store.room(space)
-            names = self._phone_names(row) if row else {}
-            answering = sorted((names[share], share) for _, share in self.team_store.answering(space) if share in names)
-        if not answering:
-            from .team_directs import BOT_SILENT
-            raise ServiceError(409, BOT_SILENT)
-        return answering[0][1]
-
-    def _bento_put(self, bento: dict, item: dict) -> dict:
-        """`bento` with `item` among the added sessions, once, or 409 for a full bento."""
-        if any(found['id'] == item['id'] for found in bento['added']):
-            return bento
-        if len(bento['added']) >= MOST:
+    def _keep_bento(self, company: str, member: str, ids: list[str]) -> None:
+        if len(ids) > MOST + len(FIXED):
             raise ServiceError(409, FULL)
-        return dict(bento, added=bento['added'] + [item])
+        self.db.execute('INSERT OR REPLACE INTO bentos VALUES (?, ?, ?)', (company, member, json.dumps(ids)))
 
-    def _bento_ask(self, space: str, member: str, data: dict, repeat: str) -> dict:
-        if not isinstance(data.get('text'), str) or not chat_title(data['text']):
-            raise ServiceError(400, 'Send text, the question, and repo for a question in a GitHub repository of the company.')
-        share = self._bento_agent(space)
-        with self.lock:
-            # A repeat of an ask that made its session is no new one (the entry ID of team_phones._phone_send).
-            first = 'ask:' + digest(f'{space}:phone:{member}:{repeat}')[:32] if repeat else None
-            added = self._bento_read(member)['added']
-            if len(added) >= MOST and first not in [item['id'] for item in added]:
-                raise ServiceError(409, FULL)
-        # The ask is the first message of a new conversation of the chat, with its trigger (team_phones._phone_send).
-        sent = self._phone_send(space, member, share, {'text': data['text'], 'thread': 'new',
-                                                       **({'repo': data['repo']} if 'repo' in data else {})}, repeat)
-        thread = sent['thread']
-        item = {'id': f'ask:{thread}', 'room': space, 'agent': share, 'member': member,
-                'asked_at': sent['message']['created_at']}
-        self._bento_change(space, member, lambda bento: dict(
-            self._bento_put(bento, item), asked=[*(kept for kept in bento['asked'] if kept != thread), thread][-ASKED:]))
-        return {'room': space, 'widget': self._bento_asked(space, item)}
+    def _create_session(self, company: str, member: str, ident: str, question: str, repo: str | None = None) -> None:
+        title = question.splitlines()[0].strip()
+        if len(title) > 72:
+            title = title[:71].rstrip() + '…'
+        self.db.execute('''INSERT INTO sessions (company, id, title, question, member, asked_at, repo)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)''', (company, ident, title, question, member, now(), repo))
+        self._keep_bento(company, member, [ident, *self.bento_of(company, member)])
 
-    def _bento_find(self, space: str, member: str, ident: str) -> dict | None:
-        """A session of a question, to add to the bento of the member: on the bento of a phone member of the company,
-        or one that the member asked for."""
-        with self.lock:
-            people = [row[0] for row in self.db.execute('SELECT member FROM team_phones WHERE room=?', (space,))]
-        on = {other: item for other in people for item in self.bento_of(space, other)['added'] if item['id'] == ident}
-        if on:
-            return next(iter(on.values()))
-        if ident[4:] in self.bento_of(space, member)['asked']:
-            # A session that the member asked for and removed: the first message of its conversation has the rest.
-            with self.lock:
-                first = self.db.execute('SELECT bot, created_at FROM team_directs WHERE room=? AND entry=? AND '
-                                        'member=? AND writer=?', (space, ident[4:], member, member)).fetchone()
-            if first:
-                return {'id': ident, 'room': space, 'agent': first[0], 'member': member, 'asked_at': first[1]}
-        return None
+    def _bento_session(self, company: str, ident: str) -> dict:
+        item = self._session(company, ident)
+        member = item['member']
+        display = json.loads(item['display']) if item['display'] else {}
+        tiles = display.get('tiles', [])
+        first = tiles[0] if tiles else None
+        view = {'id': ident, 'title': item['title'], 'question': item['question'], 'line': item['line'],
+                'kind': 'asked' if member else 'display', 'state': 'ready', 'pinned': member is None,
+                'as_of': item['shown_at'] or item['asked_at'], 'shown_at': item['shown_at'], 'asked_at': item['asked_at'],
+                'size': 'large' if 'html' in display or first and first['kind'] == 'list' else
+                'medium' if first and (first['kind'] == 'hero' or first.get('bars')) else 'small',
+                'display': display if tiles else None, 'picture': 'html' in display, 'cost': None}
+        if member:
+            name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (company, member)).fetchone()
+            view['by'] = {'member': member, 'name': name[0] if name else 'Former member'}
+            view['repo'] = item['repo']
+        if self._working(company, ident):
+            view['state'] = 'working'
+        elif item['reason'] or not display and not item['line']:
+            view.update(state='failed', reason=item['reason'] or NO_ANSWER)
+        view['cost'] = self.session_cost(company, ident)
+        view['refresh_minutes'] = item['refresh_minutes']
+        return view
 
-    def bento_add(self, space: str, member: str, ident) -> dict:
-        """Put a session on the bento of the member: a session of the company, or a session of a question that the
-        bento of a member of the company has. A session of the starting set is there already, and the add changes
-        nothing."""
-        if not _ident(ident):
-            raise ServiceError(400, 'Send add, the ID of a session.')
-        start = self._bento_start(space, member)
-        if ident in start:
-            item = None
-        elif ident.startswith('page:'):
-            key = ident[5:]
-            found = None if key.startswith(APP_PAGES) else self._phone_find(space, member, key)
-            if found is None or found[0]['key'] != key:
-                raise ServiceError(404, NO_SESSION)
-            item = {'id': ident, 'room': space}
-        else:
-            item = self._bento_find(space, member, ident)
-            if item is None:
-                raise ServiceError(404, NO_SESSION)
-        self._bento_change(space, member, lambda bento: bento if item is None else self._bento_put(bento, item))
-        return {'room': space, 'member': member, 'added': ident}
-
-    def bento_remove(self, space: str, member: str, ident: str) -> dict:
-        """Remove a session that the member added from the bento of the member. The session itself stays. A session
-        of the starting set is pinned: 403."""
-        start = self._bento_start(space, member)
-
-        def change(bento: dict) -> dict:
-            if any(item['id'] == ident and item['room'] == space for item in bento['added']):
-                return dict(bento, added=[item for item in bento['added'] if item['id'] != ident],
-                            order=[kept for kept in bento['order'] if kept != ident])
-            raise ServiceError(*((403, PINNED) if ident in start else (404, NO_SESSION)))
-        self._bento_change(space, member, change)
-        return {'room': space, 'member': member, 'removed': ident}
-
-    def bento_order(self, space: str, member: str, order) -> dict:
-        if not isinstance(order, list) or len(order) > ORDER or not all(_ident(item) for item in order):
-            raise ServiceError(400, f'Send order: at most {ORDER} IDs of sessions of the bento, the first first.')
-        self._bento_change(space, member, lambda bento: dict(bento, order=list(dict.fromkeys(order))))
-        return {'room': space, 'member': member, 'order': list(dict.fromkeys(order))}
-
-    def bento_prefs(self, space: str, member: str) -> dict:
-        """What the member changed of the starting set, for the prefs of the company: IDs, and no word of a chat."""
-        bento = self.bento_of(space, member)
-        return {'added': [{'id': item['id'], **({'by': item['member'], 'asked_at': item['asked_at']}
-                                               if item['id'].startswith('ask:') else {})} for item in bento['added']],
-                'order': bento['order']}
-
-    def bento_rules(self, space: str, member: str, thread: str | None, name: str, home: str) -> str:
-        """The rule of a turn in a conversation that a question of the member started, else nothing
-        (team_turns._team_take)."""
-        if not thread or not self.team_phones or thread not in self.bento_of(space, member)['asked']:
-            return ''
-        return '\n\n' + RULES_SESSION.format(name=name, key=session_key(thread), home=home)
-
-    def _bento_write(self, method: str, space: str, member: str, rest: list[str], data: dict) -> dict:
-        """The add, the order and the remove of a bento, for the phone of its member and for a tool of this Mac."""
-        if (method, rest) == ('POST', []) and set(data) == {'add'}:
-            return self.bento_add(space, member, data['add'])
-        if (method, rest) == ('PUT', []) and set(data) == {'order'}:
-            return self.bento_order(space, member, data['order'])
-        if method == 'DELETE' and len(rest) == 1 and not data:
-            return self.bento_remove(space, member, unquote(rest[0]))
-        raise ServiceError(400, 'A bento changes with POST and add, PUT and order, or DELETE and the ID of a session.')
+    def _bento_write(self, method: str, company: str, member: str, rest: list[str], data: dict) -> dict:
+        with self.transaction():
+            ids = self.bento_of(company, member)
+            if (method, rest) == ('POST', []) and set(data) == {'add'}:
+                ident = require_text(data, 'add', 100)
+                if ident not in ids:
+                    self._session(company, ident)
+                    ids.append(ident)
+                result = {'added': ident}
+            elif (method, rest) == ('PUT', []) and set(data) == {'order'}:
+                order = data['order']
+                if not isinstance(order, list) or len(order) > len(ids) or any(value not in ids for value in order):
+                    raise ServiceError(400, 'Send the IDs of sessions on this bento in order.')
+                ids = list(dict.fromkeys(order + ids))
+                result = {'order': list(dict.fromkeys(order))}
+            elif method == 'DELETE' and len(rest) == 1 and not data:
+                ident = unquote(rest[0])
+                if ident in FIXED:
+                    raise ServiceError(403, PINNED)
+                if ident not in ids:
+                    raise ServiceError(404, NO_SESSION)
+                ids.remove(ident)
+                result = {'removed': ident}
+            else:
+                raise ServiceError(400, 'Send a session to add or remove, or the order of the bento.')
+            self._keep_bento(company, member, ids)
+        self._phones_tell(room=company)
+        return {'room': company, 'member': member, **result}
 
     def _team_route(self, method: str, path: str, data: dict):
         parts = path.strip('/').split('/')[2:]
@@ -411,16 +111,37 @@ class Bento:
 
     def phone_request(self, method: str, path: str, data: dict, place: tuple[str, str], repeat: str = ''):
         parts = path.strip('/').split('/')
-        if method == 'GET' or len(parts) not in (5, 6) or parts[:3] != ['v1', 'team', 'rooms'] or parts[4] != 'widgets' \
-                or parts[5:] == ['picture']:
+        company, member = place
+        if parts[:2] == ['v1', 'sessions'] and len(parts) >= 3:
+            ident = unquote(parts[2])
+            if len(parts) == 3:
+                if method == 'GET':
+                    with self.lock:
+                        return dict(self._bento_session(company, ident), history=self._history(company, ident))
+                if method != 'POST' or set(data) != {'text'}:
+                    raise ServiceError(400, 'Give the change as text.')
+                return self._request_display(company, member, data, repeat, ident)
+            if parts[3:] == ['picture'] and method == 'GET':
+                return self.widget_picture(company, member, dict(data, session=ident))
+        if parts[:2] == ['v1', 'bento'] and len(parts) <= 3:
+            if method == 'GET' and len(parts) == 2:
+                other = data.get('member') or member
+                result = self.widget_glance(company, other, member if other != member else None, data.get('tz'))
+                with self.lock:
+                    people = [{'id': p['member'], 'name': p['name']} for p in self._team_phone_members(company)]
+                    agent = next(({'id': share, 'name': bot['name']}
+                                  for share, bot in self._team_live_agents(company).values()), None)
+                return dict(result, me=next(p for p in people if p['id'] == member), agent=agent,
+                            people=[p for p in people if p['id'] != member])
+            rest = parts[2:]
+        elif method != 'GET' and len(parts) in (5, 6) and parts[:3] == ['v1', 'team', 'rooms'] and parts[4] == 'widgets' and parts[5:] != ['picture']:
+            if parts[3] != company:
+                raise ServiceError(403, OTHER_SPACE)
+            rest = parts[5:]
+        else:
             return super().phone_request(method, path, data, place, repeat)
-        # The company of the phone decides, and each write here is of the bento of the member of the phone alone.
-        space, member = place
-        if parts[3] != space:
-            raise ServiceError(403, OTHER_SPACE)
-        data = data if isinstance(data, dict) else {}
         if 'member' in data:
             raise ServiceError(400, 'A phone changes only the bento of its own member.')
-        if (method, len(parts)) == ('POST', 5) and 'text' in data and set(data) <= {'text', 'repo'}:
-            return self._bento_ask(space, member, data, repeat)
-        return self._bento_write(method, space, member, parts[5:], data)
+        if method == 'POST' and not rest and 'text' in data and set(data) <= {'text', 'repo'}:
+            return {'widget': self._request_display(company, member, data, repeat)}
+        return self._bento_write(method, company, member, rest, data)

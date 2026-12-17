@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as c from '../lib/crypto';
-import { fromWidgets, moved } from '../lib/data';
+import { dollars, loadBento, moved } from '../lib/data';
+import type { Mac } from '../lib/mac';
 import * as t from '../lib/tunnel';
 
 const bytes = (n: number, s: number): Uint8Array => Uint8Array.from({ length: n }, (_, i) => (i * 7 + s) & 255);
@@ -39,42 +40,33 @@ test('a link of the Mac opens as its setup, and other words do not', () => {
   assert.equal(t.parseSetup('coconut://pair/aaaa'), null);
 });
 
-test('the bento shows what the service gives, in its order', () => {
-  const me = { id: 'ann', name: 'Ann' };
-  const sessions = fromWidgets({
-    widgets: [
-      { id: 'sessions', kind: 'sessions', title: 'Sessions', as_of: '', pinned: true },
-      { id: 'top-priority', kind: 'top_priority', title: 'Top priority', as_of: '', pinned: true },
-      { id: 'spend', kind: 'spend', title: 'AI spend', as_of: 's', pinned: true, display: { tiles: [{ id: 'today', kind: 'hero', label: 'AI spend today', value: '$4.20', bars: [1, 4.2] }] } },
-      { id: 'page:grow', kind: 'display', title: 'Finance', as_of: '', page: 'grow', pinned: true },
-      { id: 'page:empty', kind: 'display', title: 'Empty', as_of: '', page: 'empty', pinned: true },
-      { id: 'ask:1', kind: 'asked', title: 'Cash?', as_of: 'a', state: 'ready', line: 'Plenty.', by: { member: 'ben', name: 'Ben' }, cost: { cost_usd: 0.08, turns: 1 }, open: { chat: 'c', thread: '1', member: 'ben' } },
-      { id: 'ask:2', kind: 'asked', title: 'Churn?', as_of: 'b', state: 'failed', reason: 'No access.', by: { member: 'ann', name: 'Ann' }, cost: { cost_usd: 0, turns: 0 }, open: { chat: 'c', thread: '2', member: 'ann' } },
-    ],
-    sessions: { items: [] },
-    top_priority: { state: 'ok', as_of: 'p', title: 'Ship the app', url: 'https://github.com/acme/shop/issues/1' },
-    displays: [{ key: 'grow', title: 'Finance', updated_at: 'd', tiles: [{ id: '1', kind: 'stat', label: 'Revenue' }] }, { key: 'empty', title: 'Empty', updated_at: 'd', tiles: [] }],
-  }, me);
-  assert.deepEqual(sessions.map((s) => [s.id, s.kind]), [['top-priority', 'priority'], ['spend', 'display'], ['page:grow', 'display'], ['ask:1', 'chat'], ['ask:2', 'chat']]);
-  const [priority, spend, , asked, failed] = sessions;
-  assert.deepEqual([spend.title, spend.tiles[0].value, spend.pinned, spend.thread], ['AI spend', '$4.20', true, null]);
-  assert.equal(priority.body, 'Ship the app');
-  assert.deepEqual([asked.body, asked.by, asked.cost, asked.owner, asked.pinned], ['Plenty.', 'Ben', 0.08, 'ben', false]);
-  assert.deepEqual([failed.body, failed.failed, failed.by, failed.cost], ['No access.', true, '', null]);
+test('a single read gives the bento in order, with the time, cost and display of each session', async () => {
+  const me = { id: 'ann', name: 'Ann' }, other = { id: 'ben', name: 'Ben' };
+  const widgets = [
+    { id: 'sessions', active: [] },
+    { id: 'top-priority', line: 'Ship the app', url: 'https://github.com/acme/shop/issues/1' },
+    { id: 'spend', title: 'AI spend', pinned: true, display: { tiles: [{ kind: 'hero', label: 'Today', value: '$4.20' }] } },
+    { id: 'finance', display: { tiles: [{ label: 'Revenue' }] } },
+    { id: 'ask:1', title: 'Cash', question: 'Cash?', as_of: 'a', state: 'ready', line: 'Plenty.', by: { member: 'ben', name: 'Ben' }, cost: { cost_usd: 0.08, turns: 1 }, picture: true },
+    { id: 'ask:2', title: 'Churn?', state: 'failed', reason: 'No access.', cost: { cost_usd: 0, turns: 0 } },
+  ];
+  const mac = { get: async (path: string) => {
+    assert.equal(path, '/v1/bento?member=ben');
+    return { name: 'Acme', me, member: 'ben', member_name: 'Ben', people: [other], widgets };
+  } } as unknown as Mac;
+  const bento = await loadBento(mac, 'ben');
+  assert.deepEqual([bento.of, bento.me, bento.idle], [other, me, widgets[0]]);
+  assert.deepEqual(bento.sessions, widgets.slice(1));
+  assert.equal(dollars(bento.sessions[3].cost), '$0.08');
+  assert.equal(dollars(bento.sessions[4].cost), '');
 });
 
-test('a page with no tile shows as a picture, on the bento and as the answer of a session', () => {
-  const sessions = fromWidgets({
-    widgets: [
-      { id: 'page:growth', kind: 'display', title: 'Growth', as_of: 'g', page: 'growth', picture: true },
-      { id: 'page:gone', kind: 'display', title: 'Gone', as_of: '', page: 'gone', picture: false },
-      { id: 'ask:1', kind: 'asked', title: 'Growth?', as_of: 'a', state: 'ready', line: 'Up 4%.', page: 'ask-1', picture: true, by: { member: 'ann', name: 'Ann' }, cost: { cost_usd: 0, turns: 0 }, open: { chat: 'c', thread: '1', member: 'ann' } },
-    ],
-    sessions: { items: [] },
-    top_priority: { state: 'none', as_of: null },
-    displays: [{ key: 'growth', title: 'Growth report', updated_at: 'd', tiles: [] }],
-  } as never, { id: 'ann', name: 'Ann' });
-  assert.deepEqual(sessions.map((s) => [s.id, s.kind, s.title, s.page]), [['page:growth', 'display', 'Growth report', 'growth'], ['ask:1', 'chat', 'Growth?', 'ask-1']]);
+test('unknown costs, estimates, small amounts and zero are distinct', () => {
+  assert.equal(dollars({ cost_usd: 0, turns: 1, cost_known: false }), '');
+  assert.equal(dollars({ cost_usd: 0, turns: 1 }), '$0.00');
+  assert.equal(dollars({ cost_usd: 0.001, turns: 1 }), '<$0.01');
+  assert.equal(dollars({ cost_usd: 0.28, turns: 2, no_price_turns: 1 }), '$0.28 (partial)');
+  assert.equal(dollars({ cost_usd: 2.35, turns: 2, cost_estimated: true }), '≈$2.35');
 });
 
 test('a session dragged onto another takes its place', () => {

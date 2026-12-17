@@ -15,6 +15,7 @@ an entry to make a line pass. Write "the owner" for the person who decides, "Acm
 """
 from __future__ import annotations
 
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -26,15 +27,12 @@ WORDS = ('gumroad', 'antiwork', 'gumclaw', 'slavingia', 'sahil')
 # that ends with a slash). The check removes each match from a line of such a file and then looks for WORDS in what is
 # left. No entry is a value of a deployment: each bundle id, host, key and address comes from a company file
 # (scripts/company.py, docs/company.md), and the files hold the example company. What is left names this repository,
-# its owner, its license and the harness. The lists of files only get shorter, and no new file joins one.
+# its owner and its license. The lists of files only get shorter, and no new file joins one.
 ALLOWED = (
     ('repository', r'antiwork/(?:coconuts-for-work|coconut|exact\w*)(?![\w-])',
      'This repository, under its name of today and its name of before, and the Exact toolchain.',
      ('.github/pull_request_template.md', 'site/index.html',
       'skills/coconut/references/app-changes.md')),
-    ('harness', r'slavingia/mote',
-     'The repository of the mote harness, which the installer vendors.',
-     ('backend/coconut/runner/mote.py', 'scripts/vendor_mote.py')),
     ('code-owner', r'@slavingia',
      'The code owner of the direction (.github/CODEOWNERS).',
      ('.github/CODEOWNERS',)),
@@ -46,8 +44,8 @@ ALLOWED = (
      ('AGENTS.md', 'CONTRIBUTING.md')),
 )
 
-# Files that the check does not read: the check and its test name the words, and vendored code is not ours.
-SKIP = ('scripts/generic_check.py', 'scripts/tests/test_generic_check.py', 'vendor/')
+# Files that the check does not read: the check and its test name the words.
+SKIP = ('scripts/generic_check.py', 'scripts/tests/test_generic_check.py')
 
 _WORDS = re.compile('|'.join(WORDS), re.IGNORECASE)
 
@@ -85,7 +83,7 @@ def _files(staged: bool) -> list[str]:
 def _text(name: str, staged: bool) -> str | None:
     """The content of a file, or None for one that is not text (a picture, an archive) or is gone."""
     try:
-        data = _git('show', f':{name}') if staged else open(name, 'rb').read()
+        data = _git('show', f':{name}') if staged else Path(name).read_bytes()
     except (OSError, subprocess.CalledProcessError):
         return None
     if b'\0' in data[:8192]:

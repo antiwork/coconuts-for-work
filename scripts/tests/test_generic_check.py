@@ -22,7 +22,7 @@ class GenericCheck(unittest.TestCase):
 
     def test_a_structural_use_passes(self):
         for line in ('https://github.com/antiwork/coconuts-for-work/pull/1 and antiwork/coconut#2',
-                     'git clone https://github.com/slavingia/mote', '/VISION.md @slavingia',
+                     '/VISION.md @slavingia',
                      'Copyright (c) Gumroad, Inc.'):
             self.assertEqual(self.flagged(line), [], line)
 

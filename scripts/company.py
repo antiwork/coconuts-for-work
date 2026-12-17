@@ -45,7 +45,7 @@ BUNDLE_ID = re.compile(r'[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+')
 FILES = {
     'links/wrangler.toml': ('links_worker', 'cloudflare_account_id', 'links_route', 'links_zone', 'phone_id', 'mac_id',
                             'apple_team_id', 'relay_worker', 'links_host', 'install_url'),
-    'relay/wrangler.toml': ('relay_worker', 'cloudflare_account_id', 'pages_route', 'pages_domain', 'phone_id',
+    'relay/wrangler.toml': ('relay_worker', 'cloudflare_account_id', 'phone_id',
                             'app_ids', 'apple_team_id'),
     'updates/wrangler.toml': ('updates_worker', 'cloudflare_account_id'),
     'site/wrangler.toml': ('site_worker', 'cloudflare_account_id'),
@@ -197,8 +197,6 @@ def values(company: dict, variant: str = 'exact') -> dict[str, str]:
         'relay_url': lambda: relay['url'],
         'relay_socket': lambda: 'wss:' + relay['url'][len('https:'):],
         'relay_worker': lambda: relay['worker'],
-        'pages_domain': lambda: relay['public_pages_domain'],
-        'pages_route': lambda: f'*.{relay["public_pages_domain"]}/*',
         'links_host': lambda: links['host'],
         'links_zone': lambda: links['zone'],
         'links_route': lambda: f'https://{links["host"]}/*',
@@ -265,7 +263,7 @@ def render(name: str, text: str, company: dict, variant: str = 'exact', example:
 
 
 # The values that a guide names in its text: the README, docs/ and the skills hold the ones of the example company.
-TEXT_VALUES = ('updates_url', 'relay_url', 'site_url', 'iphone_url', 'links_host', 'pages_domain', 'support_email',
+TEXT_VALUES = ('updates_url', 'relay_url', 'site_url', 'iphone_url', 'links_host', 'support_email',
                'mac_id', 'exact_id', 'phone_id', 'service_label', 'relay_label', 'tunnel_label', 'apple_team_id')
 
 

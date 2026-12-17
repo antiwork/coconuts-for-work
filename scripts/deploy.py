@@ -148,14 +148,11 @@ def allowed_path(name):
     return bool(
         name in {'README.md', 'backend/pyproject.toml', 'backend/coconut/prices.json',
                  COMPANY_PATH, 'company.example.json', 'company.schema.json',
-                 'exact/starter-layout.json',
                  'Start Coconut.command', 'Uninstall Coconut.command'}
         or re.fullmatch(r'backend/coconut/(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z_][A-Za-z0-9_]*\.py', name)
         or re.fullmatch(r'scripts/[A-Za-z0-9_-]+\.(?:py|swift)', name)
         or re.fullmatch(r'tunnel/[A-Za-z0-9_-]+\.swift', name)
-        or re.fullmatch(r'kit/[A-Za-z0-9_.-]+\.(?:js|css|txt)', name)
         or re.fullmatch(r'docs/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.md', name)
-        or re.fullmatch(r'vendor/mote/(?:(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z_][A-Za-z0-9_]*\.(?:py|md)|LICENSE|VERSION)', name)
         or re.fullmatch(r'skills/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_.-]+\.(?:md|html)', name)
     )
 
@@ -163,16 +160,16 @@ def allowed_path(name):
 # Paths that earlier packages shipped and current packages no longer do. A new package may not contain them, but the
 # marker of an earlier install still lists them, so an update reads that marker and removes the files.
 RETIRED_PATHS = frozenset({
+    'exact/starter-layout.json',
     # The sprite sheet of the fruit faces of agents, which later had letters and now have no face.
     'backend/coconut/assets/agent-sprites.png',
     # The list of the versions of the earlier harness that Coconuts was tested with.
     'backend/coconut/hermes_versions.json',
 })
-# The plugin that the earlier harness loaded, and the tunnel code and the page kit before they left ios/ (now tunnel/
-# and kit/). Each install before the change lists these files.
 RETIRED_PATTERN = re.compile(r'hermes_plugin/coconut/(?:[A-Za-z_][A-Za-z0-9_]*\.py|plugin\.yaml)'
+                             r'|vendor/mote/(?:(?:[A-Za-z_][A-Za-z0-9_]*/)*[A-Za-z_][A-Za-z0-9_]*\.(?:py|md)|LICENSE|VERSION)'
                              r'|ios/Tunnel/[A-Za-z0-9_-]+\.swift'
-                             r'|ios/Coconut/Resources/Library/[A-Za-z0-9_.-]+\.(?:js|css|txt)')
+                             r'|(?:kit|ios/Coconut/Resources/Library)/[A-Za-z0-9_.-]+\.(?:js|css|txt)')
 
 
 def owned_path(name):

@@ -7,21 +7,6 @@ request end to end. The Mac keeps it in one file of the phone, `<data>/github/<d
 of a phone that this Mac no longer knows (a removed phone or member) goes at the next read, and an answer 401 of GitHub
 forgets the token too.
 
-Each POLL seconds the Mac asks the search of GitHub, as the person, the two asks of the inbox of the phone (ASKS, the
-same as INBOX_ASKS of exact/app.ts). An item that the last answer did not have notifies that phone once: "Assigned to
-you" or "Review requested", with the repository, the number and the title. A tap opens the page of the item in the app
-(`/issue/<key>`). The first answer after a hand-off only learns what is there. An item stays unseen while it is outside
-the work hours of the phone (push_schedule.py) or while its notice did not reach the relay, so it notifies at a later
-read while it is still in the inbox. After a rate limit the Mac asks nothing until GitHub allows it again.
-
-With the same read the Mac asks for the top priority of the phone (docs/issues.md, "The top priority"; TOP_ASK, the
-same as TOP_ASK of exact/app.ts): the open issue with the label `top priority` that changed last, among the owners of
-the repositories of the inbox. The file of the phone keeps it as `top` (the repository, the number and the title, or
-null for none) with `top_at`, the time of the read, for the widgets (widgets.py). When this one search fails, the last
-one stays.
-
-The notices go the same sealed relay route as the notices of a chat (team_phone_push.py). A phone with no route gets
-none.
 """
 from __future__ import annotations
 
@@ -39,7 +24,6 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from .push_relay import notification_text
-from .push_schedule import in_window, of_device
 from .service_base import ServiceError
 
 API = 'https://api.github.com'
@@ -253,11 +237,8 @@ class TeamPhoneGithub:
             # The first read after a hand-off: what is in the inbox now is no news.
             seen = list(names)
         else:
-            schedule = self._github_schedule(device)
             for name, item in names.items():
                 if name in seen or name in pending:
-                    continue
-                if schedule['enabled'] and not in_window(schedule, time.time()):
                     continue
                 pending[name] = {'item': item, 'tries': 0, 'id': str(uuid4()), 'expires': time.time() + LIFETIME}
             # An item that left the inbox notifies again when it comes back, unless GitHub had more than one page.
@@ -315,10 +296,6 @@ class TeamPhoneGithub:
         return {'state': 'ok', 'as_of': read[-1]['top_at'], 'repository': top['repo'], 'number': top['number'],
                 'title': top['title'], 'url': f'https://github.com/{top["repo"]}/issues/{top["number"]}',
                 'key': item_key(top['repo'], top['number'])}
-
-    def _github_schedule(self, device: str) -> dict:
-        with self.lock:
-            return of_device(self.db, device)
 
     def _github_notify(self, device: str, notice: dict) -> bool:
         """Send one notice to the phone through its relay route. True when it is done with: the relay took it, or the

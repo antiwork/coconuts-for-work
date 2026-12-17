@@ -1,4 +1,3 @@
-"""The list of the GitHub repositories of a company for the select of a new chat (backend/coconut/org_repos.py)."""
 import io
 import json
 import sys
@@ -54,6 +53,7 @@ class OrgRepos(unittest.TestCase):
     def test_an_organization_lists_its_repositories_newest_first_without_the_archived(self):
         org_repos._token.return_value = None
         with self.answer({'/orgs/acme/': [item('acme/old', '2026-01-01T00:00:00Z'),
+                                          item('other/shop', None),
                                           item('acme/gone', '2026-12-01T00:00:00Z', archived=True),
                                           item('acme/shop', '2026-12-10T00:00:00Z', private=True)]}):
             self.assertEqual(org_repos.listed('acme'), {'owner': 'acme', 'error': None, 'repos': [

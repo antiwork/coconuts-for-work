@@ -1,12 +1,20 @@
 # The app
 
-`app/` is the Coconuts app for iPhone, Android and the web, built with Expo (VISION.md, 11). It has one view: the
-bento. A widget is a session with the agent, and a tap opens the same session as a chat (VISION.md, 3).
+Ask a question and the answer stays as a widget. **Ask** creates a working
+widget on the bento at once. Open it to see the display at full size, its last update, who asked and
+what the session cost. **Reply** updates the same widget. The agent can leave a line below the
+display. Earlier requests sit below it.
+
+The [MCP server](mcp.md) also lets Claude Code or Codex save a widget directly on a member’s bento.
+It runs with the company’s access on the company’s Mac. A connected client can refresh the widget on
+a schedule. Everyone who added it gets the same update.
+
+`app/` is the Expo app for iPhone, Android and the web.
 
 | File | What |
 |---|---|
-| `App.tsx` | The screens: pairing, the bento, a session as a chat, and the field that asks |
-| `lib/data.ts` | What the bento and a chat show, read from the routes of the service |
+| `App.tsx` | Pairing, bento, full-size widget, drag, fields and the juggling loader |
+| `lib/data.ts` | Session data and requests to the service |
 | `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
@@ -20,31 +28,26 @@ bento. A widget is a session with the agent, and a tap opens the same session as
 
 ## What it shows
 
-- The bento of the member, in the order of the service (`GET .../widgets`): each session that a question started,
-  with its answer, who asked, what it cost and whether the agent works on it; the sessions that the company gives,
-  with their tiles; the top priority; what the agents spent today and in the last 7 days, with a bar for each
-  day (a tap shows where it went); and what the agents work on now.
-- A session or a page whose answer has no tiles (any HTML, such as a report) shows as a picture of the page, which
-  the Mac draws (`GET .../widgets/picture`). When the Mac cannot draw it, the widget shows the line of the answer.
-- The field at the bottom asks the agent (`POST .../widgets`). When the Mac of the company reaches GitHub repositories (those of
-  its GitHub sign-in), the field has a select under the words: it says "Select repository" with an up and down chevron
-  until the member chooses one, and it opens the pop-up of the platform at the control (`app/lib/popup.tsx`): the menu
-  of a `<select>` in a browser, a SwiftUI menu on an iPhone and a Material menu on Android, the last two from
-  `@expo/ui`. A question with a repository starts its session in a checkout of it. The answer stays as a widget. There is no list of chats and no "new chat".
-- A tap opens the session as a chat. The member who asked writes in it; each other member reads it.
-- The row of people at the top shows the bento of another member. A long press on a widget there adds the session to
-  the own bento.
-- On the own bento a long press lifts a widget, and a drag moves it to the place of the widget under the finger: down,
-  it comes after that one; up, before it. Near the top or the bottom of the screen the bento scrolls. The new order goes
-  to the service (`PUT .../widgets`), so it is the same after a restart and on each device of the member. A session that
-  the company gives moves too. The phone tracks the drag on the UI thread. It gives haptic feedback when
-  the member lifts or moves a widget. Nearby widgets move into place after the drop. Reduce Motion disables the animation. A long press without a drag opens the menu: move the session to the top, or remove one
-  that the member added.
-- A Mac of before these routes shows the conversations with the agent, and a question starts one.
-- A red band at the very top says that the Mac is not reachable, else the top priority of the company. A tap tries
-  again, or opens the priority.
-- The main screen has no title: it shows content only. A long press on the empty space under the widgets shows the
-  build and unpairs the phone.
+- `GET /v1/bento` reads the member’s ordered sessions. Finance, Product and Support are company
+  sessions. Active sessions shows work in progress. AI spend shows recent costs. The top band links
+  to the top priority when there is one, or lets you retry a lost connection.
+- Under the question, tap **Select repository** to choose a GitHub repository.
+  Choose **No repository** to clear it. If the Mac lists none, only the field and send button appear.
+  It opens the pop-up of the platform (`app/lib/popup.tsx`): a select in a browser, a SwiftUI menu on
+  iPhone and a Material menu on Android.
+- `GET /v1/team/rooms/<company>/repos` lists the company’s repositories. `POST /v1/bento` with
+  `text` and an optional `repo` (`owner/name`) creates the widget. The session keeps that choice
+  for changes and refreshes. `GET /v1/sessions/<id>` opens a member’s session
+  with its recent questions and answers. The same path takes a change with `POST` and `text`.
+- Tiles render directly. For HTML, the Mac sends a PNG from `GET /v1/sessions/<id>/picture`.
+  A failed refresh keeps the last good display and its time. The member who asked can try again.
+- Tap another member’s name to see their bento. Use **Add to my bento** to keep a session by ID
+  (`POST /v1/bento` with `add`). Each bento has its own order.
+- On your bento, hold and drag a widget to move it. The app scrolls at the edges and gives haptic
+  feedback on the phone. `PUT /v1/bento` saves the order across devices. A long press without a
+  drag opens the menu. You can move any widget to the top and remove one you added
+  (`DELETE /v1/bento/<id>`). Company widgets stay.
+- Hold the empty space below the widgets to see the build or unpair the phone.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
 there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address.
@@ -64,25 +67,18 @@ build with that path.
 
 ## Tests
 
-`npm run typecheck` and `npm test` in `app/` (the job `expo` of `tests.yml`): the crypto and the pairing against
-vectors that the Exact app gave, the first message of the handshake, a link of the Mac, what the bento shows of an
-answer of the service, the ask (a widget, or a message in a new thread when the Mac has no widgets), and
-notifications: a notification sealed by the Mac's own sealer (`scripts/push-encrypt.swift`) opens on Android, a changed
-one does not, the tap finds its session, and the relay route is proven with App Attest or Play Integrity over the exact
-payload.
-
-`npm run journey` in `app/` (the job `journey` of `tests.yml`) starts a scratch Mac and the web build of the app, and
-in Chrome pairs by a link and by the code of the phone, sees the bento, asks the agent, opens the session of the
-question and goes back. It also drags a session to another place and finds the order on the service, after a reload
-and on a second device of the member. `JOURNEY_VIDEO=<folder>` keeps a video of each page. It needs a Mac with Xcode, Node and Google Chrome, and `npm ci` in `relay/`. The screens of a
-failed run are in `JOURNEY_OUT`. Not covered: an iPhone simulator and an Android emulator, the camera and the copy.
+`npm run typecheck` and `npm test` in `app/` check the Expo client, pairing, encrypted notifications,
+the bento and the Home Screen data. `npm run journey` pairs a browser with a scratch Mac using the real
+local relay and Swift tunnel. It checks requests with and without a repository, the working widget, the display and a change. It also
+checks that dragging survives a reload and another device. It needs Xcode, Chrome, Node 22 and
+`npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.
 
 ## Run it
 
 It needs Node 22.
 
 ```
-cd app && npm install
+cd app && npm ci
 python3 ../scripts/app.py env     # the relay of the company file, for the bundle
 npx expo start
 ```
@@ -119,7 +115,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30
 An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside
 the repository. The company file names the Worker (`app_updates`, docs/company.md). Expo applies a downloaded update on the next launch.
 After at least five minutes in the background, the app can also apply a pending update on the member’s own bento.
-An open chat, a draft, a send, a menu, a drag or a manual refresh blocks the reload.
+An open session, unsent text, a request in flight, a menu, a drag or a manual refresh blocks the reload.
 The app skips the reload if you touch the screen, open a widget or tap a notification.
 It also skips the reload if the bento takes two seconds or more to refresh.
 When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
@@ -127,7 +123,7 @@ For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5
 
 ## Notifications
 
-A new message of an agent reaches the phone while the app is closed, and a tap opens its session. The words go
+When an agent answers a member, a notification reaches the phone while the app is closed, and a tap opens its session. The words go
 end to end: the Mac seals each notification to a key that only this phone has (`backend/coconut/push_relay.py`), and the
 relay (`relay/`) only forwards it to Apple or Google.
 
@@ -140,13 +136,13 @@ relay (`relay/`) only forwards it to Apple or Google.
    key that the app kept in the Keychain group of the app, and shows the words. A notification that does not open keeps
    the relay's fixed text ("Open Coconuts to read this update."). Android: FCM wakes the app with a data message, and a background task opens it and shows it on
    the channel `messages`.
-5. A tap gives the app the chat of the notification (`/chat/dm-<chat>[-<thread>]`), and the bento opens the session of
-   that chat.
+5. A tap opens the session on the refreshed bento using `/session/<encoded ID>`. The app checks the
+   device ID. Scheduled refreshes update the display silently.
 
 The APNs environment comes from the build: `production` by default, `development` for a build by cable
 (`scripts/app.py iphone` sets `COCONUTS_PUSH_ENVIRONMENT`). The app reads it from its provisioning profile.
 
-What a build needs, once for each company (docs/expo.md, section 11):
+Each company sets up its own identifiers and permissions.
 
 - developer.apple.com, Identifiers: Push Notifications and App Attest on the app ID, and an app ID for
   `<bundle id>.notifications` (the extension) with a profile.
@@ -156,21 +152,14 @@ What a build needs, once for each company (docs/expo.md, section 11):
 
 ## Home Screen widgets
 
-Each thing of the own bento can go on the Home Screen of an iPhone or an Android phone: a session, a page of any HTML
-(such as a report), the top priority, what the agents spent, and what they work on now. The person adds a Coconuts
-widget (small, medium or large) and picks the thing it shows: "Edit Widget" on an iPhone, the list that opens on
-Android (again on a long press). A tap opens the thing in the app (`coconut://widget/<id>`).
+Add a small, medium or large Coconuts widget. Pick a session from your bento using **Edit Widget** on
+iPhone or the list on Android. A tap opens the session in the app (`coconut://widget/<id>`).
 
-A Home Screen widget cannot run a web view and cannot reach the Mac: the tunnel and its keys are in the app. So each
-time the app reads the own bento (on opening, on a change, on a pull), `lib/home-screen.ts` gives the native side what
-each thing shows: its title, a line (the words of the answer or its first tiles), its time, and for a page the pictures
-that the Mac draws (`GET .../widgets/picture`) in each pinned size and both appearances, at the scale of the screen. A picture is
-fetched once for each version of the page. `modules/coconut-widgets/` keeps them (`widgets/widgets.json` and the PNGs)
-in the App Group `group.<bundle id>` on an iPhone and in the files of the app on Android, drops what the bento no longer
-holds, and asks the system to draw the widgets again. Each widget shows when its data changed. Active sessions shows when the Mac last checked. A tap opens the only
-active session or lets the member pick one. When the last session ends, the widget says “No active sessions”.
-Unpairing clears the saved text and pictures. A thing that leaves the bento leaves its widget with a line that
-says to choose another.
+The app owns the tunnel and pairing keys. Whenever the app reads your bento, `lib/home-screen.ts` passes a
+snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the cost, the last successful update and
+the pictures the Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
+picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
+Android. Removing a session prompts the member to choose another. Unpairing clears the snapshot and images.
 
 If you change a widget’s native code, rebuild the app for each affected platform. A build by cable
 (`scripts/app.py iphone`, `-allowProvisioningUpdates`) registers the App Group and the App ID `<bundle id>.widgets`
@@ -183,10 +172,3 @@ If the Mac is offline or the phone cannot read its key, widgets keep the last sn
 On iPhone the app checks the widget selection when it opens or resumes. With a widget, the app can read the
 pairing key after the first unlock on this device. Without a widget, the app requires an unlocked phone.
 The next refresh loads the pictures for a new size or selection. Until then, the widget shows text.
-
-## Not there yet
-
-Not planned (the owner, 2026-12-16): attachments, group
-chats and writing in the session of another member. Coconuts is for making widgets and for watching the business and
-its agents, not a chat app. The Exact app that this app replaces is gone from the repository since 2026-12-16; phones
-that have it keep it until they install this one, and pair again.

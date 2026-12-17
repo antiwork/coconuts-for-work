@@ -8,6 +8,7 @@ struct Item: Codable, Hashable {
   let title: String
   let line: String
   let at: String
+  var caption: String?
   let url: String
   let pictures: [String: String]
 }
@@ -48,7 +49,7 @@ enum Shelf {
 }
 
 struct Thing: AppEntity {
-  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Thing of the bento"
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Widget"
   static var defaultQuery = Things()
   let id: String
   let title: String
@@ -73,6 +74,6 @@ struct Things: EntityQuery {
 @available(iOS 17.0, *)
 struct Choose: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Choose what it shows"
-  static var description = IntentDescription("One thing of your bento.")
+  static var description = IntentDescription("Choose a widget from your bento.")
   @Parameter(title: "Shows") var thing: Thing?
 }

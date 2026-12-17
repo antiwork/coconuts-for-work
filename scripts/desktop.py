@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,20 +13,10 @@ import host
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / ".runtime/host"
 
 
 def run(arguments: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(arguments, cwd=ROOT, check=True, **kwargs)
-
-
-def start() -> None:
-    if not (DATA / "credentials.json").is_file():
-        if any(os.environ.get(key) for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY")):
-            run([sys.executable, "scripts/host.py", "save-model-access"])
-        else:
-            print("No saved model key. Configure a local endpoint or save model access before sending work.")
-    run([sys.executable, "scripts/host.py", "start"])
 
 
 def uninstall(confirmed: bool = False) -> None:
@@ -37,7 +26,7 @@ def uninstall(confirmed: bool = False) -> None:
         # The LaunchAgent would start the service again on an empty data folder.
         raise SystemExit("The coconuts command runs this service. Remove it with: coconuts uninstall")
     run([sys.executable, "scripts/cleanup.py"])
-    print("This removes the companies of this Mac, their keys, the agents of this Mac and their pages stored in the local "
+    print("This removes the companies of this Mac, their keys, the agents of this Mac and their sessions stored in the local "
           "runtime. The folders of the agents stay.")
     if not confirmed and input("Type DELETE to continue: ").strip() != "DELETE":
         print("The local runtime remains installed.")
@@ -57,7 +46,7 @@ def main() -> None:
         if args.command == "uninstall":
             uninstall(confirmed=args.yes)
         else:
-            start()
+            run([sys.executable, "scripts/host.py", "start"])
     except subprocess.CalledProcessError as error:
         raise SystemExit(f"The Coconuts command stopped with exit code {error.returncode}.") from None
 
