@@ -126,7 +126,7 @@ test('one invite pairs the app and a member MCP server, and another member can s
       const opened = page.getByTestId('full-widget');
       await opened.getByText('All repositories', { exact: true }).waitFor();
       start = performance.now();
-      const changed = await call('save_widget', { key, content: { tiles: [{ kind: 'hero', label: 'Open', value: '17' }] },
+      const changed = await call('save_widget', { key, content: { tiles: [{ kind: 'stat', label: 'Open', value: '17' }] },
         usage: { cost_usd: 0.01 } });
       assert.equal(changed.cost.cost_usd, 0.04);
       await Promise.all([painted('open session', opened.getByText('17', { exact: true }), start),
@@ -134,23 +134,27 @@ test('one invite pairs the app and a member MCP server, and another member can s
       assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);
       await opened.getByText(/Asked by Ivy · \$0.04/).waitFor();
       {
+        const size = async () => (await call('bento', { member: 'Jay' })).widgets.find((s: { id: string }) => s.id === key).size;
+        assert.equal(await size(), 'small');
         await other.getByTestId(id).click({ delay: 750 });
         await other.getByTestId('resize-small').click();
         await other.getByTestId('menu-close').waitFor({ state: 'hidden' });
         start = performance.now();
         await call('save_widget', { key, content: '<body style="background:#128750;color:white;font:48px system-ui">17 open</body>' });
-        const picture = async (label: string, parent: Locator) => {
+        const picture = async (label: string, parent: Locator, aspect: number) => {
           const view = parent.getByTestId(`picture-${key}`);
-          const pixel = await view.locator('img').evaluate(async (image: HTMLImageElement) => {
+          const { pixel, ratio } = await view.locator('img').evaluate(async (image: HTMLImageElement) => {
             await image.decode();
             const canvas = document.createElement('canvas').getContext('2d')!;
             canvas.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
-            return [...canvas.getImageData(0, 0, 1, 1).data];
+            return { pixel: [...canvas.getImageData(0, 0, 1, 1).data], ratio: image.naturalWidth / image.naturalHeight };
           }, undefined, { timeout: 6000 });
+          assert.equal(ratio, aspect);
           assert.ok(pixel[0] < 80 && pixel[1] > 100 && pixel[2] < 130 && pixel[3] === 255);
           await painted(label, view, start);
         };
-        await Promise.all([picture('HTML open session', opened), picture('HTML shared bento', other.getByTestId(id))]);
+        await Promise.all([picture('HTML open session', opened, 364 / 382), picture('HTML shared bento', other.getByTestId(id), 1)]);
+        assert.equal(await size(), 'small');
       }
       await page.getByTestId('session-close').click();
       await widget.click({ delay: 750 });

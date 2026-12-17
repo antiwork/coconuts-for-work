@@ -504,7 +504,7 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
                   const color = selected ? t.onMine : t.ink;
                   return (
                     <Pressable key={size} testID={`resize-${size}`} accessibilityRole="button" accessibilityState={{ selected }}
-                      onPress={() => { onClose(); if (!selected) menu.sizing?.change(size); }}
+                      onPress={() => { onClose(); menu.sizing?.change(size); }}
                       style={({ pressed }) => ({ flex: 1, borderRadius: 18, backgroundColor: selected ? t.mine : t.card,
                         alignItems: 'center', gap: 6, paddingVertical: 12, opacity: pressed ? 0.7 : 1 })}>
                       <View style={{ height: 24, justifyContent: 'center' }}>
