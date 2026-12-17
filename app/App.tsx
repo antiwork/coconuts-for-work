@@ -12,7 +12,7 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
   useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, ago, ask, changeSession, dollars, loadBento, loadRepos, loadSession, moved, pictureOf, putOrder, remove, toTop, type Bento, type Session, type Tile } from './lib/data';
+import { add, ago, ask, busyText, changeSession, dollars, loadBento, loadRepos, loadSession, moved, pictureOf, putOrder, remove, toTop, type Bento, type Session, type Tile } from './lib/data';
 import { RELAY, Unpaired, pair, pairingCode, savedMac, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { checkWidgetAccess, scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -349,7 +349,7 @@ function Widget({ session, onOpen, drag }: { session: Session; onOpen: () => voi
     ],
   }));
   const answered = !!(session.line || session.display || session.picture);
-  const foot = [session.state === 'working' ? 'Working…' : '', session.by?.name, dollars(session.cost), ago(session.as_of)].filter(Boolean).join(' · ');
+  const foot = [session.state === 'working' ? busyText(session) : '', session.by?.name, dollars(session.cost), ago(session.as_of)].filter(Boolean).join(' · ');
   return (
     <GestureDetector gesture={pan} {...web}>
     <Animated.View layout={settle}
@@ -568,7 +568,7 @@ function Expanded({ mac, bento, session: opened, onChange, onAdd, onClose }: {
         <View testID="full-widget" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 16 }}>
           <Display session={session} whole />
           {state === 'working' && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Juggle size={9} /><Text style={{ color: t.soft, fontSize: 16 }}>Working…</Text>
+            <Juggle size={9} /><Text style={{ color: t.soft, fontSize: 16 }}>{busyText(session)}</Text>
           </View>}
           {session.url && <Pressable onPress={() => Linking.openURL(session.url!)}><Text style={{ color: t.ink, fontSize: 16 }}>Open on GitHub ↗</Text></Pressable>}
           <View style={{ borderTopColor: t.faint, borderTopWidth: 1, paddingTop: 14, gap: 5 }}>

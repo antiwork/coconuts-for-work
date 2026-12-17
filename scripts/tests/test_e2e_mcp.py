@@ -96,7 +96,10 @@ class Mcp(ScratchCase):
         self.assertEqual(updated['history'], [])
         self.assertEqual(sum(w['id'] == key for w in self.ann.get('/v1/bento')['widgets']), 1)
         self.ann.send('POST', path, {'text': 'Also show labels.'})
+        # Before an agent takes the request, the phone says it waits for the agent; after, that the agent works.
+        self.assertEqual((self.ben.get(path)['state'], self.ben.get(path)['waiting']), ('working', True))
         request = json.loads(self.tool('next_question', wait=0)[1])
+        self.assertEqual((self.ben.get(path)['state'], self.ben.get(path)['waiting']), ('working', False))
         self.assertIsNone(request['repository'])
         self.assertEqual((request['key'], request['original'], request['display']['html']),
                          (key, 'Track open issues', '<h1>11</h1>'))

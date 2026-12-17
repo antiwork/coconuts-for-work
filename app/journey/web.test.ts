@@ -111,7 +111,7 @@ async function useBento(page: Page, question: string): Promise<void> {
   await field.fill(question);
   await page.getByRole('button', { name: 'Ask', exact: true }).click();
   const working = page.locator('[data-testid^="widget-ask:"]', { hasText: question });
-  await working.getByText(/Working…/).waitFor();
+  await working.getByText(/Waiting for the agent…/).waitFor();
   assert.equal(await close.count(), 0);
   const id = await control('/answer?value=42');
   const widget = page.getByTestId(`widget-${id}`);
@@ -125,7 +125,7 @@ async function useBento(page: Page, question: string): Promise<void> {
   const edit = page.getByPlaceholder('Reply');
   await edit.fill('Exclude refunds');
   await page.getByRole('button', { name: 'Reply', exact: true }).click();
-  await full.getByText('Working…').waitFor();
+  await full.getByText('Waiting for the agent…').waitFor();
   assert.equal(await control('/answer?value=39'), id);
   await full.getByText('39', { exact: true }).waitFor();
   await full.getByText(/\$0.04/).waitFor();
@@ -231,7 +231,7 @@ test('share a working widget, then see a refresh from MCP on both bentos', { tim
     await page.getByTestId('ask').fill('Watch gross sales');
     await page.getByTestId('ask-send').click();
     await other.getByTestId('widget-sessions').click();
-    await full.getByText('Working…').waitFor();
+    await full.getByText('Waiting for the agent…').waitFor();
     const id = await control('/answer?value=87');
     await full.getByText('87', { exact: true }).waitFor();
     assert.equal(await other.getByPlaceholder('Reply').count(), 0);

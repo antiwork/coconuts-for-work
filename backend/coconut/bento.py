@@ -61,8 +61,10 @@ class Bento(Sessions):
             name = self.db.execute('SELECT name FROM team_phones WHERE room=? AND member=?', (company, member)).fetchone()
             view['by'] = {'member': member, 'name': name[0] if name else 'Former member'}
             view['repo'] = item['repo']
-        if self._working(company, ident):
-            view['state'] = 'working'
+        active = self._working(company, ident)
+        if active:
+            # `waiting`: no agent has taken the request yet, so the phone says so rather than "Working".
+            view.update(state='working', waiting=active[1] is None)
         elif item['reason'] or not display and not item['line']:
             view.update(state='failed', reason=item['reason'] or NO_ANSWER)
         view['cost'] = self.session_cost(company, ident)

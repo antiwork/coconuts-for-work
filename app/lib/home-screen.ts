@@ -1,5 +1,5 @@
 import type { Choice, Shelf } from '../modules/coconut-widgets';
-import { dollars, pictureOf, type Bento, type Session, type Tile } from './data';
+import { busyText, dollars, pictureOf, type Bento, type Session, type Tile } from './data';
 import type { Mac } from './mac';
 
 export const SIZES = ['small', 'medium', 'large'] as const;
@@ -45,7 +45,7 @@ const tileLine = (tile: Tile): string => {
 // What a widget shows of a session when it has no picture: the words of the answer, or the first tiles.
 export const lineOf = (s: Session): string => {
   const tiles = s.display?.tiles ?? [];
-  const text = tiles.length ? tiles.slice(0, 3).map(tileLine).join('\n') : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
+  const text = tiles.length ? tiles.slice(0, 3).map(tileLine).join('\n') : s.reason || s.line || (s.state === 'working' ? busyText(s) : '');
   const flat = text.replace(/[ \t]+/g, ' ').trim();
   return flat.length > LINE ? `${flat.slice(0, LINE - 1)}…` : flat;
 };
@@ -68,7 +68,7 @@ export const itemsOf = (bento: Bento): Item[] => widgetSessions(bento).map((s) =
   title: s.id === 'top-priority' ? s.line || s.title : s.title,
   line: s.id === 'top-priority' ? 'Top priority' : lineOf(s),
   at: s.shown_at === undefined ? s.as_of : s.shown_at ?? '',
-  caption: [s.shown_at && (s.state === 'working' ? 'Refreshing…' : s.state === 'failed' ? 'Update failed' : ''),
+  caption: [s.shown_at && (s.state === 'working' ? (s.waiting ? 'Waiting for the agent…' : 'Refreshing…') : s.state === 'failed' ? 'Update failed' : ''),
     dollars(s.cost) || (s.cost ? 'Cost unavailable' : '')].filter(Boolean).join(' · '),
   url: linkOf(s.id),
   pictures: !s.picture ? {} : Object.fromEntries(SIZES.flatMap((size) => APPEARANCES.map((appearance) => [`${size}-${appearance}`, pictureName(s, size, appearance)]))),

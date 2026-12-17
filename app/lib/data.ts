@@ -17,6 +17,7 @@ export interface Session {
   display?: { tiles: Tile[] } | null;
   picture?: boolean;
   state: 'working' | 'ready' | 'failed';
+  waiting?: boolean;
   reason?: string;
   pinned: boolean;
   cost?: { cost_usd: number; turns: number; cost_known?: boolean; cost_estimated?: boolean; no_price_turns?: number } | null;
@@ -41,6 +42,9 @@ interface Snapshot {
 
 const enc = encodeURIComponent;
 const pathOf = (id: string) => `/v1/sessions/${enc(id)}`;
+
+// What a widget says while its request is open: no agent has taken it yet, or one works on it.
+export const busyText = (s: Session): string => s.waiting ? 'Waiting for the agent…' : 'Working…';
 
 export const loadBento = async (mac: Mac, member: string | null): Promise<Bento> => {
   const start = Date.now();
