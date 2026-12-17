@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
@@ -62,6 +63,34 @@ class Member(unittest.TestCase):
         self.assertIn(made['id'], request['rules'])
         self.assertEqual(self.service.next_question(dict(agent, wait=0)), {'question': None})
         self.refused(409, 'POST', '/v1/sessions/' + made['id'], {'text': 'Again'})
+
+    def test_an_answer_notifies_only_the_requesting_members_phones_while_the_widget_is_kept(self):
+        service, agent = self.service, self.agent()
+        relay = service._push_relay = Mock(configured=True)
+        relay.send.return_value = (200, '')
+        service._push_later = Mock()
+        with service.transaction():
+            for member, device in ((ANN, 'phone'), (BEN, 'other')):
+                service.db.execute("INSERT INTO devices(id, name, token_hash, created_at, member) VALUES (?,?,?,'',?)",
+                                   (device, device, device, member))
+                service.db.execute("INSERT INTO push_devices VALUES (?,?,'fcm',1,0)", (device, device))
+                service.db.execute("INSERT INTO push_routes VALUES (?,?)", (device, json.dumps({'public_key': device})))
+        key = self.phone('POST', '/v1/bento', {'text': 'Open issues'})['widget']['id']
+        self.phone('POST', '/v1/bento', {'add': key}, member=BEN)
+        request = service.next_question(dict(agent, wait=0))
+        service.save_display(dict(agent, id=request['id'], key=key, content={'tiles': [{'value': '12'}]}))
+        service.answer_question(dict(agent, id=request['id'], text='Two fewer.'))
+        service._push_later.assert_called_once()
+        queued = service._push_later.call_args.args[1:]
+        service._push_send(*queued)
+        relay.send.assert_called_once()
+        public, payload = relay.seal.call_args.args[:2]
+        self.assertEqual((public, payload['aps']['alert']['body']), ('phone', 'Two fewer.'))
+        self.assertEqual(payload['coconut']['session'], key)
+        self.assertEqual(payload['navigate'], '/session/ask%3A' + key[4:] + '?from=push&device=phone')
+        self.phone('DELETE', '/v1/bento/' + key)
+        service._push_send(*queued)
+        relay.send.assert_called_once()
 
     def test_a_due_refresh_updates_the_same_widget_once_and_preserves_the_last_good_display(self):
         service, agent = self.service, self.agent()

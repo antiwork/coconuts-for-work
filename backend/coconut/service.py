@@ -14,7 +14,6 @@ from .team_store import unicode_text
 from .view_as import ViewAs
 from .bento import Bento, start_sessions
 from .widgets import Widgets
-from .member_files import MemberFiles
 from .team_phone_github import TeamPhoneGithub
 from .team_phone_push import TeamPhonePush
 from .team_phones import TeamPhones
@@ -84,7 +83,7 @@ def code_version(project: Path) -> str | None:
         return None
 
 
-class Service(Bento, Widgets, ViewAs, SpaceSettings, TeamPhoneGithub, TeamPhonePush, MemberFiles,
+class Service(Bento, Widgets, ViewAs, SpaceSettings, TeamPhoneGithub, TeamPhonePush,
               TeamPhones, Team, Usage, Spend):
     """The one service object. server.Handler serves it with Handler._service_routes."""
 

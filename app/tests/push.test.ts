@@ -114,7 +114,6 @@ test('the Mac gets the token, the environment and the route', async () => {
   const write = async (method: string, path: string, body: unknown) => { writes.push([method, path, body]); return { registered: true, configured: true }; };
   const route = { route_id: hex('a'), send_token: hex('b'), public_key: 'pk' };
   await registerPush(write, { android: { token: 'F'.repeat(40), appId: 'x' } }, config, 'fcm', route);
-  assert.deepEqual(writes[0], ['PUT', '/v1/device/push', { token: 'F'.repeat(40), environment: 'fcm', enabled: true,
-    preferences: { level: 'every', messages: false }, relay: route }]);
+  assert.deepEqual(writes[0], ['PUT', '/v1/device/push', { token: 'F'.repeat(40), environment: 'fcm', enabled: true, relay: route }]);
   await assert.rejects(registerPush(write, { android: { token: 'F'.repeat(40), appId: 'x' } }, config, 'fcm'), /no notification route/);
 });

@@ -1,30 +1,21 @@
-// Register this phone with the relay and the Mac for notifications (docs/app.md, Notifications). Carried over from
-// exact/push.ts; lib/notify.ts supplies the native parts (modules/coconut-attest, expo-notifications, expo-secure-store).
-
 export type PushSubscription = { apple?: { deviceToken: string; appId: string } | null;
   android?: { token: string; appId: string } | null };
 export type PushEnvironment = 'development' | 'production' | 'fcm';
 // GET /v1/push/config: whether the Mac seals notifications for the relay (backend/coconut/push_relay.py).
-// `route` and `direct` are what this Mac can use to reach this phone (a team Mac only; an older Mac sends neither).
-export type PushConfig = { configured: boolean; relay_url?: string; sender_public_key?: string; route?: boolean; direct?: boolean; fcm?: boolean };
+export type PushConfig = { configured: boolean; relay_url?: string; sender_public_key?: string; fcm?: boolean };
 export type RelayRoute = { route_id: string; send_token: string; public_key: string };
 type Write = (method: string, path: string, body: unknown) => Promise<unknown>;
 
-// `extra` carries the work hours of the Notifications screen (`schedule`, `outside_work_hours`), which the Mac merges
-// over what it kept; a registration without them keeps them as they are (push.py registration).
 // `environment` is the one of the build (lib/notify.ts): the token does not say it, and a token of the other one fails.
 export const registerPush = async (write: Write, subscription: PushSubscription, config: PushConfig,
-  environment: PushEnvironment, relay?: RelayRoute, extra: Record<string, unknown> = {}): Promise<{ registered: boolean; configured: boolean }> => {
+  environment: PushEnvironment, relay?: RelayRoute): Promise<{ registered: boolean; configured: boolean }> => {
   const token = environment === 'fcm' ? subscription.android?.token ?? '' : subscription.apple?.deviceToken.toLowerCase() ?? '';
   if (environment === 'fcm') {
     if (!config.fcm || !config.configured || !relay || !/^[!-~]{32,4096}$/.test(token)) throw new Error('This phone has no notification route.');
   } else if (!/^[0-9a-f]{32,512}$/.test(token) || token.length % 2) throw new Error('This iPhone has no notification token.');
   // A Mac without the relay refuses a route (push.py registration), so the route goes only to a Mac that has it.
   const route = relay && config.configured ? { relay } : {};
-  // The preferences of the first launch: each question for the person notifies, a finished turn and a reply do not. A phone that
-  // sends none is an app from before them for the Mac (push.py allows), and gets a notification for each finished turn.
-  return (await write('PUT', '/v1/device/push', { token, environment, enabled: true,
-    preferences: { level: 'every', messages: false }, ...route, ...extra })) as
+  return (await write('PUT', '/v1/device/push', { token, environment, enabled: true, ...route })) as
     { registered: boolean; configured: boolean };
 };
 
