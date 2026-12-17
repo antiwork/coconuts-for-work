@@ -10,7 +10,7 @@
 
 The review Mac has no open port. So the desk asks the relay for work (relay/src/review.js): a long poll gives it the
 requests of the people, and it answers each one with a link of `coconut pair-link <member> <space> --json`. Each link
-makes a new member with a bento. The desk fills Finance, Product and Support with sample numbers once a day, answers
+makes a new member with a bento. The desk fills Finance, Product, Support and Marketing with sample numbers once a day, answers
 each question of a reviewer with a sample widget that says so, and removes members that nobody used for some time.
 No model runs on the review Mac: on the Mac of a company, Claude Code or Codex answers through MCP.
 
@@ -87,6 +87,12 @@ WIDGETS = {
         {'label': 'Open', 'value': '14'},
         {'label': 'Unassigned', 'value': '2'},
         {'label': 'Closed · 24 hours', 'value': '36', 'tone': 'good'}]),
+    'marketing': ('Sample figures of a made-up company.', [
+        {'kind': 'hero', 'label': 'Visitors · 7 days', 'value': '18,430', 'bars': [22, 25, 24, 28, 31, 27, 33],
+         'delta': {'text': '6% on the week before', 'up': True}},
+        {'label': 'Signups', 'value': '412'},
+        {'label': 'Emails sent', 'value': '3'},
+        {'label': 'Posts', 'value': '5'}]),
 }
 # What the desk answers to each question of a reviewer.
 SAMPLE_LINE = ('A sample answer of the review Mac, with made-up figures. On the Mac of a company, its agent answers '

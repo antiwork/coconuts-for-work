@@ -268,7 +268,7 @@ What the desk does:
   then longer, up to a minute, and tries again.
 - For each request it makes a member "Reviewer <date> <number>" and answers with the link. It deletes the picture
   of the link that the tool writes. It prints no link.
-- Once a day it saves the sample widgets of Finance, Product and Support again (`WIDGETS` in the script). The figures
+- Once a day it saves the sample widgets of Finance, Product, Support and Marketing again (`WIDGETS` in the script). The figures
   are made up, and the line under each widget says so.
 - It takes each question of a reviewer as the MCP server of an agent does (`/v1/sessions/next`) and answers it with
   one sample widget. The line under it says that it is a sample and that the agent of a company answers with the data
@@ -292,7 +292,7 @@ sudo -u $REVIEW_USER -H tail "$DESK/desk.log"
 2. In Safari on that iPhone open `https://coconuts.acme.example/review` and enter the password.
 3. Tap "Open Coconuts". The phone pairs. If the app does not open, copy the link and paste it under "Or paste a
    pairing link".
-4. The bento shows Finance, Product and Support with the sample figures.
+4. The bento shows Finance, Product, Support and Marketing with the sample figures.
 5. Ask a question. "Working…" shows, then the sample widget, in a few seconds. Open it and ask for a change: the
    sample comes again.
 6. Hold the empty space under the widgets, then unpair. Do the steps again: the phone gets a new bento.

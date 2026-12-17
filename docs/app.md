@@ -28,7 +28,7 @@ a schedule. Everyone who added it gets the same update.
 
 ## What it shows
 
-- `GET /v1/bento` reads the member’s ordered sessions. Finance, Product and Support are company
+- `GET /v1/bento` reads the member’s ordered sessions. Finance, Product, Support and Marketing are company
   sessions. Active sessions shows work in progress. AI spend shows recent costs. The top band links
   to the top priority when there is one, or lets you retry a lost connection.
 - Under the question, tap **Select repository** to choose a GitHub repository.
