@@ -32,7 +32,7 @@ end to end test only for a decision of VISION.md or a core flow.
 2. QA it by hand: build and use the change the way a person would, in the app (`app/`, its web build is the fastest) or the running service. Check
    the exact thing you changed and the screen or flow around it. When a person can see the change, take a screenshot
    or a video of before and of after, on the phone and the Mac where both show it, in light and in dark. They go into
-   the pull request (`CONTRIBUTING.md`, "Show a change that a person can see"): a pull request without them is not
+   a pull request artifact (`CONTRIBUTING.md`, "Show a change that a person can see"): a pull request without them is not
    ready, and the check `evidence` fails it.
 3. Fetch and rebase onto `origin/main`. Read the commits that came to `main` after your work started. When you
    changed `app/`, run `npm run typecheck` and `npm test` in `app/` on top of them: two changes that each pass can fail together.
