@@ -9,8 +9,8 @@
   review_desk.py hash                     Ask for the review password, and print its SHA-256.
 
 The review Mac has no open port. So the desk asks the relay for work (relay/src/review.js): a long poll gives it the
-requests of the people, and it answers each one with a link of `coconut pair-link <member> <space> --json`. Each link
-makes a new member with a bento. The desk fills Finance, Product, Support and Marketing with sample numbers once a day, answers
+requests of the people. It answers each one with a link from `coconuts pair-link <name> <company> --json`.
+Each link makes a new member with a bento. The desk fills the starter widgets with sample numbers once a day, answers
 each question of a reviewer with a sample widget that says so, and removes members that nobody used for some time.
 No model runs on the review Mac: on the Mac of a company, Claude Code or Codex answers through MCP.
 
@@ -20,6 +20,7 @@ standard library. It prints no link and no token.
 """
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import argparse
@@ -52,10 +53,8 @@ def default_broker() -> str | None:
 SETTINGS = {
     # The relay with the review desk. Without it in the file: the relay of the company file (default_broker).
     'broker': None,
-    # The `coconut` tool, and the install folder of the review service (COCONUT_INSTALL_DIR).
-    'coconut': '/Applications/Coconut.app/Contents/Helpers/coconut',
+    'coconut': '~/Library/Coconuts/Contents/Helpers/coconuts',
     'install': '~/Coconut',
-    # The name of the review space, and the folder of its agent.
     'space': None,
     'agent_home': None,
     # A new member is "<member_prefix> <date> <number>". The desk removes only members with this prefix.
@@ -137,6 +136,7 @@ class Desk:
         missing = sorted(name for name, value in self.settings.items() if value in (None, ''))
         if missing:
             raise SystemExit(f'desk.json must name: {", ".join(missing)}.')
+        self.command = Path(self.settings['coconut']).expanduser()
         self.install = Path(self.settings['install']).expanduser()
         self.store = self.install / '.runtime' / 'host'
         self.home = Path(self.settings['agent_home']).expanduser()
@@ -158,18 +158,16 @@ class Desk:
     def day(self) -> str:
         return datetime.fromtimestamp(self.clock(), timezone.utc).strftime('%Y-%m-%d')
 
-    # The `coconut` tool and the service of the review install.
-
-    def coconut(self, *words: str) -> subprocess.CompletedProcess:
+    def run_command(self, *words: str) -> subprocess.CompletedProcess:
         environment = dict(os.environ, COCONUT_INSTALL_DIR=str(self.install))
-        return subprocess.run([self.settings['coconut'], *words], env=environment, capture_output=True, text=True,
+        return subprocess.run([self.command, *words], env=environment, capture_output=True, text=True,
                               timeout=180, check=False)
 
     def members(self) -> list[dict]:
-        """The members that the desk made, oldest first: the phone members of the space with the prefix of the desk."""
-        result = self.coconut('phones', '--json')
+        """The members that the desk made, oldest first: the phone members of the company with the prefix of the desk."""
+        result = self.run_command('member', '--json')
         if result.returncode:
-            raise RuntimeError(f'coconut phones failed: {result.stderr.strip()[-300:]}')
+            raise RuntimeError(f'coconuts member failed: {result.stderr.strip()[-300:]}')
         prefix = self.settings['member_prefix'] + ' '
         return [member for member in json.loads(result.stdout)['members']
                 if member.get('team') == self.settings['space'] and str(member.get('name', '')).startswith(prefix)]
@@ -204,14 +202,14 @@ class Desk:
             self.state['count'] = int(self.state.get('count', 0)) + 1
             self.save()
             name = f"{self.settings['member_prefix']} {day} {self.state['count']}"
-            result = self.coconut('pair-link', name, self.settings['space'], '--json')
+            result = self.run_command('pair-link', name, self.settings['space'], '--json')
             if result.returncode == 0:
                 break
             # A member of an earlier state file has this name: the next number is free.
             if 'has the name' not in result.stderr:
-                raise RuntimeError(f'coconut pair-link failed: {result.stderr.strip()[-300:]}')
+                raise RuntimeError(f'coconuts pair-link failed: {result.stderr.strip()[-300:]}')
         else:
-            raise RuntimeError('coconut pair-link found no free name.')
+            raise RuntimeError('coconuts pair-link found no free name.')
         made = json.loads(result.stdout)
         # The tool also writes a picture of the link for a person at the Mac. Nobody is at this Mac.
         picture = Path(made.get('png') or '')
@@ -224,10 +222,11 @@ class Desk:
 
     def last_used(self, member: dict) -> float:
         """When the member last did something: its start, the pairing of a phone, or its newest question.
-        The store is read only, and a store that does not read leaves the two times of `coconut phones`."""
+        The store is read only, and a store that does not read leaves the two times of `coconuts member`."""
         times = [member.get('created_at')] + [phone.get('paired_at') for phone in member.get('phones', [])]
         try:
-            with sqlite3.connect(f"file:{self.store / 'coconut.sqlite3'}?mode=ro", uri=True, timeout=5) as db:
+            uri = (self.store / 'coconut.sqlite3').resolve().as_uri() + '?mode=ro'
+            with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
                 times.append(db.execute('SELECT MAX(asked_at) FROM sessions WHERE member=?',
                                         (member['member'],)).fetchone()[0])
         except sqlite3.Error:
@@ -236,9 +235,9 @@ class Desk:
 
     def remove(self, members: list[dict], why: str) -> None:
         for member in members:
-            result = self.coconut('phones', 'remove', member['member'], '--json')
+            result = self.run_command('member', 'remove', member['member'], '--json')
             if result.returncode:
-                say(f"coconut phones remove failed for {member['name']}: {result.stderr.strip()[-300:]}")
+                say(f"coconuts member remove failed for {member['name']}: {result.stderr.strip()[-300:]}")
             else:
                 say(f"Removed {member['name']}: {why}.")
 
