@@ -85,6 +85,9 @@ esac
       assert.equal(instructions.split('\n').length, 3);
       assert.match(instructions, /save_widget.*\n.*170.*364/);
       const tools = (await rpc('tools/list')).result.tools;
+      for (const guidance of [instructions, tools.find((t: { name: string }) => t.name === 'save_widget').description]) {
+        assert.match(guidance, /named values.*webhook.*coconuts widget data.*script.*refresh_minutes.*judgment.*cost money/);
+      }
       const { me } = JSON.parse((await rpc('tools/call', { name: 'bento', _meta })).result.content[0].text);
       assert.deepEqual((await rpc('tools/list', { _meta })).result.tools, tools);
       assert.ok(tools.every((tool: { description: string }) => tool.description.startsWith(`For ${me.name}.`)));

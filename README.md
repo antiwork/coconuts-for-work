@@ -1,7 +1,8 @@
 # Coconuts for Work
 
 On the [company’s Mac](docs/install-and-update.md), run `coconuts setup company`, `coconuts setup`, then `coconuts member invite <name>`.
-One invite connects [Claude Code or Codex](docs/mcp.md) to make and refresh widgets and [the app](docs/app.md) to view, arrange and share them.
+One invite connects [Claude Code or Codex](docs/mcp.md) to make widgets and [the app](docs/app.md) to view, arrange and share them.
+Keep widgets current for free with [named values](docs/mcp.md#named-values) from a webhook, a script or MCP. Schedule paid AI only for work that needs judgment every time.
 
 ## Install on the company’s Mac
 

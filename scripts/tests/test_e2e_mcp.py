@@ -13,35 +13,46 @@ from e2e_support import BACKEND, Refused, ScratchCase, request, wait_for  # noqa
 
 
 class Mcp(ScratchCase):
-    def test_waiting_on_the_agent_refreshes_on_both_bentos(self):
-        """Decisions 5, 6 and 7. A client saves the GitHub guide's tiles and both phones see the same paid refresh."""
-        guide = BACKEND.parent / 'skills/coconut/references/github-reviews.md'
-        sample = json.loads(guide.read_text().split('```json\n')[1].split('```')[0])
-        failed, text = self.tool('save_widget', **sample)
+    def test_github_widgets_use_free_data_and_reserve_ai_for_judgment(self):
+        guide = BACKEND.parent / 'skills/coconut'
+        sample = json.loads((guide / 'references/github-reviews.md').read_text().split('```json\n')[1].split('```')[0])
+        failed, text = self.tool('save_widget', **sample, usage={'cost_usd': 0.02})
         self.assertFalse(failed, text)
         key = json.loads(text)['key']
         widget = self.ann.get('/v1/bento')['widgets'][0]
-        self.assertEqual((widget['id'], widget['title'], widget['refresh_minutes']), (key, 'Waiting on the agent', 15))
+        self.assertEqual((widget['id'], widget['title'], widget['refresh']), (key, 'Waiting on the agent', 'data'))
         hero, items = widget['display']['tiles']
-        self.assertEqual((hero['value'], hero['note'], widget['cost']['cost_usd']), ('2', 'Last refresh $0.02', 0.02))
+        self.assertEqual((hero['value'], widget['cost']['cost_usd']), ('2', 0.02))
         self.assertEqual([(row['title'], row['detail']) for row in items['rows']],
                          [('acme/shop#18 Fix receipts · @lee · 2d', 'Review'),
                           ('acme/site#7 Update pricing · @kim · 3h', 'Issue')])
         self.ben.send('POST', '/v1/bento', {'add': key})
-        with closing(sqlite3.connect(self.scratch.data / 'coconut.sqlite3', isolation_level=None)) as db:
-            db.execute('UPDATE sessions SET next_refresh=0 WHERE id=?', (key,))
-        request = json.loads(self.tool('next_question', wait=0)[1])
-        self.assertEqual((request['key'], request['refresh'], request['original']), (key, True, sample['question']))
-        content = {'tiles': [{'kind': 'hero', 'label': 'Open requests', 'value': '0', 'note': 'Last refresh $0.01'},
-                             {'kind': 'list', 'label': 'Oldest first', 'rows': [], 'empty': 'Nothing waiting'}]}
-        self.assertFalse(self.tool('save_widget', key=key, content=content)[0])
-        self.assertFalse(self.tool('answer', id=request['id'], text='All clear.', usage={'cost_usd': 0.01})[0])
+        self.assertFalse(self.tool('set_data', key=key, data={'count': 0, 'items': []})[0])
         for phone in self.ann, self.ben:
-            [updated] = [w for w in phone.get('/v1/bento')['widgets'] if w['id'] == key]
+            self.addCleanup(phone.send, 'DELETE', '/v1/bento/' + key)
+            updated = phone.get('/v1/sessions/' + key)
             hero, items = updated['display']['tiles']
-            self.assertEqual((hero['value'], items['empty'], hero['note']), ('0', 'Nothing waiting', 'Last refresh $0.01'))
-            self.assertEqual((updated['cost']['cost_usd'], updated['refresh_minutes']), (0.03, 15))
-            phone.send('DELETE', '/v1/bento/' + key)
+            self.assertEqual((hero['value'], items['empty'], items['rows']), ('0', 'Nothing waiting', []))
+            self.assertEqual((updated['cost']['cost_usd'], updated['refresh_minutes']), (0.02, 0))
+
+        examples = (guide / 'SKILL.md').read_text().split('```json\n')[1:4]
+        for example, mode in zip(examples, ['data', 'data', 'ai'], strict=True):
+            fields = json.loads(example.split('```')[0])
+            saved = json.loads(self.tool('save_widget', title='Example', **fields)[1])
+            self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + saved['key'])
+            self.assertEqual(saved['refresh'], mode)
+            self.assertEqual('warning' in saved, mode == 'ai')
+        key = saved['key']
+        self.ben.send('POST', '/v1/bento', {'add': key})
+        self.addCleanup(self.ben.send, 'DELETE', '/v1/bento/' + key)
+        self.due(key)
+        question = json.loads(self.tool('next_question', wait=0)[1])
+        self.assertEqual((question['key'], question['refresh']), (key, True))
+        self.assertFalse(self.tool('save_widget', key=key, content={'tiles': [{'label': 'Release risk', 'value': 'Low'}]})[0])
+        self.assertFalse(self.tool('answer', id=question['id'], text='Fixed.', usage={'cost_usd': 0.01})[0])
+        for phone in self.ann, self.ben:
+            updated = phone.get('/v1/sessions/' + key)
+            self.assertEqual((updated['line'], updated['cost']['cost_usd'], updated['refresh_minutes']), ('Fixed.', 0.01, 60))
 
     def setUp(self):
         super().setUp()
@@ -102,6 +113,10 @@ class Mcp(ScratchCase):
         started = self.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}})['result']
         self.assertEqual(started['serverInfo']['name'], 'coconuts')
         self.assertEqual(started['protocolVersion'], '2025-06-18')
+        save = next(t for t in self.rpc('tools/list')['result']['tools'] if t['name'] == 'save_widget')
+        for message in (started['instructions'], save['description']):
+            for words in ('named values', 'webhook', 'coconuts widget data', 'script', 'refresh_minutes', 'judgment', 'cost money'):
+                self.assertIn(words, message)
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
                          ['record_usage', 'company_settings', 'next_question', 'answer', 'save_widget', 'set_data', 'webhook', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))

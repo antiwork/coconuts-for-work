@@ -8,9 +8,9 @@ Run `coconuts` on the company’s Mac. The installed command is
 | Check the Mac, company and agent folder | `coconuts setup --json` |
 | Check the service, relay, updates, MCP clients and refresh job | `coconuts status` |
 | Make a company and its agent | `coconuts setup company --you Ann --company Acme --agent Juno` |
-| Connect the installed clients and offer scheduled refreshes | `coconuts setup` |
+| Connect the installed clients and offer the job if a widget needs scheduled AI | `coconuts setup` |
 | Connect or disconnect the company’s MCP server | `coconuts mcp install`, `coconuts mcp remove` |
-| Start or stop scheduled widget refreshes | `coconuts agent on`, `coconuts agent off` |
+| Start or stop scheduled AI refreshes | `coconuts agent on`, `coconuts agent off` |
 | Invite a member to get the app and connect a computer | `coconuts member invite Ben` |
 | List companies | `coconuts company` |
 | Check the company’s features | `coconuts company settings` |
@@ -21,6 +21,8 @@ Run `coconuts` on the company’s Mac. The installed command is
 | See who viewed another bento | `coconuts member views` |
 | Read a bento, session IDs and sizes | `coconuts member widgets Ann --json` |
 | Save a widget from JSON on standard input | `coconuts member widgets save Ann` |
+| Supply named values from a file or pipe for free | `coconuts widget data <key> --json <file or ->` |
+| Get, replace or disable a private webhook | `coconuts widget webhook <key> [--rotate or --off]` |
 | Resize a widget | `coconuts member widgets resize Ann <session ID> --size medium` |
 | Add an existing widget | `coconuts member widgets add Ann <session ID>` |
 | Move a widget to the top | `coconuts member widgets order Ann <session ID>` |
