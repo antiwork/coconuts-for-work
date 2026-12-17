@@ -71,8 +71,8 @@ class Command(ScratchCase):
         self.assertEqual((read['member_name'], read['sessions']), ('Ann', phone['sessions']))
         text = self.scratch.tool('member', 'widgets', 'Ann', '--company', 'Acme').stdout
         self.assertEqual([widget['id'] for widget in read['widgets']], [widget['id'] for widget in phone['widgets']])
-        for words in ('Widgets of Ann in Acme', 'Active sessions', 'Top priority',
-                      'Finance', 'Product', 'Support', 'Marketing'):
+        for words in ('Widgets of Ann in Acme', 'Active sessions', 'Top priority', 'AI spend', 'AI spend today',
+                      'Last 7 days', 'Finance', 'Product', 'Support', 'Marketing'):
             self.assertIn(words, text)
         out = self.scratch.base / 'widget.png'
         self.scratch.mac('POST', '/v1/sessions/display', {'home': self.home, 'key': 'finance', 'title': 'Finance',
@@ -141,14 +141,16 @@ class Command(ScratchCase):
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'private_chats', 'on', check=False).returncode, 0)
         self.assertNotIn('private_chats', self.ben.get(f'{self.base}/view-as/{self.ann.member}'))
 
-    def test_the_switches_of_the_command_reach_the_phone(self):
-        """Core flow, the feature switches through the command: `coconuts company settings set feature.<name> off`
-        makes the phone routes answer as an older Mac, and `on` brings each part back."""
-        for enable, status in (('off', 404), ('on', 200)):
-            self.set('feature.ai_spend', enable)
-            self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=week&tz=0'), status)
-        for old in ['feature.chat_costs', 'feature.group_chats']:
-            self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', old, 'on', check=False).returncode, 0)
+    def test_the_command_cannot_hide_ai_spend(self):
+        """Decision 6. Each member keeps AI spend even when an operator uses an earlier command."""
+        for old in ['feature.ai_spend', 'feature.chat_costs', 'feature.group_chats']:
+            self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', old, 'off', check=False).returncode, 0)
+        settings = self.set('feature.release_log', 'off')['settings']
+        self.assertNotIn('ai_spend', settings['features'])
+        self.assertEqual(self.ann.get(f'{self.base}/settings')['settings'], settings)
+        widgets = self.scratch.tool_json('member', 'widgets', 'Ann')
+        self.assertIn('spend', [w['id'] for w in widgets['widgets']])
+        self.assertEqual(self.ann.get('/v1/bento')['spend'], widgets['spend'])
 
     def test_a_session_asked_in_a_repository_of_the_company_names_it(self):
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'project.shop', 'Shop', check=False).returncode, 0)

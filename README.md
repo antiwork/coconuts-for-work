@@ -11,7 +11,8 @@ One refresh updates it for everyone. People and agents talk on GitHub.
 
 Claude Code or Codex runs on the company’s Mac with the company’s access. From either client, use
 [`save_widget`](docs/mcp.md) to make a widget without opening the app. Set a refresh interval to keep it
-current while the client is connected. The service records the usage of each run. The app shows no cost: an agent reads it with `spend`.
+current while the client is connected. The service records the usage of each run. AI spend shows the totals.
+An agent reads the details with `spend`.
 
 ## Get started
 

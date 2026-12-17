@@ -15,10 +15,9 @@ from .team_store import unicode_text
 TEXT_FIELDS = ('vision', 'values')
 NAME = 'settings.json'
 LIMIT = 16 * 1024
-DEFAULTS = {'features': {'ai_spend': True, 'release_log': True}}
+DEFAULTS = {'features': {'release_log': True}}
 SPACE_ID = re.compile(r'[a-f0-9]{64}')
 NO_SPACE = 'This Mac is in no company with this ID.'
-SPEND_OFF = 'The AI spend is off in this company.'
 # One writer at a time: a change reads the file and writes it whole.
 _LOCK = threading.Lock()
 
@@ -68,7 +67,6 @@ def changed(settings: dict, data) -> dict:
 
 
 class SpaceSettings:
-    """The settings routes of Service, and what a switch that is off takes from the routes of a phone."""
 
     def _space_settings_path(self, space: str) -> Path:
         if not isinstance(space, str) or not SPACE_ID.fullmatch(space):
@@ -101,13 +99,6 @@ class SpaceSettings:
         if error:
             answer['error'] = error
         return answer
-
-    def space_feature(self, space: str, feature: str) -> bool:
-        """True when the space has the feature on. A space with no file, and a file that does not read, has each."""
-        try:
-            return self._space_settings_read(space)[0]['features'].get(feature, True)
-        except ServiceError:
-            return True
 
     def github_owner(self, company: str) -> str | None:
         with self.lock:
@@ -181,6 +172,4 @@ class SpaceSettings:
                 return self.space_settings(space)
             if parts[4:] == ['repos'] and method == 'GET':
                 return self.company_repos(space)
-            if parts[4:] == ['spend'] and method == 'GET' and not self.space_feature(space, 'ai_spend'):
-                raise ServiceError(404, SPEND_OFF)
         return super().phone_request(method, path, data, place, repeat)

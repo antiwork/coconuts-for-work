@@ -35,4 +35,4 @@ and point to `coconuts github reviews` for the rest.
 At zero use `"value":"0"` and a list with `"rows":[],"empty":"Nothing waiting"`.
 For a scheduled `next_question`, read GitHub again, save with the same `key` and new `content`, then
 give the summary and usage to `answer`. Put only this refresh’s measured cost in the note, or
-“Refresh cost unavailable”. The session shows the total. Other members can add the same widget.
+“Refresh cost unavailable”. AI spend includes the charge. Use `spend` for the session breakdown.

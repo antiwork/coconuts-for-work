@@ -19,12 +19,12 @@ BASE = f'/v1/team/rooms/{ROOM}'
 class Resolved(unittest.TestCase):
     def test_no_file_is_the_defaults(self):
         self.assertEqual(resolved(None), DEFAULTS)
-        self.assertEqual(DEFAULTS, {'features': {'ai_spend': True, 'release_log': True}})
+        self.assertEqual(DEFAULTS, {'features': {'release_log': True}})
 
     def test_a_file_changes_only_its_valid_fields(self):
-        got = resolved({'features': {'ai_spend': False, 'chat_costs': 'no', 'more': True}, 'theme': 'red',
+        got = resolved({'features': {'release_log': False, 'ai_spend': False, 'more': True}, 'theme': 'red',
                         'tabs': [{'id': 'finance', 'shown': False}]})
-        self.assertEqual(got, {'features': {'ai_spend': False, 'release_log': True}})
+        self.assertEqual(got, {'features': {'release_log': False}})
         self.assertEqual(resolved({'features': []}), DEFAULTS)
 
     def test_the_projects_of_a_file_of_before_do_nothing(self):
@@ -67,19 +67,15 @@ class Routes(unittest.TestCase):
         self.assertFalse(self.file.exists())
 
     def test_a_change_is_in_the_file_and_each_phone_reads_it(self):
-        got = self.tool('PUT', {'features': {'ai_spend': False}})
-        self.assertEqual(got['settings']['features'], {'ai_spend': False, 'release_log': True})
+        got = self.tool('PUT', {'features': {'release_log': False}})
+        self.assertEqual(got['settings']['features'], {'release_log': False})
         self.assertEqual(json.loads(self.file.read_text()), {'features': got['settings']['features']})
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.phone('GET', '/settings')['settings'], got['settings'])
-        # A second change keeps what it does not name.
-        self.tool('PUT', {'features': {'release_log': False}})
-        self.assertEqual(self.tool('GET')['settings']['features'],
-                         {'ai_spend': False, 'release_log': False})
         # A refused change writes nothing.
         before = self.file.read_text()
         with self.assertRaises(ServiceError):
-            self.tool('PUT', {'features': {'ai_spend': False, 'projects': True}})
+            self.tool('PUT', {'features': {'release_log': True, 'ai_spend': False}})
         self.assertEqual(self.file.read_text(), before)
         self.assertEqual(self.tool('DELETE')['settings']['features'], DEFAULTS['features'])
         self.assertFalse(self.file.exists())
@@ -91,13 +87,13 @@ class Routes(unittest.TestCase):
         self.file.parent.mkdir(parents=True, exist_ok=True)
         self.file.write_text(json.dumps({'projects': [{'id': 'store', 'name': 'Store'}]}))
         self.assertNotIn('projects', self.tool('GET')['settings'])
-        self.tool('PUT', {'features': {'ai_spend': False}})
+        self.tool('PUT', {'features': {'release_log': False}})
         self.assertNotIn('projects', json.loads(self.file.read_text()))
 
     def test_a_phone_reads_and_never_writes(self):
         for method in ('PUT', 'DELETE', 'POST'):
             with self.assertRaises(ServiceError) as refused:
-                self.phone(method, '/settings', {'features': {'ai_spend': False}})
+                self.phone(method, '/settings', {'features': {'release_log': False}})
             self.assertGreaterEqual(refused.exception.status, 400, method)
         self.assertFalse(self.file.exists())
         with self.assertRaises(ServiceError):
@@ -114,24 +110,15 @@ class Routes(unittest.TestCase):
         got = self.tool('GET')
         self.assertEqual(got['settings']['features'], DEFAULTS['features'])
         self.assertIn('settings.json', got['error'])
-        self.file.write_text('{"features": {"ai_spend": false}}')
+        self.file.write_text('{"features": {"release_log": false}}')
         self.assertNotIn('error', self.tool('GET'))
-        self.assertFalse(self.tool('GET')['settings']['features']['ai_spend'])
+        self.assertFalse(self.tool('GET')['settings']['features']['release_log'])
 
     def test_an_unknown_space_is_not_found(self):
         for space in ('c' * 64, '..', 'x'):
             with self.assertRaises(ServiceError) as refused:
                 self.service.team_request('GET', f'/v1/team/rooms/{space}/settings', {})
             self.assertEqual(refused.exception.status, 404, space)
-
-    def test_the_spend_off_answers_a_phone_as_a_mac_without_the_route(self):
-        self.assertIn('total', self.phone('GET', '/spend'))
-        self.tool('PUT', {'features': {'ai_spend': False}})
-        with self.assertRaises(ServiceError) as refused:
-            self.phone('GET', '/spend')
-        self.assertEqual(refused.exception.status, 404)
-        # The tool of the Mac still reads the spend.
-        self.assertIn('total', self.service.spend_report())
 
     def test_release_log_is_a_switch_that_only_the_agent_reads(self):
         self.assertTrue(self.tool('GET')['settings']['features']['release_log'])

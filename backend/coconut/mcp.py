@@ -53,7 +53,7 @@ TOOLS = [
          ('content',)),
     tool('bento', 'Read the widgets on a member’s bento in order.', {'member': MEMBER}, ('member',)),
     tool('spend', 'Read the usage of this company for a report: dollars and tokens in total, by session, by model, by kind '
-         'of token and by run, with the start of each bucket. The app shows no cost: this is where it is read.',
+         'of token and by run, with the start of each bucket. The AI spend widget shows the totals.',
          {'range': {'type': 'string', 'enum': ['day', 'week', 'month']},
           'tz': {'type': 'integer', 'minimum': -840, 'maximum': 840,
                  'description': 'Minutes east of UTC where a day starts. Without it, the clock of the Mac.'}}),

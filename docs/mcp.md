@@ -64,8 +64,8 @@ This example grants the five Coconuts tools. It can watch agent spend. For other
 
 ## Usage for a report
 
-The app shows no cost. `spend` gives an agent the usage of the company, to build into a report of its own with what
-other sources charge. Give it `range` (`day`, `week` or `month`) and `tz`, the minutes east of UTC where a day starts.
+AI spend shows totals for today and the last seven days. An agent can use `spend` to report usage alongside
+charges from other sources. Give it `range` (`day`, `week` or `month`) and `tz`, the minutes east of UTC where a day starts.
 The answer has `total` (dollars, tokens, runs, runs with no price), `buckets` by hour or day, and the same sums by
 `sessions`, `models`, `kinds` of token and `agents`. `turns` lists the costliest runs with their model, seconds and
 token counts. A run with no price stays in the counts and is never given a price.

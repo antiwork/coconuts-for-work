@@ -199,6 +199,26 @@ class Mcp(ScratchCase):
         self.assertTrue(self.tool('spend', company='Other')[0])
         self.assertEqual([w['id'] for w in before], [w['id'] for w in self.ann.get('/v1/bento')['widgets']])
 
+    def test_ai_spend_stays_on_each_bento_with_an_earlier_settings_file(self):
+        """Decision 6. The company total through MCP stays in view for each member."""
+        path = self.scratch.data / 'spaces' / self.room / 'settings.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        earlier = '{"features":{"ai_spend":false}}'
+        path.write_text(earlier)
+        self.addCleanup(path.unlink)
+        before = json.loads(self.tool('spend', range='week')[1])['total']['cost_usd']
+        failed, text = self.tool('save_widget', member='Ann', title='Sales', usage={'cost_usd': 0.38},
+                                 content={'tiles': [{'kind': 'hero', 'label': 'Revenue', 'value': '$12,640'}]})
+        self.assertFalse(failed, text)
+        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + json.loads(text)['key'])
+        total = json.loads(self.tool('spend', range='week')[1])['total']['cost_usd']
+        self.assertAlmostEqual(total, before + 0.38)
+        for bento in (json.loads(self.tool('bento', member='Ann')[1]), self.ben.get('/v1/bento')):
+            self.assertEqual([w['pinned'] for w in bento['widgets'] if w['id'] == 'spend'], [True])
+            self.assertEqual(bento['spend']['week']['cost_usd'], total)
+        self.assertEqual(self.ann.get(f'{self.base}/spend?range=week')['total']['cost_usd'], total)
+        self.assertEqual(path.read_text(), earlier)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -45,7 +45,7 @@ Earlier tables stay on disk. The service ignores separate records from previous 
 
 The display is tiles or self-contained HTML. The Mac draws HTML with the signed `coconuts widget draw`
 helper and caches PNGs by content, size, scale and appearance. The app opens a session at full size.
-Active sessions and top priority get their values from the service when the bento loads.
+Active sessions, top priority and AI spend get their values from the service when the bento loads.
 
 `usage.py` records each run once in `turn_usage`. The existing `chat_id` column carries the session
 reference. `spend.py` groups the rows by session, agent, model and time. A client may supply a measured

@@ -223,18 +223,6 @@ class Company(ScratchCase):
             self.assertGreaterEqual(eve.status('GET', path), 400, path)
         self.assertNotIn('Acme', json.dumps(eve.get('/v1/team/rooms')))
 
-    def test_a_switch_that_is_off_answers_as_an_older_mac(self):
-        off = {'ai_spend': False}
-        self.scratch.mac('PUT', f'{self.base}/settings', {'features': off})
-        features = self.ann.get(f'{self.base}/settings')['settings']['features']
-        self.assertEqual({name: features[name] for name in off}, off)
-        self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=day&tz=0'), 404)
-        self.assertNotIn('spend', [item['id'] for item in self.ann.get('/v1/bento')['widgets']])
-        self.assertEqual(self.scratch.mac_status('GET', '/v1/agents/spend?range=day&tz=0'), 200)
-        # On again, each part is back.
-        self.reset_settings()
-        self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=day&tz=0'), 200)
-
     def test_a_company_starts_with_finance_product_support_and_marketing(self):
         """Decision 8, and Marketing since 2026-12-17. The four starter sessions are pinned and have displays."""
         starters = [w for w in self.ann.get('/v1/bento')['widgets'] if w.get('display') and w['id'] != 'spend']
