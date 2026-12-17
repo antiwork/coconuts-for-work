@@ -231,7 +231,7 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(taken, {'wait': 0, 'home': str(self.home)})
         self.assertEqual((shown['id'], shown['key'], shown['title'], shown['home']), ('q1', 's1', 'How many sales?', str(self.home)))
         self.assertEqual(shown['content'], {'tiles': review_desk.SAMPLE_TILES})
-        self.assertEqual(done, {'id': 'q1', 'text': review_desk.SAMPLE_LINE, 'home': str(self.home)})
+        self.assertEqual(done, {'id': 'q1', 'text': review_desk.SAMPLE_LINE, 'usage': {'cost_usd': 0}, 'home': str(self.home)})
         self.assertIn('sample', review_desk.SAMPLE_LINE)
         self.assertIn(('POST', '/v1/sessions/answer', 'Bearer bridge'), [seen[:3] for seen in self.world['seen']])
         self.assertNotIn('How many sales?', output.getvalue())
@@ -351,6 +351,7 @@ class DeskOnTheService(ScratchCase):
         saved = self.ann.get('/v1/sessions/' + widget['id'])
         self.assertEqual((saved['state'], saved['line']), ('ready', review_desk.SAMPLE_LINE))
         self.assertEqual(saved['display']['tiles'][0]['label'], 'Sample answer')
+        self.assertEqual((saved['cost']['cost_usd'], saved['cost']['cost_known']), (0, True))
         self.assertGreater(desk.last_used({'member': self.ann.member, 'phones': []}), 0)
 
 

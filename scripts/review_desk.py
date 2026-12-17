@@ -91,6 +91,8 @@ WIDGETS = {
 # What the desk answers to each question of a reviewer.
 SAMPLE_LINE = ('A sample answer of the review Mac, with made-up figures. On the Mac of a company, its agent answers '
                'with the data of the company.')
+# No model runs on the review Mac, so each answer costs nothing: the app then shows $0.00 in place of "no price".
+NO_COST = {'cost_usd': 0}
 SAMPLE_TILES = [{'kind': 'hero', 'label': 'Sample answer', 'value': '42', 'bars': [3, 5, 4, 7, 6, 8, 9]}]
 USER_AGENT = 'coconut-review-desk'
 
@@ -259,7 +261,7 @@ class Desk:
 
     def widgets(self) -> None:
         for key, (line, tiles) in WIDGETS.items():
-            self.session('display', {'key': key, 'content': {'tiles': tiles}, 'line': line})
+            self.session('display', {'key': key, 'content': {'tiles': tiles}, 'line': line, 'usage': NO_COST})
         say(f'Saved {len(WIDGETS)} sample widgets.')
 
     def answer(self, wait: int = POLL_SECONDS) -> bool:
@@ -269,7 +271,7 @@ class Desk:
             return False
         self.session('display', {'id': request['id'], 'key': request['key'], 'title': request['session'],
                                  'content': {'tiles': SAMPLE_TILES}})
-        self.session('answer', {'id': request['id'], 'text': SAMPLE_LINE})
+        self.session('answer', {'id': request['id'], 'text': SAMPLE_LINE, 'usage': NO_COST})
         say('Answered a question with the sample widget.')
         return True
 
