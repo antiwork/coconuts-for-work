@@ -35,7 +35,7 @@
     --code: #1f140d; --on-code: #f1e7dc; --code-key: #9fdacf; --code-soft: #a8998b;
     --shadow: 0 1px 0 rgba(39, 25, 16, .04), 0 24px 48px -28px rgba(18, 70, 62, .5);
     /* A widget of the app, in the light look. */
-    --w-ground: #f2f2f5; --w-card: #fff; --w-ink: #111113; --w-soft: #6e6e76; --w-faint: #e4e4e9; --w-good: #1f8a4c; --w-bad: #c8372d;
+    --w-ground: #f2f2f5; --w-card: #fff; --w-ink: #111113; --w-soft: #6e6e76; --w-faint: #e4e4e9; --w-good: #1b7c43; --w-bad: #c8372d;
     --w-shadow: 0 1px 0 rgba(39, 25, 16, .05), 0 18px 36px -24px rgba(18, 70, 62, .55);
     --gutter: 24px;
   }
@@ -165,8 +165,7 @@
   .mini { grid-area: 1 / 1 / 3 / 3; display: flex; flex-direction: column; justify-content: center; padding: 10px 11px; border-radius: 20px;
           background: var(--w-card); color: var(--w-soft); box-shadow: var(--w-shadow); font-size: 10.5px; line-height: 1.2; }
   .mini b { color: var(--w-ink); font-size: 23px; line-height: 1.1; letter-spacing: -.01em; }
-  .mini .bars { gap: 2px; height: 20px; margin-top: 7px; }
-  .mini .bars i { border-radius: 2px; }
+  .mini .when { margin-top: 6px; font-size: 9px; opacity: .7; }
 
   /* The top is a bento: what Coconuts is, beside and above examples of widgets, in three columns that do not line up. */
   .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto 1fr; gap: 20px 24px;
@@ -296,11 +295,6 @@
   /* Without a store, the browser is the first way to the app. */
   .app .get > .quiet:first-child { background: var(--accent); color: var(--on-accent); box-shadow: none; }
   .app .today { font-size: 14.5px; }
-  .qr { display: none; width: 148px; padding: 13px; border-radius: 20px; background: #fff; box-shadow: 0 10px 28px rgba(18, 70, 62, .16); }
-  .qr img { display: block; width: 100%; height: auto; }
-  .scan { display: none; font-size: 14.5px; color: var(--soft); }
-  /* A computer shows the code that a phone scans. A phone or a tablet has the button. */
-  @media (hover: hover) and (pointer: fine) { .qr, .scan { display: block; } }
 
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding-block: 34px 56px; font-size: 15px; color: var(--soft); }
   footer .brand { font-size: 15px; color: var(--ink); }
@@ -394,7 +388,7 @@
 <div class="wrap board">
   <div class="lead">
     <h1>Run your business on GitHub, <em>with an agent built in.</em></h1>
-    <p class="intro">Make a widget in Claude Code or Codex. See it on your phone and add it to your Home Screen. After that, its numbers come from your data, with no AI run.</p>
+    <p class="intro">See sales, open GitHub issues and overdue reviews together on your phone. Ask Claude Code or Codex to make a widget, then connect your data to keep it current with no AI run.</p>
     <div class="get">
       <a class="button" href="#get">Set up your Mac</a>
 <!--app-store:
@@ -407,7 +401,7 @@
       <a class="button quiet" href="#how">See how it works</a>
 <!--/no-app-store-->
     </div>
-    <p class="today">For a business that uses GitHub. You need a Mac with macOS 15 or later and your own Claude Code or Codex. Coconuts is open source and free to run yourself. Your AI provider may charge for the work of your agent.</p>
+    <p class="today">For a business on GitHub. Run Coconuts free on a company Mac with macOS 15 or later, and keep it awake and online for live updates. Bring your own Claude Code or Codex. Your AI provider may charge for its work.</p>
   </div>
 
   <div class="col c">
@@ -439,10 +433,10 @@
     </div>
     <div class="k husk o7">
       <h2 class="k-t">On your Home Screen.</h2>
-      <p>Add a widget to the Home Screen of your phone and choose what it shows. When your Mac is offline, it keeps the last update.</p>
+      <p>Add a widget to the Home Screen of your phone and choose what it shows. Your phone decides when it refreshes. When your Mac is offline, it keeps the last update.</p>
       <div class="home">
         <div class="spot" aria-hidden="true">
-          <p class="mini"><b>39</b>Sales<span class="bars"><i style="height:33%"></i><i style="height:44%"></i><i style="height:44%"></i><i style="height:67%"></i><i style="height:67%"></i><i style="height:78%"></i><i style="height:100%"></i></span></p>
+          <p class="mini"><b>39</b>Sales<span class="when">1m ago</span></p>
           <i></i><i></i><img src="/coconut.png" width="38" height="38" alt=""><i></i>
         </div>
         <ul class="chips" aria-label="In three sizes"><li>Small</li><li>Medium</li><li>Large</li></ul>
@@ -514,11 +508,11 @@
 <section class="wrap" id="how" aria-labelledby="how-title">
   <div class="stage">
     <p class="label">One example</p>
-    <h2 id="how-title">Make it once. The numbers update by themselves.</h2>
+    <h2 id="how-title">Make it once. Connect it to your data.</h2>
     <ol class="steps">
       <li>
         <div class="art">
-          <p class="say"><b>Claude Code or Codex</b><span class="me">Make a widget that shows how many open issues are waiting on us.</span><span class="tool">save_widget … "data": {"open": 17}</span><span class="did">“Open issues” is on your bento.</span></p>
+          <p class="say"><b>Claude Code or Codex</b><span class="me">Make a widget that shows how many open issues are waiting on us.</span><span class="tool">save_widget … "{{open}}" … "data": {"open": 17}</span><span class="did">“Open issues” is on your bento.</span></p>
         </div>
         <h3>Say what you want to see</h3>
         <p>In Claude Code or Codex, in plain words. Your agent reads the sources that you gave it access to.</p>
@@ -532,24 +526,24 @@
           </div>
         </div>
         <h3>The widget is on your bento</h3>
-        <p>The agent saves it through MCP with one call, <code>save_widget</code>, and gives the number a name. The app shows it at once.</p>
+        <p>The agent saves the widget and its first count, 17, through MCP, and gives the number a name. The app shows it at once.</p>
       </li>
       <li>
         <div class="art">
           <p class="sent" aria-hidden="true">{"open": 12}</p>
-          <div class="w small" role="img" aria-label="A webhook sends the value 12, and the widget Open issues shows 12 open.">
+          <div class="w small" role="img" aria-label="A script sends the value 12, and the widget Open issues shows 12 open.">
             <p class="w-t">Open issues</p>
             <div class="w-b"><div class="tiles"><p class="all"><b class="n">12</b><span class="l">Open</span></p></div></div>
             <p class="w-f">Ann · now</p>
           </div>
-          <p class="free">No AI run. No cost.</p>
+          <p class="free">No AI run. No AI charge.</p>
         </div>
         <h3>New numbers need no AI</h3>
-        <p>A webhook, a script or MCP sends a new value for that name, and the widget shows it. No model runs, and the update costs nothing.</p>
+        <p>Have your agent set up a script or a webhook that counts the issues and sends each new total. When it sends 12, everyone sees 12. No model runs for that update, and there is no AI charge.</p>
       </li>
     </ol>
     <div class="aside">
-      <p><b>When an update needs judgment every time,</b> your agent can do it on a schedule. That is the exception. It runs on your company’s Mac only after you turn it on, and each AI refresh can cost money. The AI spend widget shows how much.</p>
+      <p><b>When an update needs judgment every time,</b> your agent can do it on a schedule. That is the exception. It runs on your company’s Mac only after you turn it on, and it can cost money. The AI spend widget shows the recorded totals of your company for today and the last seven days. Some are estimates. Ask your agent for a breakdown.</p>
       <a class="button quiet" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/mcp.md">Read the MCP guide</a>
     </div>
   </div>
@@ -566,12 +560,12 @@
   <div>
     <p class="label">For your team</p>
     <h2 id="teams-title">One set of widgets. Your own layout.</h2>
-    <p class="intro">Everyone in your company can open any member’s bento and see what each widget shows. Talk and decisions stay on GitHub.</p>
+    <p class="intro">Everyone in your company can open a teammate’s bento and see their widgets. Talk and decisions stay on GitHub.</p>
     <ul class="facts">
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg>
         <h3>The company’s four</h3>
-        <p>Finance, Product, Support and Marketing are on every bento from the first day. Their numbers are blank until you give them data.</p>
+        <p>Finance, Product, Support and Marketing are on every bento from the first day. They start blank. You can also make and share your own widgets.</p>
       </li>
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19.5c.6-3.3 3-5.2 6.2-5.2s5.6 1.9 6.2 5.2"/><circle cx="17.2" cy="9.3" r="2.5"/><path d="M17.4 14.4c2.1.3 3.5 1.8 3.9 4.2"/></svg>
@@ -581,13 +575,13 @@
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 11V6.2a1.7 1.7 0 0 1 3.4 0V11m0-1.6a1.7 1.7 0 0 1 3.4 0V11m0-.6a1.7 1.7 0 0 1 3.4 0v4.3c0 3.4-2.3 5.8-5.6 5.8-2.6 0-4-1-5.3-3.2l-2.6-4.4a1.6 1.6 0 0 1 2.7-1.7l.6.9"/></svg>
         <h3>Arranged by hand</h3>
-        <p>Tap a widget to see it at full size. Hold it to move it, to resize it or to add it to your Home Screen.</p>
+        <p>Tap a widget to see it at full size. Hold it to move it or resize it, or choose Add to Home Screen.</p>
       </li>
 <!--web-app-->
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.6"/><path d="M3 9h18M6.2 6.8h.1M8.7 6.8h.1"/></svg>
         <h3>In your browser, too</h3>
-        <p>The same app runs in a browser, on a Mac or any other computer. Your invite link pairs the browser once. <a href="/app">Log in</a></p>
+        <p>The same app runs in a browser, on a Mac or any other computer. First visit? Open your private invite and choose Pair this browser. Already paired? <a href="/app">Log in</a> opens your bento. There is no account and no password.</p>
       </li>
 <!--/web-app-->
     </ul>
@@ -622,7 +616,7 @@
           <p class="label">How it runs</p>
           <h3>On your Mac, with your access.</h3>
         </div>
-        <p>The agent is Claude Code or Codex. It runs on your company’s Mac, with the access your company gives it. Coconuts keeps your widgets and bentos on that Mac. When the agent uses an AI model, it sends what it works on to the provider that your company chose.</p>
+        <p>Your company’s Mac keeps your widgets and bentos and runs the scheduled AI refreshes. A member can also make widgets in Claude Code or Codex on their own computer. When a client uses an AI model, it may send your request and the business data it works on to its AI provider.</p>
       </div>
       <ol class="path">
         <li>
@@ -633,7 +627,7 @@
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h15m-3.2-3.2 3.2 3.2-3.2 3.2M20 15.5H5m3.2-3.2L5 15.5l3.2 3.2"/></svg>
           <b>The relay</b>
-          <span>Passes on what it cannot read. It handles routes and delivery, never your requests or your widgets.</span>
+          <span>Routes encrypted traffic between your app and your Mac. It cannot read what your widgets show.</span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="11" rx="2"/><path d="M2.5 19.5h19"/></svg>
@@ -641,7 +635,7 @@
           <span>Runs the Coconuts service and the agent. It needs no open port and no VPN.</span>
         </li>
       </ol>
-      <p class="sealed">What your phone asks for and what your widgets show is encrypted end to end between your phone and your Mac. Coconuts has no advertising and no analytics of another company. Read the <a href="/privacy">privacy page</a>.</p>
+      <p class="sealed">What your phone asks for and what your widgets show is encrypted end to end between your phone and your Mac. A webhook or a hosted connection, if you turn one on, passes a Worker that can read it. Coconuts has no advertising and no analytics of another company. Read the <a href="/privacy">privacy page</a>.</p>
     </div>
   </div>
 </section>
@@ -659,11 +653,16 @@
         </li>
         <li>
           <h3>Set up your company</h3>
-          <p>Run <code>coconuts setup company</code>, then <code>coconuts setup</code>. Setup connects Claude Code or Codex on that Mac. Give your agent access to the sources that you want to watch.</p>
+          <p>Run <code>coconuts setup company</code>, then <code>coconuts setup</code>. Say yes when it asks to allow pairing. Sign in to Claude Code or Codex on that Mac, and give it access to the sources that you want to watch.</p>
         </li>
         <li>
           <h3>Invite each member</h3>
-          <p>Run <code>coconuts member invite &lt;name&gt;</code> and send the link in private. One invite pairs the app and connects that member’s Claude Code or Codex. There is no account to make.</p>
+<!--web-app-->
+          <p>Invite yourself first, with the name that you gave in setup. Then run <code>coconuts member invite &lt;name&gt;</code> for each teammate and send each link in private. An invite pairs one phone or browser, and has a second step that connects Claude Code or Codex on that member’s computer. Each step works once, for ten minutes.</p>
+<!--/web-app-->
+<!--no-web-app:
+          <p>Invite yourself first, with the name that you gave in setup. Then run <code>coconuts member invite &lt;name&gt;</code> for each teammate and send each pairing link in private. A member opens it in the app. It works once, for ten minutes. Make widgets with Claude Code or Codex on the company’s Mac.</p>
+:no-web-app-->
         </li>
       </ol>
       <a class="guide" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/install-and-update.md">Read the whole guide</a>
@@ -671,10 +670,6 @@
     <div class="app">
       <img class="icon" src="/coconut.png" width="60" height="60" alt="">
       <h3>Coconuts for Work</h3>
-<!--app-store:
-      <a class="qr" href="/iphone"><img src="/qr.svg" width="29" height="29" alt="QR code for the iPhone app"></a>
-      <p class="scan">Scan to get the iPhone app.</p>
-:app-store-->
       <div class="get">
 <!--app-store:
         <a class="button" href="/iphone">Download on the App Store</a>

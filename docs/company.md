@@ -171,17 +171,19 @@ Add a link on the day that its store shows the app to everyone. Then build and d
 
 | Link | What the site does with it |
 |---|---|
-| `stores.app_store_url` | A button says "Download on the App Store", and a computer shows the QR code. `/iphone` goes to this page instead of `site.iphone_url`. |
+| `stores.app_store_url` | A button says "Download on the App Store". `/iphone` goes to this page instead of `site.iphone_url`. |
 | `stores.google_play_url` | A button says "Get it on Google Play" and goes to `/android`, a redirect to this page. Without the link the site has no `/android`. The package of the link must be `bundle_ids.phone`. |
 
 Each link switches alone. The schema checks the shape of a link: an App Store address that ends in the id of an app,
-and a Google Play address with one package. It does not check that the store shows the app. The QR code is the picture
-`site/qr.svg` of `/iphone` of one site: a company with another site draws its own before it adds the link.
+and a Google Play address with one package. It does not check that the store shows the app. The page has
+no QR code: a picture of one address would send the visitors of each company to one site.
 
 The web app switches in the same way, with `app_updates.url`. The Worker of the updates serves the same app to a
 browser at that address ([docs/app.md](app.md)). With it, the page says "Log in" in its top, in the part for a team
 and in its foot, and "Open in your browser" beside the buttons of the stores. Each one goes to `/app`, a redirect to
-that address. Without `app_updates` the page has no such link and the site has no `/app`. "Log in" makes no account
+that address. The address must be one that a browser can pair at: HTTPS, a host in small letters, no port and no
+path, and not the site itself. Without `app_updates` the page has no such link and the site has no `/app`, and the
+step "Invite each member" speaks of one pairing link, with no step for the computer of a member. "Log in" makes no account
 and asks for no password: a browser that is not paired shows the pairing screen, and the invite link of a member
 pairs it, as it pairs a phone. The page says so beside the button. The example company has `app_updates`, so the
 committed page has these links.
@@ -190,8 +192,9 @@ In `site/index.html`, a part is the lines between two marks, and each mark stand
 the committed page does not show is inside one comment (`<!--app-store:` to `:app-store-->`). A part that it shows
 stands between two comments (`<!--web-app-->` to `<!--/web-app-->`). A part with `no-` before its name
 (`no-app-store`, `no-web-app`) is for a company without the value. The committed page is the page of the example
-company: it has a web app and no store link. `PARTS` of `scripts/company_site.py` names the parts. A build fails when
-the page lost a part or one of its marks.
+company: it has a web app and no store link. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
+page line by line. It fails when a mark is missing, not on its own line, inside another part or crossed with one, and
+when the page that comes out links to a store or to the web app that the company does not have.
 
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
 `COMPANY_APPLE_TEAM_ID` and `COMPANY_DEVELOPER_ID` from the step.
@@ -231,8 +234,7 @@ A clone without a company file builds the example company. It cannot be taken fo
 ## What is left in the repository
 
 `ALLOWED` of `scripts/generic_check.py` holds no value of a deployment any more: only this repository, its code
-owner and the publisher of the license. One file still belongs to one deployment and is not text: `site/qr.svg`, a picture
-of the address of `/iphone` of one site.
+owner and the publisher of the license.
 
 ## Hosted connector
 

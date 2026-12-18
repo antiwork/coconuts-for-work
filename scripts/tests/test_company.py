@@ -589,9 +589,9 @@ class Rendered(unittest.TestCase):
             self.assertEqual(page.count('Read about the app'), 1)
             self.assertNotIn('/android', redirects)
             page, redirects = build('both', stores=stores())
-            self.assertEqual((page.count(app_store), page.count(google_play), page.count('src="/qr.svg"')), (2, 2, 1))
+            self.assertEqual((page.count(app_store), page.count(google_play), page.count('qr.svg')), (2, 2, 0))
             self.assertNotIn('Read about the app', page)
-            # /iphone, which the QR code names too, follows the app into the store.
+            # /iphone follows the app into the store.
             self.assertEqual(redirects, '/iphone https://apps.apple.com/app/id1122334455 302\n'
                              '/android https://play.google.com/store/apps/details?id=org.globex.work 302\n'
                              '/install https://updates.globex.test/install 302\n')
@@ -600,7 +600,7 @@ class Rendered(unittest.TestCase):
             self.assertNotRegex(page, 'App Store|/iphone|qr.svg')
             self.assertTrue(redirects.startswith('/iphone https://apps.apple.com/app/id9876543210 302\n/android '))
             page, redirects = build('iphone', stores={'app_store_url': stores()['app_store_url']})
-            self.assertEqual((page.count(app_store), page.count('src="/qr.svg"')), (2, 1))
+            self.assertEqual((page.count(app_store), page.count('qr.svg')), (2, 0))
             self.assertNotRegex(page, 'Google Play|/android|Read about the app')
             self.assertNotIn('/android', redirects)
             # A link to the app of another company is refused: Google Play shows an app by its package.
@@ -629,7 +629,10 @@ class Rendered(unittest.TestCase):
             # A company without `app_updates` has no app in a browser: the page has no such link, and the site no /app.
             site = company_site.build(Path(folder) / 'none', other()).parent
             page = shown((site / 'index.html').read_text())
-            self.assertNotRegex(page, 'Log in|"/app"|[Ii]n your browser|and the browser')
+            self.assertNotRegex(page, 'Log in|"/app"|[Ii]n your browser|and the browser|Pair this browser')
+            # Such a company gets one pairing code for the app, and no step for the computer of a member.
+            self.assertIn('Make widgets with Claude Code or Codex on the company’s Mac.', page)
+            self.assertNotIn('a second step', page)
             self.assertIn('The app is for iPhone, iPad and Android.', page)
             self.assertNotRegex((site / '_redirects').read_text(), r'(?m)^/app ')
         # No account and no password exist: a browser pairs with the invite link of a member. Beside "Log in", the
@@ -637,31 +640,66 @@ class Rendered(unittest.TestCase):
         committed = shown((ROOT / 'site/index.html').read_text())
         self.assertEqual((committed.count(log_in), committed.count(in_browser)), (3, 1))
         self.assertEqual(re.findall(r'(?i)(?<!no )\b(?:account|password)|sign up', committed), [])
+        # A first visit is no log-in: the page says how a browser gets paired.
+        self.assertIn('Open your private invite and choose Pair this browser.', committed)
+        self.assertIn('a second step that connects Claude Code or Codex', committed)
         self.assertEqual(company_site.web_app(company.read(company.EXAMPLE)), 'https://coconuts-app-updates.acme.example')
 
     def test_a_page_that_lost_a_mark_of_a_part_fails_the_build(self):
         import company_site
         page = (ROOT / 'site/index.html').read_text()
-        for name, mark in (('google-play', '<!--google-play:'), ('web-app', '<!--web-app-->')):
+        # A page with no part for a switch: each of its parts is gone, marks and lines.
+        for name in ('google-play', 'web-app'):
+            gone = re.sub(rf'(?ms)^<!--{name}(:|-->)\n.*?^(:{name}-->|<!--/{name}-->)\n', '', page)
             with self.assertRaisesRegex(company.CompanyError, f'has no part for {name}'):
-                company_site.page_parts(page.replace(mark, '<!--'), other())
+                company_site.page_parts(gone, other())
         # One lost mark would let the next part of the same name end the first, and cut the page between them.
         for mark in ('<!--app-store:', ':app-store-->', '<!--google-play:', ':google-play-->', '<!--no-app-store-->',
-                     '<!--/no-app-store-->', '<!--web-app-->', '<!--/web-app-->'):
+                     '<!--/no-app-store-->', '<!--web-app-->', '<!--/web-app-->', '<!--no-web-app:',
+                     ':no-web-app-->'):
             self.assertGreater(page.count(mark), 1, mark)
             for lost in (page.replace(mark, '', 1), ''.join(page.rsplit(mark, 1))):
                 for more in ({}, {'stores': stores()}, {'app_updates': web()}):
                     with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing', msg=mark):
                         company_site.page_parts(lost, {**other(), **more})
-        # A part that stands once: without one of its two marks the page would show it to each company, or cut what
-        # follows.
-        for mark in ('<!--no-web-app:', ':no-web-app-->'):
-            self.assertEqual(page.count(mark), 1, mark)
-            for more in ({}, {'app_updates': web()}):
-                with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing', msg=mark):
-                    company_site.page_parts(page.replace(mark, ''), {**other(), **more})
+        both = {**other(), 'stores': stores(), 'app_updates': web()}
+        # Two parts that cross: the close of the first stands after the open of the second.
+        crossed = page.replace(':app-store-->\n<!--google-play:\n', '<!--google-play:\n:app-store-->\n', 1)
+        self.assertNotEqual(crossed, page)
+        # A part inside another, and a mark with other text on its line.
+        nested = page.replace('<!--google-play:\n', '<!--google-play:\n<!--web-app-->\n', 1)
+        beside = page.replace('<!--web-app-->\n', '  <!--web-app-->\n', 1)
+        for damaged in (crossed, nested, beside):
+            for value in (other(), both):
+                with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing or misplaced'):
+                    company_site.page_parts(damaged, value)
+        # A link that lost both marks would stay for a company without the web app.
+        first = page.index('<!--web-app-->\n')
+        bare = page[:first] + page[first:].replace('<!--web-app-->\n', '', 1).replace('<!--/web-app-->\n', '', 1)
+        with self.assertRaisesRegex(company.CompanyError, 'has a link to /app outside the parts of web-app'):
+            company_site.page_parts(bare, other())
+
+    def test_the_web_app_and_the_redirects_take_only_what_works(self):
+        import company_site
+        # The app pairs in a browser only at an HTTPS host with no port. The site is no place for it.
+        for url in ('http://app.globex.test', 'https://:', 'https://app.globex.test:70000', 'https://app.globex.test:8443',
+                    'https://APP.globex.test', 'https://app.globex.test/path', 'https://work.globex.test'):
+            with self.assertRaisesRegex(company.CompanyError, 'app_updates.url is', msg=url):
+                company_site.web_app({**other(), 'app_updates': {**web(), 'url': url}})
+        self.assertEqual(company_site.web_app({**other(), 'app_updates': {**web(), 'url': 'http://127.0.0.1:8799'}}),
+                         'http://127.0.0.1:8799')
+        value = {**other(), 'app_updates': web()}
+        # A page with no line break at its end still gets one rule on each line.
+        self.assertEqual(company_site.redirects('/iphone https://apps.apple.com/app/id1 302', value),
+                         '/iphone https://apps.apple.com/app/id1 302\n/app https://app.globex.test 302\n'
+                         '/install https://updates.globex.test/install 302\n')
+        with self.assertRaisesRegex(company.CompanyError, 'two redirects for /app'):
+            company_site.redirects('/app https://elsewhere.test 302\n', value)
         self.assertEqual(set(company_site.STORES), {'app-store', 'google-play'})
         self.assertEqual(company_site.PARTS, ('app-store', 'google-play', 'web-app'))
+        with self.assertRaisesRegex(company.CompanyError, 'no rule that Cloudflare takes'):
+            company_site.redirects('/iphone https://apps.apple.com/app/id1?' + 'a' * 1000 + ' 302\n', value)
+
 
     def test_the_site_of_the_example_company_is_never_deployed(self):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/company_site.py'), 'deploy', '--output',

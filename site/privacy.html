@@ -95,7 +95,7 @@
 <h1>Privacy</h1>
 <p class="muted">Updated December 17, 2026</p>
 
-<p class="intro">Coconuts lets you watch your business from the app on iPhone, iPad, Android or the web.</p>
+<p class="intro">Coconuts lets you watch your business from the app on iPhone, iPad and Android, and in a browser where your company offers it.</p>
 
 <div class="card">
 <section>
@@ -110,9 +110,9 @@ store the identifiers that deliver them.</p>
 
 <section>
 <h2>What your AI provider receives</h2>
-<p>Claude Code or Codex runs on the company’s Mac with the company’s access. When it uses an AI model, it may send the
-request and the business data it works on to the AI provider that the company chose. The company decides which
-sources its agent can read.</p>
+<p>The company’s Mac stores your widgets and runs scheduled AI refreshes. A member can also make widgets in Claude
+Code or Codex on their own computer. When a client uses an AI model, it may send your request and the business data it
+works on to its AI provider. Each client has the access that it was given.</p>
 </section>
 
 <section>
@@ -120,6 +120,14 @@ sources its agent can read.</p>
 <p>The app connects to the Mac through a relay on Cloudflare. Your requests and the displays of your widgets are encrypted
 end to end between your device and the Mac. The relay handles routes and delivery, and cannot read those requests or
 displays.</p>
+</section>
+
+<section>
+<h2>Hosted connections</h2>
+<p>A company can turn on a hosted connector and webhooks for widgets. They pass a separate Cloudflare Worker, which is
+not the relay. When a hosted client makes or changes a widget, that Worker can read the tool requests and replies. For
+a webhook, it can read the secret address and the values that come in. It keeps encrypted records of authorization
+and pairing, and does not store the requests, replies or values.</p>
 </section>
 
 <section>
@@ -132,7 +140,7 @@ of each notification so only your phone can read them.</p>
 <p>You can turn off notifications in the settings of your phone. The app checks its registration when it starts and
 when the push token changes, and renews one that is 30 days old. When you unpair the phone, the app asks the Mac and
 the relay to delete the registration. The relay also deletes the device ID and push token when Apple or Google rejects
-the token as no longer valid, and after 180 days with no renewal and no delivered notification.</p>
+the token as no longer valid, and after 180 days with no registration and no send that Apple or Google accepted, background updates included.</p>
 </section>
 
 <section>
@@ -142,9 +150,9 @@ the token as no longer valid, and after 180 days with no renewal and no delivere
 
 <section>
 <h2>App Review</h2>
-<p>Apple’s reviewers can use a separate demo Mac that we operate. The demo Mac stores their requests and answers each
-one with a sample widget. No AI model runs on it. The link that pairs a reviewer’s device passes through our relay
-inside an encrypted connection, where the relay can read it.</p>
+<p>For App Review, a separate demo Mac that we operate shows four sample widgets. No AI model runs on it. A reviewer
+gets a pairing link that works once. Our relay and the server of the review page can read that link while they pass it
+on. This exception applies only to the demo Mac.</p>
 </section>
 
 <section>

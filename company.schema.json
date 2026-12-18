@@ -112,7 +112,7 @@
       "additionalProperties": false,
       "description": "Optional. The pages of the apps in the stores, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link here (scripts/company_site.py). The pattern checks the shape of a link, not that the store shows the app.",
       "properties": {
-        "app_store_url": { "type": "string", "pattern": "^https://apps\\.apple\\.com/([a-z]{2}/)?app/([A-Za-z0-9%-]+/)?id[0-9]+(\\?[A-Za-z0-9._=&%-]+)?$", "description": "The page of the iPhone and iPad app in the App Store: an address that ends in the id of the app. With it the site says \"Download on the App Store\", shows the QR code, and /iphone goes to this page." },
+        "app_store_url": { "type": "string", "pattern": "^https://apps\\.apple\\.com/([a-z]{2}/)?app/([A-Za-z0-9%-]+/)?id[0-9]+(\\?[A-Za-z0-9._=&%-]+)?$", "description": "The page of the iPhone and iPad app in the App Store: an address that ends in the id of the app. With it the site says \"Download on the App Store\" and /iphone goes to this page." },
         "google_play_url": { "type": "string", "pattern": "^https://play\\.google\\.com/store/apps/details\\?id=[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+(&(hl|gl)=[A-Za-z_-]+)*$", "description": "The page of the Android app in Google Play, with the package of bundle_ids.phone. With it the site says \"Get it on Google Play\" and /android goes to this page." }
       }
     }
