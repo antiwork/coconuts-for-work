@@ -50,7 +50,7 @@ enum MCPClient: String, CaseIterable {
         return lines.contains("enabled: false") || lines.contains("status: disabled") ? .disabled : .registered
     }
 
-    static func configure(install: Bool) -> (ok: Bool, clients: [MCPClient]) {
+    static func configure(install: Bool, quiet: Bool = false) -> (ok: Bool, clients: [MCPClient]) {
         var clients: [MCPClient] = []
         var ok = true
         for client in allCases {
@@ -81,7 +81,7 @@ enum MCPClient: String, CaseIterable {
                     ok = false
                 }
             }
-            print("\(client.name): \(result)")
+            if !quiet { print("\(client.name): \(result)") }
         }
         return (ok, clients)
     }

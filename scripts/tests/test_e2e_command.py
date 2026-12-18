@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
+import subprocess
 import sys
 import time
 import unittest
@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import BACKEND, Phone, Refused, ScratchCase, need_tool, request, wait_for  # noqa: E402
+from e2e_support import BACKEND, Phone, Refused, Scratch, ScratchCase, need_tool, request, wait_for  # noqa: E402
 
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
@@ -333,32 +333,99 @@ esac
 
 
 @need_tool
+class PairCommand(unittest.TestCase):
+    code = 'aaaqeayeaudaocajbifqydiob4'
+
+    def setUp(self):
+        self.mac = mac = Scratch({'relay': {'url': Scratch.STAND_IN}}).start()
+        self.addCleanup(mac.stop)
+        self.bin = mac.clients()
+        folder = mac.data / 'tunnel'
+        folder.mkdir(exist_ok=True)
+        (folder / 'route.json').write_text(json.dumps({'relay': mac.relay.url, 'route': '1' * 64, 'mac_key': 'A' * 43}))
+        route = mac.relay.route
+
+        def receive(method, parts, query, body):
+            if parts[1:] != ['message']:
+                return route(method, parts, query, body)
+            if parts[0] != '1d228ab884d178483a0e0e42db07204474f127216879f5b13ccca51c1a965173':
+                return 404, None
+            if hasattr(self, 'phone'):
+                return 409, None
+            setup = json.loads(subprocess.run(['swift', '-e', '''
+import CryptoKit
+import Foundation
+let message = try ChaChaPoly.SealedBox(combined: FileHandle.standardInput.readDataToEndOfFile())
+func derive(_ use: String) -> SymmetricKey {
+    HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(0..<16)),
+        info: Data(("coconut rendezvous " + use).utf8), outputByteCount: 32)
+}
+let id = derive("id").withUnsafeBytes { Data($0) }
+FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"), authenticating: id))
+'''], input=body, capture_output=True, check=True, timeout=25).stdout)
+            reply = request(mac.tunnel_port, 'POST', '/v1/pair', {'code': setup['secret']}, {'X-Coconut-Peer': 'a' * 64})
+            self.phone = Phone(mac, '', 'a' * 64, reply['token'])
+            return 204, None
+
+        mac.relay.route = receive
+
+    def pair(self, *args, code=None, ok=True):
+        code = code or self.code
+        result = self.mac.tool('member', 'pair', code, *args, stdin='', check=False)
+        output = result.stdout + result.stderr
+        self.assertNotIn(code, output)
+        self.assertEqual(result.returncode == 0, ok, output)
+        return output
+
+    def test_first_phone_sets_up_the_company_and_both_clients(self):
+        self.assertIn('Make a new code on the phone', self.pair(code='wrong', ok=False))
+        self.assertIn('coconuts member pair <code> --you <name> --company <company>', self.pair(ok=False))
+        self.assertEqual(self.mac.tool_json('company')['rooms'], [])
+        self.assertFalse(list(self.bin.glob('*.server')))
+        options = ('--you', 'Ann Lee', '--company', 'Acme')
+        output = self.pair(*options)
+        self.assertTrue(output.endswith('Restart your agent, then ask it for a widget.\n'))
+        self.assertEqual(self.mac.tool_json('status')['registered'], ['Claude Code', 'Codex'])
+        self.assertEqual(self.phone.get('/v1/bento')['me']['name'], 'Ann Lee')
+        call = dict(jsonrpc='2.0', id=1, method='tools/call', params={'name': 'bento'})
+        answer = json.loads(self.mac.tool('mcp', stdin=json.dumps(call) + '\n').stdout)['result']
+        self.assertEqual(json.loads(answer['content'][0]['text'])['member'], self.phone.get('/v1/bento')['me']['id'])
+        self.assertIn('already used', self.pair(*options, ok=False))
+        self.assertEqual(len(self.mac.tool_json('company')['rooms']), 1)
+        self.assertEqual(len(self.mac.tool_json('member')['members']), 1)
+        self.assertEqual(len((self.bin / 'claude.log').read_text().splitlines()), 1)
+
+    def test_pair_uses_setup_member_even_if_someone_else_paired_first(self):
+        self.mac.tool('setup', 'company', '--you', 'Ann', '--company', 'Acme')
+        self.mac.pair('Ben')
+        ann = self.mac.pair('Ann')
+        self.assertIn('expired', self.pair(code='a' * 26, ok=False))
+        (self.bin / 'codex').unlink()
+        self.assertIn('Codex: not found', self.pair())
+        self.assertEqual(self.phone.get('/v1/bento')['me']['id'], ann.member)
+
+    def test_choose_a_company_and_refuse_a_different_identity(self):
+        self.mac.tool('setup', 'company', '--you', 'Ann', '--company', 'Acme')
+        ann = self.mac.pair('Ann')
+        self.mac.company('Other')
+        self.assertIn('coconuts member pair <code> --company', self.pair(ok=False))
+        self.assertIn('Choose a member', self.pair('--company', 'Acme', '--you', 'Ben', ok=False))
+        self.assertEqual(json.loads(self.pair('--company', 'Acme', '--json')), {'member': 'Ann', 'paired': True})
+        self.assertEqual(self.phone.get('/v1/bento')['me']['id'], ann.member)
+
+    def test_explicit_name_still_pairs_another_member_without_registering_clients(self):
+        self.mac.company()
+        self.assertEqual(json.loads(self.pair('Ben', 'Acme', '--json')), {'member': 'Ben', 'paired': True})
+        self.assertEqual(self.phone.get('/v1/bento')['me']['name'], 'Ben')
+        self.assertFalse(list(self.bin.glob('*.server')))
+
+
+@need_tool
 class McpCommand(ScratchCase):
     @classmethod
     def make_company(cls):
         super().make_company()
-        (cls.scratch.install / 'backend').symlink_to(BACKEND)
-        cls.bin = cls.scratch.home / 'bin'
-        cls.bin.mkdir()
-        cls.scratch.environment.update(PATH=f'{cls.bin}:/usr/bin:/bin:/usr/sbin:/sbin', SHELL='/bin/sh')
-        for name in ('claude', 'codex'):
-            client = cls.bin / name
-            client.write_text('''#!/bin/sh
-set -e
-if [ "$1" != mcp ]; then
-    echo "$PWD"
-    echo "$*"
-    exit 0
-fi
-file="$0.server"
-case "$2" in
-    get) cat "$file" ;;
-    add) test ! -e "$file"; echo "$*" >> "$0.log"; printf "Scope: User config\nCommand: coconuts\nArgs: mcp\n" > "$file" ;;
-    remove) echo "$*" >> "$0.log"; rm "$file" ;;
-    *) exit 1 ;;
-esac
-''')
-            client.chmod(0o700)
+        cls.bin = cls.scratch.clients()
 
     def test_connect_both_clients_once_and_remove_only_our_server(self):
         tool = self.scratch.tool
@@ -440,11 +507,6 @@ esac
         sys.path.insert(0, str(BACKEND))
         from coconut.pairing_link import read_link
         scratch = self.scratch
-        for script in ['host.py', 'pairing.py']:
-            shutil.copy(BACKEND.parent / 'scripts' / script, scratch.install / 'scripts')
-        name = self.bin / 'scutil'
-        name.write_text('#!/bin/sh\necho "Mac of Acme"\n')
-        name.chmod(0o700)
         folder = scratch.data / 'tunnel'
         folder.mkdir(exist_ok=True)
         (folder / 'route.json').write_text(json.dumps({'relay': scratch.relay.url, 'route': '1' * 64, 'mac_key': 'A' * 43}))

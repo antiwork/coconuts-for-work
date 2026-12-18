@@ -274,13 +274,9 @@ extension TeamPhones {
         public var name: String
         public var room: String
         public var phones: Int
+        fileprivate var linked: Bool
 
-        public init(member: String, name: String, room: String, phones: Int) {
-            self.member = member
-            self.name = name
-            self.room = room
-            self.phones = phones
-        }
+        enum CodingKeys: CodingKey { case member, name, room, phones }
     }
 
     /// The phone members of this Mac, oldest first, read from the store. Empty without a store or without a phone.
@@ -288,7 +284,7 @@ extension TeamPhones {
         let path = install.data.appendingPathComponent("coconut.sqlite3").path
         guard FileManager.default.fileExists(atPath: path) else { return [] }
         let query = "SELECT p.member || char(9) || p.room || char(9) || "
-            + "(SELECT COUNT(*) FROM devices d WHERE d.member = p.member) || char(9) || p.name "
+            + "(SELECT COUNT(*) FROM devices d WHERE d.member = p.member) || char(9) || COALESCE(p.of, '') || char(9) || p.name "
             + "FROM team_phones p ORDER BY p.created_at, p.member"
         // First read-only. A store in WAL mode with no running service does not open read-only, so the second try
         // opens it for writing, without creating a file, as UninstallRequest.refusal does. The query changes no row.
@@ -297,9 +293,9 @@ extension TeamPhones {
             return rows
         }
         return (answers.first ?? []).compactMap { row in
-            let parts = row.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
-            guard parts.count == 4, let phones = Int(parts[2]) else { return nil }
-            return Member(member: parts[0], name: parts[3], room: parts[1], phones: phones)
+            let parts = row.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 5, let phones = Int(parts[2]) else { return nil }
+            return Member(member: parts[0], name: parts[4], room: parts[1], phones: phones, linked: !parts[3].isEmpty)
         }
     }
 }
@@ -315,37 +311,28 @@ public struct PairLink: Equatable, Sendable {
     /// Unix seconds. The link works once, until then.
     public let expires: Double
 
-    public enum Failure: Error, Equatable {
-        /// Python did not start.
-        case start(String)
-        /// The backend refused the member, or gave no setup. The text is its last line, when `make` kept the errors.
-        case refused(String?)
-    }
-
-    public static func make(launch: Launch, keepErrors: Bool = false) throws -> PairLink {
-        let process = Process()
+    public static func payload(_ launch: Launch) throws -> (Data, [String: Any]) {
+        let process = Process(), output = Pipe()
         process.executableURL = launch.executable
         process.arguments = Array(launch.arguments.dropFirst())
         process.environment = launch.environment
         process.currentDirectoryURL = launch.directory
-        let output = Pipe(), errors = Pipe()
         process.standardOutput = output
-        if keepErrors { process.standardError = errors }
-        do {
-            try process.run()
-        } catch {
-            throw Failure.start(error.localizedDescription)
-        }
+        do { try process.run() } catch { throw TeamFailure("Coconuts could not start Python: \(error.localizedDescription)") }
         let answer = output.fileHandleForReading.readDataToEndOfFile()
-        let said = keepErrors ? String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) : ""
         process.waitUntilExit()
-        guard process.terminationStatus == 0,
-              let fields = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
-              let link = fields["link"] as? String,
-              let setup = fields["setup"] as? [String: Any],
-              let expires = setup["expires"] as? Double,
-              let secret = setup["secret"] as? String else {
-            throw Failure.refused(said.split(whereSeparator: \.isNewline).last.map(String.init))
+        guard process.terminationStatus == 0 else { throw TeamFailure(lines: []) }
+        guard let fields = try? JSONSerialization.jsonObject(with: answer) as? [String: Any] else {
+            throw TeamFailure("Coconuts could not read the pairing setup.")
+        }
+        return (answer, fields)
+    }
+
+    public static func make(launch: Launch) throws -> PairLink {
+        let (_, fields) = try payload(launch)
+        guard let link = fields["link"] as? String, let setup = fields["setup"] as? [String: Any],
+              let expires = setup["expires"] as? Double, let secret = setup["secret"] as? String else {
+            throw TeamFailure("Coconuts could not read the invite.")
         }
         return PairLink(link: link, secret: secret, computer: fields["computer"] as? String, expires: expires)
     }
@@ -477,6 +464,50 @@ public enum SpaceSetup {
             if !(folder as NSString).expandingTildeInPath.hasPrefix("/") { return "Give the full path of the folder of the agent." }
             return nil
         }
+    }
+
+    public static func firstMember(install: Install, company: String?, you: String?, interactive: Bool) async throws
+        -> (name: String, member: String, room: String) {
+        func isName(_ name: String) -> Bool {
+            !name.isEmpty && name.range(of: "^[a-fA-F0-9]{64}$", options: .regularExpression) == nil
+        }
+        let transport = BridgeTransport(install: install, timeout: 180)
+        let tool = TeamTool(transport: transport)
+        let rooms = try tool.decode(try await tool.call("GET", "/v1/team/rooms")).rooms
+        let active = rooms.filter { $0.state == "active" }
+        if active.isEmpty {
+            guard !rooms.contains(where: { $0.state == "joining" }) else {
+                throw TeamFailure("This Mac is joining a company. Run coconuts member pair <code> again in a minute.")
+            }
+            var names = Names.suggested(fullName: you ?? NSFullUserName())
+            var company = company
+            if company == nil, interactive {
+                print("Create a company for \(names.you)? Enter its name or press Return to cancel: ", terminator: "")
+                fflush(stdout)
+                company = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard let company, !company.isEmpty, isName(names.you) else {
+                throw TeamFailure(lines: ["No company on this Mac. Run coconuts member pair <code> --you <name> --company <company>"], status: 64)
+            }
+            names.space = company
+            names.folder = Names.folder(space: company)
+            let result = try await run(names, transport: transport)
+            return (names.you, names.you, result.room)
+        }
+        let room: TeamRoom
+        do { room = try tool.choose(company, in: active) } catch {
+            let choices = active.map { $0.name }.joined(separator: ", ")
+            throw TeamFailure("Choose a company (\(choices)). Run coconuts member pair <code> --company <name or ID>")
+        }
+        let unclear = TeamFailure("Choose a member with coconuts member pair <code> <name or member ID> \(room.room)")
+        guard let owner = room.members.first(where: { $0.admin && $0.thisMac }),
+              you == nil || you == owner.name, isName(owner.name),
+              room.members.filter({ $0.name.caseInsensitiveCompare(owner.name) == .orderedSame }).count == 1 else { throw unclear }
+        let found = TeamPhones.members(install: install).filter {
+            $0.room == room.room && $0.name.caseInsensitiveCompare(owner.name) == .orderedSame
+        }
+        guard found.isEmpty || found.count == 1 && found[0].name == owner.name && !found[0].linked else { throw unclear }
+        return (owner.name, found.first?.member ?? owner.name, room.room)
     }
 
     public enum Step: String, CaseIterable, Sendable {

@@ -106,10 +106,11 @@ let commands = [
                     the Mac has more than one. --of with the member ID of a member of the company with a Mac links a
                     new member to that person: the phone is that person in the member list, in place of a second
                     member. --json prints the link, the PNG path and the expiry as JSON and does not wait.
+          member pair <code> [--you <name>] [--company <company>] [--json]
+                    Pair your phone as the first member, turn on pairing and connect Claude Code and Codex.
+                    On a new Mac, enter a company name once. Your name defaults to the Mac account’s full name.
           member pair <code> <name> [<company>] [--of <member ID>] [--json]
-                    Pair the phone showing this code. The member can add and change widgets.
-                    <name>, <company> and --of are as in member invite.
-                    --json prints no progress: it waits, then prints paired and member as JSON.
+                    Pair another member as in member invite. --json waits and prints paired and member.
           member remove <device ID or member ID> [--json]
                     Remove one device, or a member with all of their devices. The phone says at once that it is no
                     longer paired, also after the phones go off and on.
@@ -244,15 +245,12 @@ let commands = [
           phones    The earlier name of member. phones [--json] is member [--json], and phones remove <ID> is
                     member remove <ID>.
         """, example: "coconuts member", flags: ["--json"], arguments: 0...2, earlier: true),
-    Command(name: "pair", text: """
-          pair      The earlier name of member pair, with the same words:
-                    pair <code> <name> [<company>] [--of <member ID>] [--json]
-        """, example: "coconuts member pair <the code on the phone> <name>", flags: ["--json"], arguments: 2...3,
-            earlier: true),
+    Command(name: "pair", text: "  pair      The earlier name of member pair.",
+            example: "coconuts member pair <code>", flags: nil, earlier: true),
     Command(name: "pair-link", text: """
           pair-link The earlier form of member invite. It gives a direct link for one phone.
                     pair-link <name> [<company>] [--of <member ID>] [--json]
-        """, example: "coconuts member invite <name>", flags: ["--json"], arguments: 1...2, earlier: true),
+        """, example: "coconuts member invite <name>", flags: nil, earlier: true),
 ]
 
 let usage = """
@@ -300,15 +298,14 @@ func unknownCommand(_ word: String) -> Never {
 }
 
 /// The flags and the arguments of a command. An unknown flag or a wrong number of arguments prints one line and exits
-/// with 64, so a typo such as --wiat never runs the command without its flag. The line names the words that the person
-/// typed (`shown`), not the earlier name that does the work.
+/// with 64, so a typo such as --wiat never runs the command without its flag.
 func check(_ command: Command, _ words: [String]) -> (flags: Set<String>, arguments: [String]) {
     guard let allowed = command.flags else { return ([], words) }
     var flags = Set<String>(), arguments: [String] = []
     for word in words {
         if word.hasPrefix("-") {
             guard allowed.contains(word), flags.insert(word).inserted else {
-                fail("coconuts \(shown): \(TeamTool.shellWord(word)) is not an option here. Run coconuts help "
+                fail("coconuts \(typed): \(TeamTool.shellWord(word)) is not an option here. Run coconuts help "
                      + "\(typed).", code: 64)
             }
         } else {
@@ -316,7 +313,7 @@ func check(_ command: Command, _ words: [String]) -> (flags: Set<String>, argume
         }
     }
     guard command.arguments.contains(arguments.count) else {
-        fail("coconuts \(shown): too \(arguments.count > command.arguments.upperBound ? "many" : "few") arguments. "
+        fail("coconuts \(typed): too \(arguments.count > command.arguments.upperBound ? "many" : "few") arguments. "
              + "Run coconuts help \(typed).", code: 64)
     }
     return (flags, arguments)
@@ -696,16 +693,7 @@ struct PairLinkReport: Encodable {
 
 /// Make a pairing link, show it as a QR code, and wait until a phone pairs with it. The camera of the phone opens
 /// Coconuts with the link. The lines are plain progress for an agent that runs the command.
-func pairLink(launch: Launch, json: Bool) -> Never {
-    let made: PairLink
-    do {
-        made = try PairLink.make(launch: launch)
-    } catch PairLink.Failure.start(let message) {
-        fail("Coconuts could not start Python: \(message)")
-    } catch {
-        // Python printed the reason.
-        exit(1)
-    }
+func pairLink(_ made: PairLink, json: Bool) -> Never {
     let link = made.link, expires = made.expires
     let code = made.code
     // The PNG is for the pairing code. Only this user reads it: the link in it pairs a phone.
@@ -732,9 +720,6 @@ func pairLink(launch: Launch, json: Bool) -> Never {
     fail("No device paired before the link expired. Run coconuts member invite again.")
 }
 
-/// Send a new setup to the rendezvous box of the iPhone's code, then wait until that iPhone pairs. The lines are plain
-/// progress for an agent that runs the command.
-/// What `coconuts member pair --json` prints.
 struct PairReport: Encodable {
     let paired: Bool
     let member: String
@@ -746,54 +731,57 @@ struct RepositoryReport: Encodable {
     let file: String
 }
 
-func pairPhone(code: PairingCode, member: String, launch: Launch, json: Bool) -> Never {
-    let process = Process()
-    process.executableURL = launch.executable
-    process.arguments = Array(launch.arguments.dropFirst())
-    process.environment = launch.environment
-    process.currentDirectoryURL = launch.directory
-    let output = Pipe()
-    process.standardOutput = output
-    do {
-        try process.run()
-    } catch {
-        fail("Coconuts could not start Python: \(error.localizedDescription)")
-    }
-    let setup = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0,
-          let fields = try? JSONSerialization.jsonObject(with: setup) as? [String: Any],
-          let relay = (fields["relay"] as? String).flatMap(URL.init(string:)),
-          let expires = fields["expires"] as? Double,
-          let secret = fields["secret"] as? String else { exit(1) }
-    // With --json, the only output is the result.
-    func say(_ line: String) {
-        guard !json else { return }
-        print(line)
-        fflush(stdout)
-    }
-    say("Sending the setup to the phone.")
-    let semaphore = DispatchSemaphore(value: 0)
-    var failure: Error?
-    // Detached: this top-level code runs on the main thread, which waits below.
-    Task.detached {
-        do { try await Rendezvous.send(relay: relay, code: code, setup: setup) } catch { failure = error }
-        semaphore.signal()
-    }
-    semaphore.wait()
-    if let failure { fail("\(failure)") }
-    say("Waiting for the phone to pair.")
-    // The service marks this setup's secret when its iPhone pairs. The service refuses the secret after the expiry, so a
-    // few seconds more cover a pairing request that started just before it.
-    while Date().timeIntervalSince1970 < expires + 5 {
-        if pairingSecretUsed(install: install, secret: secret) == true {
-            if json { printJSON(PairReport(paired: true, member: member)) }
-            say("The phone is paired with this Mac.")
-            exit(0)
+func pairMember(_ command: Command, _ arguments: [String], form: Launch.PairingForm) -> Never {
+    let pair = form == .code
+    let words = finishWords(command, arguments, options: pair ? ["--of", "--you", "--company"] : ["--of"], flags: ["--json"])
+    let json = words.flags.contains("--json")
+    let code = pair ? PairingCode(words.positional.first ?? "") : nil
+    if pair && code == nil { fail("This is not a Coconuts pairing code. Make a new code on the phone.", code: 64) }
+    let member = Array(words.positional.dropFirst(pair ? 1 : 0))
+    let of = words.options["--of"].map { ["--of", $0] } ?? []
+    let company = words.options["--company"], you = words.options["--you"]
+    guard member.isEmpty ? pair && of.isEmpty : member.count <= 2 && you == nil && (member.count == 1 || company == nil)
+    else { fail("Run coconuts help member.", code: 64) }
+    guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
+    let environment = commandEnvironment(loginPath: nil)
+    guard let python = PythonLocator(environment: environment).locate() else { fail(noPython) }
+    serve {
+        var target = of + member + (company.map { [$0] } ?? [])
+        var name = member.first
+        if member.isEmpty {
+            let first = try await SpaceSetup.firstMember(install: install, company: company, you: you,
+                                                         interactive: !json && isatty(STDIN_FILENO) == 1)
+            target = [first.member, first.room]
+            name = first.name
+            if !TeamPhones.isOn(install: install) || !install.hasRelayRoute() {
+                try TeamPhones.set(true, install: install, helpers: helpers) { if !json { print($0) } }
+            }
+            guard MCPClient.configure(install: true, quiet: json).ok else {
+                fail("Check the MCP registration with coconuts mcp install, then try again.")
+            }
+        } else if !TeamPhones.isOn(install: install) {
+            fail("The phones of the members are off on this Mac. Run coconuts settings phones on.")
         }
-        sleep(1)
+        let launch = Launch.pairingSetup(install: install, python: python, environment: environment, member: target, form: form)
+        guard let code, let name else { pairLink(try PairLink.make(launch: launch), json: json) }
+        let (setup, fields) = try PairLink.payload(launch)
+        guard let relay = (fields["relay"] as? String).flatMap(URL.init(string:)),
+              let expires = fields["expires"] as? Double, let secret = fields["secret"] as? String else {
+            fail("Coconuts could not read the pairing setup.")
+        }
+        try await Rendezvous.send(relay: relay, code: code, setup: setup)
+        if !json { print("Waiting for the phone to pair."); fflush(stdout) }
+        while Date().timeIntervalSince1970 < expires + 5 {
+            if pairingSecretUsed(install: install, secret: secret) == true {
+                if json { printJSON(PairReport(paired: true, member: name)); exit(0) }
+                return TeamOutput(lines: member.isEmpty
+                    ? ["The phone is paired as \(name).", "Restart your agent, then ask it for a widget."]
+                    : ["The phone is paired with this Mac."])
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
+        fail("The code expired. Make a new code on the phone, then try again.")
     }
-    fail("The phone did not pair before the code expired. Make a new code on the phone, then try again.")
 }
 
 /// `coconuts settings phones on|off`: see TeamPhones.set in CoconutKit. A failure exits with 1.
@@ -823,15 +811,19 @@ func setTeamPhones(_ on: Bool, json: Bool) -> Never {
 }
 
 /// Run a command of the service and print its output: status 0 to standard output, any other to standard error.
-func serve(_ work: @escaping @Sendable () async -> TeamOutput) -> Never {
+func serve(_ work: @escaping @Sendable () async throws -> TeamOutput) -> Never {
     let semaphore = DispatchSemaphore(value: 0)
     var output = TeamOutput(lines: [])
     // Detached: this top-level code runs on the main thread, which waits below.
     Task.detached {
-        output = await work()
+        do { output = try await work() }
+        catch let failure as TeamFailure { output = TeamOutput(lines: failure.lines, status: failure.status) }
+        catch is DecodingError { fail("Coconuts could not read the service reply. Run coconuts update, then try again.") }
+        catch { fail("\(error)") }
         semaphore.signal()
     }
     semaphore.wait()
+    if output.status != 0 && output.lines.isEmpty { exit(output.status) }
     guard output.status == 0 else { fail(output.lines.joined(separator: "\n"), code: output.status) }
     output.lines.forEach { print($0) }
     exit(0)
@@ -910,8 +902,6 @@ let words = Array(CommandLine.arguments.dropFirst())
 let typed = words.first ?? ""
 var name = typed
 var rest = Array(words.dropFirst())
-/// The words that a refusal names: the command, with its verb for `member pair` and `member invite`.
-var shown = typed
 if ["", "-h", "--help"].contains(typed) {
     print(usage)
     exit(0)
@@ -990,22 +980,14 @@ case "member":
         let tool = TeamTool(transport: BridgeTransport(install: install, timeout: 60))
         serve { await tool.memberViews(command) }
     case "pair"?, "invite"?:
-        name = rest[0] == "pair" ? "pair" : "pair-link"
-        shown = "member \(rest[0])"
-        rest.removeFirst()
+        pairMember(asked, Array(rest.dropFirst()), form: rest[0] == "pair" ? .code : .invite)
     default:
         name = "phones"
     }
+case "pair", "pair-link":
+    pairMember(asked, rest, form: typed == "pair" ? .code : .phoneLink)
 default:
     break
-}
-// `--of <member ID>` of `member pair` and `member invite` is the one option with a value: the member with a Mac that a
-// new phone is linked to.
-var linkedTo: [String] = []
-if ["pair", "pair-link"].contains(name), let index = rest.firstIndex(of: "--of") {
-    guard index + 1 < rest.count else { fail("coconuts \(shown): give a member ID after --of.", code: 64) }
-    linkedTo = ["--of", rest[index + 1]]
-    rest.removeSubrange(index...index + 1)
 }
 guard let command = commands.first(where: { $0.name == name }) else { unknownCommand(typed) }
 let (flags, arguments) = check(command, rest)
@@ -1034,30 +1016,6 @@ case "service":
     run(.service(install: install, python: python, environment: environment,
                  teamHelper: helpers.appendingPathComponent("team-helper"),
                  sidecar: helpers.appendingPathComponent("tunnel-sidecar")))
-case "pair":
-    guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
-    guard TeamPhones.isOn(install: install) else {
-        fail("The phones of the members are off on this Mac. Run coconuts settings phones on.")
-    }
-    let environment = commandEnvironment(loginPath: nil)
-    guard let python = PythonLocator(environment: environment).locate() else { fail(noPython) }
-    guard let code = PairingCode(arguments[0]) else {
-        fail("This is not a Coconuts pairing code. Copy the message from the phone again.")
-    }
-    pairPhone(code: code, member: arguments[1],
-              launch: .pairingSetup(install: install, python: python, environment: environment,
-                                    member: linkedTo + Array(arguments.dropFirst())),
-              json: flags.contains("--json"))
-case "pair-link":
-    guard install.isInstalled() else { fail("Coconuts is not installed in \(install.root.path).") }
-    guard TeamPhones.isOn(install: install) else {
-        fail("The phones of the members are off on this Mac. Run coconuts settings phones on.")
-    }
-    let environment = commandEnvironment(loginPath: nil)
-    guard let python = PythonLocator(environment: environment).locate() else { fail(noPython) }
-    pairLink(launch: .pairingSetup(install: install, python: python, environment: environment,
-                                   member: linkedTo + arguments, form: typed == "member" ? .invite : .phoneLink),
-             json: flags.contains("--json"))
 case "install-source":
     let result = installSource(ifNeeded: flags.contains("--if-needed"))
     if let failure = result.failure { FileHandle.standardError.write(Data((failure + "\n").utf8)) }
@@ -1121,15 +1079,8 @@ case "setup":
         let transport = BridgeTransport(install: install, timeout: 180)
         let chosen = names
         serve {
-            do {
-                let result = try await SpaceSetup.run(chosen, transport: transport, relay: relay)
-                return json ? try result.json() : TeamOutput(lines: result.lines)
-            } catch let failure as TeamFailure {
-                return TeamOutput(lines: failure.lines, status: failure.status)
-            } catch {
-                return TeamOutput(lines: ["The Coconuts service gave an answer that this tool cannot read. Run coconuts "
-                                          + "update, then try again."], status: 1)
-            }
+            let result = try await SpaceSetup.run(chosen, transport: transport, relay: relay)
+            return json ? try result.json() : TeamOutput(lines: result.lines)
         }
     }
 case "skills":

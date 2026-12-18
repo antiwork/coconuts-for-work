@@ -54,8 +54,8 @@ public enum Rendezvous {
 
         public var description: String {
             switch self {
-            case .expired: "The pairing code is wrong or expired. Make a new code on the iPhone, then try again."
-            case .used: "The pairing code was already used. Make a new code on the iPhone, then try again."
+            case .expired: "The pairing code is wrong or expired. Make a new code on the phone, then try again."
+            case .used: "The pairing code was already used. Make a new code on the phone, then try again."
             case .busy: "The relay is busy. Wait one minute, then try again."
             case .relay(let status): "The relay refused the setup with status \(status)."
             case .network(let message): "Coconuts could not reach the relay: \(message)"
