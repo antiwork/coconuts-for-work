@@ -25,6 +25,7 @@ The name is Coconuts, with an s. As a title it is Coconuts for Work.
 11. **The app is built with Expo.** iPhone, Android and the web.
 12. **A company has one agent.** It is Claude Code or Codex, connected through MCP. A widget can name a project, which is a GitHub repository.
 13. **Data first, AI when it needs judgment.** AI makes a widget once. After that its numbers come from structured data, through a webhook, the command or MCP, with no model. A refresh by AI on a schedule is the exception, and it says what it costs.
+14. **Production builds, no TestFlight.** The iPhone app is a production build: from the App Store, or by cable from a Mac. There is no TestFlight and no beta test. Nobody tests a beta, and to connect an iPhone to TestFlight only slows the work.
 
 What this list does not answer is open. Ask the owner.
 

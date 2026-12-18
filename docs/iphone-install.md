@@ -1,7 +1,7 @@
 # Install and update Coconuts on an iPhone
 
-The app is `app/`, built with Expo (`docs/app.md`). There is no TestFlight build (the owner, 2026-12-16: "we can go
-to full OTA", or "connect phone to Mac directly").
+The app is `app/`, built with Expo (`docs/app.md`). Each build is a production build: from the App Store, or by cable
+from a Mac. There is no beta test (VISION.md, decision 14).
 
 For over-the-air updates, set `app_updates.url` and `app_updates.certificate` in the [company file](company.md) before the build.
 Use the public certificate. The phone never needs the private key.
@@ -16,8 +16,8 @@ Without `app_updates`, the build disables updates. Adding the settings later req
 After the install, pair the phone with the Mac. See [One invite per member](install-and-update.md#one-invite-per-member).
 An app update does not update the backend. `coconuts update` on the Mac updates the backend.
 
-The app that phones have from TestFlight (built with Exact, gone from this repository) keeps working and gets no new
-build or update. A phone that installs this app pairs again.
+The earlier app (built with Exact, gone from this repository) gets no new build or update. A phone that installs this
+app pairs again.
 
 ## Notifications
 

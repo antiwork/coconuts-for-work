@@ -8,10 +8,10 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [vars]
-# The bundle ID of the Exact app from TestFlight. A route that the relay stored without a topic takes it as its APNs topic.
+# The bundle ID of the app of the App Store. A route that the relay stored without a topic takes it as its APNs topic.
 APP_BUNDLE_ID = "com.acme.coconuts"
-# The bundle IDs of the Exact app that may register a route, each for its own APNs topic: the TestFlight build and a
-# build with the ID of app.json.
+# The bundle IDs of the app that may register a route, each for its own APNs topic: the build of the App Store and a
+# build by cable.
 APP_BUNDLE_IDS = "com.acme.coconuts,com.acme.coconuts.exact"
 APPLE_TEAM_ID = "A1B2C3D4E5"
 ALLOW_DEVELOPMENT_ATTESTATION = "true"

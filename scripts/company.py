@@ -191,7 +191,7 @@ def values(company: dict, variant: str = 'exact') -> dict[str, str]:
         'phone_id': lambda: ids['phone'],
         'exact_id': lambda: ids['exact'],
         'mac_id': lambda: ids['mac'],
-        # The ids that may register a route at the relay: the TestFlight build and a build with the id of app.json.
+        # The ids that may register a route at the relay: the build of the App Store and a build by cable.
         'app_ids': lambda: f'{ids["phone"]},{ids["exact"]}',
         'cloudflare_account_id': lambda: company['cloudflare_account_id'],
         'relay_url': lambda: relay['url'],
