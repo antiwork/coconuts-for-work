@@ -42,9 +42,9 @@ def build(folder: Path, web: str, relay: str, deployment=None) -> None:
     (folder / 'setup.txt').write_text(f"""Coconuts for Work puts your company's GitHub work on your bento as live widgets.
 Only proceed at the person's request on their own computer. Choose one path by the original link's # fragment.
 Never print, log, forward or keep the link or its code. Use a shell without history or tracing.
-Stop if a download or SHA-256 check fails.
+Each step works once for 24 hours. Stop if a download or SHA-256 check fails.
 
-#pair/<code> — Set up the company's Mac and pair this phone. Keep Coconuts open on the phone.
+#pair/<code> — Set up the company's Mac. Older relays keep phone codes for only 10 minutes.
 
 1. Install coconuts if missing. This starts the service and automatic updates.
 ```sh
@@ -58,11 +58,13 @@ PATH="$PATH:$HOME/Library/Coconuts/Contents/Helpers" coconuts member pair "$code
 This enables pairing and registers MCP with Claude Code and Codex where installed.
 If there is no company and no terminal, ask once for the person's full name and company, then run
 coconuts member pair <code> --you <name> --company <company> with each value quoted separately.
-For several companies, ask which and add --company <company>. For an expired code, get a new one on the phone.
+For several companies, ask which and add --company <company>. If expired, ask for the current message from Coconuts.
+If still waiting, give the deadline or older relay warning. Ask the person to open Coconuts on the phone.
+Pairing finishes automatically. Check with coconuts member. Do not run pair again.
 Check coconuts status and that the MCP tool bento answers for that member.
 If MCP is not connected yet, pass this line on standard input to coconuts mcp.
 {{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"bento"}}}}
-Use the same PATH for retries and checks. On success say “Restart your agent, then ask it for a widget.” Stop here.
+Use the same PATH. Once paired say “Restart your agent, then ask it for a widget.” Stop here.
 
 #connect/ or #invite/ — Connect a member's computer to an existing Mac.
 
@@ -78,8 +80,8 @@ On success say “Restart me, then ask for a widget.”
     body = """<noscript><style>body{overflow:auto;font:17px/1.5 system-ui;margin:auto;max-width:32em;padding:1em;
 color-scheme:light dark;background:Canvas;color:CanvasText}#root{display:none}</style>
 <h1>Coconuts for Work</h1>From your phone? Paste “Set up Coconuts for me” and this private link into your agent
-on your Mac, or enable JavaScript for the Terminal command. Keep the phone open.
-<p>With a member invite, follow these two steps once.</p>
+on your Mac, or enable JavaScript for the Terminal command. Reopen Coconuts to pair.
+<p>Each step works once for 24 hours. Older relays keep phone codes for 10 minutes.</p>
 <h2>1. Get the app</h2>Open your private invite in Coconuts or pair this browser with JavaScript enabled.
 <h2>2. Connect Claude Code or Codex</h2>On your phone use Share to send this link privately to your computer.
 Paste “Set up Coconuts for me” and the link into your coding agent.

@@ -99,21 +99,21 @@ let commands = [
                                  [--appearance light|dark] [--company <name or ID>]
                     Save a picture of an HTML display. The default size is medium in light mode.
           member invite <name> [<company>] [--of <member ID>] [--json]
-                    Invite one person to get the app and connect Claude Code or Codex. The link and QR code
-                    pair one device per step for ten minutes. Share them only with that person.
-                    A new name makes a new member. For another device, give the member ID as <name>.
-                    The command waits for the first device to pair. <company> names the company when
-                    the Mac has more than one. --of with the member ID of a member of the company with a Mac links a
-                    new member to that person: the phone is that person in the member list, in place of a second
-                    member. --json prints the link, the PNG path and the expiry as JSON and does not wait.
+                    Share the private link or QR code with one person. Each step works once for 24 hours.
+                    Use a new name for a new member or a member ID for another device. Name the company
+                    if this Mac has several. --of links a new member to someone with a Mac.
+                    --json prints the link, PNG path and expiry without waiting.
           member pair <code> [--you <name>] [--company <company>] [--json]
                     Pair your phone as the first member, turn on pairing and connect Claude Code and Codex.
                     On a new Mac, enter a company name once. Your name defaults to the Mac account’s full name.
           member pair <code> <name> [<company>] [--of <member ID>] [--json]
-                    Pair another member as in member invite. --json waits and prints paired and member.
+                    Pair another member as in member invite. --json reports paired and member.
+                    Phone codes work once for 24 hours, or up to 10 minutes on older relays.
+                    Both commands wait up to three minutes. Pairing finishes automatically when the device
+                    opens Coconuts or the invite. Check with coconuts member.
           member remove <device ID or member ID> [--json]
                     Remove one device, or a member with all of their devices. The phone says at once that it is no
-                    longer paired, also after the phones go off and on.
+                    longer paired. A member ID also revokes all unused invites for that member.
         """, example: "coconuts member invite <name>", flags: nil),
     Command(name: "mcp", text: """
           mcp [--member <name or ID>]
@@ -691,38 +691,34 @@ struct PairLinkReport: Encodable {
     let expires: Int
 }
 
-/// Make a pairing link, show it as a QR code, and wait until a phone pairs with it. The camera of the phone opens
-/// Coconuts with the link. The lines are plain progress for an agent that runs the command.
-func pairLink(_ made: PairLink, json: Bool) -> Never {
-    let link = made.link, expires = made.expires
-    let code = made.code
-    // The PNG is for the pairing code. Only this user reads it: the link in it pairs a phone.
-    let png = made.savePNG(code)
-    if json {
-        printJSON(PairLinkReport(link: link, png: png, expires: Int(expires)))
-        exit(0)
-    }
-    if let code { print(code.terminal()) }
-    print(made.computer == nil ? "Scan to pair this phone." : inviteSteps)
-    print("Link: \(link)")
-    if let png { print("PNG of the code: \(png)") }
-    let minutes = max(1, Int(ceil((expires - Date().timeIntervalSince1970) / 60)))
-    let uses = made.computer == nil ? "The link works once" : "Each step works once"
-    print("\(uses) for \(minutes) minutes. Waiting for a device to pair.")
-    fflush(stdout)
-    while !made.isOver() {
-        if made.isUsed(install: install) {
-            print("A device is paired with this Mac.")
-            exit(0)
-        }
-        sleep(1)
-    }
-    fail("No device paired before the link expired. Run coconuts member invite again.")
-}
-
 struct PairReport: Encodable {
     let paired: Bool
     let member: String
+    let expires: Int?
+    let message: String?
+}
+
+func endTime(_ expires: Int) -> String {
+    Date(timeIntervalSince1970: Double(expires)).formatted(.dateTime.month(.abbreviated).day().hour().minute().second().timeZone())
+}
+
+func pairLink(_ made: PairLink, json: Bool) async throws -> TeamOutput {
+    guard let link = made.link else { fail("Coconuts could not read the invite.") }
+    let code = PairingQR(link), png = made.savePNG(code)
+    if json {
+        printJSON(PairLinkReport(link: link, png: png, expires: made.expires))
+        exit(0)
+    }
+    if let code { print(code.terminal()) }
+    print(made.twoSteps ? inviteSteps : "Scan to pair this phone.")
+    print("Link: \(link)")
+    if let png { print("PNG of the code: \(png)") }
+    let until = endTime(made.expires)
+    print("\(made.twoSteps ? "Each step" : "The link") works once until \(until). Waiting for a device to pair.")
+    fflush(stdout)
+    if try await made.wait(install: install, until: made.expires) { return TeamOutput(lines: ["A device is paired with this Mac."]) }
+    return TeamOutput(lines: ["The link still works until \(until). Pairing finishes automatically when the device opens it.",
+                              "Check with coconuts member."])
 }
 
 /// What `coconuts github use --json` prints.
@@ -736,7 +732,7 @@ func pairMember(_ command: Command, _ arguments: [String], form: Launch.PairingF
     let words = finishWords(command, arguments, options: pair ? ["--of", "--you", "--company"] : ["--of"], flags: ["--json"])
     let json = words.flags.contains("--json")
     let code = pair ? PairingCode(words.positional.first ?? "") : nil
-    if pair && code == nil { fail("This is not a Coconuts pairing code. Make a new code on the phone.", code: 64) }
+    if pair && code == nil { fail("Invalid pairing code. Copy the message from Coconuts on the phone.", code: 64) }
     let member = Array(words.positional.dropFirst(pair ? 1 : 0))
     let of = words.options["--of"].map { ["--of", $0] } ?? []
     let company = words.options["--company"], you = words.options["--you"]
@@ -767,24 +763,24 @@ func pairMember(_ command: Command, _ arguments: [String], form: Launch.PairingF
             try await Rendezvous.check(install: install, code: code)
         }
         let launch = Launch.pairingSetup(install: install, python: python, environment: environment, member: target, form: form)
-        guard let code, let name else { pairLink(try PairLink.make(launch: launch), json: json) }
-        let (setup, fields) = try PairLink.payload(launch)
-        guard let relay = (fields["relay"] as? String).flatMap(URL.init(string:)),
-              let expires = fields["expires"] as? Double, let secret = fields["secret"] as? String else {
-            fail("Coconuts could not read the pairing setup.")
+        let made = try PairLink(launch)
+        guard let code, let name else { return try await pairLink(made, json: json) }
+        let box = try await Rendezvous.send(relay: made.relay, code: code, setup: made.payload)
+        let expires = box.map { min($0, made.expires) }
+        let older = "This relay keeps a code for only 10 minutes from creation. Open Coconuts on the phone now."
+        if !json { print(expires == nil ? older : "Waiting for the phone to pair."); fflush(stdout) }
+        let paired = try await made.wait(install: install, until: expires ?? made.expires)
+        let pending = expires.map { "The code still works until \(endTime($0)). Pairing finishes automatically when you open Coconuts on the phone." }
+            ?? "Pairing finishes automatically if the code is still current. If it changed, send the new message from Coconuts."
+        if json {
+            let note = (expires == nil ? older + " " : "") + pending + " Check with coconuts member."
+            printJSON(PairReport(paired: paired, member: name, expires: paired ? nil : expires, message: paired ? nil : note))
+            exit(0)
         }
-        try await Rendezvous.send(relay: relay, code: code, setup: setup)
-        if !json { print("Waiting for the phone to pair."); fflush(stdout) }
-        while Date().timeIntervalSince1970 < expires + 5 {
-            if pairingSecretUsed(install: install, secret: secret) == true {
-                if json { printJSON(PairReport(paired: true, member: name)); exit(0) }
-                return TeamOutput(lines: member.isEmpty
-                    ? ["The phone is paired as \(name).", "Restart your agent, then ask it for a widget."]
-                    : ["The phone is paired with this Mac."])
-            }
-            try await Task.sleep(for: .seconds(1))
-        }
-        fail("The code expired. Make a new code on the phone, then try again.")
+        if !paired { return TeamOutput(lines: [pending, "Check with coconuts member."]) }
+        return TeamOutput(lines: member.isEmpty
+            ? ["The phone is paired as \(name).", "Restart your agent, then ask it for a widget."]
+            : ["The phone is paired with this Mac."])
     }
 }
 

@@ -176,7 +176,7 @@ wait_for() {
 main() {
   local tool linked
   if [ $# -gt 1 ] || { [ $# -eq 1 ] && ! [[ "$1" =~ ^[a-zA-Z2-7]{26}$ ]]; }; then
-    fail "This is not a Coconuts pairing code. Make a new code on the phone."
+    fail "Invalid pairing code. Copy the message from Coconuts on the phone."
   fi
 
   # A host of .example is the example company of a clone (company.example.json): it has no command to install.

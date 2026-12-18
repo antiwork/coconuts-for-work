@@ -63,7 +63,9 @@ A new Mac uses your account’s full name and asks for a company. Without a term
 
 For [manual setup](../docs/install-and-update.md), run `coconuts setup company`, then `coconuts setup`.
 Read the current state with `coconuts setup --json`. Invite another member with `coconuts member invite Ben`.
-Check `coconuts status`, list devices with `coconuts member` and read a bento with `coconuts member widgets Ben`.
+Phone codes and each invite step work once for 24 hours. An older relay keeps phone codes for ten minutes.
+After three minutes either command can exit 0 with pairing pending. Open Coconuts to finish and check
+`coconuts member`. With `--json`, invite returns immediately and pair reports `paired`, with the deadline when known.
 
 Use `coconuts help member` for bento order, pictures and pairing another device. Use `coconuts help usage`
 for runs reported by other clients. `coconuts github status` checks the Mac’s GitHub CLI login.

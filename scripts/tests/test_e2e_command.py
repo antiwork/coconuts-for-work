@@ -354,11 +354,11 @@ class PairCommand(unittest.TestCase):
                 return route(method, parts, query, body)
             if parts[0] != '1d228ab884d178483a0e0e42db07204474f127216879f5b13ccca51c1a965173':
                 return 404, None
-            if hasattr(self, 'phone'):
+            if hasattr(self, 'setup'):
                 return 409, None
             if method == 'HEAD':
                 return self.check_status, None
-            setup = json.loads(subprocess.run(['swift', '-e', '''
+            self.setup = json.loads(subprocess.run(['swift', '-e', '''
 import CryptoKit
 import Foundation
 let message = try ChaChaPoly.SealedBox(combined: FileHandle.standardInput.readDataToEndOfFile())
@@ -369,11 +369,16 @@ func derive(_ use: String) -> SymmetricKey {
 let id = derive("id").withUnsafeBytes { Data($0) }
 FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"), authenticating: id))
 '''], input=body, capture_output=True, check=True, timeout=25).stdout)
-            reply = request(mac.tunnel_port, 'POST', '/v1/pair', {'code': setup['secret']}, {'X-Coconut-Peer': 'a' * 64})
-            self.phone = Phone(mac, '', 'a' * 64, reply['token'])
+            if not getattr(self, 'later', False):
+                self.open_phone()
             return 204, None
 
         mac.relay.route = receive
+
+    def open_phone(self):
+        mac = self.mac
+        reply = request(mac.tunnel_port, 'POST', '/v1/pair', {'code': self.setup['secret']}, {'X-Coconut-Peer': 'a' * 64})
+        self.phone = Phone(mac, '', 'a' * 64, reply['token'])
 
     def pair(self, *args, code=None, ok=True):
         code = code or self.code
@@ -396,6 +401,17 @@ FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"
             db.execute('UPDATE pair_attempts SET created=created-3600')
             self.assertEqual(attempt(), 401)
 
+    def test_an_older_relay_gives_no_deadline_and_the_phone_can_open_after_the_command(self):
+        self.mac.company()
+        self.later = True
+        self.mac.environment['COCONUT_PAIR_WAIT_SECONDS'] = '0'
+        answer = json.loads(self.pair('Lee', '--json'))
+        self.assertFalse(answer['paired'])
+        self.assertNotIn('expires', answer)
+        self.assertRegex(answer['message'], '10 minutes.*coconuts member')
+        self.open_phone()
+        self.assertEqual(self.phone.get('/v1/bento')['me']['name'], 'Lee')
+
     def test_expired_code_does_not_make_a_company_or_register_clients(self):
         self.assertIn('expired', self.pair('--company', 'Acme', '--you', 'Ann', code='a' * 26, ok=False))
         self.assertEqual(self.mac.tool_json('company')['rooms'], [])
@@ -408,7 +424,7 @@ FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"
         command = helpers / 'coconuts'
         command.symlink_to('coconut')
         self.enterContext(patch.dict(os.environ, COCONUT_E2E_TOOL=str(command)))
-        self.assertIn('Make a new code on the phone', self.pair(code='wrong', ok=False))
+        self.assertIn('Copy the message from Coconuts', self.pair(code='wrong', ok=False))
         self.assertIn('coconuts member pair <code> --you <name> --company <company>', self.pair(ok=False))
         self.assertEqual(self.mac.tool_json('company')['rooms'], [])
         self.assertFalse(list(self.bin.glob('*.server')))
@@ -567,6 +583,12 @@ class McpCommand(ScratchCase):
                             {'X-Coconut-Peer': peer * 64})
             return Phone(scratch, 'Ada', peer * 64, reply['token'])
 
+        with patch.dict(scratch.environment, COCONUT_PAIR_WAIT_SECONDS='0'):
+            pending = scratch.tool('member', 'invite', 'Sam').stdout
+        self.addCleanup(Path(re.search(r'PNG of the code: (.+)', pending)[1]).unlink)
+        self.assertRegex(pending, r'still works until .+automatically.*\nCheck with coconuts member')
+        delayed = read_link('coconut://pair/' + re.search(r'Link: .+#invite/([a-z2-7]+)', pending)[1])
+        self.assertEqual(pair(delayed, 'Phone', 'e').get('/v1/bento')['me']['name'], 'Sam')
         mcp = pair(computer, 'Coconuts MCP', 'a')
         phone = pair(app, 'Phone', 'b')
         self.assertEqual(pair(read_link(earlier['link']), 'Phone', 'f').get('/v1/bento')['me']['name'], 'Lee')

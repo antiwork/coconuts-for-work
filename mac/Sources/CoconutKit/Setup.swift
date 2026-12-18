@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -299,18 +300,15 @@ extension TeamPhones {
     }
 }
 
-// The pairing link
+public struct PairLink: Sendable {
+    public let payload: Data
+    public let relay: URL
+    public let link: String?
+    public let expires: Int
+    public let twoSteps: Bool
+    private let hashes: String
 
-/// A one-time pairing link for a phone (`coconuts member invite`, scripts/pairing.py `link`): the camera of the phone reads
-/// its QR code and opens Coconuts, which pairs.
-public struct PairLink: Equatable, Sendable {
-    public let link: String
-    public let secret: String
-    public let computer: String?
-    /// Unix seconds. The link works once, until then.
-    public let expires: Double
-
-    public static func payload(_ launch: Launch) throws -> (Data, [String: Any]) {
+    public init(_ launch: Launch) throws {
         let process = Process(), output = Pipe()
         process.executableURL = launch.executable
         process.arguments = Array(launch.arguments.dropFirst())
@@ -321,25 +319,39 @@ public struct PairLink: Equatable, Sendable {
         let answer = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw TeamFailure(lines: []) }
-        guard let fields = try? JSONSerialization.jsonObject(with: answer) as? [String: Any] else {
+        let fields = try JSONSerialization.jsonObject(with: answer) as? [String: Any]
+        let setup = fields?["setup"] as? [String: Any] ?? fields
+        guard let relay = (setup?["relay"] as? String).flatMap(URL.init(string:)),
+              let expires = setup?["expires"] as? Int, let secret = setup?["secret"] as? String else {
             throw TeamFailure("Coconuts could not read the pairing setup.")
         }
-        return (answer, fields)
+        self.relay = relay
+        self.expires = expires
+        payload = answer
+        link = fields?["link"] as? String
+        let computer = fields?["computer"] as? String
+        twoSteps = computer != nil
+        hashes = [secret, computer].compactMap { $0 }.map { value in
+            "'" + SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined() + "'"
+        }.joined(separator: ",")
     }
 
-    public static func make(launch: Launch) throws -> PairLink {
-        let (_, fields) = try payload(launch)
-        guard let link = fields["link"] as? String, let setup = fields["setup"] as? [String: Any],
-              let expires = setup["expires"] as? Double, let secret = setup["secret"] as? String else {
-            throw TeamFailure("Coconuts could not read the invite.")
+    public func wait(install: Install, until expires: Int) async throws -> Bool {
+        let seconds = Int(ProcessInfo.processInfo.environment["COCONUT_PAIR_WAIT_SECONDS"] ?? "") ?? 180
+        let stop = ContinuousClock.now + .seconds(min(180, max(0, seconds)))
+        let path = install.data.appendingPathComponent("coconut.sqlite3").path
+        let query = "SELECT used FROM pairing WHERE hash IN (\(hashes))"
+        while true {
+            if case .success(let rows) = UninstallRequest.rows(path: path, flags: SQLITE_OPEN_READONLY, query: query) {
+                if rows.contains("1") { return true }
+                if rows.isEmpty { throw TeamFailure("Pairing expired or was revoked. Check with coconuts member.") }
+            }
+            if Date().timeIntervalSince1970 >= Double(expires) { throw TeamFailure("Pairing expired. Check with coconuts member.") }
+            if ContinuousClock.now >= stop { return false }
+            try await Task.sleep(for: .seconds(1))
         }
-        return PairLink(link: link, secret: secret, computer: fields["computer"] as? String, expires: expires)
     }
 
-    public var code: PairingQR? { PairingQR(link) }
-
-    /// Write a PNG of the code and return its path. Only this user reads it:
-    /// the link in it pairs a phone.
     public func savePNG(_ code: PairingQR?) -> String? {
         guard let data = code?.png() else { return nil }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("coconut-pair-\(UUID().uuidString).png")
@@ -347,14 +359,6 @@ public struct PairLink: Equatable, Sendable {
             return nil
         }
         return file.path
-    }
-
-    /// The service refuses the secret after the expiry, so a few seconds more cover a pairing that started just before.
-    public func isOver(now: Date = Date()) -> Bool { now.timeIntervalSince1970 >= expires + 5 }
-
-    /// True when the phone that got this link paired.
-    public func isUsed(install: Install) -> Bool {
-        [secret, computer].compactMap { $0 }.contains { pairingSecretUsed(install: install, secret: $0) == true }
     }
 }
 
