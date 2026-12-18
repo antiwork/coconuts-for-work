@@ -122,7 +122,7 @@ def phone_pairing(data_dir, name: str, team: str | None = None, lifetime: int = 
             full = relay_full(db, path.parent)
             if full:
                 raise ServiceError(409, full)
-            expires = int(time.time() + lifetime)
+            expires = int(time.time() + min(lifetime, PAIRING_SECONDS))
             codes = [member_code(db, member, expires) for _ in range(2 if computer else 1)]
             db.execute('COMMIT')
         except BaseException:

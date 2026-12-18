@@ -699,7 +699,7 @@ struct PairReport: Encodable {
 }
 
 func endTime(_ expires: Int) -> String {
-    Date(timeIntervalSince1970: Double(expires)).formatted(.dateTime.month(.abbreviated).day().hour().minute().second().timeZone())
+    Date(timeIntervalSince1970: Double(expires)).formatted(.dateTime.month(.abbreviated).day().hour().minute(.twoDigits).second(.twoDigits).timeZone())
 }
 
 func pairLink(_ made: PairLink, json: Bool) async throws -> TeamOutput {

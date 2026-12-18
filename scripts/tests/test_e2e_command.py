@@ -388,17 +388,20 @@ FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"
         self.assertEqual(result.returncode == 0, ok, output)
         return output
 
-    def test_only_failed_pairings_count_toward_both_limits(self):
+    def test_only_failed_pairings_count_toward_minute_hour_and_day_limits(self):
         self.mac.company()
         phone = self.mac.pair('Ann')
         attempt = lambda: phone.status('POST', '/v1/pair', {'code': 'wrong'})
         with closing(sqlite3.connect(self.mac.data / 'coconut.sqlite3', isolation_level=None)) as db:
             for _ in range(4):
-                self.assertEqual([attempt() for _ in range(4)], [401, 401, 401, 429])
-                db.execute('UPDATE pair_attempts SET created=created-61')
+                for _ in range(4):
+                    self.assertEqual([attempt() for _ in range(4)], [401, 401, 401, 429])
+                    db.execute('UPDATE pair_attempts SET created=created-61')
+                self.assertEqual(attempt(), 429)
+                db.execute('UPDATE pair_attempts SET created=created-3600')
             self.assertEqual(attempt(), 429)
-            self.assertEqual(db.execute('SELECT COUNT(*) FROM pair_attempts').fetchone()[0], 12)
-            db.execute('UPDATE pair_attempts SET created=created-3600')
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM pair_attempts').fetchone()[0], 48)
+            db.execute('UPDATE pair_attempts SET created=created-86400')
             self.assertEqual(attempt(), 401)
 
     def test_an_older_relay_gives_no_deadline_and_the_phone_can_open_after_the_command(self):
@@ -586,7 +589,7 @@ class McpCommand(ScratchCase):
         with patch.dict(scratch.environment, COCONUT_PAIR_WAIT_SECONDS='0'):
             pending = scratch.tool('member', 'invite', 'Sam').stdout
         self.addCleanup(Path(re.search(r'PNG of the code: (.+)', pending)[1]).unlink)
-        self.assertRegex(pending, r'still works until .+automatically.*\nCheck with coconuts member')
+        self.assertRegex(pending, r'still works until .+\d:\d{2}:\d{2}.+automatically.*\nCheck with coconuts member')
         delayed = read_link('coconut://pair/' + re.search(r'Link: .+#invite/([a-z2-7]+)', pending)[1])
         self.assertEqual(pair(delayed, 'Phone', 'e').get('/v1/bento')['me']['name'], 'Sam')
         mcp = pair(computer, 'Coconuts MCP', 'a')

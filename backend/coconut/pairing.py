@@ -33,12 +33,11 @@ def member_code(db, member, expires=None):
 
 def pair_device(db, data: dict, paired, peer: str | None = None) -> dict | ServiceError:
     stamp = time.time()
-    db.execute('DELETE FROM pair_attempts WHERE created <= ?', (stamp - 3600,))
-    hour, minute = db.execute('SELECT COUNT(*), COUNT(*) FILTER (WHERE created > ?) FROM pair_attempts',
-                              (stamp - 60,)).fetchone()
-    if hour >= 12 or minute >= 3:
-        wait = 'an hour' if hour >= 12 else 'one minute'
-        return ServiceError(429, f'Too many pairing attempts. Wait {wait}.')
+    db.execute('DELETE FROM pair_attempts WHERE created <= ?', (stamp - PAIRING_SECONDS,))
+    day, hour, minute = db.execute('''SELECT COUNT(*), COUNT(*) FILTER (WHERE created > ?),
+        COUNT(*) FILTER (WHERE created > ?) FROM pair_attempts''', (stamp - 3600, stamp - 60)).fetchone()
+    if day >= 48 or hour >= 12 or minute >= 3:
+        return ServiceError(429, 'Too many pairing attempts. Try again later.')
     key = digest(str(data.get('code', '')))
     used = db.execute('UPDATE pairing SET used=1 WHERE hash=? AND used=0 AND expires>? AND tunnel=?',
                       (key, stamp, int(peer is not None)))

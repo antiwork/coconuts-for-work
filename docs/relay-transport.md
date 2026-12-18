@@ -158,7 +158,7 @@ The phone and Mac use HKDF-SHA256 with an empty salt and 32 bytes of output.
 
 1. The service stores only the secret’s hash. `pairing.py` writes the ticket hash and pre-shared key to `tunnel/tickets`. The sidecar sends the ticket hash to the relay.
 2. The phone connects with `Authorization: Ticket <ticket>` and an IKpsk2 handshake. The sidecar permits only `GET /health` and `POST /v1/pair` until pairing succeeds.
-3. The phone posts `{code: secret, device_name}` to `/v1/pair`. The service allows three failures per minute and twelve per hour across the Mac.
+3. The phone posts `{code: secret, device_name}` to `/v1/pair`. Across the Mac the service allows 3 failures per minute, 12 per hour and 48 in 24 hours.
 4. The service spends the secret and binds the device to `X-Coconut-Peer`, checked on every request. Before replying 200 the sidecar allows the client token on the relay and records the key in `peers.json`.
 5. The phone reconnects with `Authorization: Bearer <client token>` and an IK handshake. Only the key bound to that token can connect.
 
@@ -198,8 +198,8 @@ An older relay omits it and drops the box after ten minutes. The Mac cannot tell
 The phone keeps its code and token across restarts, collects the sealed setup and pairs when it opens.
 Sharing again uses the same code until use or expiry.
 
-Per IP the relay allows 10 box creations, 30 phone reads or deletions, and 24 box checks, sends or ticket
-attempts per minute. Creations, checks, sends and ticket attempts share a cap of 300 per UTC day.
+Per IP per minute the relay allows 10 box creations, 30 phone reads or deletions, and 24 pairing attempts.
+Checks, sends, ticket attempts and failed reads or deletions count as attempts. Attempts and creations share a cap of 300 per UTC day.
 Keep the message private. A thief could supply another Mac’s setup. An invite can pair a device as the named
 member. Use `coconuts member remove <member ID>` to revoke that member’s devices and outstanding links.
 

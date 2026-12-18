@@ -29,9 +29,12 @@ export async function handleRendezvous(request, env) {
     : (await env.RENDEZVOUS_LIMIT.limit({ key: ip })).success;
   if (!allowed) return new Response(null, { status: 429 });
   const wait = Math.min(MAX_WAIT, Math.max(0, Math.floor(Number(new URL(request.url).searchParams.get('wait')) || 0)));
-  return box().fetch(`https://rendezvous/box?wait=${wait}`, {
+  const response = await box().fetch(`https://rendezvous/box?wait=${wait}`, {
     method: request.method, headers: { 'x-phone': hash(authorization[1]) },
   });
+  const failed = response.status === 401 || (response.status === 404 && !response.headers.has('X-Coconuts-Expires'));
+  if (failed && !await pairingAllowed(env, ip)) return new Response(null, { status: 429 });
+  return response;
 }
 
 export class Rendezvous {

@@ -46,4 +46,11 @@ test('box and ticket guesses share the relay limit, even before the tunnel opens
   assert.equal((await handleRendezvous(check, env)).status, 429);
   const ticket = new Request('https://relay/v1/tunnels/' + id + '/client-ticket', { method: 'POST', headers: { Authorization: 'Ticket ' + id } });
   assert.equal((await handleTunnel(ticket, env)).status, 429);
+  const read = new Request('https://relay/v1/rendezvous/' + id, { headers: { Authorization: 'Bearer ' + id } });
+  env.RENDEZVOUS_LIMIT = { limit: () => ({ success: true }) };
+  for (const [status, known, expected] of [[401, false, 429], [404, false, 429], [404, true, 404], [204, true, 204]]) {
+    const headers = known ? { 'X-Coconuts-Expires': '86400' } : {};
+    env.RENDEZVOUS = { idFromName: name => name, get: () => ({ fetch: () => new Response(null, { status, headers }) }) };
+    assert.equal((await handleRendezvous(read, env)).status, expected);
+  }
 });
