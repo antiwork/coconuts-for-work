@@ -91,7 +91,6 @@ name = "TUNNEL_CONNECT"
 namespace_id = "4"
 simple = { limit = 60, period = 60 }
 
-# The iPhone makes a rendezvous box for each pairing code. The other rendezvous requests share the second limit.
 [[ratelimits]]
 name = "RENDEZVOUS_CREATE"
 namespace_id = "5"
@@ -100,7 +99,12 @@ simple = { limit = 10, period = 60 }
 [[ratelimits]]
 name = "RENDEZVOUS_LIMIT"
 namespace_id = "6"
-simple = { limit = 60, period = 60 }
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "PAIRING_ATTEMPTS"
+namespace_id = "11"
+simple = { limit = 24, period = 60 }
 
 # A Mac makes a room for a team. The Room Durable Object also allows 10 per hour for each IP. The other room requests
 # share the second limit: several Macs of one office can have one IP address, and each write of a member makes each

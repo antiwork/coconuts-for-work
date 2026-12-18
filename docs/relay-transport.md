@@ -10,7 +10,7 @@ or use a member’s credentials. A disconnected Mac refuses the request immediat
 
 ## Encryption
 
-The Mac tunnel sidecar compiles `tunnel/Noise.swift` and `tunnel/TunnelFrames.swift`, with CryptoKit only. The iPhone app has the same protocol in TypeScript (`exact/tunnel.ts`).
+The Mac tunnel sidecar compiles `tunnel/Noise.swift` and `tunnel/TunnelFrames.swift`, with CryptoKit only. The app speaks the same protocol in [TypeScript](../app/lib/tunnel.ts).
 
 - **Pairing:** `Noise_IKpsk2_25519_ChaChaPoly_SHA256`. The pre-shared key comes from the one-time secret in the pairing link.
 - **Normal sessions:** `Noise_IK_25519_ChaChaPoly_SHA256`.
@@ -112,7 +112,10 @@ The `cause` of a disconnect is one of these:
 
 The log holds no tokens, keys, routes, ticket hashes, or payloads. The sidecar removes bearer tokens and strings of 22 or more key characters from each reason, and keeps at most 160 characters.
 
-The relay holds at most 8 pairing tickets for a route. A ninth link waits on the Mac, and goes to the relay when a ticket is used or expires.
+On connection the relay sends `ticket_limits` on channel 0 with `seconds` (86400) and `count` (64).
+The sidecar sends `add_ticket` with the ticket hash and the remaining `ttl`. Extra tickets wait on the Mac.
+Without that notice the sidecar sends up to eight tickets for at most ten minutes each and renews unused tickets
+every five minutes until the original deadline. This keeps Mac invites working on older relays.
 
 If the sidecar cannot save the new key in `peers.json`, the phone gets the ERROR `backend_down` instead of the pairing answer, and must pair again. Without the saved key, the phone would lose the Mac at the next start of the sidecar.
 
@@ -133,7 +136,7 @@ The sidecar keeps its files in `<data>/tunnel`. Each file has mode 0600, and the
 
 The setup has these values:
 
-- `secret` is 32 random bytes in unpadded base64url. It is valid once, for 10 minutes.
+- `secret` is 32 random bytes in unpadded base64url. It works once for 24 hours. The two steps of an invite have separate secrets and the same deadline.
 - `mac_key` is the Mac's static public key in unpadded base64url.
 - `expires` is a Unix time in seconds.
 
@@ -170,7 +173,7 @@ The pairing steps:
 1. `pairing.py` gets a secret from the backend. The backend stores only the hash of the secret.
 2. `pairing.py` writes the ticket hash and the pre-shared key to `tunnel/tickets`. The sidecar sends the ticket hash to the relay.
 3. The iPhone connects with `Authorization: Ticket <ticket>` and an IKpsk2 handshake.
-4. The iPhone sends `POST /v1/pair {code: secret, device_name}` through the tunnel. The backend keeps the rate limit of 5 attempts each minute.
+4. The iPhone sends `POST /v1/pair {code: secret, device_name}` through the tunnel. The service allows three failures per minute and twelve per hour across the Mac.
 5. The backend binds the `X-Coconut-Peer` key to the new device.
 6. Before the sidecar sends the 200 answer, it allows the client token on the relay and records the key in `peers.json`.
 7. The iPhone connects again with `Authorization: Bearer <client token>` and an IK handshake.
@@ -183,7 +186,7 @@ there, and only the socket uses up a pairing ticket.
 
 On a ticket session, the sidecar forwards only `POST /v1/pair` and `GET /health` until pairing succeeds. On a token session, the sidecar answers the handshake only for the iPhone key that belongs to that token.
 
-The backend accepts a tunnel secret only with an `X-Coconut-Peer` key, and a TLS code only without one. A device that paired through the tunnel must send the same key with each request.
+The service binds a device to its `X-Coconut-Peer` key and checks it on every request.
 
 ## Pairing code from the iPhone
 
@@ -207,21 +210,21 @@ The relay routes (`relay/src/rendezvous.js`):
 
 | Request | Who | Answer |
 | --- | --- | --- |
-| `PUT /v1/rendezvous/<id>`, `Authorization: Bearer <phone token>` | iPhone | 201 makes the box for 600 seconds. 200 for a repeat with the same token. 409 for another token. |
+| `PUT /v1/rendezvous/<id>`, `Authorization: Bearer <phone token>` | iPhone | 201 makes the box for 24 hours. 200 for the same token without extending it. 409 for another token or a deleted box. |
 | `HEAD /v1/rendezvous/<id>/message` | Mac | Before setup, 204 if the box can accept a message, 404 if missing or expired, 409 if full. An older relay can return 405. |
 | `POST /v1/rendezvous/<id>/message`, body: the sealed message | Mac | 204. 404 for a missing or expired box. 409 for a second message. 400 under 29 bytes, 413 over 4096 bytes. |
 | `GET /v1/rendezvous/<id>?wait=<0 to 25>`, same token | iPhone | 200 with the message, 204 when no message comes within the wait, 404 for a missing or expired box, 401 for another token. |
-| `DELETE /v1/rendezvous/<id>`, same token | iPhone | 204 removes the box. |
+| `DELETE /v1/rendezvous/<id>`, same token | iPhone | 204 erases the contents and reserves the ID until expiry. |
 
-The message survives a suspended app until deletion or expiry. Per IP, the relay allows 10 new boxes
-and 60 other rendezvous requests per minute.
+Successful PUT, HEAD and POST replies carry the original Unix deadline in `X-Coconuts-Expires`.
+An older relay omits it and drops the box after ten minutes. The Mac cannot tell how much time remains.
+The phone keeps its code and token across restarts, collects the sealed setup and pairs when it opens.
+Sharing again uses the same code until use or expiry.
 
-1. The phone makes a code, phone token and box. **New code** replaces the box.
-2. On the Mac, `coconuts member pair <code>` pairs the first member. A name after the code selects another member. The Mac seals the setup and sends it to the box.
-3. The iPhone reads the message, opens it with the box key, and deletes the box.
-4. The iPhone pairs with the setup, as in steps 3 to 7 of pairing v2.
-
-The relay sees only the box ID and ciphertext. Share the one-time code only with the operator of the company’s Mac.
+Per IP the relay allows 10 box creations, 30 phone reads or deletions, and 24 box checks, sends or ticket
+attempts per minute. Creations, checks, sends and ticket attempts share a cap of 300 per UTC day.
+Keep the message private. A thief could supply another Mac’s setup. An invite can pair a device as the named
+member. Use `coconuts member remove <member ID>` to revoke that member’s devices and outstanding links.
 
 ## App
 

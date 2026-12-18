@@ -5,12 +5,14 @@ then the app).
 These tests need the command of `cd mac && swift build --product CoconutTool`, so they run on a Mac. A machine
 without it skips them, and test_e2e_core.py covers the same routes there.
 """
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -381,6 +383,19 @@ FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"
         self.assertEqual(result.returncode == 0, ok, output)
         return output
 
+    def test_only_failed_pairings_count_toward_both_limits(self):
+        self.mac.company()
+        phone = self.mac.pair('Ann')
+        attempt = lambda: phone.status('POST', '/v1/pair', {'code': 'wrong'})
+        with closing(sqlite3.connect(self.mac.data / 'coconut.sqlite3', isolation_level=None)) as db:
+            for _ in range(4):
+                self.assertEqual([attempt() for _ in range(4)], [401, 401, 401, 429])
+                db.execute('UPDATE pair_attempts SET created=created-61')
+            self.assertEqual(attempt(), 429)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM pair_attempts').fetchone()[0], 12)
+            db.execute('UPDATE pair_attempts SET created=created-3600')
+            self.assertEqual(attempt(), 401)
+
     def test_expired_code_does_not_make_a_company_or_register_clients(self):
         self.assertIn('expired', self.pair('--company', 'Acme', '--you', 'Ann', code='a' * 26, ok=False))
         self.assertEqual(self.mac.tool_json('company')['rooms'], [])
@@ -530,11 +545,14 @@ class McpCommand(ScratchCase):
         folder = scratch.data / 'tunnel'
         folder.mkdir(exist_ok=True)
         (folder / 'route.json').write_text(json.dumps({'relay': scratch.relay.url, 'route': '1' * 64, 'mac_key': 'A' * 43}))
+        before = int(time.time())
         invite = scratch.tool_json('member', 'invite', 'Ada')
         web = json.loads(Path(scratch.environment['COCONUTS_COMPANY']).read_text())['app_updates']['url']
         self.assertTrue(invite['link'].startswith(web + '/setup#invite/'))
         app, computer = [read_link('coconut://pair/' + token) for token in invite['link'].split('/')[-2:]]
         self.assertNotEqual(app['secret'], computer['secret'])
+        self.assertEqual({app['expires'], computer['expires']}, {invite['expires']})
+        self.assertTrue(before + 86400 <= invite['expires'] <= time.time() + 86400)
         self.assertEqual(len(list((folder / 'tickets').glob('*.json'))), 2)
         self.assertEqual(Path(invite['png']).stat().st_mode & 0o777, 0o600)
         self.addCleanup(Path(invite['png']).unlink)
@@ -557,7 +575,7 @@ class McpCommand(ScratchCase):
         self.assertEqual(phone.status('POST', '/v1/device/invite', {'member': self.ann.member}), 400)
         before = int(time.time())
         fresh = phone.send('POST', '/v1/device/invite', {})
-        self.assertTrue(before + 600 <= fresh['expires'] <= time.time() + 600)
+        self.assertTrue(before + 86400 <= fresh['expires'] <= time.time() + 86400)
         setup = read_link(fresh['link'])
         self.assertEqual(setup['expires'], fresh['expires'])
         self.assertEqual(pair(setup, 'Computer', 'c').get('/v1/bento')['me'], own)

@@ -2,35 +2,13 @@ import CryptoKit
 import Foundation
 import Network
 
-// The Mac end of the relay tunnel (docs/relay-transport.md). scripts/tunnel.py compiles this file with
-// tunnel/Noise.swift, tunnel/TunnelFrames.swift, and scripts/tunnel-events.swift, and runs it as the LaunchAgent
-// `<mac.label_prefix>.tunnel` of the company file (docs/company.md).
-//
-// The sidecar keeps one WebSocket to the relay. Each iPhone socket arrives as a channel with its own Noise session.
-// Each stream in a session is one HTTP request, which the sidecar sends to the backend's plain HTTP listener on
-// loopback with X-Coconut-Peer set to the iPhone's static key. The backend checks that key against the device token.
-//
-// Files in <data>/tunnel, all private to this user:
-// - identity.key: the raw Curve25519 private key of this Mac (mode 0600).
-// - route.json: {relay, route, host_token, mac_key} from the registration with the relay (mode 0600).
-// - peers.json: the iPhone keys that paired through the tunnel, each with the hash of its relay client token.
-// - revoked.json: the hashes of the relay client tokens of removed phones. backend/coconut/team_phone_admin.py writes
-//   it, and the sidecar asks the relay to remove each token at each connection.
-// - tickets/<hash>.json: {psk, expires} for one pairing link. scripts/pairing.py writes it, and the sidecar
-//   removes it after use or expiry.
-// - status.json: the connection state for scripts and diagnostics, with the last disconnect and its cause.
-// - events.log, events.log.1: the connection events as JSON lines, at most about 256 KB each (scripts/tunnel-events.swift).
-//   They hold no tokens, keys, routes, or payloads.
-
 let maxRequestBody = 7 * 1024 * 1024
 // All request bodies that the sidecar holds at one time, over every channel.
 let maxBufferedBodies = 32 * 1024 * 1024
 let maxResponseHead = 64 * 1024
 let maxStreams = 64
-// The relay allows 8 iPhone sockets for each route, and a pairing ticket for at most 600 seconds.
 let maxChannels = 8
-let maxTickets = 8
-let maxTicketSeconds = 600
+let legacyTicketSeconds = 600
 let heartbeatInterval: TimeInterval = 60
 let pingInterval: TimeInterval = 20
 let silenceLimit: TimeInterval = 45
@@ -301,6 +279,8 @@ final class Sidecar {
     var backendFailures = 0
     var channels: [UInt32: Channel] = [:]
     var sentTickets: Set<String> = []
+    var ticketSeconds = legacyTicketSeconds
+    var ticketLimit = 8
     // The sidecar is the only writer of peers.json, so it reads the file once.
     var peers: [Peer]
     var ticks = 0
@@ -383,6 +363,8 @@ final class Sidecar {
                 lastReceived = Date()
                 lastError = nil
                 sentTickets = []
+                ticketSeconds = legacyTicketSeconds
+                ticketLimit = 8
                 setState("connected")
                 // The relay ends the sockets of a removed token with `revoked`, and refuses that token after it. A token
                 // that the relay does not have changes nothing.
@@ -503,7 +485,10 @@ final class Sidecar {
             if now.timeIntervalSince(lastReceived) > pingInterval { sendText("ping") }
             // The folder watcher sends new tickets at once. This slow pass also removes expired ones.
             ticks += 1
-            if ticks % 12 == 0 { sendTickets() }
+            if ticks % 12 == 0 {
+                if ticketSeconds == legacyTicketSeconds && ticks % 60 == 0 { sentTickets.removeAll() }
+                sendTickets()
+            }
         }
         writeStatus()
     }
@@ -521,18 +506,16 @@ final class Sidecar {
         ticketWatch = source
     }
 
-    // Allows each new pairing link on the relay. The relay keeps a ticket until its expiry or its first use, and holds
-    // at most 8. A ticket that does not fit waits in the folder until a ticket is used or expires, then goes first.
     func sendTickets() {
         guard state == "connected" else { return }
         let now = Date().timeIntervalSince1970
         let tickets = store.tickets()
         sentTickets.formIntersection(tickets.keys)
         for (hash, ticket) in tickets.sorted(by: { $0.value.expires < $1.value.expires })
-        where !sentTickets.contains(hash) && sentTickets.count < maxTickets {
-            let ttl = Int(ticket.expires - now)
+        where !sentTickets.contains(hash) && sentTickets.count < ticketLimit {
+            let ttl = Int(ceil(ticket.expires - now))
             guard ttl >= 1 else { continue }
-            control(["type": "add_ticket", "hash": hash, "ttl": min(ttl, maxTicketSeconds)])
+            control(["type": "add_ticket", "hash": hash, "ttl": min(ttl, ticketSeconds)])
             sentTickets.insert(hash)
         }
     }
@@ -560,6 +543,13 @@ final class Sidecar {
         guard let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = value["type"] as? String else { return }
         switch type {
+        case "ticket_limits":
+            guard let seconds = value["seconds"] as? Int, let limit = value["count"] as? Int,
+                  (1...86400).contains(seconds), (1...64).contains(limit) else { return }
+            ticketSeconds = seconds
+            ticketLimit = limit
+            sentTickets.removeAll()
+            sendTickets()
         case "open":
             guard let id = (value["id"] as? NSNumber)?.uint32Value, id != 0, let auth = value["auth"] as? String,
                   let hash = value["hash"] as? String else { return }

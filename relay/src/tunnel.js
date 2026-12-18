@@ -1,50 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
-// The tunnel relays end-to-end encrypted Noise traffic between one Mac (the host) and its iPhones
-// (the clients). The relay never sees plaintext. It stores only SHA-256 hashes of tokens and tickets.
-//
-// Wire format, agreed with RelayFrame in tunnel/TunnelFrames.swift:
-// - Binary messages on the host socket are `channel u32 big-endian | payload`, at most 70 KB.
-//   - Channel 0 carries plain JSON control messages between the host and the relay.
-//   - Any other channel carries the ciphertext of one client. The relay adds the channel toward the
-//     host and removes it toward the client, so binary messages on a client socket are ciphertext only.
-// - Text messages come from the relay itself, never from the other peer:
-//   - `ping` gets the automatic reply `pong`, on both sockets, without waking the Durable Object.
-//   - On a client socket, `{"type":"error","code":c}` comes right before the relay closes it:
-//     `mac_offline` (no host connected in time, or the host socket ended), `host_reconnected`, `revoked`,
-//     or `closed` (by the host).
-// - A client that connects while no host is connected waits up to 5 seconds for one. The relay keeps the client's
-//   first messages, about 1 KB. When a host connects, the relay sends `open` and those messages to it. Otherwise
-//   the client gets `mac_offline`. Cloudflare can reset a long-lived host socket at any time, for example when it
-//   restarts a server, so the sidecar connects again at once, and a phone does not see the short gap.
-// - Host to relay, on channel 0 (a hash is the lowercase hex SHA-256 of the token string):
-//   - `{"type":"add_ticket","hash":h,"ttl":s}` allows one client connection with that pairing ticket
-//     for s seconds (1 to 600).
-//   - `{"type":"add_client","hash":h}` and `{"type":"remove_client","hash":h}` allow or revoke a
-//     client token. Removal also closes the channels that this token opened.
-//   - `{"type":"close_channel","id":n}` closes one client socket.
-// - Relay to host, on channel 0:
-//   - `{"type":"open","id":n,"auth":"token"|"ticket","hash":h}` when a client connects.
-//   - `{"type":"closed","id":n}` when a client socket closes or the channel does not exist.
-//   - `{"type":"error","code":c}` when a control message is invalid or a limit is full.
-// - A client that cannot set headers on a socket (Exact's sockets) first sends `POST /v1/tunnels/<route>/client-ticket`
-//   with its `Authorization` (a client token or a pairing ticket). The relay answers `{"ticket":t}`, a socket ticket
-//   that works once, for 60 seconds, and carries that authorization. The client then opens
-//   `/v1/tunnels/<route>/client?ticket=<t>` without a header. A pairing ticket is still used up only by the socket.
-// - Close codes:
-//   - 1003 for a text message other than `ping`, or a host message shorter than 4 bytes.
-//   - 1008 for the channels of a removed client token.
-//   - 1009 for a message over 70 KB.
-//   - 1012 for clients when a new host socket replaces the old one.
-//   - 1013 when the route gets more than 3,000 messages in a minute.
-//   - 4001 for mac_offline.
-//   Workerd can deliver a close that another socket's event starts about 10 seconds late, so a
-//   client must treat a text error message as the end of its socket.
-
 const MAX_FRAME = 70 * 1024;
 const MAX_CHANNELS = 8;
 const MAX_CLIENT_TOKENS = 32;
-const MAX_TICKETS = 8;
+const MAX_TICKETS = 64;
+const TICKET_SECONDS = 86400;
 const MAX_SOCKET_TICKETS = 16;
 const SOCKET_TICKET_MS = 60000;
 const FRAMES_PER_MINUTE = 3000;
@@ -87,6 +47,12 @@ export async function readBytes(request, limit) {
 
 const readCapped = async (request, limit) => (await readBytes(request, limit))?.toString('utf8') ?? null;
 
+export async function pairingAllowed(env, ip, limit = env.PAIRING_ATTEMPTS) {
+  if (!(await limit.limit({ key: ip })).success) return false;
+  const limiter = env.TUNNELS.get(env.TUNNELS.idFromName('ip:' + hash(ip)));
+  return (await limiter.fetch('https://tunnel/attempt')).ok;
+}
+
 // Handles the tunnel routes of the Worker. It returns null for any other path.
 export async function handleTunnel(request, env) {
   const path = new URL(request.url).pathname;
@@ -108,6 +74,7 @@ export async function handleTunnel(request, env) {
   const match = /^\/v1\/tunnels\/([a-f0-9]{64})\/(host|client|client-ticket)$/.exec(path);
   if (!match) return null;
   const authorization = request.headers.get('authorization') || '';
+  if (/^Ticket [a-f0-9]{64}$/.test(authorization) && !await pairingAllowed(env, ip)) return new Response(null, { status: 429 });
   if (match[2] === 'client-ticket') {
     if (request.method !== 'POST') return new Response(null, { status: 405 });
     if (!/^(Bearer|Ticket) [a-f0-9]{64}$/.test(authorization)) return new Response(null, { status: 401 });
@@ -136,6 +103,7 @@ export class Tunnel {
       CREATE TABLE IF NOT EXISTS tickets (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS socket_tickets (hash TEXT PRIMARY KEY, scheme TEXT NOT NULL, digest TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS frames (minute INTEGER PRIMARY KEY, count INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS attempts (day INTEGER PRIMARY KEY, count INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS registrations (hour INTEGER PRIMARY KEY, count INTEGER NOT NULL);`);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -162,6 +130,9 @@ export class Tunnel {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     const now = Date.now();
+    if (path === '/attempt') {
+      return new Response(null, { status: this.count('attempts', 'day', Math.floor(now / 86400000), 300) ? 200 : 429 });
+    }
     if (path === '/limit') {
       return new Response(null, { status: this.count('registrations', 'hour', Math.floor(now / 3600000), REGISTRATIONS_PER_HOUR) ? 200 : 429 });
     }
@@ -202,6 +173,7 @@ export class Tunnel {
       this.ctx.acceptWebSocket(server, ['host']);
       server.serializeAttachment({ role: 'host', generation });
       this.adopt(server, generation);
+      send(server, control({ type: 'ticket_limits', seconds: TICKET_SECONDS, count: MAX_TICKETS }));
       return new Response(null, { status: 101, webSocket: client });
     }
     let auth = path === '/webhook' ? 'webhook' : undefined;
@@ -315,10 +287,10 @@ export class Tunnel {
       return fail('invalid');
     }
     if (type === 'add_ticket') {
-      if (!Number.isInteger(ttl) || ttl < 1 || ttl > 600) return fail('invalid');
+      if (!Number.isInteger(ttl) || ttl < 1 || ttl > TICKET_SECONDS) return fail('invalid');
       const now = Date.now();
       this.sql.exec('DELETE FROM tickets WHERE expires <= ?', now);
-      if (this.sql.exec('SELECT COUNT(*) AS n FROM tickets').one().n >= MAX_TICKETS) return fail('limit');
+      if (this.sql.exec('SELECT COUNT(*) AS n FROM tickets WHERE hash != ?', digest).one().n >= MAX_TICKETS) return fail('limit');
       this.sql.exec('INSERT OR REPLACE INTO tickets (hash, expires) VALUES (?, ?)', digest, now + ttl * 1000);
     } else if (type === 'add_client') {
       if (this.sql.exec('SELECT COUNT(*) AS n FROM clients').one().n >= MAX_CLIENT_TOKENS) return fail('limit');
