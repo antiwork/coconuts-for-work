@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { direct, Mac, pairDevice, type Pairing } from './mac';
-import type { Setup } from './tunnel';
+import { direct, Mac, pairDevice, pairLink, RELAY, type Pairing } from './mac';
+import { boxOf, fromBase32, newBox, openBox, type Box, type Setup } from './tunnel';
 
 const web = Platform.OS === 'web';
 
@@ -23,17 +23,77 @@ export const setBackgroundAccess = (key: string, enabled: boolean): void => {
   });
 };
 
-const SAVED = 'coconuts.pairing';
+export const SAVED = 'coconuts.pairing';
+const PENDING = 'coconuts.code';
+type Pending = { relay: string; code: string; token: string; expires: number; legacy: boolean };
+export type Message = { url: string; expires: number; legacy: boolean };
+
+async function stored<T>(key: string): Promise<T | null> {
+  const text = await kept(key);
+  try { return text ? JSON.parse(text) : null; } catch { return null; }
+}
+
+const boxRequest = (box: Box, method: string, signal?: AbortSignal, wait = false) =>
+  fetch(RELAY + '/v1/rendezvous/' + box.id + (wait ? '?wait=25' : ''), {
+    method, signal, headers: { Authorization: 'Bearer ' + box.token },
+  });
+
+async function pending() {
+  const saved = await stored<Pending>(PENDING);
+  if (saved && saved.relay === RELAY && pairLink(saved.code) && /^[a-f0-9]{64}$/.test(saved.token)
+      && Number.isInteger(saved.expires) && saved.expires * 1000 > Date.now()) {
+    return { box: boxOf(fromBase32(saved.code)!, saved.token), expires: saved.expires, legacy: saved.legacy };
+  }
+}
+
+export async function forgetCode(code?: string) {
+  const saved = await pending();
+  if (code && saved?.box.code !== code) return;
+  await keep(PENDING, null);
+  if (saved) void boxRequest(saved.box, 'DELETE').catch(() => undefined);
+}
+
+async function phoneCode(signal: AbortSignal) {
+  const saved = await pending();
+  if (saved) return { ...saved, check: true };
+  const box = newBox(), start = Math.floor(Date.now() / 1000);
+  const made = await boxRequest(box, 'PUT', signal);
+  if (!made.ok) throw new Error('Coconuts could not make a code. Trying again…');
+  const deadline = Number(made.headers.get('X-Coconuts-Expires'));
+  const expires = deadline || start + 600, legacy = !deadline;
+  if (expires <= start) throw new Error('Check the date and time on this device.');
+  if (!signal.aborted) await keep(PENDING, JSON.stringify({ relay: RELAY, code: box.code, token: box.token, expires, legacy }));
+  return { box, expires, legacy, check: false };
+}
+
+export async function waitForMac(signal: AbortSignal, show: (message: Message) => void): Promise<Setup | null> {
+  const { box, expires, legacy, check } = web && navigator.locks
+    ? await navigator.locks.request(PENDING, { signal }, () => phoneCode(signal)) : await phoneCode(signal);
+  const message = { url: pairLink(box.code), expires, legacy };
+  let wait = !check;
+  if (wait && !signal.aborted) show(message);
+  while (!signal.aborted && Date.now() < expires * 1000) {
+    const got = await boxRequest(box, 'GET', signal, wait).catch(() => null);
+    if (signal.aborted) break;
+    if (got?.status === 404 || got?.status === 401) break;
+    if (got?.status !== 200) {
+      if (!wait && Date.now() < expires * 1000) show(message);
+      if (got?.status !== 204) throw new Error('Coconuts could not check the code. Trying again…');
+      wait = true;
+      continue;
+    }
+    const setup = await openBox(box, new Uint8Array(await got.arrayBuffer()));
+    if (setup && setup.expires * 1000 > Date.now()) return setup;
+    break;
+  }
+  if (!signal.aborted) await forgetCode(box.code);
+  return null;
+}
 
 export const savedMac = async (): Promise<Mac | null> => {
   if (direct) return new Mac(null);
-  const saved = await kept(SAVED);
-  if (!saved) return null;
-  try {
-    return new Mac(JSON.parse(saved) as Pairing);
-  } catch {
-    return null;
-  }
+  const saved = await stored<Pairing>(SAVED);
+  return saved ? new Mac(saved) : null;
 };
 
 export const allowWidgetRefresh = (enabled: boolean) => setBackgroundAccess(SAVED, enabled);
@@ -43,5 +103,6 @@ export const forget = (): Promise<void> => keep(SAVED, null);
 export const pair = async (setup: Setup, device: string): Promise<Mac> => {
   const pairing = await pairDevice(setup, device);
   await keep(SAVED, JSON.stringify(pairing));
+  await forgetCode().catch(() => undefined);
   return new Mac(pairing);
 };

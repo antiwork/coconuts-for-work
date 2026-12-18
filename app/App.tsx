@@ -12,17 +12,17 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, loadBento, loadSession, moved, pictureOf, putOrder, remove, resize, toTop, type Bento, type Session, type Size, type Tile } from './lib/data';
-import { RELAY, Unpaired, appAddress, closeBox, inviteOf, pairingCode, pairLink, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
-import { Brand, Button, CONNECT, Connect, Invite, Send, useInvite } from './lib/invite';
-import { pair, savedMac } from './lib/store';
+import { Brand, Button, CONNECT, Connect, Invite, Send, deadline, useInvite } from './lib/invite';
+import { SAVED, forgetCode, pair, savedMac, waitForMac, type Message } from './lib/store';
 import { clearWidgets, idOfLink, publish, SIZES, widgetSessions } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
 import { useTheme, type Theme } from './lib/theme';
 import { BOX, MARK, holes } from './lib/juggle';
-import type { Box, Setup } from './lib/tunnel';
+import type { Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
 
 const failureOf = (error: unknown): string => (error instanceof TypeError ? 'Your Mac is not reachable.' : (error instanceof Error ? error.message : String(error)));
@@ -53,56 +53,56 @@ function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) 
 function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const [message, show] = useState<{ url: string; expires: number }>();
+  const [message, show] = useState<Message>();
   const [note, setNote] = useState('');
   const [link, setLink] = useState('');
-  const [round, setRound] = useState(0);
+  const [scanning, setScanning] = useState(false);
+  const [permission, request] = useCameraPermissions();
+  const taken = useRef(false);
 
-  const finish = useCallback(async (setup: Setup) => {
-    setNote(`Pairing with ${setup.name}…`);
+  const finish = useCallback(async (setup: Setup, fromCode = false) => {
+    taken.current = true;
+    setScanning(false);
+    setNote('Pairing with ' + setup.name + '…');
     try {
-      onMac(await pair(setup, `Coconuts on ${Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android' : 'the web'}`));
+      onMac(await pair(setup, 'Coconuts on ' + (Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android' : 'the web')));
     } catch (error) {
+      taken.current = false;
+      if (fromCode && error instanceof InvalidCode) await forgetCode();
       setNote(failureOf(error));
     }
   }, [onMac]);
 
   useEffect(() => {
     if (!appAddress) return;
-    let going = true, box: Box | undefined;
-    show(undefined);
-    setNote('');
-    (async () => {
+    let controller: AbortController, retry: ReturnType<typeof setTimeout>;
+    const listen = async () => {
+      controller?.abort();
+      clearTimeout(retry);
+      controller = new AbortController();
+      const { signal } = controller;
       try {
-        const expires = Date.now() / 1000 + 600;
-        box = await pairingCode();
-        if (!going) return closeBox(box);
-        show({ url: pairLink(box.code), expires });
-        const setup = await setupOfBox(box, () => going && Date.now() < expires * 1000);
-        if (!going) return;
-        box = undefined;
+        const setup = await waitForMac(signal, value => { show(value); setNote(''); });
+        if (signal.aborted) return;
         show(undefined);
-        if (setup) await finish(setup);
-        else setRound((n) => n + 1);
+        if (!setup) return void listen();
+        if (!taken.current) await finish(setup, true);
       } catch (error) {
-        if (going) { show(undefined); setNote(failureOf(error)); }
+        if (signal.aborted) return;
+        show(current => current && current.expires * 1000 > Date.now() ? current : undefined);
+        setNote(error instanceof TypeError ? 'Waiting for a connection…' : failureOf(error));
       }
-    })();
-    return () => { going = false; if (box) closeBox(box); };
-  }, [round, finish]);
-
-  const [scanning, setScanning] = useState(false);
-  const [permission, request] = useCameraPermissions();
-  const taken = useRef(false);
+      if (!signal.aborted) retry = setTimeout(listen, 5000);
+    };
+    listen();
+    const active = AppState.addEventListener('change', state => { if (state === 'active' && !taken.current) listen(); });
+    return () => { controller.abort(); clearTimeout(retry); active.remove(); };
+  }, [finish]);
 
   const take = useCallback((value: string): boolean => {
     const setup = inviteOf(value)?.setup ?? setupOfLink(value);
     if (!setup || taken.current) return false;
-    taken.current = true;
-    setScanning(false);
-    finish(setup).finally(() => {
-      taken.current = false;
-    });
+    void finish(setup);
     return true;
   }, [finish]);
 
@@ -131,15 +131,14 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
         <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Pair with your Mac</Text>
           <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>
-          {message ? <Send key={round} {...message} copy /> : !appAddress ?
+          {message ? <Send key={message.url} {...message} copy /> : !appAddress ?
             <Text style={{ color: t.bad }}>Check the company’s app address.</Text> :
             !note && <View style={{ alignItems: 'center' }}><Juggle size={10} /></View>}
-          {appAddress && (message || note) ? <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ color: t.soft, fontSize: 14 }}>Keep Coconuts open.</Text>
-            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setRound((n) => n + 1)}>
-              <Text style={{ color: t.ink, fontSize: 15, fontWeight: '600' }}>New code</Text>
-            </Pressable>
-          </View> : null}
+          {message && <Text style={{ color: t.soft, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>
+            {message.legacy && 'Older relay · 10 minutes only\n'}
+            One use · Expires {deadline(message.expires)}
+            {'\n'}Reopen Coconuts by then to finish pairing.
+          </Text>}
         </View>
         {note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15 }}>{note}</Text>}
         <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
@@ -869,7 +868,12 @@ function Root() {
   const invite = useInvite();
   const [mac, setMac] = useState<Mac | null | undefined>(undefined);
   useEffect(() => {
-    savedMac().then(setMac);
+    const restore = () => savedMac().then(setMac);
+    restore();
+    if (Platform.OS !== 'web') return;
+    const changed = (event: StorageEvent) => { if (event.key === SAVED) restore(); };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
   }, []);
   const scheduling = useRef(Promise.resolve());
   useEffect(() => {

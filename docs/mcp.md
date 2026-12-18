@@ -7,17 +7,15 @@ Codex or another agent with a shell. For Terminal, open the link and choose **Co
 
 `Set up Coconuts for me: https://<host>/setup#pair/<code>`
 
-Keep Coconuts open on the phone. Setup checks the installer’s SHA-256 and [installs](install-and-update.md)
-`coconuts` if needed. Then `coconuts member pair <code>` pairs the first member from `coconuts setup company --you`.
-For several companies, add `--company <company>`. A new Mac uses your account’s full name and asks
-once for a company. Without a terminal, use `coconuts member pair <code> --you <name> --company <company>`.
+Setup checks SHA-256 and [installs](install-and-update.md) `coconuts` if needed. Then `coconuts member pair <code>`
+pairs the first member from `coconuts setup company --you`. For several companies, add `--company <company>`.
+A new Mac uses your full name and asks for a company. Without a terminal, pass `--you <name> --company <company>`.
 
-Pairing registers `coconuts mcp` with Claude Code and Codex where installed. Check `coconuts status`
-and that `bento` answers for the first member. An agent with a shell can use `coconuts mcp` over stdio.
-Never print or keep the code. If it expires, choose **New code** on the phone. Restart your agent, then ask it for a widget.
+Never print or keep the code. It works once for 24 hours, or ten minutes on older relays. Reopen Coconuts
+to pair even after the command exits. If the code expired, send the current message from the phone.
+Check `coconuts member`, `coconuts status` and that `bento` answers over `coconuts mcp`. Restart your agent.
 
-Invite others with `coconuts member invite <name>`. To reconnect or disconnect this Mac’s clients,
-run `coconuts mcp install` or `coconuts mcp remove`.
+Pairing registers Claude Code and Codex where installed. Reconnect or disconnect with `coconuts mcp install` or `coconuts mcp remove`.
 
 If a widget needs an AI schedule, its save reply and `coconuts status` tell you when the job is off.
 Run `coconuts agent on`, or run setup again to be asked. Each AI refresh can cost money.
@@ -31,12 +29,12 @@ direct save queues a question for this job. Making a widget in your client works
 
 ## On your computer
 
-With a member invite, choose **Scan the QR code**, open it in Coconuts or pair a browser.
+With a link from `coconuts member invite <name>`, scan the QR code, open it in Coconuts or pair a browser.
 Choose **Send to my computer**, then paste the private sentence into Claude Code or Codex.
 On a computer use **Copy sentence** or **Copy command** for Terminal. Hold the empty space
 below your widgets for a fresh link.
 
-Each code works once for ten minutes. The server never receives the URL fragment.
+Each step works once for 24 hours. The server never receives the URL fragment.
 Keep links out of chat logs and shell history. Pass the original member link on standard input.
 
 Use Node.js 22 or newer. Both member setup options verify the SHA-256 of the download against the hash

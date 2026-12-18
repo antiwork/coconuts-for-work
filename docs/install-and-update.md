@@ -4,8 +4,8 @@
 
 On macOS 15 or later, choose **Send to my computer** or **Copy** on your phone.
 Paste the message into a coding agent on the Mac. For Terminal, open the link and choose **Copy command**.
-Keep Coconuts open while the Mac checks the installer’s SHA-256 and runs `coconuts member pair <code>`.
-This pairs the first member and registers [MCP](mcp.md) with Claude Code and Codex where installed.
+The Mac checks the installer’s SHA-256, runs `coconuts member pair <code>` and registers [MCP](mcp.md) with installed clients.
+Reopen Coconuts to pair the first member. The phone code works once for 24 hours, or ten minutes on older relays.
 
 For a manual install without a phone, use your company’s address and names in place of this [example](company.md).
 Allow pairing in setup.
@@ -20,14 +20,14 @@ Keep the Mac awake. Check `coconuts status`. Free data updates work with schedul
 
 ## One invite per member
 
-Run `coconuts member invite Ben` and send Ben the private link or QR code. The command waits
-for the first device. Each step works once for ten minutes.
+Run `coconuts member invite Ben` and send Ben the private link or QR code. Each step works once for 24 hours.
+Both pairing commands can exit 0 after three minutes. Opening the app or link finishes pairing automatically.
 
 1. **Get the app**. Scan the QR code for the [phone app](iphone-install.md) or pair a browser.
 2. **Connect Claude Code or Codex**. Follow the [computer step](mcp.md#on-your-computer) with Node.js 22 or later.
 
-Run `coconuts member` to see device IDs. Use `coconuts member remove <device ID>` to revoke one.
-A member ID removes all their devices. To invite the same member again, use their ID in place of Ben.
+Check `coconuts member`. Use `coconuts member remove <device ID>` to revoke one device or a member ID to revoke
+all their devices and unused invites. To invite the same member again, use their ID in place of Ben.
 
 ## Updates and removal
 

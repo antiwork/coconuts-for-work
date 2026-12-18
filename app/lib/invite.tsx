@@ -57,6 +57,9 @@ export function Button({ text, onPress, secondary, disabled }: { text: string; o
   );
 }
 
+export const deadline = (expires: number) => new Date(expires * 1000).toLocaleString(undefined,
+  { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
 function useExpired(expires?: number) {
   const [expired, set] = useState(() => expires !== undefined && Date.now() >= expires * 1000);
   useEffect(() => {
@@ -129,7 +132,7 @@ function Command({ link, expires, renew }: { link: string; expires?: number; ren
       setHash(r.ok && /^[a-f0-9]{64}$/.test(value) ? value : 'error');
     }).catch(() => setHash('error'));
   }, [code]);
-  if (code !== undefined && url !== link) return <Text style={{ color: t.bad }}>Invalid pairing link. Make a new code on the phone.</Text>;
+  if (code !== undefined && url !== link) return <Text style={{ color: t.bad }}>Invalid pairing link. Copy the current message from Coconuts.</Text>;
   if (!url) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
   if (expired) return renew ? <Button text="Get a new link" onPress={renew} /> :
     <Text style={{ color: t.bad }}>This link expired. Get a new one from the app.</Text>;
@@ -145,7 +148,8 @@ function Command({ link, expires, renew }: { link: string; expires?: number; ren
     </>}
     <Text style={{ ...soft, fontSize: 14 }}>Setup verifies the download’s SHA-256 first.</Text>
     <Text style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
-      {expires ? `One use · Expires at ${new Date(expires * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'One use · Keep Coconuts open on your phone.'}
+      {expires ? 'One use · Expires ' + deadline(expires) :
+        'Reopen Coconuts to pair. Codes work once for 24 hours, or 10 minutes on older relays.'}
     </Text>
   </View>;
 }
@@ -238,7 +242,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 24, fontWeight: '700' }}>Pair your phone</Text>
           <Command key={url} link={url} />
         </View> : invite || setup ? <>
-          {invite?.link && <Text style={{ color: t.soft, fontSize: 16, textAlign: 'center' }}>Two steps, once. No account to make.</Text>}
+          {invite?.link && <Text style={{ color: t.soft, fontSize: 16, textAlign: 'center' }}>Each step works once for 24 hours.</Text>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
             {invite && <Step number={1} title="Get the app">
               {mac ? <>

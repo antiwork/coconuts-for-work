@@ -132,21 +132,10 @@ The sidecar keeps its files in `<data>/tunnel`. Each file has mode 0600, and the
 
 ## Pairing v2
 
-`scripts/pairing.py` makes a version 2 setup when `tunnel/route.json` exists. `--share` prints it in a version 3 link.
-
-The setup has these values:
-
-- `secret` is 32 random bytes in unpadded base64url. It works once for 24 hours. The two steps of an invite have separate secrets and the same deadline.
-- `mac_key` is the Mac's static public key in unpadded base64url.
-- `expires` is a Unix time in seconds.
-
-The version 3 link:
-
-```
-coconut://pair/<token>
-```
-
-The token is unpadded lowercase base32 (RFC 4648) of these bytes:
+`scripts/pairing.py` reads `tunnel/route.json` for a version 2 setup. Its `secret` is 32 random bytes.
+Each invite step gets a separate secret, good once until the same Unix time `expires`, 24 hours from issue.
+The JSON encodes `secret` and the Mac’s static public key `mac_key` in unpadded base64url.
+In a version 3 link, `coconut://pair/<token>`, the token encodes the following bytes in unpadded lowercase base32 (RFC 4648).
 
 | Bytes | Value |
 | --- | --- |
@@ -159,8 +148,7 @@ The token is unpadded lowercase base32 (RFC 4648) of these bytes:
 | Length of `relay` | `relay`, UTF-8 |
 | The rest | `name`, UTF-8 |
 
-
-The iPhone and the Mac derive these values with HKDF-SHA256, an empty salt, and a 32-byte output:
+The phone and Mac use HKDF-SHA256 with an empty salt and 32 bytes of output.
 
 | Value | Input | Label |
 | --- | --- | --- |
@@ -168,32 +156,22 @@ The iPhone and the Mac derive these values with HKDF-SHA256, an empty salt, and 
 | Noise pre-shared key | `secret` | `coconut pairing psk` |
 | Relay client token | Handshake hash of the pairing session | `coconut relay client`, as lowercase hex |
 
-The pairing steps:
+1. The service stores only the secret’s hash. `pairing.py` writes the ticket hash and pre-shared key to `tunnel/tickets`. The sidecar sends the ticket hash to the relay.
+2. The phone connects with `Authorization: Ticket <ticket>` and an IKpsk2 handshake. The sidecar permits only `GET /health` and `POST /v1/pair` until pairing succeeds.
+3. The phone posts `{code: secret, device_name}` to `/v1/pair`. The service allows three failures per minute and twelve per hour across the Mac.
+4. The service spends the secret and binds the device to `X-Coconut-Peer`, checked on every request. Before replying 200 the sidecar allows the client token on the relay and records the key in `peers.json`.
+5. The phone reconnects with `Authorization: Bearer <client token>` and an IK handshake. Only the key bound to that token can connect.
 
-1. `pairing.py` gets a secret from the backend. The backend stores only the hash of the secret.
-2. `pairing.py` writes the ticket hash and the pre-shared key to `tunnel/tickets`. The sidecar sends the ticket hash to the relay.
-3. The iPhone connects with `Authorization: Ticket <ticket>` and an IKpsk2 handshake.
-4. The iPhone sends `POST /v1/pair {code: secret, device_name}` through the tunnel. The service allows three failures per minute and twelve per hour across the Mac.
-5. The backend binds the `X-Coconut-Peer` key to the new device.
-6. Before the sidecar sends the 200 answer, it allows the client token on the relay and records the key in `peers.json`.
-7. The iPhone connects again with `Authorization: Bearer <client token>` and an IK handshake.
-
-A client that cannot set headers on a socket, such as a browser, first sends
-`POST /v1/tunnels/<route>/client-ticket` with the `Authorization` of step 3 or 7. The relay answers `{"ticket"}`, a
-socket ticket that works once, for 60 seconds, and opens `/v1/tunnels/<route>/client?ticket=<ticket>` without the
-header. The relay checks the authorization again at the socket, so a revoked token or a used pairing ticket fails
-there, and only the socket uses up a pairing ticket.
-
-On a ticket session, the sidecar forwards only `POST /v1/pair` and `GET /health` until pairing succeeds. On a token session, the sidecar answers the handshake only for the iPhone key that belongs to that token.
-
-The service binds a device to its `X-Coconut-Peer` key and checks it on every request.
+Browsers send either authorization to `POST /v1/tunnels/<route>/client-ticket` for a single-use, 60-second socket ticket.
+At `/v1/tunnels/<route>/client?ticket=<ticket>` the relay rechecks authorization and spends the pairing ticket.
+Revoked tokens and spent pairing tickets fail even with a fresh socket ticket.
 
 ## Pairing code from the iPhone
 
 **Send to my computer** and **Copy** put a one-time code in the URL fragment of `/setup#pair/<code>`.
 The web host never receives it. The Mac uses the code to send a version 2 setup through the relay.
 
-The code is 16 random bytes (128 bits), written as 26 characters of unpadded lowercase base32. The iPhone and the Mac derive these values from the 16 code bytes with HKDF-SHA256, an empty salt, and a 32-byte output:
+The code encodes 16 random bytes (128 bits) as 26 characters of unpadded lowercase base32. Both devices use the same HKDF parameters as above with the code bytes as input.
 
 | Value | Label |
 | --- | --- |
@@ -202,11 +180,10 @@ The code is 16 random bytes (128 bits), written as 26 characters of unpadded low
 
 Test vector: the code `aaaqeayeaudaocajbifqydiob4` is the bytes 0 to 15. Its box ID is `1d228ab884d178483a0e0e42db07204474f127216879f5b13ccca51c1a965173`, and its box key in hex is `f68c3bdb1899514c12a0964dd1ea608b89d66740c96cfa5f355beba30cc103d2`.
 
-The iPhone also makes a 32-byte phone token, as lowercase hex. The phone token never leaves the iPhone.
+The iPhone also makes a 32-byte phone token, as lowercase hex. The relay checks the token and stores only its hash.
 
-The sealed message is `nonce (12 bytes) | ciphertext | tag (16 bytes)`: ChaChaPoly with the box key, a random nonce, and the 32 bytes of the box ID as the additional data. The plaintext is the JSON of a version 2 setup, with the fields of the earlier link.
-
-The relay routes (`relay/src/rendezvous.js`):
+The Mac seals the version 2 JSON with ChaChaPoly, the box key and the 32-byte box ID as additional data.
+The message to `relay/src/rendezvous.js` is `random nonce (12 bytes) | ciphertext | tag (16 bytes)`.
 
 | Request | Who | Answer |
 | --- | --- | --- |
@@ -216,7 +193,7 @@ The relay routes (`relay/src/rendezvous.js`):
 | `GET /v1/rendezvous/<id>?wait=<0 to 25>`, same token | iPhone | 200 with the message, 204 when no message comes within the wait, 404 for a missing or expired box, 401 for another token. |
 | `DELETE /v1/rendezvous/<id>`, same token | iPhone | 204 erases the contents and reserves the ID until expiry. |
 
-Successful PUT, HEAD and POST replies carry the original Unix deadline in `X-Coconuts-Expires`.
+Successful PUT, GET, HEAD and POST replies carry the original Unix deadline in `X-Coconuts-Expires`.
 An older relay omits it and drops the box after ten minutes. The Mac cannot tell how much time remains.
 The phone keeps its code and token across restarts, collects the sealed setup and pairs when it opens.
 Sharing again uses the same code until use or expiry.

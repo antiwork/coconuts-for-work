@@ -265,22 +265,24 @@ test('a paired browser connects one more device of the same member', { timeout: 
   await tile.getByText('21', { exact: true }).waitFor();
 }));
 
-test('a phone sets up its Mac by one message and watches a widget update', { timeout: 180_000 }, () => journey('code', async (page) => {
+test('a phone keeps its code and pairs hours after the command exits', { timeout: 180_000 }, () => journey('code', async (page) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.evaluate("Object.defineProperty(navigator, 'share', {value: async data => { window.sent = data.text; }})");
-  const send = page.getByRole('button', { name: 'Send to my computer' });
+  await page.addInitScript("Object.defineProperty(navigator, 'share', {value: async data => { window.sent = data.text; }})");
   const share = async () => {
-    await send.click({ timeout: 5000 });
+    await page.reload();
+    await page.getByRole('button', { name: 'Send to my computer' }).click({ timeout: 5000 });
     return page.evaluate<string>('window.sent');
   };
   const old = await share();
   await page.getByRole('button', { name: 'Scan the QR code' }).waitFor();
-  assert.equal(await page.getByText(/your name|coconuts member|Tap to copy/).count(), 0);
-  const closed = page.waitForResponse(r => r.request().method() === 'DELETE' && r.url().includes('/rendezvous/') && r.ok());
-  await page.getByRole('button', { name: 'New code' }).click();
-  await closed;
+  assert.equal(await page.getByText(/your name|coconuts member|Tap to copy|New code/).count(), 0);
+  assert.ok(await share() === old);
+  await page.evaluate(() => {
+    const code = JSON.parse(localStorage.getItem('coconuts.code')!);
+    localStorage.setItem('coconuts.code', JSON.stringify({ ...code, expires: 1 }));
+  });
   const message = await share();
-  assert.ok(old !== message && message.startsWith(`Set up Coconuts for me: ${site}/setup#pair/`));
+  assert.ok(old !== message && message.startsWith('Set up Coconuts for me: ' + site + '/setup#pair/'));
   const link = message.split(' ').pop()!;
   assert.ok(/#pair\/[a-z2-7]{26}$/.test(link) && message === 'Set up Coconuts for me: ' + link);
   await page.getByRole('button', { name: 'Copy', exact: true }).click();
@@ -291,13 +293,23 @@ test('a phone sets up its Mac by one message and watches a widget update', { tim
   const mac = await browser!.newPage();
   try {
     await mac.goto(link + ';exit');
-    await mac.getByText(/Make a new code on the phone/).waitFor({ timeout: 5000 });
+    await mac.getByText(/Copy the current message from Coconuts/).waitFor({ timeout: 5000 });
     assert.equal(await mac.getByTestId('connect-command').count(), 0);
     await mac.goto(link);
     await mac.getByRole('heading', { name: 'Pair your phone' }).waitFor();
     assert.ok(mac.url() === site + '/');
     assert.ok(await copyCommand(mac, 'sentence') === 'Set up Coconuts for me: ' + link);
-    await pairMac(folder, link, await copyCommand(mac));
+    await page.goto('about:blank');
+    await pairMac(folder, link, await copyCommand(mac), async () => {
+      await page.clock.setFixedTime(new Date(Date.now() + 6 * 3600_000));
+      const other = await page.context().newPage();
+      await Promise.all([page, other].map(async tab => {
+        await tab.goto(site);
+        await tab.getByTestId('widget-finance').waitFor({ timeout: 25_000 });
+      }));
+      await other.close();
+      assert.equal(await page.evaluate(() => localStorage.getItem('coconuts.code') === null), true);
+    });
   } finally {
     await mac.close();
   }

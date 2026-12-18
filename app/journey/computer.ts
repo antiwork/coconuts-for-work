@@ -111,7 +111,7 @@ esac
   }
 }
 
-export async function pairMac(folder: string, link: string, terminal: string) {
+export async function pairMac(folder: string, link: string, terminal: string, reopen: () => Promise<void>) {
   const response = await fetch(link);
   assert.match(response.headers.get('content-type') ?? '', /^text\/plain/);
   const guide = await response.text(), code = link.split('#pair/')[1];
@@ -122,7 +122,10 @@ export async function pairMac(folder: string, link: string, terminal: string) {
   assert.match(guide, /coconuts member pair <code> --you <name> --company <company>/);
   const box = boxOf(fromBase32(code)!, '');
   const check = () => fetch(`${new URL(link).origin}/v1/rendezvous/${box.id}/message`, { method: 'HEAD' });
-  assert.equal((await check()).status, 204);
+  const empty = await check();
+  assert.equal(empty.status, 204);
+  const expires = Number(empty.headers.get('X-Coconuts-Expires'));
+  assert.ok(Math.abs(expires - Date.now() / 1000 - 86400) < 60);
   const [install, pair] = guide.split('```sh\n').slice(1).map(block => block.split('```')[0].trim());
   assert.ok(install.includes(`curl -fsS ${new URL(link).origin}/install -o install`));
   assert.match(install, /[0-9a-f]{64}  install' \| shasum -a 256 -c -/);
@@ -149,9 +152,15 @@ esac
   assert.throws(() => statSync(join(bin, 'coconuts')));
   assert.match((await run(install)).stdout, /Scratch install/);
   assert.equal((await run(install)).stdout, '');
-  const { stdout } = await run(pair, '', { code });
+  const { stdout } = await run(pair, '', { code, COCONUT_PAIR_WAIT_SECONDS: '1' });
   assert.ok(!stdout.includes(code));
-  assert.match(stdout, /Restart your agent, then ask it for a widget/);
+  assert.match(stdout, /The code still works until .+automatically.*\nCheck with coconuts member/);
+  assert.equal((await check()).status, 409);
+  const devices = async () => JSON.parse((await run('coconuts member --json')).stdout).members
+    .find((m: { name: string }) => m.name === 'Operator').phones;
+  assert.equal((await devices()).length, 0);
+  await reopen();
+  assert.equal((await devices()).length, 1);
   assert.match((await run('coconuts status')).stdout, /MCP: Claude Code, Codex/);
   const request = guide.split('\n').find(line => line.startsWith('{"jsonrpc"'));
   assert.ok(request && JSON.parse(request).params.name === 'bento');

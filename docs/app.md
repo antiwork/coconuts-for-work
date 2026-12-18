@@ -55,13 +55,12 @@ Choose **Send to my computer** or **Copy**. Paste this message into a coding age
 
 `Set up Coconuts for me: https://<host>/setup#pair/<code>`
 
-For Terminal, open the link on the Mac and choose **Copy command**. Keep Coconuts open on the phone.
-The [command](mcp.md#on-the-companys-mac) `coconuts member pair <code>` pairs the first member. Choose **New code** to replace an expired link.
-Restart your agent, then ask it for a widget.
+For Terminal, open the link on the Mac and choose **Copy command**. The [command](mcp.md#on-the-companys-mac) pairs the first member.
+Your phone keeps the same code for 24 hours, even when closed. Older relays allow only ten minutes.
+Reopen Coconuts to finish pairing. An unpaired phone replaces a used or expired code automatically.
 
 Have an invite from `coconuts member invite <name>`? Choose **Scan the QR code** or paste the link.
-An invite has separate app and computer codes. Each code stays in the URL fragment and works once for ten minutes.
-A paired device can get a new computer link with `POST /v1/device/invite`.
+The app and computer steps each work once for 24 hours. A paired device can get a new computer link with `POST /v1/device/invite`.
 
 `python3 scripts/app_scratch.py --web` runs the service, local Workers and Swift tunnel for Acme.
 Open `http://127.0.0.1:8797` or get a link with `curl '127.0.0.1:8798/link?member=Ann'`.
@@ -70,7 +69,7 @@ Open `http://127.0.0.1:8797` or get a link with `curl '127.0.0.1:8798/link?membe
 
 In `app/`, run `npm run typecheck` and `npm test`. Build the Mac command with `cd mac && swift build`
 from the repository root. Then run `npm run journey` in `app/`. The journeys check **Send to my computer** and **Copy**,
-run the verified setup steps with stand-in clients in a temporary home, and compare the phone and MCP bentos.
+run setup with stand-in clients in a temporary home, reopen the phone after the command exits and compare the phone and MCP bentos.
 They also check member invites, widget order across devices and how quickly `save_widget` reaches
 the bento, open session and another member’s copy, including WebKit pictures in two sizes.
 

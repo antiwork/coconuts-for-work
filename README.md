@@ -5,7 +5,7 @@ a coding agent on the [company’s Mac](docs/install-and-update.md), or open the
 
 `Set up Coconuts for me: https://<host>/setup#pair/<code>`
 
-Keep Coconuts open until your phone pairs. Restart your agent, then ask it for a widget.
+Reopen Coconuts to finish pairing. Restart your agent, then ask it for a widget.
 Use [named values](docs/mcp.md#named-values) for free updates from a webhook, script or MCP.
 
 ## On the company’s Mac

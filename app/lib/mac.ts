@@ -1,6 +1,6 @@
 import {
-  clientToken, connect, fromBase64Url, newBox, newKeys, openBox, pairingPsk, parseSetup, relayTicket, text, toBase64Url, utf8,
-  type Box, type Keys, type Link, type Setup, type Tunnel,
+  clientToken, connect, fromBase64Url, newKeys, pairingPsk, parseSetup, relayTicket, text, toBase64Url, utf8,
+  type Keys, type Link, type Setup, type Tunnel,
   toBase64,
 } from './tunnel';
 
@@ -16,6 +16,7 @@ export interface Pairing {
 }
 
 export class Unpaired extends Error {}
+export class InvalidCode extends Error {}
 
 export type Socket = (route: string, authorization: string) => Promise<{ link: Link; close: () => void }>;
 
@@ -209,33 +210,6 @@ export class Mac {
 
 export const direct = DIRECT !== '';
 
-const boxRequest = (box: Box, method: string, query = ''): Promise<Response> =>
-  fetch(`${RELAY}/v1/rendezvous/${box.id}${query}`, { method, headers: { Authorization: `Bearer ${box.token}` } });
-
-export const closeBox = (box: Box) => boxRequest(box, 'DELETE').catch(() => undefined);
-
-export const pairingCode = async (): Promise<Box> => {
-  const box = newBox();
-  const made = await boxRequest(box, 'PUT');
-  if (made.status !== 200 && made.status !== 201) throw new Error(made.status === 429 ? 'Coconuts is busy. Wait one minute.' : `Coconuts could not make a code (error ${made.status}).`);
-  return box;
-};
-
-export const setupOfBox = async (box: Box, going: () => boolean): Promise<Setup | null> => {
-  while (going()) {
-    const got = await boxRequest(box, 'GET', '?wait=25').catch(() => null);
-    if (!got) await new Promise((done) => setTimeout(done, 1000));
-    if (!got || got.status === 204) continue;
-    if (got.status === 404) return null;
-    if (got.status !== 200) throw new Error(`Coconuts could not check the code (error ${got.status}).`);
-    const opened = await openBox(box, new Uint8Array(await got.arrayBuffer()));
-    await closeBox(box);
-    if (!opened) throw new Error('The answer from your Mac did not open. Make a new code.');
-    return opened;
-  }
-  return null;
-};
-
 export const setupOfLink = (link: string): Setup | null => parseSetup(link);
 
 const address = /^(?:https:\/\/[a-z0-9.-]+|http:\/\/127\.0\.0\.1:\d{1,5})$/;
@@ -263,16 +237,17 @@ export function computerLink(link: string) {
 }
 
 export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf): Promise<Pairing> => {
-  if (setup.relay !== GIVEN) throw new Error('This Mac uses another Coconuts server, which this app cannot reach.');
+  if (setup.relay !== GIVEN) throw new InvalidCode('This Mac uses another Coconuts server, which this app cannot reach.');
   const keys = await newKeys();
   const { link, close } = await socket(setup.route, `Ticket ${relayTicket(setup.secret)}`).catch((error) => {
-    throw error instanceof Unpaired ? new Error('This code no longer works.') : error;
+    throw error instanceof Unpaired ? new InvalidCode('This code no longer works.') : error;
   });
   try {
     const tunnel = await connect(link, keys, setup.macKey, pairingPsk(setup.secret));
     const reply = await tunnel.request('POST', '/v1/pair', { Accept: 'application/json', 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
       utf8(JSON.stringify({ code: setup.code, device_name: device })));
-    if (reply.status !== 200) throw new Error(reply.status === 401 ? 'This code no longer works.' : `Your Mac refused the pairing (${reply.status}).`);
+    if (reply.status === 401) throw new InvalidCode('This code no longer works.');
+    if (reply.status !== 200) throw new Error(`Your Mac refused the pairing (${reply.status}).`);
     const made = JSON.parse(text(reply.body)) as { token: string };
     return {
       route: setup.route, macKey: toBase64Url(setup.macKey), macName: setup.name, token: made.token, client: clientToken(tunnel.session.handshakeHash),

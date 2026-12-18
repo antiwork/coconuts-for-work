@@ -124,7 +124,6 @@ export interface Box {
   code: string;
   id: string;
   key: Uint8Array;
-  // The phone token of the box. It never leaves the phone.
   token: string;
 }
 export const boxOf = (codeBytes: Uint8Array, token: string): Box => {
