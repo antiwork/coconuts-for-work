@@ -2,8 +2,9 @@ import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { toQR } from 'toqr';
-import { appAddress, computerLink, Unpaired, inviteOf, pairLink, setupOfLink, type Mac } from './mac';
+import { appAddress, computerLink, RELAY, Unpaired, inviteOf, pairLink, setupOfLink, type Mac } from './mac';
 import { pair } from './store';
+import { boxOf, fromBase32 } from './tunnel';
 import { useTheme } from './theme';
 
 export const CONNECT = 'Connect Claude Code or Codex';
@@ -120,13 +121,19 @@ export function Send({ url, expires, copy }: { url: string; expires?: number; co
   </>;
 }
 
-function Command({ link, expires, renew }: { link: string; expires?: number; renew?: () => void }) {
+function Command({ link, expires: given, renew }: { link: string; expires?: number; renew?: () => void }) {
   const t = useTheme();
   const [hash, setHash] = useState('');
   const code = link.split('#pair/')[1];
   const url = code ? pairLink(code) : computerLink(link);
+  const [phone, checked] = useState<Response>();
+  const expires = given ?? (Number(phone?.headers.get('X-Coconuts-Expires')) || undefined);
   const expired = useExpired(expires);
   useEffect(() => {
+    if (code && url === link) {
+      const { id } = boxOf(fromBase32(code)!, '');
+      fetch(RELAY + '/v1/rendezvous/' + id + '/message', { method: 'HEAD' }).then(checked).catch(() => undefined);
+    }
     if (!mobile) fetch(code ? '/install.sha256' : '/mcp.cjs.sha256', { cache: 'no-store' }).then(async (r) => {
       const value = (await r.text()).trim();
       setHash(r.ok && /^[a-f0-9]{64}$/.test(value) ? value : 'error');
@@ -134,6 +141,8 @@ function Command({ link, expires, renew }: { link: string; expires?: number; ren
   }, [code]);
   if (code !== undefined && url !== link) return <Text style={{ color: t.bad }}>Invalid pairing link. Copy the current message from Coconuts.</Text>;
   if (!url) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
+  if (phone?.status === 409) return <Text style={{ color: t.ink }}>Setup is waiting. Open Coconuts on your phone to finish pairing.</Text>;
+  if (code && (expired || phone?.status === 404)) return <Text style={{ color: t.bad }}>This code expired or was used. Open Coconuts on your phone and check whether it paired.</Text>;
   if (expired) return renew ? <Button text="Get a new link" onPress={renew} /> :
     <Text style={{ color: t.bad }}>This link expired. Get a new one from the app.</Text>;
   const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
@@ -148,8 +157,9 @@ function Command({ link, expires, renew }: { link: string; expires?: number; ren
     </>}
     <Text style={{ ...soft, fontSize: 14 }}>Setup verifies the download’s SHA-256 first.</Text>
     <Text style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
-      {expires ? 'One use · Expires ' + deadline(expires) :
-        'Reopen Coconuts to pair. Codes work once for 24 hours, or 10 minutes on older relays.'}
+      {code && 'Open Coconuts on your phone to finish pairing.\n'}
+      {expires ? 'One use · Expires ' + deadline(expires) : phone?.ok || phone?.status === 405 || phone?.status === 501
+        ? 'Older relay · One use within 10 minutes of creation.' : 'One use within 24 hours, or 10 minutes on older relays.'}
     </Text>
   </View>;
 }

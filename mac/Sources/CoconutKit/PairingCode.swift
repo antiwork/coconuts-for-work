@@ -63,7 +63,7 @@ public enum Rendezvous {
         let reply = response as? HTTPURLResponse
         switch reply?.statusCode ?? 0 {
         case 200..<300: return reply?.value(forHTTPHeaderField: "X-Coconuts-Expires").flatMap(Int.init)
-        case 404: throw TeamFailure("The pairing code is wrong or expired. Send the current message from Coconuts.")
+        case 404: throw TeamFailure("The pairing code is wrong or expired. Older relays keep it for only 10 minutes. Send the current message from Coconuts.")
         case 409: throw TeamFailure("The pairing code was already used. Open Coconuts on the phone and check coconuts member.")
         case 429: throw TeamFailure("Too many pairing attempts. Try again later.")
         case 405 where setup == nil, 501 where setup == nil: return nil

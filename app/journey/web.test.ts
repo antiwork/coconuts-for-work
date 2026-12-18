@@ -297,6 +297,7 @@ test('a phone keeps its code and pairs hours after the command exits', { timeout
     assert.equal(await mac.getByTestId('connect-command').count(), 0);
     await mac.goto(link);
     await mac.getByRole('heading', { name: 'Pair your phone' }).waitFor();
+    await mac.getByText(/One use · Expires/).waitFor({ timeout: 5000 });
     assert.ok(mac.url() === site + '/');
     assert.ok(await copyCommand(mac, 'sentence') === 'Set up Coconuts for me: ' + link);
     await page.goto('about:blank');
@@ -310,6 +311,9 @@ test('a phone keeps its code and pairs hours after the command exits', { timeout
       await other.close();
       assert.equal(await page.evaluate(() => localStorage.getItem('coconuts.code') === null), true);
     });
+    await mac.goto(link);
+    await mac.getByText(/This code expired or was used/).waitFor({ timeout: 5000 });
+    assert.equal(await mac.getByTestId('connect-command').count(), 0);
   } finally {
     await mac.close();
   }
