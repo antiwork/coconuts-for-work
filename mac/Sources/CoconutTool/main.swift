@@ -748,9 +748,11 @@ func pairMember(_ command: Command, _ arguments: [String], form: Launch.PairingF
     serve {
         var target = of + member + (company.map { [$0] } ?? [])
         var name = member.first
-        if member.isEmpty {
+        if let code, member.isEmpty {
             let first = try await SpaceSetup.firstMember(install: install, company: company, you: you,
-                                                         interactive: !json && isatty(STDIN_FILENO) == 1)
+                                                         interactive: !json && isatty(STDIN_FILENO) == 1) {
+                try await Rendezvous.check(install: install, code: code)
+            }
             target = [first.member, first.room]
             name = first.name
             if !TeamPhones.isOn(install: install) || !install.hasRelayRoute() {
@@ -761,6 +763,8 @@ func pairMember(_ command: Command, _ arguments: [String], form: Launch.PairingF
             }
         } else if !TeamPhones.isOn(install: install) {
             fail("The phones of the members are off on this Mac. Run coconuts settings phones on.")
+        } else if let code {
+            try await Rendezvous.check(install: install, code: code)
         }
         let launch = Launch.pairingSetup(install: install, python: python, environment: environment, member: target, form: form)
         guard let code, let name else { pairLink(try PairLink.make(launch: launch), json: json) }

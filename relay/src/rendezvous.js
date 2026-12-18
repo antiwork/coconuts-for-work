@@ -30,8 +30,9 @@ export async function handleRendezvous(request, env) {
   const ip = request.headers.get('cf-connecting-ip') || 'unknown';
   const box = () => env.RENDEZVOUS.get(env.RENDEZVOUS.idFromName(match[1]));
   if (match[2]) {
-    if (request.method !== 'POST') return new Response(null, { status: 405 });
+    if (!['HEAD', 'POST'].includes(request.method)) return new Response(null, { status: 405 });
     if (!(await env.RENDEZVOUS_LIMIT.limit({ key: ip })).success) return new Response(null, { status: 429 });
+    if (request.method === 'HEAD') return box().fetch('https://rendezvous/message', { method: 'HEAD' });
     const body = await readBytes(request, MAX_MESSAGE);
     if (body === null) return new Response(null, { status: 413 });
     if (body.length < MIN_MESSAGE) return new Response(null, { status: 400 });
@@ -75,11 +76,12 @@ export class Rendezvous {
     const url = new URL(request.url);
     // The body is read first. An input gate holds other events only while storage works, so the check and the write
     // below must have no other await between them, or two Macs could both see an empty box.
-    const sent = url.pathname === '/message' ? new Uint8Array(await request.arrayBuffer()) : null;
+    const sent = request.method === 'POST' ? new Uint8Array(await request.arrayBuffer()) : null;
     const box = await this.box();
-    if (sent) {
-      if (!box) return new Response(null, { status: 404 });
-      if (box.message) return new Response(null, { status: 409 });
+    if (url.pathname === '/message') {
+      if (!box) return new Response(null, { status: 404, headers: noStore });
+      if (box.message) return new Response(null, { status: 409, headers: noStore });
+      if (!sent) return new Response(null, { status: 204, headers: noStore });
       await this.ctx.storage.put('box', { ...box, message: sent });
       for (const wake of this.waiters) wake();
       return new Response(null, { status: 204 });

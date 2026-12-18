@@ -6,6 +6,10 @@ enum MCPClient: String, CaseIterable {
 
     var name: String { self == .claude ? "Claude Code" : "Codex" }
     var scope: [String] { self == .claude ? ["--scope", "user"] : [] }
+    static let command: String = {
+        let bundled = helpers.appendingPathComponent("coconuts")
+        return bundled.resolvingSymlinksInPath().path == executable ? bundled.path : "coconuts"
+    }()
 
     func program(in environment: [String: String]) -> URL? {
         let folders = (environment["PATH"] ?? "").split(separator: ":").filter { $0.hasPrefix("/") }
@@ -45,7 +49,8 @@ enum MCPClient: String, CaseIterable {
         guard let config = run(["get", "coconuts"]) else { return .unreadable }
         guard config.status == 0 else { return config.status == 1 ? .absent : .unreadable }
         let lines = config.output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        guard lines.contains("command: coconuts"), lines.contains("args: mcp"),
+        guard lines.contains("command: coconuts") || lines.contains("command: \(Self.command.lowercased())"),
+              lines.contains("args: mcp"),
               self != .claude || lines.contains(where: { $0.hasPrefix("scope: user") }) else { return .other }
         return lines.contains("enabled: false") || lines.contains("status: disabled") ? .disabled : .registered
     }
@@ -54,7 +59,7 @@ enum MCPClient: String, CaseIterable {
         var clients: [MCPClient] = []
         var ok = true
         for client in allCases {
-            let action = install ? ["add"] + client.scope + ["coconuts", "--", "coconuts", "mcp"]
+            let action = install ? ["add"] + client.scope + ["coconuts", "--", command, "mcp"]
                                  : ["remove"] + client.scope + ["coconuts"]
             let result: String
             switch client.registration {

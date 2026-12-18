@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -18,7 +19,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import BACKEND, Phone, Refused, Scratch, ScratchCase, need_tool, request, wait_for  # noqa: E402
+from e2e_support import BACKEND, Phone, Refused, Scratch, ScratchCase, need_tool, request, tool_path, wait_for  # noqa: E402
 
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
@@ -335,6 +336,7 @@ esac
 @need_tool
 class PairCommand(unittest.TestCase):
     code = 'aaaqeayeaudaocajbifqydiob4'
+    check_status = 204
 
     def setUp(self):
         self.mac = mac = Scratch({'relay': {'url': Scratch.STAND_IN}}).start()
@@ -352,6 +354,8 @@ class PairCommand(unittest.TestCase):
                 return 404, None
             if hasattr(self, 'phone'):
                 return 409, None
+            if method == 'HEAD':
+                return self.check_status, None
             setup = json.loads(subprocess.run(['swift', '-e', '''
 import CryptoKit
 import Foundation
@@ -377,7 +381,18 @@ FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"
         self.assertEqual(result.returncode == 0, ok, output)
         return output
 
+    def test_expired_code_does_not_make_a_company_or_register_clients(self):
+        self.assertIn('expired', self.pair('--company', 'Acme', '--you', 'Ann', code='a' * 26, ok=False))
+        self.assertEqual(self.mac.tool_json('company')['rooms'], [])
+        self.assertFalse(list(self.bin.glob('*.server')))
+
     def test_first_phone_sets_up_the_company_and_both_clients(self):
+        helpers = self.mac.home / 'Library/Coconuts/Contents/Helpers'
+        helpers.mkdir(parents=True)
+        shutil.copy(tool_path(), helpers / 'coconut')
+        command = helpers / 'coconuts'
+        command.symlink_to('coconut')
+        self.enterContext(patch.dict(os.environ, COCONUT_E2E_TOOL=str(command)))
         self.assertIn('Make a new code on the phone', self.pair(code='wrong', ok=False))
         self.assertIn('coconuts member pair <code> --you <name> --company <company>', self.pair(ok=False))
         self.assertEqual(self.mac.tool_json('company')['rooms'], [])
@@ -386,6 +401,9 @@ FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"
         output = self.pair(*options)
         self.assertTrue(output.endswith('Restart your agent, then ask it for a widget.\n'))
         self.assertEqual(self.mac.tool_json('status')['registered'], ['Claude Code', 'Codex'])
+        for client in ['claude', 'codex']:
+            registered = (self.bin / f'{client}.server').read_text().split('Command: ')[1].splitlines()[0]
+            self.assertEqual(Path(registered).resolve(), command.resolve())
         self.assertEqual(self.phone.get('/v1/bento')['me']['name'], 'Ann Lee')
         call = dict(jsonrpc='2.0', id=1, method='tools/call', params={'name': 'bento'})
         answer = json.loads(self.mac.tool('mcp', stdin=json.dumps(call) + '\n').stdout)['result']
@@ -400,6 +418,7 @@ FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"
         self.mac.pair('Ben')
         ann = self.mac.pair('Ann')
         self.assertIn('expired', self.pair(code='a' * 26, ok=False))
+        self.assertFalse(list(self.bin.glob('*.server')))
         (self.bin / 'codex').unlink()
         self.assertIn('Codex: not found', self.pair())
         self.assertEqual(self.phone.get('/v1/bento')['me']['id'], ann.member)
@@ -413,7 +432,8 @@ FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"
         self.assertEqual(json.loads(self.pair('--company', 'Acme', '--json')), {'member': 'Ann', 'paired': True})
         self.assertEqual(self.phone.get('/v1/bento')['me']['id'], ann.member)
 
-    def test_explicit_name_still_pairs_another_member_without_registering_clients(self):
+    def test_explicit_name_still_pairs_another_member_on_an_older_relay(self):
+        self.check_status = 405
         self.mac.company()
         self.assertEqual(json.loads(self.pair('Ben', 'Acme', '--json')), {'member': 'Ben', 'paired': True})
         self.assertEqual(self.phone.get('/v1/bento')['me']['name'], 'Ben')

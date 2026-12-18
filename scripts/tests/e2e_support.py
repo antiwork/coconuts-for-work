@@ -144,7 +144,7 @@ class Relay:
                 with relay.lock:
                     self.answer(*relay.route(self.command, parts, query, body))
 
-            do_GET = do_POST = do_PUT = do_DELETE = serve
+            do_HEAD = do_GET = do_POST = do_PUT = do_DELETE = serve
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True
@@ -233,8 +233,6 @@ class Scratch:
     def start(self, *, pictures=False) -> 'Scratch':
         self.data.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.home.mkdir()
-        # The command asks only whether this file is there (Install.isInstalled). No test runs it: a command that
-        # starts Python from the install (member) is not part of these tests.
         (self.install / 'scripts').mkdir()
         (self.install / 'scripts/host.py').write_text('# A scratch install of the end to end tests.\n')
         (self.data / 'team-phones').write_text('')
@@ -353,7 +351,9 @@ fi
 file="$0.server"
 case "$2" in
     get) cat "$file" ;;
-    add) test ! -e "$file"; echo "$*" >> "$0.log"; printf "Scope: User config\nCommand: coconuts\nArgs: mcp\n" > "$file" ;;
+    add) test ! -e "$file"; echo "$*" >> "$0.log"
+        while [ "$1" != -- ]; do shift; done
+        printf "Scope: User config\nCommand: %s\nArgs: %s\n" "$2" "$3" > "$file" ;;
     remove) echo "$*" >> "$0.log"; rm "$file" ;;
     *) exit 1 ;;
 esac

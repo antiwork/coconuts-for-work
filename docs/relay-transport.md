@@ -208,6 +208,7 @@ The relay routes (`relay/src/rendezvous.js`):
 | Request | Who | Answer |
 | --- | --- | --- |
 | `PUT /v1/rendezvous/<id>`, `Authorization: Bearer <phone token>` | iPhone | 201 makes the box for 600 seconds. 200 for a repeat with the same token. 409 for another token. |
+| `HEAD /v1/rendezvous/<id>/message` | Mac | Before setup, 204 if the box can accept a message, 404 if missing or expired, 409 if full. An older relay can return 405. |
 | `POST /v1/rendezvous/<id>/message`, body: the sealed message | Mac | 204. 404 for a missing or expired box. 409 for a second message. 400 under 29 bytes, 413 over 4096 bytes. |
 | `GET /v1/rendezvous/<id>?wait=<0 to 25>`, same token | iPhone | 200 with the message, 204 when no message comes within the wait, 404 for a missing or expired box, 401 for another token. |
 | `DELETE /v1/rendezvous/<id>`, same token | iPhone | 204 removes the box. |

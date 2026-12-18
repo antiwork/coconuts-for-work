@@ -1,19 +1,10 @@
 #!/bin/bash
 # Install the `coconuts` command on this Mac and start Coconuts. It pairs no phone.
 #
-#   curl -fsSL <the address of the updates of your company>/install | bash [-s <code>]
+#   curl -fsSL <the address of the updates of your company>/install | bash
 #
 # The three values below are those of the example company (company.example.json). The Worker of the updates serves
 # this script with the values of its company: scripts/mac_feed.py renders it for each release (docs/company.md).
-#
-# The script:
-#   1. downloads the newest notarized command from the update feed,
-#   2. checks the length and the SHA-256 that the feed names, the code signatures, the team ID and the notarization,
-#   3. puts the command in ~/Library/Coconuts and links `coconuts` into a folder of the PATH,
-#   4. moves an earlier Coconut.app out of the way: it stops its service and deletes the app (the data stays),
-#   5. runs `coconuts install`, which loads the LaunchAgents of the service and of the hourly update, and waits for the
-#      service,
-#   6. turns on automatic updates, so a Mac that nobody watches stays current,
 #
 # Tests set COCONUT_FEED_URL, COCONUT_COMMAND_ROOT, and COCONUT_APP_FOLDERS and COCONUT_BIN_FOLDERS as folders
 # separated by colons.
@@ -183,7 +174,7 @@ wait_for() {
 }
 
 main() {
-  local automatic=no tool linked
+  local tool linked
   if [ $# -gt 1 ] || { [ $# -eq 1 ] && ! [[ "$1" =~ ^[a-zA-Z2-7]{26}$ ]]; }; then
     fail "This is not a Coconuts pairing code. Make a new code on the phone."
   fi
@@ -208,26 +199,19 @@ main() {
   wait_for service running 900 || fail "The Coconuts service did not start. Run $TOOL status to see why."
   say "The Coconuts service runs."
 
-  # A Mac that runs Coconuts often has nobody who watches it, so it updates by itself.
-  if "$TOOL" settings automatic-updates on </dev/null >/dev/null 2>&1; then
-    automatic=yes
-    say "Automatic updates are on."
-  fi
-
   if [ -n "$linked" ] && [ "$(command -v coconuts 2>/dev/null)" = "$linked/coconuts" ]; then
     tool=coconuts
   else
     tool="$(printf '%q' "$TOOL")"
     [ -z "$linked" ] || say "The command is linked in $linked, which is not on the PATH of this shell yet."
   fi
-  say "Note for the agent:"
-  if [ "$automatic" = yes ]; then
-    say "Coconuts is installed. Automatic updates are on. Ask the person whether to keep them on. To turn them off, run: $tool settings automatic-updates off. To update Coconuts at any time, run: $tool update."
+  if "$TOOL" settings automatic-updates on </dev/null >/dev/null 2>&1; then
+    say "Automatic updates are on. To turn them off, run $tool settings automatic-updates off."
   else
-    say "Coconuts is installed. It checks for updates every hour. To update it at any time, run: $tool update."
+    say "Coconuts checks for updates every hour. To update now, run $tool update."
   fi
-  say "Pair your phone with $tool member pair <code> using the private code from your phone."
-  say "To invite others, run $tool member invite <name> after setup."
+  say "To pair your phone, run $tool member pair <code>."
+  say "Without a phone, run $tool setup company and then $tool setup."
 }
 
 # The whole script is read before it runs, so a command that reads standard input cannot take the rest of the script.

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
+import { boxOf, fromBase32 } from '../lib/tunnel';
 
 type Call = (name: string, args?: object) => Promise<any>;
 
@@ -119,6 +120,9 @@ export async function pairMac(folder: string, link: string, terminal: string) {
   assert.match(guide, /Never print.*keep.*code/);
   assert.match(guide, /coconuts status.*bento/);
   assert.match(guide, /coconuts member pair <code> --you <name> --company <company>/);
+  const box = boxOf(fromBase32(code)!, '');
+  const check = () => fetch(`${new URL(link).origin}/v1/rendezvous/${box.id}/message`, { method: 'HEAD' });
+  assert.equal((await check()).status, 204);
   const [install, pair] = guide.split('```sh\n').slice(1).map(block => block.split('```')[0].trim());
   assert.ok(install.includes(`curl -fsS ${new URL(link).origin}/install -o install`));
   assert.match(install, /[0-9a-f]{64}  install' \| shasum -a 256 -c -/);
@@ -149,8 +153,10 @@ esac
   assert.ok(!stdout.includes(code));
   assert.match(stdout, /Restart your agent, then ask it for a widget/);
   assert.match((await run('coconuts status')).stdout, /MCP: Claude Code, Codex/);
-  const request = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bento' } };
-  const answer = await run('coconuts mcp', JSON.stringify(request) + '\n');
+  const request = guide.split('\n').find(line => line.startsWith('{"jsonrpc"'));
+  assert.ok(request && JSON.parse(request).params.name === 'bento');
+  const answer = await run('coconuts mcp', request + '\n');
   assert.equal(JSON.parse(JSON.parse(answer.stdout).result.content[0].text).member_name, 'Operator');
+  assert.equal((await check()).status, 404);
   await assert.rejects(run('/bin/sh', terminal), /expired|already used/);
 }

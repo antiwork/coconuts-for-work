@@ -233,7 +233,6 @@ extension TeamPhones {
                     continue
                 }
                 say("Coconuts started the service again. Its relay sidecar runs (\(state?["state"] as? String ?? "starting")).")
-                say("Invite a person with coconuts member invite <name>.")
             } else {
                 if let oldSidecar, alive(oldSidecar) {
                     problem = "The service started again, but the relay sidecar \(oldSidecar) still runs."
@@ -466,8 +465,8 @@ public enum SpaceSetup {
         }
     }
 
-    public static func firstMember(install: Install, company: String?, you: String?, interactive: Bool) async throws
-        -> (name: String, member: String, room: String) {
+    public static func firstMember(install: Install, company: String?, you: String?, interactive: Bool,
+                                   verifyCode: () async throws -> Void) async throws -> (name: String, member: String, room: String) {
         func isName(_ name: String) -> Bool {
             !name.isEmpty && name.range(of: "^[a-fA-F0-9]{64}$", options: .regularExpression) == nil
         }
@@ -480,17 +479,19 @@ public enum SpaceSetup {
                 throw TeamFailure("This Mac is joining a company. Run coconuts member pair <code> again in a minute.")
             }
             var names = Names.suggested(fullName: you ?? NSFullUserName())
-            var company = company
-            if company == nil, interactive {
-                print("Create a company for \(names.you)? Enter its name or press Return to cancel: ", terminator: "")
-                fflush(stdout)
-                company = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            guard let company, !company.isEmpty, isName(names.you) else {
+            guard isName(names.you), company != nil || interactive else {
                 throw TeamFailure(lines: ["No company on this Mac. Run coconuts member pair <code> --you <name> --company <company>"], status: 64)
             }
-            names.space = company
-            names.folder = Names.folder(space: company)
+            try await verifyCode()
+            if let company {
+                names.space = company
+            } else {
+                print("Create a company for \(names.you)? Enter its name or press Return to cancel: ", terminator: "")
+                fflush(stdout)
+                names.space = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if names.space.isEmpty { throw TeamFailure("Cancelled. No company was created.") }
+            }
+            names.folder = Names.folder(space: names.space)
             let result = try await run(names, transport: transport)
             return (names.you, names.you, result.room)
         }
@@ -507,6 +508,7 @@ public enum SpaceSetup {
             $0.room == room.room && $0.name.caseInsensitiveCompare(owner.name) == .orderedSame
         }
         guard found.isEmpty || found.count == 1 && found[0].name == owner.name && !found[0].linked else { throw unclear }
+        try await verifyCode()
         return (owner.name, found.first?.member ?? owner.name, room.room)
     }
 

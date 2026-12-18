@@ -63,9 +63,17 @@ public enum Rendezvous {
         }
     }
 
-    public static func request(relay: URL, code: PairingCode, sealed: Data) -> URLRequest {
+    public static func check(install: Install, code: PairingCode) async throws {
+        let route = ProcessFiles.jsonObject(at: install.tunnel.appendingPathComponent("route.json"))
+        let saved = route?["relay"] as? String
+        guard saved != nil || !Company.current.isExample,
+              let relay = URL(string: saved ?? Company.current.relay) else { return }
+        try await send(relay: relay, code: code, setup: nil)
+    }
+
+    public static func request(relay: URL, code: PairingCode, sealed: Data?) -> URLRequest {
         var request = URLRequest(url: relay.appendingPathComponent("v1/rendezvous/\(code.boxIDHex)/message"))
-        request.httpMethod = "POST"
+        request.httpMethod = sealed == nil ? "HEAD" : "POST"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.httpBody = sealed
         request.timeoutInterval = 30
@@ -82,14 +90,16 @@ public enum Rendezvous {
         }
     }
 
-    public static func send(relay: URL, code: PairingCode, setup: Data, session: URLSession = .shared) async throws {
+    public static func send(relay: URL, code: PairingCode, setup: Data?, session: URLSession = .shared) async throws {
         let response: URLResponse
         do {
-            (_, response) = try await session.data(for: request(relay: relay, code: code, sealed: try code.seal(setup)))
+            (_, response) = try await session.data(for: request(relay: relay, code: code, sealed: try setup.map(code.seal)))
         } catch let error as URLError {
             throw Failure.network(error.localizedDescription)
         }
-        if let failure = failure(status: (response as? HTTPURLResponse)?.statusCode ?? 0) { throw failure }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if setup == nil && (status == 405 || status == 501) { return }
+        if let failure = failure(status: status) { throw failure }
     }
 }
 

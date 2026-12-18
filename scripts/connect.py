@@ -59,7 +59,9 @@ This enables pairing and registers MCP with Claude Code and Codex where installe
 If there is no company and no terminal, ask once for the person's full name and company, then run
 coconuts member pair <code> --you <name> --company <company> with each value quoted separately.
 For several companies, ask which and add --company <company>. For an expired code, get a new one on the phone.
-Check coconuts status and that the MCP tool bento answers for that member. Use coconuts mcp over stdio if needed.
+Check coconuts status and that the MCP tool bento answers for that member.
+If MCP is not connected yet, pass this line on standard input to coconuts mcp.
+{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"bento"}}}}
 Use the same PATH for retries and checks. On success say “Restart your agent, then ask it for a widget.” Stop here.
 
 #connect/ or #invite/ — Connect a member's computer to an existing Mac.
