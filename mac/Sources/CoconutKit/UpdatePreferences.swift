@@ -123,8 +123,17 @@ public struct UpdatePreferences {
 /// The plain text of `coconuts status`, for a person or an agent (StatusText.lines).
 public enum StatusText {
     /// The service, the relay sidecar of the phones and the notification previews of each phone.
+    static func lastError(install: String) -> String? {
+        let log = Install(root: URL(fileURLWithPath: install)).logs.appendingPathComponent("error.log")
+        guard let text = try? String(contentsOf: log, encoding: .utf8),
+              let line = text.split(separator: "\n").last(where: { $0.contains("error: ") }),
+              let range = line.range(of: "error: ") else { return nil }
+        return "\(line[range.upperBound...]) (\(log.path))"
+    }
+
     static func serviceLines(_ status: Status) -> [String] {
         var lines = ["Service: \(status.service.rawValue.replacingOccurrences(of: "_", with: " ")) (\(status.install))"]
+        if status.service == .stopped, let why = lastError(install: status.install) { lines.append("Why: \(why)") }
         lines.append("Relay: \(status.relay.replacingOccurrences(of: "_", with: " "))")
         if let last = status.relayLastDisconnect {
             var line = "Last relay disconnect: \(last.at), \(last.cause)"

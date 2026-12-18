@@ -77,8 +77,8 @@ MODE_MARK = '''CREATE TABLE IF NOT EXISTS service_mode (mode TEXT PRIMARY KEY);
 INSERT OR IGNORE INTO service_mode (mode) VALUES ('team');'''
 # The tables that only an old full install fills.
 FULL_INSTALL_TABLES = ('devices', 'tasks', 'messages', 'profiles', 'bots')
-WRONG_FOLDER = ('This data folder belongs to an old full Coconuts install, so Coconuts does not start here. Use another '
-                'data folder.')
+WRONG_FOLDER = ('This data folder belongs to an old full Coconuts install, so Coconuts does not start here. Rename the '
+                'folder to keep it, then run: coconuts install')
 
 
 def folder_mode(db) -> str | None:
