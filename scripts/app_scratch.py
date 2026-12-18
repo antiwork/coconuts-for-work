@@ -14,7 +14,6 @@ does. Nothing here reads or writes outside the temporary folder, and nothing rea
 
     python3 scripts/app_scratch.py                 # runs until Ctrl-C
     curl 'http://127.0.0.1:8798/link?member=Ann'   # a pairing link, as `coconuts member invite` gives
-    curl 'http://127.0.0.1:8798/code?code=<code>&member=Ann'   # as `coconuts member pair <code> Ann`
 """
 from __future__ import annotations
 
@@ -99,12 +98,13 @@ class Stack:
         folder = self.scratch.base / 'worker'
         public = folder / 'public'
         folder.mkdir(mode=0o700)
-        (self.scratch.install / 'backend').symlink_to(ROOT / 'backend')
+        self.scratch.clients()
+        self.company['updates']['url'] = self.relay_url
         subprocess.run(['npx', '--no-install', 'expo', 'export', '--platform', 'web', '--output-dir', str(public)],
                        cwd=ROOT / 'app', check=True, stdout=sys.stderr, env=dict(os.environ, CI='1', EXPO_NO_DOTENV='1',
                            EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
                            EXPO_PUBLIC_COCONUTS_DIRECT=''))
-        connect.build(public, self.relay_url, self.relay_url)
+        connect.build(public, self.relay_url, self.relay_url, self.company)
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
 export { ConnectorGrant } from './worker.js';
@@ -156,12 +156,6 @@ export default {fetch(request, env) {
                 raise
             return make(known.group(1))
 
-    def answer_code(self, code: str, member: str) -> None:
-        """Seal a setup into the box of a pairing code of the phone, as `coconuts member pair <code> <name>` does.
-        The seal is the TypeScript of the app (scripts/app_seal_box.mts): the command of the Mac is not built here."""
-        subprocess.run([*(['bun'] if shutil.which('bun') else ['npx', '--yes', 'tsx']), str(Path(__file__).with_name('app_seal_box.mts')),
-                        self.relay_url, code], input=json.dumps(self.setup(member)), text=True, check=True, timeout=30)
-
     def stop(self) -> None:
         for child in self.children:
             if child.poll() is None:
@@ -203,9 +197,6 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                     body = pairing.link(stack.setup(member)) + '\n'
                 elif parts.path == '/invite':
                     body = stack.setup(member, query['web'])['link']
-                elif parts.path == '/code':
-                    stack.answer_code(query['code'], member)
-                    body = 'sent\n'
                 elif parts.path == '/save':
                     where = {'key': query['key']} if 'key' in query else {
                         'title': query.get('title', 'Open issues'), 'question': query.get('question', 'Count open issues')}

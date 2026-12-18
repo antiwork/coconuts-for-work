@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
-import { computer } from './computer';
-import { browser, control, CONTROL, journey, newPage, site } from './scratch';
+import { computer, pairMac } from './computer';
+import { browser, control, CONTROL, folder, journey, newPage, site } from './scratch';
 
 async function useBento(page: Page, member: string) {
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
@@ -173,10 +173,11 @@ test('one invite pairs the app and a member MCP server, and another member can s
 async function copyCommand(page: Page, what = 'command') {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.bringToFront();
-  await page.getByRole('button', { name: 'Copy ' + what }).click();
-  await page.getByRole('button', { name: 'Copied' }).waitFor();
+  const copy = page.getByRole('button', { name: 'Copy ' + what });
+  await copy.click();
+  await copy.waitFor({ state: 'hidden' });
   const command = await page.evaluate(() => navigator.clipboard.readText());
-  assert.equal(command, await page.getByTestId('connect-' + what).textContent());
+  assert.ok(command === await page.getByTestId('connect-' + what).textContent());
   return command;
 }
 
@@ -268,16 +269,31 @@ test('pair by code and watch a widget update in place', { timeout: 180_000 }, ()
   const command = (await page.getByTestId('pair-code').textContent({ timeout: 30_000 })) ?? '';
   const code = /coconuts member pair (\S+) /.exec(command)?.[1];
   assert.ok(code, `No code on the pairing screen: ${command}`);
-  await control(`/code?code=${encodeURIComponent(code)}&member=Bob`);
-  await useBento(page, 'Bob');
-  await page.getByTestId('person-Ann').click();
+  await control('/link?member=Eve');
+  await control('/save?member=Eve&value=12');
+  const link = site + '/setup#pair/' + code;
+  const mac = await browser!.newPage();
+  try {
+    await mac.goto(link + ';exit');
+    await mac.getByText(/Make a new code on the phone/).waitFor({ timeout: 5000 });
+    assert.equal(await mac.getByTestId('connect-command').count(), 0);
+    await mac.goto(link);
+    await mac.getByRole('heading', { name: 'Pair your phone' }).waitFor();
+    assert.ok(mac.url() === site + '/');
+    assert.ok(await copyCommand(mac, 'sentence') === 'Set up Coconuts for me: ' + link);
+    await pairMac(folder, link, await copyCommand(mac));
+  } finally {
+    await mac.close();
+  }
+  await useBento(page, 'Operator');
+  await page.getByTestId('person-Eve').click();
   await page.getByText('Open issues', { exact: true }).click();
-  await page.getByTestId('full-widget').getByText(/Asked by Ann/).waitFor();
+  await page.getByTestId('full-widget').getByText(/Asked by Eve/).waitFor();
   assert.equal(await page.getByRole('textbox').count(), 0);
   await page.getByRole('button', { name: 'Add to my bento' }).click();
   await page.getByTestId('widget-finance').waitFor();
   await page.getByText('Open issues', { exact: true }).nth(1).waitFor();
-  assert.equal((await serviceOrder('Bob')).length, 2);
+  assert.equal((await serviceOrder('Operator')).length, 2);
 }));
 
 async function serviceWidgets(name: string): Promise<{ id: string; size: string }[]> {

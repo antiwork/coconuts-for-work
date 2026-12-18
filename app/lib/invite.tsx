@@ -2,14 +2,15 @@ import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { toQR } from 'toqr';
-import { appAddress, computerLink, Unpaired, inviteOf, setupOfLink, type Mac } from './mac';
+import { appAddress, computerLink, Unpaired, inviteOf, pairLink, setupOfLink, type Mac } from './mac';
 import { pair } from './store';
 import { useTheme } from './theme';
 
 export const CONNECT = 'Connect Claude Code or Codex';
 const web = Platform.OS === 'web';
 export const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const here = () => web && /^#(invite|connect|phone|approve)\//.test(location.hash) ? location.href : '';
+const here = () => web && /^#(pair|invite|connect|phone|approve)\//.test(location.hash) ? location.href : '';
+export const sentence = (url: string) => `Set up Coconuts for me: ${url}`;
 
 export function useInvite() {
   const [url, set] = useState(here);
@@ -34,6 +35,14 @@ export function useInvite() {
   return { url, approval, close: () => set('') };
 }
 
+export function Brand() {
+  const t = useTheme();
+  return <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
+    <Image source={require('../assets/icon.png')} style={{ width: 38, height: 38, borderRadius: 11 }} />
+    <Text style={{ color: t.ink, fontSize: 20, fontWeight: '700' }}>Coconuts for Work</Text>
+  </View>;
+}
+
 export function Button({ text, onPress, secondary, disabled }: { text: string; onPress: () => void; secondary?: boolean; disabled?: boolean }) {
   const t = useTheme();
   return (
@@ -46,9 +55,10 @@ export function Button({ text, onPress, secondary, disabled }: { text: string; o
   );
 }
 
-function useExpired(expires: number) {
-  const [expired, set] = useState(() => Date.now() >= expires * 1000);
+function useExpired(expires?: number) {
+  const [expired, set] = useState(() => expires !== undefined && Date.now() >= expires * 1000);
   useEffect(() => {
+    if (expires === undefined) return;
     set(Date.now() >= expires * 1000);
     const timer = setTimeout(() => set(true), Math.max(0, expires * 1000 - Date.now()));
     return () => clearTimeout(timer);
@@ -56,8 +66,11 @@ function useExpired(expires: number) {
   return expired;
 }
 
-function terminal(hash: string, link: string) {
-  return `(set -eu; umask 077; dir=$(mktemp -d); trap 'rm -f "$dir/mcp.cjs" && rmdir "$dir"' EXIT; cd "$dir"; curl -fsS ${location.origin}/mcp.cjs -o mcp.cjs; echo '${hash}  mcp.cjs' | shasum -a 256 -c - || exit 1; printf %s '${link}' | node mcp.cjs pair)`;
+function terminal(hash: string, link: string, code: string) {
+  const file = code ? 'install' : 'mcp.cjs';
+  const run = code ? '/bin/bash install' : `printf %s '${link}' | node mcp.cjs pair`;
+  const checked = `(set -eu; umask 077; dir=$(mktemp -d); trap 'rm -f "$dir/${file}" && rmdir "$dir"' EXIT; cd "$dir"; curl -fsS ${location.origin}/${file} -o ${file}; echo '${hash}  ${file}' | shasum -a 256 -c - || exit 1; ${run})`;
+  return code ? `(set -e; export PATH="$PATH:$HOME/Library/Coconuts/Contents/Helpers"; command -v coconuts >/dev/null || ${checked}; coconuts member pair ${code})` : checked;
 }
 
 export function Copy({ value, what, expires, secondary }: { value: string; what: string; expires?: number; secondary?: boolean }) {
@@ -81,41 +94,45 @@ export function Copy({ value, what, expires, secondary }: { value: string; what:
   </View>;
 }
 
-export function Command({ link, expires, renew }: { link: string; expires: number; renew?: () => void }) {
+function Command({ link, expires, renew }: { link: string; expires?: number; renew?: () => void }) {
   const t = useTheme();
   const [note, setNote] = useState('');
   const [hash, setHash] = useState('');
-  const url = computerLink(link);
+  const code = link.split('#pair/')[1];
+  const url = code ? pairLink(code) : computerLink(link);
   const expired = useExpired(expires);
   useEffect(() => {
-    if (!mobile) fetch('/mcp.cjs.sha256', { cache: 'no-store' }).then((r) => r.text()).then((v) => {
-      setHash(/^[a-f0-9]{64}$/.test(v.trim()) ? v.trim() : 'error');
+    if (!mobile) fetch(code ? '/install.sha256' : '/mcp.cjs.sha256', { cache: 'no-store' }).then(async (r) => {
+      const value = (await r.text()).trim();
+      setHash(r.ok && /^[a-f0-9]{64}$/.test(value) ? value : 'error');
     }).catch(() => setHash('error'));
-  }, []);
+  }, [code]);
+  if (code !== undefined && url !== link) return <Text style={{ color: t.bad }}>Invalid pairing link. Make a new code on the phone.</Text>;
   if (!url) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
   if (expired) return renew ? <Button text="Get a new link" onPress={renew} /> :
     <Text style={{ color: t.bad }}>This link expired. Get a new one from the app.</Text>;
-  const sentence = `Set up Coconuts for me: ${url}`;
+  const message = sentence(url);
   const send = async () => {
     try {
-      if (!web || typeof navigator.share === 'function') await Share.share({ message: sentence });
-      else setNote(await Clipboard.setStringAsync(sentence) ? 'Copied. Send it privately to your computer.' : 'This browser can’t share. Open the link in Safari or Chrome.');
+      if (!web || typeof navigator.share === 'function') await Share.share({ message });
+      else setNote(await Clipboard.setStringAsync(message) ? 'Copied. Send it privately to your computer.' : 'This browser can’t share. Open the link in Safari or Chrome.');
     } catch (error) {
       if ((error as Error).name !== 'AbortError') setNote('This device could not share the link.');
     }
   };
   const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
   return <View style={{ gap: 12 }}>
-    <Text style={soft}>{mobile ? 'Send a private link, then paste the message into Claude Code or Codex on your computer.' : 'Paste this sentence into Claude Code or Codex.'}</Text>
+    <Text style={soft}>{code ? 'Paste this message into a coding agent on your Mac.' :
+      mobile ? 'Send a private link, then paste the message into Claude Code or Codex on your computer.' : 'Paste this sentence into Claude Code or Codex.'}</Text>
     {mobile ? <Button text="Send to my computer" onPress={send} /> : <>
-      <Copy what="sentence" value={sentence} expires={expires} />
-      <Text style={soft}>Or run this in Terminal with Node.js 22 or newer.</Text>
+      <Copy what="sentence" value={message} expires={expires} />
+      <Text style={soft}>{code ? 'Or run this in Terminal. It installs Coconuts if needed, then pairs your phone.' : 'Or run this in Terminal with Node.js 22 or newer.'}</Text>
       {hash === 'error' ? <Text style={{ color: t.bad }}>Couldn’t check the download. Try again.</Text> :
-        hash && <Copy what="command" value={terminal(hash, url)} expires={expires} secondary />}
+        hash && <Copy what="command" value={terminal(hash, url, code)} expires={expires} secondary />}
     </>}
     <Text style={{ ...soft, fontSize: 14 }}>Setup verifies the download’s SHA-256 first.</Text>
     <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
-      {note || `One use · Expires at ${new Date(expires * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+      {note || (expires ? `One use · Expires at ${new Date(expires * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'One use · Keep Coconuts open on your phone.')}
     </Text>
   </View>;
 }
@@ -203,11 +220,11 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
   return (
     <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: mobile ? 12 : 16 }}>
       <View style={{ width: '100%', maxWidth: invite?.link ? 800 : 438, alignSelf: 'center', gap: mobile ? 12 : 16 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
-          <Image source={require('../assets/icon.png')} style={{ width: 38, height: 38, borderRadius: 11 }} />
-          <Text style={{ color: t.ink, fontSize: 20, fontWeight: '700' }}>Coconuts for Work</Text>
-        </View>
-        {invite || setup ? <>
+        <Brand />
+        {url.includes('#pair/') ? <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 14 }}>
+          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 24, fontWeight: '700' }}>Pair your phone</Text>
+          <Command key={url} link={url} />
+        </View> : invite || setup ? <>
           {invite?.link && <Text style={{ color: t.soft, fontSize: 16, textAlign: 'center' }}>Two steps, once. No account to make.</Text>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
             {invite && <Step number={1} title="Get the app">

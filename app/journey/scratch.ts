@@ -15,6 +15,7 @@ export const CONTROL = `http://127.0.0.1:${CONTROL_PORT}`;
 const OUT = process.env.JOURNEY_OUT ?? mkdtempSync(join(tmpdir(), 'coconuts-journey-'));
 
 let scratch: ChildProcess | undefined;
+export let folder: string;
 export let browser: Browser | undefined;
 export const site = `http://127.0.0.1:${RELAY_PORT}`;
 
@@ -31,7 +32,8 @@ function startScratch(): Promise<ChildProcess> {
       clearTimeout(timer);
       failed(new Error(`The scratch Mac stopped with ${code}.`));
     });
-    createInterface({ input: child.stdout! }).once('line', () => {
+    createInterface({ input: child.stdout! }).once('line', (line) => {
+      folder = JSON.parse(line).folder;
       clearTimeout(timer);
       done(child);
     });

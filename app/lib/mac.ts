@@ -239,6 +239,7 @@ const address = /^(?:https:\/\/[a-z0-9.-]+|http:\/\/127\.0\.0\.1:\d{1,5})$/;
 
 const web = origin || process.env.EXPO_PUBLIC_COCONUTS_WEB || '';
 export const appAddress = address.test(web) ? web : '';
+export const pairLink = (code: string) => appAddress && /^[a-z2-7]{25}[aeimquy4]$/.test(code) ? `${appAddress}/setup#pair/${code}` : '';
 
 export function inviteOf(url: string) {
   const found = /^([^#]+)\/(?:setup)?#(invite|phone)\/([a-z2-7]+)(?:\/([a-z2-7]+))?$/.exec(url.trim());

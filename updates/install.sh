@@ -14,9 +14,6 @@
 #   5. runs `coconuts install`, which loads the LaunchAgents of the service and of the hourly update, and waits for the
 #      service,
 #   6. turns on automatic updates, so a Mac that nobody watches stays current,
-# An older message of the iPhone gives a code. The script then puts that code in the pair command of the note, and
-# pairs nothing: a pairing needs the member. It keeps an installed command (it updates itself), so it is safe to run
-# again. It prints one plain line for each step. The script holds no secret.
 #
 # Tests set COCONUT_FEED_URL, COCONUT_COMMAND_ROOT, and COCONUT_APP_FOLDERS and COCONUT_BIN_FOLDERS as folders
 # separated by colons.
@@ -186,15 +183,9 @@ wait_for() {
 }
 
 main() {
-  local code="" automatic=no tool linked
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      -*) fail "Unknown option $1." ;;
-      *) code="$1"; shift ;;
-    esac
-  done
-  if [ -n "$code" ] && ! [[ "$code" =~ ^[a-zA-Z2-7]{26}$ ]]; then
-    fail "This is not a Coconuts pairing code. Copy the message from the iPhone again."
+  local automatic=no tool linked
+  if [ $# -gt 1 ] || { [ $# -eq 1 ] && ! [[ "$1" =~ ^[a-zA-Z2-7]{26}$ ]]; }; then
+    fail "This is not a Coconuts pairing code. Make a new code on the phone."
   fi
 
   # A host of .example is the example company of a clone (company.example.json): it has no command to install.
@@ -229,18 +220,14 @@ main() {
     tool="$(printf '%q' "$TOOL")"
     [ -z "$linked" ] || say "The command is linked in $linked, which is not on the PATH of this shell yet."
   fi
-  say "Run $tool setup company, then $tool setup to connect Claude Code or Codex and allow pairing."
   say "Note for the agent:"
   if [ "$automatic" = yes ]; then
     say "Coconuts is installed. Automatic updates are on. Ask the person whether to keep them on. To turn them off, run: $tool settings automatic-updates off. To update Coconuts at any time, run: $tool update."
   else
     say "Coconuts is installed. It checks for updates every hour. To update it at any time, run: $tool update."
   fi
-  if [ -n "$code" ]; then
-    say "To pair this phone, run $tool member pair $code <name>."
-  else
-    say "Run $tool member invite <name> for each person. Send the link privately to get the app and connect Claude Code or Codex."
-  fi
+  say "Pair your phone with $tool member pair <code> using the private code from your phone."
+  say "To invite others, run $tool member invite <name> after setup."
 }
 
 # The whole script is read before it runs, so a command that reads standard input cannot take the rest of the script.

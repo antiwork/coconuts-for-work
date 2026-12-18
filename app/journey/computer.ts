@@ -17,9 +17,9 @@ export async function computer(command: string, use: (call: Call) => Promise<voi
     assert.match(response.headers.get('content-type') ?? '', /^text\/plain/);
     const guide = await response.text();
     assert.ok(!guide.includes(input.split('/').pop()!));
-    assert.match(guide, /Never print.*keep it/);
+    assert.match(guide, /Never print.*keep the link/);
     assert.match(guide, /Restart me, then ask for a widget/);
-    command = guide.split('```sh\n')[1].split('```')[0];
+    command = guide.split('```sh\n').at(-1)!.split('```')[0];
   }
   assert.match(command, /curl -fsS http:\/\/127\.0\.0\.1:\d+\/mcp\.cjs -o mcp\.cjs/);
   assert.match(command, /[0-9a-f]{64}  mcp\.cjs' \| shasum -a 256 -c -/);
@@ -108,4 +108,49 @@ esac
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+}
+
+export async function pairMac(folder: string, link: string, terminal: string) {
+  const response = await fetch(link);
+  assert.match(response.headers.get('content-type') ?? '', /^text\/plain/);
+  const guide = await response.text(), code = link.split('#pair/')[1];
+  assert.ok(code && !guide.includes(code));
+  assert.match(guide, /#pair\/<code>/);
+  assert.match(guide, /Never print.*keep.*code/);
+  assert.match(guide, /coconuts status.*bento/);
+  assert.match(guide, /coconuts member pair <code> --you <name> --company <company>/);
+  const [install, pair] = guide.split('```sh\n').slice(1).map(block => block.split('```')[0].trim());
+  assert.ok(install.includes(`curl -fsS ${new URL(link).origin}/install -o install`));
+  assert.match(install, /[0-9a-f]{64}  install' \| shasum -a 256 -c -/);
+  assert.match(pair, /coconuts member pair "\$code"$/);
+  assert.ok(terminal === `(set -e; export ${install.replace(' command -v', '; command -v')}; coconuts member pair ${code})`);
+  const home = join(folder, 'home'), bin = join(home, 'bin'), root = join(home, 'command');
+  mkdirSync(join(root, 'Contents/Helpers'), { recursive: true });
+  writeFileSync(join(root, 'Contents/Helpers/coconuts'), `#!/bin/sh
+case "$1" in
+  install|settings) echo "Scratch $1" ;;
+  help|status|member|mcp) exec "$HOME/../Helpers/coconut" "$@" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 });
+  const env = { HOME: home, SHELL: '/bin/sh', PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, TMPDIR: folder,
+    COCONUTS_COMPANY: join(folder, 'company.json'), COCONUT_INSTALL_DIR: join(folder, 'install'),
+    COCONUT_COMMAND_ROOT: root, COCONUT_BIN_FOLDERS: bin, COCONUT_APP_FOLDERS: home };
+  const run = (command: string, input = '', vars = {}) => {
+    const task = promisify(execFile)('/bin/sh', ['-c', command], { cwd: home, env: { ...env, ...vars }, timeout: 45_000 });
+    task.child.stdin!.end(input);
+    return task;
+  };
+  await assert.rejects(run(install.replace(/[a-f0-9]{64}  install/, '0'.repeat(64) + '  install')));
+  assert.throws(() => statSync(join(bin, 'coconuts')));
+  assert.match((await run(install)).stdout, /Scratch install/);
+  assert.equal((await run(install)).stdout, '');
+  const { stdout } = await run(pair, '', { code });
+  assert.ok(!stdout.includes(code));
+  assert.match(stdout, /Restart your agent, then ask it for a widget/);
+  assert.match((await run('coconuts status')).stdout, /MCP: Claude Code, Codex/);
+  const request = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bento' } };
+  const answer = await run('coconuts mcp', JSON.stringify(request) + '\n');
+  assert.equal(JSON.parse(JSON.parse(answer.stdout).result.content[0].text).member_name, 'Operator');
+  await assert.rejects(run('/bin/sh', terminal), /expired|already used/);
 }
