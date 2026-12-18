@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { handleRendezvous, Rendezvous } from '../src/rendezvous.js';
 import { handleTunnel, Tunnel } from '../src/tunnel.js';
 
-test('the encrypted widget channel has no public tunnel route and never waits for a host', async () => {
+test('the widget channel stays private and an offline Mac spends no pairing ticket', async () => {
   const route = 'a'.repeat(64);
   const request = (path) => new Request('https://relay/' + path, { headers: { Upgrade: 'websocket' } });
   assert.equal(await handleTunnel(request('v1/tunnels/' + route + '/webhook'), {}), null);
@@ -12,6 +12,10 @@ test('the encrypted widget channel has no public tunnel route and never waits fo
   tunnel.meta = () => 'registered';
   tunnel.host = () => null;
   assert.equal((await tunnel.fetch(request('webhook'))).status, 503);
+  for (const path of ['client-ticket', 'client']) {
+    const attempt = new Request('https://relay/' + path, { headers: { Authorization: 'Ticket ' + route } });
+    assert.equal((await tunnel.fetch(attempt)).status, 503);
+  }
 });
 
 test('a phone can collect one answer hours later without renewing or reopening the box', async t => {

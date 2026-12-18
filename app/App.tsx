@@ -76,7 +76,7 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   useEffect(() => {
     if (!appAddress) return;
     let controller: AbortController, retry: ReturnType<typeof setTimeout>;
-    const listen = async () => {
+    const listen = async (delay = 5000) => {
       controller?.abort();
       clearTimeout(retry);
       controller = new AbortController();
@@ -89,10 +89,11 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
         if (!taken.current) await finish(setup, true);
       } catch (error) {
         if (signal.aborted) return;
+        delay = 5000;
         show(current => current && current.expires * 1000 > Date.now() ? current : undefined);
         setNote(error instanceof TypeError ? 'Waiting for a connection…' : failureOf(error));
       }
-      if (!signal.aborted) retry = setTimeout(listen, 5000);
+      if (!signal.aborted) retry = setTimeout(() => listen(Math.min(600_000, delay * 2)), delay);
     };
     listen();
     const active = AppState.addEventListener('change', state => { if (state === 'active' && !taken.current) listen(); });

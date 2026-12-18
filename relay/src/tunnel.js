@@ -73,25 +73,21 @@ export async function handleTunnel(request, env) {
   }
   const match = /^\/v1\/tunnels\/([a-f0-9]{64})\/(host|client|client-ticket)$/.exec(path);
   if (!match) return null;
+  const mint = match[2] === 'client-ticket';
+  if (request.method !== (mint ? 'POST' : 'GET')) return new Response(null, { status: 405 });
+  if (!mint && request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
   const authorization = request.headers.get('authorization') || '';
-  if (/^Ticket [a-f0-9]{64}$/.test(authorization) && !await pairingAllowed(env, ip)) return new Response(null, { status: 429 });
-  if (match[2] === 'client-ticket') {
-    if (request.method !== 'POST') return new Response(null, { status: 405 });
-    if (!/^(Bearer|Ticket) [a-f0-9]{64}$/.test(authorization)) return new Response(null, { status: 401 });
-    if (!(await env.TUNNEL_CONNECT.limit({ key: ip })).success) return new Response(null, { status: 429 });
-    return env.TUNNELS.get(env.TUNNELS.idFromName(match[1]))
-      .fetch('https://tunnel/client-ticket', { method: 'POST', headers: { authorization } });
-  }
-  if (request.method !== 'GET') return new Response(null, { status: 405 });
-  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 });
   // A client socket without a header carries a socket ticket instead.
   const ticket = match[2] === 'client' && !authorization ? new URL(request.url).searchParams.get('ticket') : null;
   if (ticket !== null ? !HEX64.test(ticket) : !/^(Bearer|Ticket) [a-f0-9]{64}$/.test(authorization)) {
     return new Response(null, { status: 401 });
   }
+  if (authorization.startsWith('Ticket ') && !await pairingAllowed(env, ip)) return new Response(null, { status: 429 });
   if (!(await env.TUNNEL_CONNECT.limit({ key: ip })).success) return new Response(null, { status: 429 });
+  const route = env.TUNNELS.get(env.TUNNELS.idFromName(match[1]));
+  if (mint) return route.fetch('https://tunnel/client-ticket', { method: 'POST', headers: { authorization } });
   const target = `https://tunnel/${match[2]}${ticket === null ? '' : `?ticket=${ticket}`}`;
-  return env.TUNNELS.get(env.TUNNELS.idFromName(match[1])).fetch(new Request(target, request));
+  return route.fetch(new Request(target, request));
 }
 
 export class Tunnel {
@@ -179,6 +175,7 @@ export class Tunnel {
     let auth = path === '/webhook' ? 'webhook' : undefined;
     if (scheme === 'Bearer' && this.sql.exec('SELECT 1 FROM clients WHERE hash = ?', digest).toArray().length) auth = 'token';
     if (scheme === 'Ticket') {
+      if (!this.host()) return new Response(null, { status: 503 });
       this.sql.exec('DELETE FROM tickets WHERE expires <= ?', now);
       if (this.sql.exec('SELECT 1 FROM tickets WHERE hash = ?', digest).toArray().length) auth = 'ticket';
     }

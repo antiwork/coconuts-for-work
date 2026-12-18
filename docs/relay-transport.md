@@ -72,11 +72,10 @@ The sidecar keeps one WebSocket to the relay. When a socket that was up for more
 
 Cloudflare resets long-lived WebSockets from time to time. It restarts the servers of its network for releases, and a Durable Object restarts for a runtime update or a deploy of the Worker. The sidecar then sees a reset by the peer without a close frame, for example `network_error` with `posix` 54 (`ECONNRESET`) or 96 (`ENODATA`), after a few minutes to about 45 minutes. The relay's own code closes the host socket only with a close frame, which the sidecar logs as `relay_closed`, for example 1000 `replaced`. The text `ping` every 20 silent seconds keeps the socket inside Cloudflare's idle timeout.
 
-A reset ends the Noise sessions, because their keys live in the sidecar's channels. The phone does not see the gap:
-
-1. The relay sends `mac_offline` to each open phone session. The phone ends that session with `connectionLost`, which it retries once after 0.4 seconds.
-2. The sidecar connects again at once.
-3. A phone socket that arrives while no host is connected waits in the relay for up to 5 seconds. The relay keeps its first messages in the socket attachment, which holds 2,048 bytes, so they survive hibernation. The phone's first Noise message is 96 bytes. A phone that sends more than about 1 KB while it waits gets `mac_offline`. The relay gives the kept messages to the next host after `open`. After 5 seconds without a host, the phone gets `mac_offline`.
+A reset ends the Noise sessions. The relay sends `mac_offline` to open phones and the sidecar reconnects.
+A paired phone can wait five seconds for the host. Its first messages (about 1 KB, starting with 96 Noise bytes)
+survive hibernation in the 2,048-byte socket attachment. The relay forwards them after `open` or sends `mac_offline` on timeout or overflow.
+For pairing, the relay answers 503 while the Mac is offline and keeps the ticket. The phone retries automatically when it has a sealed setup.
 
 The sidecar sends each stream to the backend's plain HTTP listener on `127.0.0.1:8961` as one HTTP request. It sets `X-Coconut-Peer` to the iPhone's static key in lowercase hex. The backend reads this header only on that listener.
 
