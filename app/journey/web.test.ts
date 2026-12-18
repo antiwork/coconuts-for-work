@@ -279,8 +279,10 @@ test('a phone keeps its code and pairs hours after the command exits', { timeout
   assert.ok(await share() === old);
   await page.evaluate(() => {
     const code = JSON.parse(localStorage.getItem('coconuts.code')!);
-    localStorage.setItem('coconuts.code', JSON.stringify({ ...code, expires: 1 }));
+    localStorage.setItem('coconuts.code', JSON.stringify({ ...code, expires: Math.floor(Date.now() / 1000) + 3 }));
   });
+  await page.reload();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('coconuts.code') || '{}').expires > Date.now() / 1000 + 3600, null, { timeout: 8000 });
   const message = await share();
   assert.ok(old !== message && message.startsWith('Set up Coconuts for me: ' + site + '/setup#pair/'));
   const link = message.split(' ').pop()!;

@@ -69,7 +69,7 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
     } catch (error) {
       taken.current = false;
       if (fromCode && error instanceof InvalidCode) await forgetCode();
-      setNote(failureOf(error));
+      setNote(failureOf(error) + (fromCode && !(error instanceof InvalidCode) ? ' Retrying automatically.' : ''));
     }
   }, [onMac]);
 
@@ -131,7 +131,7 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
         <Brand />
         <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Pair with your Mac</Text>
-          <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>
+          {message && <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>}
           {message ? <Send key={message.url} {...message} copy /> : !appAddress ?
             <Text style={{ color: t.bad }}>Check the company’s app address.</Text> :
             !note && <View style={{ alignItems: 'center' }}><Juggle size={10} /></View>}
@@ -140,8 +140,8 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
             One use · Expires {deadline(message.expires)}
             {'\n'}Reopen Coconuts by then to finish pairing.
           </Text>}
+          {note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>{note}</Text>}
         </View>
-        {note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15 }}>{note}</Text>}
         <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>Have an invite?</Text>
           {scanning ? <>

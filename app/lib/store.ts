@@ -73,11 +73,15 @@ export async function waitForMac(signal: AbortSignal, show: (message: Message) =
   let wait = !check;
   if (wait && !signal.aborted) show(message);
   while (!signal.aborted && Date.now() < expires * 1000) {
-    const got = await boxRequest(box, 'GET', signal, wait).catch(() => null);
-    if (signal.aborted) break;
-    if (got?.status === 404 || got?.status === 401) break;
+    const timeout = Math.min(wait ? 30000 : 5000, expires * 1000 - Date.now());
+    let timer: ReturnType<typeof setTimeout>;
+    const got = await Promise.race([
+      boxRequest(box, 'GET', signal, wait).catch(() => null),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), timeout); }),
+    ]).finally(() => clearTimeout(timer));
+    if (signal.aborted || Date.now() >= expires * 1000 || got?.status === 404 || got?.status === 401) break;
     if (got?.status !== 200) {
-      if (!wait && Date.now() < expires * 1000) show(message);
+      if (!wait) show(message);
       if (got?.status !== 204) throw new Error('Coconuts could not check the code. Trying again…');
       wait = true;
       continue;

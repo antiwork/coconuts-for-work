@@ -120,12 +120,7 @@ export function parseSetup(input: string): Setup | null {
 
 // A pairing code from the phone (docs/relay-transport.md, "Pairing code from the iPhone"): 16 random bytes as 26
 // characters of base32. The Mac seals a setup into the box that the code names.
-export interface Box {
-  code: string;
-  id: string;
-  key: Uint8Array;
-  token: string;
-}
+export type Box = { code: string; id: string; key: Uint8Array; token: string };
 export const boxOf = (codeBytes: Uint8Array, token: string): Box => {
   const id = derive(codeBytes, 'coconut rendezvous id');
   return { code: toBase32(codeBytes), id: toHex(id), key: derive(codeBytes, 'coconut rendezvous key'), token };
