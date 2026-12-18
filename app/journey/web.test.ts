@@ -42,8 +42,11 @@ async function painted(label: string, value: Locator, start: number) {
   assert.ok(ms < (process.env.CI ? 8000 : 2000), `The ${label} took ${ms} ms to update.`);
 }
 
-test('pair by a link, watch a widget made in MCP and open it at full size', { timeout: 180_000 }, () => journey('link', async (page) => {
+test('pair by a link during a ticket renewal, watch a widget made in MCP and open it at full size', { timeout: 180_000 }, () => journey('link', async (page) => {
+  const gap = page.waitForResponse(r => r.url().endsWith('/client-ticket') && r.status() === 401);
+  await page.route('**/client-ticket', route => route.fulfill({ status: 401 }), { times: 1 });
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Ann'));
+  await gap;
   await useBento(page, 'Ann');
 }));
 

@@ -21,7 +21,12 @@ export class InvalidCode extends Error {}
 export type Socket = (route: string, authorization: string) => Promise<{ link: Link; close: () => void }>;
 
 const socketOf: Socket = async (route, authorization) => {
-  const minted = await fetch(`${RELAY}/v1/tunnels/${route}/client-ticket`, { method: 'POST', headers: { Authorization: authorization } });
+  const mint = () => fetch(`${RELAY}/v1/tunnels/${route}/client-ticket`, { method: 'POST', headers: { Authorization: authorization } });
+  let minted = await mint();
+  if (minted.status === 401 && authorization.startsWith('Ticket ')) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    minted = await mint();
+  }
   if (minted.status === 401 || minted.status === 404) throw new Unpaired('This device is no longer paired with your Mac.');
   if (minted.status === 503) throw new Error('Your Mac is offline. Make sure it’s awake and running Coconuts.');
   if (!minted.ok) throw new Error(`Coconuts could not connect (error ${minted.status}).`);

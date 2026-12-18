@@ -113,8 +113,9 @@ The log holds no tokens, keys, routes, ticket hashes, or payloads. The sidecar r
 
 On connection the relay sends `ticket_limits` on channel 0 with `seconds` (86400) and `count` (64).
 The sidecar sends `add_ticket` with the ticket hash and the remaining `ttl`. Extra tickets wait on the Mac.
-Without that notice the sidecar sends up to eight tickets for at most ten minutes each and renews unused tickets
-every five minutes until the original deadline. This keeps Mac invites working on older relays.
+Older relays hold eight tickets for ten minutes each. The sidecar renews them after five minutes while there is room.
+At capacity the relay refuses renewals until each slot expires. The sidecar refills it then, up to the original deadline.
+The app and member MCP client retry a refused pairing ticket once after a second to cover the gap.
 
 If the sidecar cannot save the new key in `peers.json`, the phone gets the ERROR `backend_down` instead of the pairing answer, and must pair again. Without the saved key, the phone would lose the Mac at the next start of the sidecar.
 
