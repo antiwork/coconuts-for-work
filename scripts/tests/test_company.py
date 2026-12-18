@@ -128,9 +128,9 @@ class Schema(unittest.TestCase):
         self.assertEqual(self.problems(lambda value: value.update(stores={})), [])
         self.assertEqual(self.problems(lambda value: value.update(
             stores={'app_store_url': 'https://apps.apple.com/us/app/work/id9876543210?pt=1&ct=site'})), [])
-        # A link to a test of the app is no page of a store: the site would say that the app is there.
+        # A link to a beta of the app is no page of a store: the site would say that the app is there.
         self.assertIn('company.stores.app_store_url does not match', self.problems(
-            lambda value: value.update(stores={'app_store_url': 'https://testflight.apple.com/join/Globex00'}))[0])
+            lambda value: value.update(stores={'app_store_url': 'https://beta.apple.com/join/Globex00'}))[0])
         self.assertIn('company.stores.google_play_url does not match', self.problems(
             lambda value: value.update(stores={'google_play_url': 'https://play.google.com/apps/internaltest/4701'}))[0])
         self.assertEqual(self.problems(lambda value: value.update(
