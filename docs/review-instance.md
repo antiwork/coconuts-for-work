@@ -21,10 +21,8 @@ The owner decided this on 2026-12-10:
 | The desk of the relay | `relay/src/review.js`, routes `/v1/review/*` | Checks the password. Holds the request until the review Mac answers. Keeps the limits. |
 | The desk of the Mac | `scripts/review_desk.py` | Asks the relay for requests. Makes each link with `coconuts pair-link`. Saves the sample widgets and removes old members. |
 
-The pairing itself did not change. Each reviewer iPhone gets an ordinary one-time link (`coconut://pair/<token>`,
-one use, ten minutes) and becomes a new member of the review company, with a bento of its own.
-
-The review Mac has no open port. Its desk asks the relay with a long poll, as the relay sidecar does.
+The Mac polls the relay without opening a port. Each reviewer gets a private `coconut://pair/<token>` link
+to pair one iPhone within 24 hours. Each has a separate member and bento in the review company.
 
 ## Limits
 
@@ -36,7 +34,7 @@ The review Mac has no open port. Its desk asks the relay with a long poll, as th
 | Wait for the review Mac | 20 seconds | `ANSWER_SECONDS` |
 | Members at one time | 20 | `max_members` in `desk.json` |
 | An inactive member | removed after 48 hours | `expire_hours` |
-| A member that never paired | removed after 60 minutes | `unpaired_minutes` |
+| A member that never paired | removed after 24 hours | `unpaired_minutes` defaults to 1440. Shorter settings count as 1440. |
 
 The relay sidecar of one Mac keeps 31 phones (`team_phone_admin.RELAY_PHONES`). Keep `max_members` well under it.
 
@@ -268,18 +266,14 @@ To keep it running, `/Library/LaunchDaemons/com.acme.coconuts.review-desk.plist`
 sudo launchctl bootstrap system /Library/LaunchDaemons/com.acme.coconuts.review-desk.plist
 ```
 
-What the desk does:
+The desk polls for 25 seconds, retrying after 5 seconds to a minute if offline. Each request creates
+`Reviewer <date> <number>`. The desk returns the link privately, deletes its QR picture and refreshes
+the four sample widgets daily. Each widget labels its figures as made up.
 
-- It asks the relay for requests, 25 seconds at a time. While the relay or the network is down it waits 5 seconds,
-  then longer, up to a minute, and tries again.
-- For each request it makes a member "Reviewer <date> <number>" and answers with the link. It deletes the picture
-  of the link that the tool writes. It prints no link.
-- Once a day it saves the sample widgets of Finance, Product, Support and Marketing again (`WIDGETS` in the script). The figures
-  are made up, and the line under each widget says so.
-- Each minute it removes the members that never paired. At `quiet_hour` (UTC) it removes the members without a new
-  widget for `expire_hours`, in one batch: each removal of a paired member restarts the relay sidecar, and the other
-  phones connect again a few seconds later. At `max_members` it removes the member that was unused the longest.
-- It removes only members whose name starts with `member_prefix`.
+Each minute the desk checks for expired unpaired members. At `quiet_hour` (UTC) it removes members idle for
+`expire_hours` in one batch because each removal of a paired member restarts the sidecar. Other phones reconnect.
+At `max_members` the desk removes the least recently active member. If that would revoke a live link,
+the new request must wait. Only names with `member_prefix` qualify.
 
 ### 8. Check without a phone
 
@@ -293,8 +287,7 @@ sudo -u $REVIEW_USER -H tail "$DESK/desk.log"
 
 1. Install the build that goes to review. Open it: it shows "Pair with your Mac".
 2. In Safari on that iPhone open `https://coconuts.acme.example/review` and enter the password.
-3. Tap "Open Coconuts". The phone pairs. If the app does not open, copy the link and paste it under "Or paste a
-   pairing link".
+3. Tap **Open Coconuts**. If needed, copy the link and paste it under **Or paste a pairing link**.
 4. The bento shows Finance, Product, Support and Marketing with the sample figures.
 5. Open a sample widget, check its full display and the line under it, then drag it to a new position.
 6. Hold the empty space under the widgets, then unpair. Do the steps again: the phone gets a new bento.
@@ -334,20 +327,11 @@ pull, take `pages` and `seed` out of `$DESK/desk.json` (the desk of today refuse
 
 ## The exception
 
-The rule of the relay is that it sees routing IDs, times and sizes, never content and never a secret
-(relay/README.md). The desk breaks that rule in one place: the answer of the review Mac to a request is a pairing
-link, and the link holds the one-time pairing code of the review Mac. It passes the relay Worker and the links Worker
-in plain text, inside TLS.
+The [relay](../relay/README.md) normally sees only routing IDs, times and sizes. For review, both Workers
+can read a pairing link inside TLS. The owner accepted this exception on 2026-12-10 because a reviewer
+may have no second device and needs to start without someone standing by.
 
-The owner accepted this on 2026-12-10 for the review company only, because a reviewer has no second device to carry a
-code, and nobody on our side can act when a reviewer starts. What bounds it:
-
-- The link is for the review Mac only. That Mac has one company with sample widgets and no model. It has
-  no data of a customer.
-- A link works once, for ten minutes, and makes a new member with a bento of its own, in a company that has only samples.
-- The relay keeps the link only in the memory of the two open requests. It stores and logs nothing of it
-  (`relay/src/review.js` has no `console` call, `[observability]` is off in both Workers, and the tests check it).
-- The password and the host token are in the relay only as hashes.
-
-Whoever runs the relay could still read a link as it passes, and pair a phone with the review Mac. No other Mac uses
-these routes, and no other pairing may: a link of a person's Mac never goes through them.
+The relay operator could use a link first and pair one phone within 24 hours. These routes may serve only
+the review Mac, which has one sample company, no model and no customer data. The relay stores only hashes
+of the password and host token. The link lives in memory during the two requests. Neither Worker stores
+or logs it. Tests check that `relay/src/review.js` has no `console` calls and both Workers disable observability.

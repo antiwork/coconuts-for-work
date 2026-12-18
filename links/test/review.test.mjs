@@ -54,7 +54,7 @@ test('the right password gives the link, as a button and as text', async () => {
   const html = await response.text();
   assert.ok(html.includes(`<a class="btn" href="${LINK}">Open Coconuts</a>`));
   assert.ok(html.includes(`>${LINK}</textarea>`));
-  assert.ok(html.includes('Or paste a link from'));
+  assert.match(html, /once within 24 hours to pair your iPhone[\s\S]*Or paste a pairing link/);
   assert.ok(!html.includes('<script'));
   assert.equal(s.calls.length, 1);
   assert.equal(s.calls[0].url, 'https://relay/v1/review/links');
@@ -69,7 +69,7 @@ test('each answer that is no link shows the form again with one clear line', asy
     [429, { error: 'limit' }, 429, 'Too many requests'],
     [429, { error: 'busy' }, 429, 'Too many requests'],
     [503, { error: 'offline' }, 503, 'The review Mac is offline now'],
-    [502, { error: 'failed' }, 503, 'The review Mac is offline now'],
+    [502, { error: 'failed' }, 503, 'The review Mac could not make a link'],
     [503, { error: 'off' }, 503, 'The review is closed now'],
     ['down', {}, 503, 'The review Mac is offline now'],
     [200, { link: 'https://example.com/"><script>' }, 503, 'The review Mac is offline now'],

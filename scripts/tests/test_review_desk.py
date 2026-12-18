@@ -239,17 +239,25 @@ class DeskTest(unittest.TestCase):
         self.write_tool(members=[
             self.member('Reviewer 2026-12-08 1', '2026-12-08T08:00:00Z', paired='2026-12-08T08:01:00Z'),  # 49 hours
             self.member('Reviewer 2026-12-08 2', '2026-12-08T10:00:00Z', paired='2026-12-08T10:01:00Z'),  # 47 hours
-            self.member('Reviewer 2026-12-10 1', '2026-12-10T07:30:00Z'),  # never paired, 90 minutes
-            self.member('Reviewer 2026-12-10 2', '2026-12-10T08:30:00Z'),  # never paired, 30 minutes
+            self.member('Reviewer 2026-12-09 1', '2026-12-09T09:00:00Z'),
+            self.member('Reviewer 2026-12-09 2', '2026-12-09T09:00:01Z'),
             self.member('Ada', '2026-11-01T00:00:00Z', paired='2026-11-01T00:00:00Z'),  # not of the desk
         ])
-        desk, _ = self.desk()
+        desk, _ = self.desk(unpaired_minutes=60)
         desk.prune(False)
         self.assertEqual([m['name'] for m in self.tool()['members']],
-                         ['Reviewer 2026-12-08 1', 'Reviewer 2026-12-08 2', 'Reviewer 2026-12-10 2', 'Ada'])
+                         ['Reviewer 2026-12-08 1', 'Reviewer 2026-12-08 2', 'Reviewer 2026-12-09 2', 'Ada'])
         desk.prune(True)
         self.assertEqual([m['name'] for m in self.tool()['members']],
-                         ['Reviewer 2026-12-08 2', 'Reviewer 2026-12-10 2', 'Ada'])
+                         ['Reviewer 2026-12-08 2', 'Reviewer 2026-12-09 2', 'Ada'])
+
+    def test_a_full_desk_keeps_a_live_link(self):
+        self.write_tool(members=[self.member('Reviewer 2026-12-09 1', '2026-12-09T09:00:01Z')])
+        desk, _ = self.desk(max_members=1)
+        with self.assertRaisesRegex(RuntimeError, 'still valid'):
+            desk.mint()
+        self.now += 1
+        self.assertEqual(desk.mint(), LINK)
 
     def test_a_member_with_a_recent_widget_stays(self):
         import sqlite3

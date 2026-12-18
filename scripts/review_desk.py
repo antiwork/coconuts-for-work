@@ -47,7 +47,7 @@ def default_broker() -> str | None:
     return None if companies.made_up(company) else companies.values(company)['relay_url']
 
 
-# The settings of desk.json and their defaults. None means that the file must name it.
+PAIRING_MINUTES = 24 * 60
 SETTINGS = {
     # The relay with the review desk. Without it in the file: the relay of the company file (default_broker).
     'broker': None,
@@ -57,9 +57,8 @@ SETTINGS = {
     'agent_home': None,
     # A new member is "<member_prefix> <date> <number>". The desk removes only members with this prefix.
     'member_prefix': 'Reviewer',
-    # A member goes after this many hours without a message, and a member that never paired after these minutes.
     'expire_hours': 48,
-    'unpaired_minutes': 60,
+    'unpaired_minutes': PAIRING_MINUTES,
     # The most members at one time. The relay sidecar of a Mac keeps 31 phones (team_phone_admin.RELAY_PHONES).
     'max_members': 20,
     # The hour of the day, in UTC, of the removals. Each removal of a paired member restarts the relay sidecar.
@@ -180,15 +179,14 @@ class Desk:
             error.close()
             raise RuntimeError(f'The service answered {error.code} to {path}.') from None
 
-    # A link for one person.
-
     def mint(self) -> str:
-        """Make a new member and return its pairing link. At the limit, the member that was unused the longest goes
-        first."""
         members = self.members()
-        if len(members) >= int(self.settings['max_members']):
-            self.remove(sorted(members, key=self.last_used)[:len(members) - int(self.settings['max_members']) + 1],
-                        'the desk is full')
+        needed = len(members) - int(self.settings['max_members']) + 1
+        if needed > 0:
+            oldest = sorted(members, key=self.last_used)[:needed]
+            if any(not m.get('phones') and self.clock() - self.last_used(m) < PAIRING_MINUTES * 60 for m in oldest):
+                raise RuntimeError('The desk is full and the oldest link is still valid.')
+            self.remove(oldest, 'the desk is full')
         day = self.day()
         if self.state.get('day') != day:
             self.state.update(day=day, count=0)
@@ -211,8 +209,6 @@ class Desk:
             picture.unlink(missing_ok=True)
         say(f'Made a link for {name}.')
         return made['link']
-
-    # The removals.
 
     def last_used(self, member: dict) -> float:
         """When the member last did something: its start, the pairing of a phone, or its newest question.
@@ -243,7 +239,7 @@ class Desk:
         for member in self.members():
             age = now - self.last_used(member)
             if not member.get('phones'):
-                if age > float(self.settings['unpaired_minutes']) * 60:
+                if age >= max(PAIRING_MINUTES, float(self.settings['unpaired_minutes'])) * 60:
                     never.append(member)
             elif paired and age > float(self.settings['expire_hours']) * 3600:
                 old.append(member)
