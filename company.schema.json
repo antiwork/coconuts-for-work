@@ -23,7 +23,7 @@
       "required": ["phone", "exact", "mac"],
       "description": "The ids of the apps. Apple ties each to the team: a change makes a new app.",
       "properties": {
-        "phone": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The iPhone app of the App Store and TestFlight." },
+        "phone": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The iPhone app of the App Store." },
         "exact": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The id in exact/app.json: the Exact Mac app, a cable build and the Android app." },
         "mac": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The coconuts command of mac/: the CFBundleIdentifier of its Info.plist, and the start of the signing identifier of each helper." }
       }
@@ -104,7 +104,7 @@
         "url": { "type": "string", "pattern": "^https://[a-z0-9.-]+$", "description": "The address of the site, without a slash at the end." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of its Worker." },
         "support_email": { "type": "string", "pattern": "^[A-Za-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "Where a person writes about privacy or the deletion of data. The privacy page names it." },
-        "iphone_url": { "type": "string", "pattern": "^https://[A-Za-z0-9./_?=&%-]+$", "description": "Where /iphone of the site sends a person for the iPhone app: its page in the App Store or in TestFlight." }
+        "iphone_url": { "type": "string", "pattern": "^https://[A-Za-z0-9./_?=&%-]+$", "description": "Where /iphone of the site sends a person for the iPhone app: its page in the App Store." }
       }
     }
   }

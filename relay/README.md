@@ -6,7 +6,7 @@ A Cloudflare Worker that delivers encrypted notifications through APNs or FCM an
 
 Store these with Wrangler. Use an APNs key restricted to Coconuts' bundle ID.
 
-- `APNS_PRODUCTION_KEY` and `APNS_PRODUCTION_KEY_ID` serve TestFlight and App Store builds.
+- `APNS_PRODUCTION_KEY` and `APNS_PRODUCTION_KEY_ID` serve App Store builds.
 - `APNS_DEVELOPMENT_KEY` and `APNS_DEVELOPMENT_KEY_ID` serve development builds.
 - `FCM_SERVICE_ACCOUNT` holds the JSON of a dedicated service account in the Android project's Google Cloud project.
   It needs permission to send FCM HTTP v1 messages and decode Standard Play Integrity tokens. Never use a publishing

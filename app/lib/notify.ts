@@ -29,7 +29,7 @@ export const native = Platform.OS === 'ios' || Platform.OS === 'android';
 // From the native build, not the JS bundle: an over-the-air update reaches builds of both kinds.
 const appId = (): string => Application.applicationId ?? '';
 // The APNs environment of the build, from its provisioning profile: `development` for a build by cable. A build from
-// the App Store or TestFlight has no profile in it and is `production`.
+// the App Store has no profile in it and is `production`.
 const environment = async (): Promise<PushEnvironment> =>
   Platform.OS === 'android' ? 'fcm' : (await Application.getIosPushNotificationServiceEnvironmentAsync()) === 'development' ? 'development' : 'production';
 

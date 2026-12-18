@@ -47,7 +47,7 @@ The file describes two things, and a company fills in one or both.
 | Key | What it is |
 |---|---|
 | `publisher`, `apple_team_id` | The legal name in the Developer ID certificate, and the Apple team that signs the apps. |
-| `bundle_ids.phone`, `bundle_ids.exact`, `bundle_ids.mac` | The iPhone app of the App Store and TestFlight; the app of `app/` (a cable build, Android); the `coconuts` command of `mac/` (its bundle id and preference domain; no Mac app ships since #800). |
+| `bundle_ids.phone`, `bundle_ids.exact`, `bundle_ids.mac` | The iPhone app of the App Store; the app of `app/` (a cable build, Android); the `coconuts` command of `mac/` (its bundle id and preference domain; no Mac app ships since #800). |
 | `mac.label_prefix` | The start of the launchd labels of a Mac: `<prefix>.service` (the LaunchAgent of the service), `<prefix>.update` (the hourly update check), `<prefix>.relay`, and `<prefix>.tunnel` of an earlier install. |
 | `mac.sparkle_public_key` | The public half of the key that signs each archive of the update feed of the `coconuts` command. |
 | `updates.url`, `updates.worker` | The update feed of the `coconuts` command (`updates/`), which also serves the install script at `/install`. |
