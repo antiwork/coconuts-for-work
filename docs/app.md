@@ -47,7 +47,8 @@ Everyone who added the widget gets the same update.
 - Hold the empty space below the widgets to connect Claude Code or Codex, see the build or unpair the phone.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
-there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address.
+there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address. On the site of the
+company, "Log in" goes to `/app`, a redirect to that address ([company.md](company.md), "The store links of the site").
 
 ## Pair
 

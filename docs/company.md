@@ -51,7 +51,7 @@ The file describes two things, and a company fills in one or both.
 | `mac.label_prefix` | The start of the launchd labels of a Mac: `<prefix>.service` (the LaunchAgent of the service), `<prefix>.update` (the hourly update check), `<prefix>.relay`, and `<prefix>.tunnel` of an earlier install. |
 | `mac.sparkle_public_key` | The public half of the key that signs each archive of the update feed of the `coconuts` command. |
 | `updates.url`, `updates.worker` | The update feed of the `coconuts` command (`updates/`), which also serves the install script at `/install`. |
-| `app_updates.url`, `app_updates.worker`, `app_updates.certificate` | The over-the-air updates of the Expo app (`scripts/app.py`): the address and the name of their Worker, and the certificate of the key that signs each update. Optional: without it the app takes no updates. |
+| `app_updates.url`, `app_updates.worker`, `app_updates.certificate` | The over-the-air updates of the Expo app (`scripts/app.py`): the address and the name of their Worker, and the certificate of the key that signs each update. Optional: without it the app takes no updates. The same app runs in a browser at `app_updates.url`, and the site says "Log in" only with it ("The store links of the site"). |
 | `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, and where `/iphone` sends a person for the iPhone app. |
@@ -178,9 +178,20 @@ Each link switches alone. The schema checks the shape of a link: an App Store ad
 and a Google Play address with one package. It does not check that the store shows the app. The QR code is the picture
 `site/qr.svg` of `/iphone` of one site: a company with another site draws its own before it adds the link.
 
-In `site/index.html`, a part for a company with a link is inside one comment (`<!--app-store:` to `:app-store-->`),
-and a part for a company without it stands between `<!--no-app-store-->` and `<!--/no-app-store-->`. `STORES` of
-`scripts/company_site.py` names the parts. A build fails when the page lost a part or one of its marks.
+The web app switches in the same way, with `app_updates.url`. The Worker of the updates serves the same app to a
+browser at that address ([docs/app.md](app.md)). With it, the page says "Log in" in its top, in the part for a team
+and in its foot, and "Open in your browser" beside the buttons of the stores. Each one goes to `/app`, a redirect to
+that address. Without `app_updates` the page has no such link and the site has no `/app`. "Log in" makes no account
+and asks for no password: a browser that is not paired shows the pairing screen, and the invite link of a member
+pairs it, as it pairs a phone. The page says so beside the button. The example company has `app_updates`, so the
+committed page has these links.
+
+In `site/index.html`, a part is the lines between two marks, and each mark stands on a line of its own. A part that
+the committed page does not show is inside one comment (`<!--app-store:` to `:app-store-->`). A part that it shows
+stands between two comments (`<!--web-app-->` to `<!--/web-app-->`). A part with `no-` before its name
+(`no-app-store`, `no-web-app`) is for a company without the value. The committed page is the page of the example
+company: it has a web app and no store link. `PARTS` of `scripts/company_site.py` names the parts. A build fails when
+the page lost a part or one of its marks.
 
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
 `COMPANY_APPLE_TEAM_ID` and `COMPANY_DEVELOPER_ID` from the step.

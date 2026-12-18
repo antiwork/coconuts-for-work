@@ -68,7 +68,7 @@
       "required": ["url", "worker", "certificate"],
       "description": "The over-the-air updates of the Expo app of app/ (scripts/app.py).",
       "properties": {
-        "url": { "type": "string", "pattern": "^https?://[A-Za-z0-9.:-]+$", "description": "The address of the Worker of the updates. The app asks `<url>/manifest`." },
+        "url": { "type": "string", "pattern": "^https?://[A-Za-z0-9.:-]+$", "description": "The address of the Worker of the updates. The app asks `<url>/manifest`. The same app runs in a browser at this address: with it the site says \"Log in\", and /app goes here (scripts/company_site.py)." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of the Worker of the updates, in the Cloudflare account of the company." },
         "connector": {
           "type": "object",

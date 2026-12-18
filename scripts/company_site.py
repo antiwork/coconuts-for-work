@@ -14,6 +14,10 @@ with the values of the company (docs/company.md) and adds what only a deployment
                  to that page. With `stores.google_play_url` it says "Get it on Google Play" and /android goes there.
                  Without a link the page names no store and says nothing of where an app stands, and site/ is
                  committed like that (STORES).
+  web app        the links "Log in" and "Open in your browser" of a company whose app runs in a browser
+                 (`app_updates.url` of the company file): /app goes to that address. Without it the page has no
+                 such link and the site has no /app. The example company has it, so site/ is committed with the
+                 links (WEB_APP).
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
@@ -41,15 +45,23 @@ TEXT = {
     'privacy.html': ('support_email',),
     '_redirects': ('iphone_url',),
 }
-# The parts of index.html that a store link of the company switches, by their name in the page and the key of the link
-# in `stores` of the company file. A part for a company with the link is inside one comment, so the committed page
-# shows no store:
-#     <!--app-store:
+# The parts of index.html that a value of the company file switches, by their name in the page: a store by its link in
+# `stores` (STORES names the key), and the web app by `app_updates.url`. A part is the lines between two marks, each
+# mark on a line of its own. It stands in the page in one of two ways:
+#     <!--app-store:                                   inside one comment: the committed page does not show it
 #       <a href="/iphone">Download on the App Store</a>
 #     :app-store-->
-# A part for a company without the link stands between the lines <!--no-app-store--> and <!--/no-app-store-->. A
-# store needs a part with the link, and may have none without it.
+#     <!--web-app-->                                   between two comments: the committed page shows it
+#       <a href="/app">Log in</a>
+#     <!--/web-app-->
+# A part with the name of a switch (app-store) is for a company with the value, and a part with "no-" before the name
+# (no-app-store) is for a company without it. The committed page is the page of the example company, which has no
+# store link and has a web app: so a store part is inside a comment and a no-app-store part is not, and a web-app
+# part is not inside a comment and a no-web-app part is. A switch needs a part for a company with the value, and may
+# have none for a company without it.
 STORES = {'app-store': 'app_store_url', 'google-play': 'google_play_url'}
+WEB_APP = 'web-app'
+PARTS = (*STORES, WEB_APP)
 # The Wrangler version of the relay (relay/package.json).
 WRANGLER = 'wrangler@4.130.0'
 
@@ -68,24 +80,47 @@ def store_links(company: dict) -> dict[str, str]:
     return links
 
 
-def store_parts(text: str, company: dict) -> str:
-    """index.html with the parts of each store that the company has a link for, and without the parts for a company
-    that has none. It fails when the page lost a part or one mark of a part, so an edit of the page cannot drop a
-    store, or cut what stands between two parts, without a word."""
-    links = store_links(company)
-    for part in STORES:
-        with_link = re.compile(rf'^<!--{part}:\n(.*?)^:{part}-->\n', re.DOTALL | re.MULTILINE)
-        without = re.compile(rf'^<!--no-{part}-->\n(.*?)^<!--/no-{part}-->\n', re.DOTALL | re.MULTILINE)
-        if not with_link.search(text):
-            raise companies.CompanyError(f'site/index.html has no part for {part} (STORES of scripts/company_site.py).')
-        for found, marks in ((with_link, (f'<!--{part}:', f':{part}-->')), (without, (f'<!--no-{part}-->', f'<!--/no-{part}-->'))):
-            parts = found.findall(text)
-            # Each mark opens or closes one part, and no part holds a mark of its own kind.
-            if any(text.count(mark) != len(parts) for mark in marks) or any(mark in body for body in parts for mark in marks):
-                raise companies.CompanyError(f'site/index.html has a part for {part} with a mark that is missing or '
-                                             f'not on its own line ({" and ".join(marks)}).')
-        keep, drop = (with_link, without) if part in links else (without, with_link)
-        text = drop.sub('', keep.sub(lambda match: match.group(1), text))
+def web_app(company: dict) -> str | None:
+    """The address where the app of the company runs in a browser: the Worker of its updates serves it there
+    (scripts/app.py). None for a company without `app_updates`."""
+    return (company.get('app_updates') or {}).get('url') or None
+
+
+def switched(company: dict) -> set[str]:
+    """The names of PARTS that the company has a value for."""
+    return set(store_links(company)) | ({WEB_APP} if web_app(company) else set())
+
+
+def _forms(name: str) -> tuple:
+    """The two ways that a part with this name stands in the page, each with its pattern and its two marks: inside
+    one comment, and between two comments."""
+    flags = re.DOTALL | re.MULTILINE
+    return ((re.compile(rf'^<!--{name}:\n(.*?)^:{name}-->\n', flags), (f'<!--{name}:', f':{name}-->')),
+            (re.compile(rf'^<!--{name}-->\n(.*?)^<!--/{name}-->\n', flags), (f'<!--{name}-->', f'<!--/{name}-->')))
+
+
+def page_parts(text: str, company: dict) -> str:
+    """index.html with the parts for what the company has (a store link, a web app), and without the parts for a
+    company that has none. It fails when the page lost a part or one mark of a part, so an edit of the page cannot
+    drop a store or the web app, or cut what stands between two parts, without a word."""
+    on = switched(company)
+    forms = {name: _forms(name) for part in PARTS for name in (part, f'no-{part}')}
+    for part in PARTS:
+        if not any(pattern.search(text) for pattern, _ in forms[part]):
+            raise companies.CompanyError(f'site/index.html has no part for {part} (PARTS of scripts/company_site.py).')
+        for name in (part, f'no-{part}'):
+            for pattern, marks in forms[name]:
+                bodies = pattern.findall(text)
+                # Each mark opens or closes one part, and no part holds a mark of its own kind.
+                if any(text.count(mark) != len(bodies) for mark in marks) or any(mark in body for body in bodies for mark in marks):
+                    raise companies.CompanyError(f'site/index.html has a part for {part} with a mark that is missing or '
+                                                 f'not on its own line ({" and ".join(marks)}).')
+    for part in PARTS:
+        keep, drop = (part, f'no-{part}') if part in on else (f'no-{part}', part)
+        for pattern, _ in forms[drop]:
+            text = pattern.sub('', text)
+        for pattern, _ in forms[keep]:
+            text = pattern.sub(lambda match: match.group(1), text)
     return text
 
 
@@ -117,10 +152,13 @@ def build(output: Path, company: dict) -> Path:
     shutil.copytree(SITE, output)
     for name in TEXT:
         text = render(name, (SITE / name).read_text(encoding='utf-8'), company)
-        (output / name).write_text(store_parts(text, company) if name == 'index.html' else text, encoding='utf-8')
+        (output / name).write_text(page_parts(text, company) if name == 'index.html' else text, encoding='utf-8')
     with (output / '_redirects').open('a', encoding='utf-8') as redirects:
         if 'google-play' in store_links(company):
             redirects.write(f'/android {store_links(company)["google-play"]} 302\n')
+        if web_app(company):
+            # "Log in" and "Open in your browser" of the page: the app of the company in a browser.
+            redirects.write(f'/app {web_app(company)} 302\n')
         redirects.write(f'/install {companies.values(company)["install_url"]} 302\n')
     (output / 'server.json').write_text(server_file(company), encoding='utf-8')
     config = output / 'wrangler.toml'

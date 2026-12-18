@@ -44,6 +44,12 @@ def stores():
             'google_play_url': 'https://play.google.com/store/apps/details?id=org.globex.work'}
 
 
+def web():
+    """The updates of the app of a company (`app_updates`): at their address the same app runs in a browser."""
+    return {'url': 'https://app.globex.test', 'worker': 'globex-app',
+            'certificate': '-----BEGIN CERTIFICATE-----\nGlobex\n-----END CERTIFICATE-----\n'}
+
+
 class Source(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -548,13 +554,13 @@ class Rendered(unittest.TestCase):
     def test_the_site_shows_a_store_only_for_a_company_with_its_link(self):
         import company_site
         app_store, google_play = 'href="/iphone">Download on the App Store</a>', 'href="/android">Get it on Google Play</a>'
-        sections = [f'id="{name}"' for name in ('main', 'how', 'teams', 'mac', 'open', 'get')]
+        sections = [f'id="{name}"' for name in ('main', 'how', 'teams', 'need', 'get')]
 
         def shown(page):
             """What a browser reads: the page without its comments, line by line."""
             return [line for line in re.sub(r'<!--.*?-->', '', page, flags=re.DOTALL).splitlines() if line.strip()]
-        # The committed page is the one of a company with no app in a store: it names no store, sends nobody to
-        # /iphone, and says nothing of a review or a test, which a missing link does not prove.
+        # The committed page is the one of the example company, with no app in a store: it names no store, sends
+        # nobody to /iphone, and says nothing of a review or a test, which a missing link does not prove.
         committed = '\n'.join(shown((ROOT / 'site/index.html').read_text()))
         self.assertNotRegex(committed, 'App Store|Google Play|/android|/iphone|qr.svg|not public yet')
         with tempfile.TemporaryDirectory() as folder:
@@ -562,7 +568,7 @@ class Rendered(unittest.TestCase):
                 site = company_site.build(Path(folder) / name, {**other(), **more}).parent
                 page = (site / 'index.html').read_text()
                 # No part is left for a browser to skip, and no mark of one. Each section is still there.
-                self.assertNotRegex(page, r'(app-store|google-play)(:|-->)', name)
+                self.assertNotRegex(page, r'(app-store|google-play|web-app)(:|-->)', name)
                 self.assertEqual([section for section in sections if page.count(section) != 1], [], name)
                 # Each address of the page leads somewhere: a file, a redirect, a place on the page.
                 redirects = (site / '_redirects').read_text()
@@ -574,8 +580,13 @@ class Rendered(unittest.TestCase):
                     places = set(re.findall(r'href="#([^"]+)"', text))
                     self.assertEqual([place for place in sorted(places) if f'id="{place}"' not in text], [], (name, file))
                 return page, redirects
-            page, redirects = build('none')
+            # The example company has an app in a browser (`app_updates`) and no store link, and so has this company.
+            page, redirects = build('web', app_updates=web())
             self.assertEqual('\n'.join(shown(page)), committed.replace('https://www.acme.example', 'https://work.globex.test'))
+            self.assertNotIn('/android', redirects)
+            page, redirects = build('none')
+            self.assertNotRegex(page, 'App Store|Google Play|/android|/iphone|qr.svg')
+            self.assertEqual(page.count('Read about the app'), 1)
             self.assertNotIn('/android', redirects)
             page, redirects = build('both', stores=stores())
             self.assertEqual((page.count(app_store), page.count(google_play), page.count('src="/qr.svg"')), (2, 2, 1))
@@ -596,20 +607,61 @@ class Rendered(unittest.TestCase):
             with self.assertRaisesRegex(company.CompanyError, 'names the package org.other.app'):
                 build('other', stores={'google_play_url': 'https://play.google.com/store/apps/details?id=org.other.app'})
 
-    def test_a_page_that_lost_a_mark_of_a_store_fails_the_build(self):
+    def test_the_site_says_log_in_only_for_a_company_whose_app_runs_in_a_browser(self):
+        import company_site
+        log_in, in_browser = 'href="/app">Log in</a>', 'href="/app">Open in your browser</a>'
+
+        def shown(page):
+            """What a person reads: the page without its comments and without its styles."""
+            return re.sub(r'<!--.*?-->|<style>.*?</style>', '', page, flags=re.DOTALL)
+        with tempfile.TemporaryDirectory() as folder:
+            # `app_updates.url` is where the Worker of the updates serves the app to a browser (scripts/app.py).
+            site = company_site.build(Path(folder) / 'web', {**other(), 'app_updates': web(), 'stores': stores()}).parent
+            page = (site / 'index.html').read_text()
+            # "Log in" stands in the top, in the part for a team and in the foot. The button stands beside the stores.
+            self.assertEqual((page.count(log_in), page.count(in_browser)), (3, 1))
+            self.assertIn(log_in, page[page.index('<header'):page.index('</header>')])
+            self.assertIn('The app is for iPhone, iPad, Android and the browser.', page)
+            # /app follows the app to that address. It stands after the stores and before /install.
+            self.assertEqual((site / '_redirects').read_text(), '/iphone https://apps.apple.com/app/id1122334455 302\n'
+                             '/android https://play.google.com/store/apps/details?id=org.globex.work 302\n'
+                             '/app https://app.globex.test 302\n/install https://updates.globex.test/install 302\n')
+            # A company without `app_updates` has no app in a browser: the page has no such link, and the site no /app.
+            site = company_site.build(Path(folder) / 'none', other()).parent
+            page = shown((site / 'index.html').read_text())
+            self.assertNotRegex(page, 'Log in|"/app"|[Ii]n your browser|and the browser')
+            self.assertIn('The app is for iPhone, iPad and Android.', page)
+            self.assertNotRegex((site / '_redirects').read_text(), r'(?m)^/app ')
+        # No account and no password exist: a browser pairs with the invite link of a member. Beside "Log in", the
+        # page promises neither.
+        committed = shown((ROOT / 'site/index.html').read_text())
+        self.assertEqual((committed.count(log_in), committed.count(in_browser)), (3, 1))
+        self.assertEqual(re.findall(r'(?i)(?<!no )\b(?:account|password)|sign up', committed), [])
+        self.assertEqual(company_site.web_app(company.read(company.EXAMPLE)), 'https://coconuts-app-updates.acme.example')
+
+    def test_a_page_that_lost_a_mark_of_a_part_fails_the_build(self):
         import company_site
         page = (ROOT / 'site/index.html').read_text()
-        with self.assertRaisesRegex(company.CompanyError, 'has no part for google-play'):
-            company_site.store_parts(page.replace('<!--google-play:', '<!--'), other())
-        # One lost mark would let the next part of the same store end the first, and cut the page between them.
+        for name, mark in (('google-play', '<!--google-play:'), ('web-app', '<!--web-app-->')):
+            with self.assertRaisesRegex(company.CompanyError, f'has no part for {name}'):
+                company_site.page_parts(page.replace(mark, '<!--'), other())
+        # One lost mark would let the next part of the same name end the first, and cut the page between them.
         for mark in ('<!--app-store:', ':app-store-->', '<!--google-play:', ':google-play-->', '<!--no-app-store-->',
-                     '<!--/no-app-store-->'):
+                     '<!--/no-app-store-->', '<!--web-app-->', '<!--/web-app-->'):
             self.assertGreater(page.count(mark), 1, mark)
             for lost in (page.replace(mark, '', 1), ''.join(page.rsplit(mark, 1))):
-                for stores_of in ({}, stores()):
+                for more in ({}, {'stores': stores()}, {'app_updates': web()}):
                     with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing', msg=mark):
-                        company_site.store_parts(lost, {**other(), 'stores': stores_of})
+                        company_site.page_parts(lost, {**other(), **more})
+        # A part that stands once: without one of its two marks the page would show it to each company, or cut what
+        # follows.
+        for mark in ('<!--no-web-app:', ':no-web-app-->'):
+            self.assertEqual(page.count(mark), 1, mark)
+            for more in ({}, {'app_updates': web()}):
+                with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing', msg=mark):
+                    company_site.page_parts(page.replace(mark, ''), {**other(), **more})
         self.assertEqual(set(company_site.STORES), {'app-store', 'google-play'})
+        self.assertEqual(company_site.PARTS, ('app-store', 'google-play', 'web-app'))
 
     def test_the_site_of_the_example_company_is_never_deployed(self):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/company_site.py'), 'deploy', '--output',
