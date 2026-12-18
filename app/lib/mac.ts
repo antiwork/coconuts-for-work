@@ -212,6 +212,8 @@ export const direct = DIRECT !== '';
 const boxRequest = (box: Box, method: string, query = ''): Promise<Response> =>
   fetch(`${RELAY}/v1/rendezvous/${box.id}${query}`, { method, headers: { Authorization: `Bearer ${box.token}` } });
 
+export const closeBox = (box: Box) => boxRequest(box, 'DELETE').catch(() => undefined);
+
 export const pairingCode = async (): Promise<Box> => {
   const box = newBox();
   const made = await boxRequest(box, 'PUT');
@@ -222,11 +224,12 @@ export const pairingCode = async (): Promise<Box> => {
 export const setupOfBox = async (box: Box, going: () => boolean): Promise<Setup | null> => {
   while (going()) {
     const got = await boxRequest(box, 'GET', '?wait=25').catch(() => null);
+    if (!got) await new Promise((done) => setTimeout(done, 1000));
     if (!got || got.status === 204) continue;
     if (got.status === 404) return null;
     if (got.status !== 200) throw new Error(`Coconuts could not check the code (error ${got.status}).`);
     const opened = await openBox(box, new Uint8Array(await got.arrayBuffer()));
-    await boxRequest(box, 'DELETE').catch(() => undefined);
+    await closeBox(box);
     if (!opened) throw new Error('The answer from your Mac did not open. Make a new code.');
     return opened;
   }

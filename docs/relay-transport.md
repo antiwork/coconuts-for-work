@@ -187,7 +187,8 @@ The backend accepts a tunnel secret only with an `X-Coconut-Peer` key, and a TLS
 
 ## Pairing code from the iPhone
 
-The iPhone can start pairing without a link from the Mac. It makes a one-time pairing code, and the person gives the code to the operator of the Mac. On the Mac, `coconuts member pair <code> <member>` sends a version 2 setup to the iPhone through a rendezvous box on the relay. Then the iPhone pairs with the steps of pairing v2.
+**Send to my computer** and **Copy** put a one-time code in the URL fragment of `/setup#pair/<code>`.
+The web host never receives it. The Mac uses the code to send a version 2 setup through the relay.
 
 The code is 16 random bytes (128 bits), written as 26 characters of unpadded lowercase base32. The iPhone and the Mac derive these values from the 16 code bytes with HKDF-SHA256, an empty salt, and a 32-byte output:
 
@@ -211,12 +212,11 @@ The relay routes (`relay/src/rendezvous.js`):
 | `GET /v1/rendezvous/<id>?wait=<0 to 25>`, same token | iPhone | 200 with the message, 204 when no message comes within the wait, 404 for a missing or expired box, 401 for another token. |
 | `DELETE /v1/rendezvous/<id>`, same token | iPhone | 204 removes the box. |
 
-The relay keeps the message until the iPhone deletes the box or the box expires. iOS can suspend Coconuts while the person is in Telegram, so a reply that the iPhone does not receive must not lose the setup. The relay limits each IP to 10 box creations and 60 other rendezvous requests each minute.
+The message survives a suspended app until deletion or expiry. Per IP, the relay allows 10 new boxes
+and 60 other rendezvous requests per minute.
 
-The pairing steps:
-
-1. The iPhone makes the code and the phone token, makes the box, and shows the pairing command.
-2. The operator runs `coconuts member pair <code> <member>` on the Mac. The command makes a version 2 setup, seals it, and sends it to the box.
+1. The phone makes a code, phone token and box. **New code** replaces the box.
+2. On the Mac, `coconuts member pair <code>` pairs the first member. A name after the code selects another member. The Mac seals the setup and sends it to the box.
 3. The iPhone reads the message, opens it with the box key, and deletes the box.
 4. The iPhone pairs with the setup, as in steps 3 to 7 of pairing v2.
 

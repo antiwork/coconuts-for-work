@@ -10,7 +10,8 @@ The feed keeps its newest five archives. Cloudflare accepts at most 25 MiB for e
 
 The Worker also serves two files for one-screen onboarding:
 
-- `/install` is `updates/install.sh`. `curl -fsSL https://coconuts-updates.acme.example/install | bash` installs the newest notarized `coconuts` command in `~/Library/Coconuts`, runs `coconuts install` and starts Coconuts. It pairs no phone: its last line gives the pair command. An older message of the iPhone adds `-s <code>`, and the script puts that code in the pair command. It holds no secret.
+- `/install` serves `updates/install.sh`. It installs the newest notarized command in `~/Library/Coconuts` and starts the service.
+  An older phone’s code argument is ignored. The app Worker also serves this installer and its digest for `/setup`.
 - `/mac/download` (`_redirects`) points to the newest archive of the command.
 
 A change to `install.sh` goes live with the next Mac release, because the release deploys this Worker.

@@ -2,43 +2,29 @@
 
 ## The company’s Mac
 
-On macOS 15 or later, install and sign in to Claude Code or Codex. Use the install command from your
-company. This example uses the [example company’s](company.md) address.
+On macOS 15 or later, choose **Send to my computer** or **Copy** on your phone.
+Paste the message into a coding agent on the Mac. For Terminal, open the link and choose **Copy command**.
+Keep Coconuts open while the Mac checks the installer’s SHA-256 and runs `coconuts member pair <code>`.
+This pairs the first member and registers [MCP](mcp.md) with Claude Code and Codex where installed.
+
+For a manual install without a phone, use your company’s address and names in place of this [example](company.md).
+Allow pairing in setup.
 
 ```sh
 curl -fsSL https://coconuts-updates.acme.example/install | bash
-```
-
-Then run these three commands with your own names.
-
-```sh
 coconuts setup company --you Ann --company Acme --agent Juno
 coconuts setup
-coconuts member invite Ben
 ```
 
-Setup connects each installed client. Allow pairing when asked. Data updates are free and work
-with the answering job off. Setup offers that job only when a widget has a paid AI schedule.
-Keep the Mac awake and use `coconuts status` to check it. See [MCP](mcp.md) for the controls.
+Keep the Mac awake. Check `coconuts status`. Free data updates work with scheduled AI off.
 
 ## One invite per member
 
-Send Ben the link or QR code privately. The Mac waits for the first device to pair.
-Each step works once for ten minutes, in either order.
+Run `coconuts member invite Ben` and send Ben the private link or QR code. The command waits
+for the first device. Each step works once for ten minutes.
 
-Two steps, once. No account to make.
-
-1. **Get the app**. Scan the QR code with your phone. Open Coconuts, get the
-   [phone app](iphone-install.md) or pair this browser.
-2. **Connect Claude Code or Codex**. On your phone choose **Send to my computer**.
-   Paste the private sentence into Claude Code or Codex. On a computer you can copy
-   the sentence or run the Terminal command. Both need Node.js 22 or newer and
-   check the download’s SHA-256 before running it. Restart your client and ask for a widget.
-
-Widgets you make show up on your phone by themselves.
-
-Already paired? Hold the empty space below the widgets and choose **Connect Claude Code or Codex**.
-Use the fresh link only on your own computer. See [MCP](mcp.md#on-your-computer).
+1. **Get the app**. Scan the QR code for the [phone app](iphone-install.md) or pair a browser.
+2. **Connect Claude Code or Codex**. Follow the [computer step](mcp.md#on-your-computer) with Node.js 22 or later.
 
 Run `coconuts member` to see device IDs. Use `coconuts member remove <device ID>` to revoke one.
 A member ID removes all their devices. To invite the same member again, use their ID in place of Ben.

@@ -1,5 +1,4 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as Clipboard from 'expo-clipboard';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -13,9 +12,9 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { add, ago, loadBento, loadSession, moved, pictureOf, putOrder, remove, resize, toTop, type Bento, type Session, type Size, type Tile } from './lib/data';
-import { RELAY, Unpaired, inviteOf, pairingCode, setupOfBox, setupOfLink, type Mac } from './lib/mac';
+import { RELAY, Unpaired, appAddress, closeBox, inviteOf, pairingCode, pairLink, setupOfBox, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
-import { CONNECT, Connect, Invite, useInvite } from './lib/invite';
+import { Brand, Button, CONNECT, Connect, Invite, Send, useInvite } from './lib/invite';
 import { pair, savedMac } from './lib/store';
 import { clearWidgets, idOfLink, publish, SIZES, widgetSessions } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -54,7 +53,7 @@ function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) 
 function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const [box, setBox] = useState<Box | null>(null);
+  const [message, show] = useState<{ url: string; expires: number }>();
   const [note, setNote] = useState('');
   const [link, setLink] = useState('');
   const [round, setRound] = useState(0);
@@ -69,25 +68,27 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   }, [onMac]);
 
   useEffect(() => {
-    let going = true;
-    setBox(null);
+    if (!appAddress) return;
+    let going = true, box: Box | undefined;
+    show(undefined);
+    setNote('');
     (async () => {
       try {
-        const made = await pairingCode();
+        const expires = Date.now() / 1000 + 600;
+        box = await pairingCode();
+        if (!going) return closeBox(box);
+        show({ url: pairLink(box.code), expires });
+        const setup = await setupOfBox(box, () => going && Date.now() < expires * 1000);
         if (!going) return;
-        setBox(made);
-        setNote('');
-        const setup = await setupOfBox(made, () => going);
-        if (!going) return;
+        box = undefined;
+        show(undefined);
         if (setup) await finish(setup);
         else setRound((n) => n + 1);
       } catch (error) {
-        if (going) setNote(failureOf(error));
+        if (going) { show(undefined); setNote(failureOf(error)); }
       }
     })();
-    return () => {
-      going = false;
-    };
+    return () => { going = false; if (box) closeBox(box); };
   }, [round, finish]);
 
   const [scanning, setScanning] = useState(false);
@@ -119,47 +120,42 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   const scan = async (): Promise<void> => {
     const allowed = permission?.granted || (await request()).granted;
     if (allowed) setScanning(true);
-    else setNote('Coconuts may not use the camera. Allow it in Settings, or use the command.');
+    else setNote('Allow camera access in Settings or paste your invite.');
   };
-  const command = box ? `coconuts member pair ${box.code} ` : '';
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: t.ground }} contentContainerStyle={{ padding: 28, paddingTop: insets.top + 56, gap: 18 }} keyboardShouldPersistTaps="handled">
-      <Text style={{ color: t.ink, fontSize: 34, fontWeight: '700' }}>Coconuts</Text>
-      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Pair with the Mac of your company. On that Mac, run this and scan its code:</Text>
-      <View style={{ backgroundColor: t.card, borderRadius: 22, padding: 20 }}>
-        <Text selectable style={{ color: t.ink, fontSize: 17, lineHeight: 26, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>coconuts member invite &lt;your name&gt;</Text>
-      </View>
-      {scanning ? (
-        <View style={{ height: 320, borderRadius: 22, overflow: 'hidden', backgroundColor: '#000000' }}>
-          <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a pairing code of Coconuts.'); }} />
+    <ScrollView style={{ flex: 1, backgroundColor: t.ground }} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}>
+      <View style={{ width: '100%', maxWidth: 438, alignSelf: 'center', gap: 16 }}>
+        <Brand />
+        <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
+          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Pair with your Mac</Text>
+          <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>
+          {message ? <Send key={round} {...message} copy /> : !appAddress ?
+            <Text style={{ color: t.bad }}>Check the company’s app address.</Text> :
+            !note && <View style={{ alignItems: 'center' }}><Juggle size={10} /></View>}
+          {appAddress && (message || note) ? <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ color: t.soft, fontSize: 14 }}>Keep Coconuts open.</Text>
+            <Pressable accessibilityRole="button" hitSlop={10} onPress={() => setRound((n) => n + 1)}>
+              <Text style={{ color: t.ink, fontSize: 15, fontWeight: '600' }}>New code</Text>
+            </Pressable>
+          </View> : null}
         </View>
-      ) : (
-        <Pressable testID="scan" onPress={scan} style={({ pressed }) => ({ backgroundColor: t.mine, borderRadius: 22, padding: 18, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
-          <Text style={{ color: t.onMine, fontSize: 17, fontWeight: '600' }}>Scan the QR code</Text>
-        </Pressable>
-      )}
-      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Or run this on the Mac, with your name at the end:</Text>
-      <Pressable
-        testID="copy" disabled={!box} onPress={() => Clipboard.setStringAsync(command).then(() => setNote('Copied. Paste it in the Terminal of the Mac and add your name.'))}
-        style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 22, padding: 20, gap: 10, opacity: pressed ? 0.7 : 1 })}
-      >
-        {box ? (
-          <>
-            <Text testID="pair-code" style={{ color: t.ink, fontSize: 17, lineHeight: 26, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>{command}&lt;your name&gt;</Text>
-            <Text style={{ color: t.soft, fontSize: 13 }}>Tap to copy</Text>
-          </>
-        ) : <View style={{ alignItems: 'center' }}><Juggle size={10} /></View>}
-      </Pressable>
-      {note !== '' && <Text style={{ color: t.soft, fontSize: 15 }}>{note}</Text>}
-      {note !== '' && box === null && (
-        <Pressable onPress={() => setRound((n) => n + 1)}><Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Try again</Text></Pressable>
-      )}
-      <TextInput
-        value={link} onChangeText={pasted} placeholder="Or paste a pairing link" placeholderTextColor={t.soft} autoCapitalize="none" autoCorrect={false}
-        style={{ backgroundColor: t.card, color: t.ink, borderRadius: 22, padding: 18, fontSize: 17 }}
-      />
-      <Text style={{ color: t.soft, fontSize: 12 }}>{build()}</Text>
+        {note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15 }}>{note}</Text>}
+        <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
+          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>Have an invite?</Text>
+          {scanning ? <>
+            <View style={{ height: 280, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000000' }}>
+              <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a Coconuts invite.'); }} />
+            </View>
+            <Button text="Cancel" onPress={() => setScanning(false)} secondary />
+          </> : <Button text="Scan the QR code" onPress={scan} secondary />}
+          <TextInput
+            value={link} onChangeText={pasted} placeholder="Or paste a pairing link" placeholderTextColor={t.soft} autoCapitalize="none" autoCorrect={false}
+            style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }}
+          />
+        </View>
+      </View>
     </ScrollView>
   );
 }

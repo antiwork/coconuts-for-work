@@ -10,7 +10,9 @@ export const CONNECT = 'Connect Claude Code or Codex';
 const web = Platform.OS === 'web';
 export const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const here = () => web && /^#(pair|invite|connect|phone|approve)\//.test(location.hash) ? location.href : '';
-export const sentence = (url: string) => `Set up Coconuts for me: ${url}`;
+const sentence = (url: string) => `Set up Coconuts for me: ${url}`;
+const copyText = (text: string, expires?: number) =>
+  Clipboard.setStringAsync(text, expires ? { ios: { expiresAt: new Date(expires * 1000) } } : {}).catch(() => false);
 
 export function useInvite() {
   const [url, set] = useState(here);
@@ -78,7 +80,7 @@ export function Copy({ value, what, expires, secondary }: { value: string; what:
   const [expanded, expand] = useState(false);
   const [copied, set] = useState('');
   const copy = async () => {
-    const ok = await Clipboard.setStringAsync(value, expires ? { ios: { expiresAt: new Date(expires * 1000) } } : {}).catch(() => false);
+    const ok = await copyText(value, expires);
     set(ok ? 'Copied' : 'Select the text to copy it.');
     if (!ok) expand(true);
   };
@@ -94,9 +96,29 @@ export function Copy({ value, what, expires, secondary }: { value: string; what:
   </View>;
 }
 
+export function Send({ url, expires, copy }: { url: string; expires?: number; copy?: boolean }) {
+  const t = useTheme();
+  const [result, set] = useState<'copied' | 'manual' | 'failed'>();
+  const message = sentence(url);
+  const send = async (clipboard: boolean) => {
+    try {
+      if (!clipboard && (!web || typeof navigator.share === 'function')) await Share.share({ message });
+      else set(await copyText(message, expires) ? 'copied' : 'manual');
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') set('failed');
+    }
+  };
+  return <>
+    <Button text="Send to my computer" onPress={() => send(false)} />
+    {copy && <Button text={result === 'copied' ? 'Copied' : 'Copy'} onPress={() => send(true)} secondary />}
+    {!copy && result === 'copied' && <Text style={{ color: t.soft }}>Copied. Send it privately to your computer.</Text>}
+    {result === 'failed' && <Text style={{ color: t.bad }}>This device could not share the link.</Text>}
+    {result === 'manual' && <Text selectable style={{ color: t.ink }}>{message}</Text>}
+  </>;
+}
+
 function Command({ link, expires, renew }: { link: string; expires?: number; renew?: () => void }) {
   const t = useTheme();
-  const [note, setNote] = useState('');
   const [hash, setHash] = useState('');
   const code = link.split('#pair/')[1];
   const url = code ? pairLink(code) : computerLink(link);
@@ -111,28 +133,19 @@ function Command({ link, expires, renew }: { link: string; expires?: number; ren
   if (!url) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
   if (expired) return renew ? <Button text="Get a new link" onPress={renew} /> :
     <Text style={{ color: t.bad }}>This link expired. Get a new one from the app.</Text>;
-  const message = sentence(url);
-  const send = async () => {
-    try {
-      if (!web || typeof navigator.share === 'function') await Share.share({ message });
-      else setNote(await Clipboard.setStringAsync(message) ? 'Copied. Send it privately to your computer.' : 'This browser can’t share. Open the link in Safari or Chrome.');
-    } catch (error) {
-      if ((error as Error).name !== 'AbortError') setNote('This device could not share the link.');
-    }
-  };
   const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
   return <View style={{ gap: 12 }}>
     <Text style={soft}>{code ? 'Paste this message into a coding agent on your Mac.' :
       mobile ? 'Send a private link, then paste the message into Claude Code or Codex on your computer.' : 'Paste this sentence into Claude Code or Codex.'}</Text>
-    {mobile ? <Button text="Send to my computer" onPress={send} /> : <>
-      <Copy what="sentence" value={message} expires={expires} />
+    {mobile ? <Send url={url} expires={expires} /> : <>
+      <Copy what="sentence" value={sentence(url)} expires={expires} />
       <Text style={soft}>{code ? 'Or run this in Terminal. It installs Coconuts if needed, then pairs your phone.' : 'Or run this in Terminal with Node.js 22 or newer.'}</Text>
       {hash === 'error' ? <Text style={{ color: t.bad }}>Couldn’t check the download. Try again.</Text> :
         hash && <Copy what="command" value={terminal(hash, url, code)} expires={expires} secondary />}
     </>}
     <Text style={{ ...soft, fontSize: 14 }}>Setup verifies the download’s SHA-256 first.</Text>
-    <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
-      {note || (expires ? `One use · Expires at ${new Date(expires * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'One use · Keep Coconuts open on your phone.')}
+    <Text style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
+      {expires ? `One use · Expires at ${new Date(expires * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'One use · Keep Coconuts open on your phone.'}
     </Text>
   </View>;
 }

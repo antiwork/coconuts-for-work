@@ -11,6 +11,7 @@ Run `coconuts` on the company’s Mac. The installed command is
 | Connect the installed clients and offer the job if a widget needs scheduled AI | `coconuts setup` |
 | Connect or disconnect the company’s MCP server | `coconuts mcp install`, `coconuts mcp remove` |
 | Start or stop scheduled AI refreshes | `coconuts agent on`, `coconuts agent off` |
+| Pair the first member’s phone | `coconuts member pair <code> [--you <name>] [--company <company>]` |
 | Invite a member to get the app and connect a computer | `coconuts member invite Ben` |
 | List companies | `coconuts company` |
 | Check the company’s features | `coconuts company settings` |

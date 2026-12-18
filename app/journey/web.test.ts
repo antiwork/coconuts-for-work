@@ -265,13 +265,29 @@ test('a paired browser connects one more device of the same member', { timeout: 
   await tile.getByText('21', { exact: true }).waitFor();
 }));
 
-test('pair by code and watch a widget update in place', { timeout: 180_000 }, () => journey('code', async (page) => {
-  const command = (await page.getByTestId('pair-code').textContent({ timeout: 30_000 })) ?? '';
-  const code = /coconuts member pair (\S+) /.exec(command)?.[1];
-  assert.ok(code, `No code on the pairing screen: ${command}`);
+test('a phone sets up its Mac by one message and watches a widget update', { timeout: 180_000 }, () => journey('code', async (page) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate("Object.defineProperty(navigator, 'share', {value: async data => { window.sent = data.text; }})");
+  const send = page.getByRole('button', { name: 'Send to my computer' });
+  const share = async () => {
+    await send.click({ timeout: 5000 });
+    return page.evaluate<string>('window.sent');
+  };
+  const old = await share();
+  await page.getByRole('button', { name: 'Scan the QR code' }).waitFor();
+  assert.equal(await page.getByText(/your name|coconuts member|Tap to copy/).count(), 0);
+  const closed = page.waitForResponse(r => r.request().method() === 'DELETE' && r.url().includes('/rendezvous/') && r.ok());
+  await page.getByRole('button', { name: 'New code' }).click();
+  await closed;
+  const message = await share();
+  assert.ok(old !== message && message.startsWith(`Set up Coconuts for me: ${site}/setup#pair/`));
+  const link = message.split(' ').pop()!;
+  assert.ok(/#pair\/[a-z2-7]{26}$/.test(link) && message === 'Set up Coconuts for me: ' + link);
+  await page.getByRole('button', { name: 'Copy', exact: true }).click();
+  await page.getByRole('button', { name: 'Copied' }).waitFor();
+  assert.ok(await page.evaluate(() => navigator.clipboard.readText()) === message);
   await control('/link?member=Eve');
   await control('/save?member=Eve&value=12');
-  const link = site + '/setup#pair/' + code;
   const mac = await browser!.newPage();
   try {
     await mac.goto(link + ';exit');
