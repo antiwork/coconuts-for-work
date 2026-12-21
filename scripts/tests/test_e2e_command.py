@@ -46,8 +46,11 @@ class ServiceStart(unittest.TestCase):
             run('service')
             log = root / '.runtime/host/logs/error.log'
             with log.open('a') as output:
-                output.write('diagnostic line\n' * 5000)
+                output.write('diagnostic line\n' * 100000)
             self.assertIn('Why: old folder', run('status'))
+            with log.open('a') as output:
+                output.write('error: latest failure\n')
+            self.assertIn('Why: latest failure', run('status'))
             script.write_text('import sys; print("starting", file=sys.stderr)')
             run('service')
             self.assertNotIn('Why:', run('status'))
@@ -58,6 +61,11 @@ class ServiceStart(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 run('service')
             self.assertIn('Why: sqlite3.DatabaseError: file is not a database', run('status'))
+            shutil.copyfile(BACKEND.parent / 'scripts/host.py', script)
+            (root / '.runtime/host/moved-to.json').write_text('{}')
+            with self.assertRaises(subprocess.CalledProcessError):
+                run('service')
+            self.assertIn('Why: This data folder is marked as moved', run('status'))
 
 
 @need_tool

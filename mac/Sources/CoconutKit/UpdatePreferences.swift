@@ -122,22 +122,39 @@ public struct UpdatePreferences {
 
 /// The plain text of `coconuts status`, for a person or an agent (StatusText.lines).
 public enum StatusText {
-    private static let start = Data("\n--- Coconuts service start ---\n".utf8)
+    private static let start = "error.log.start"
 
-    // launchd appends to the same log on every restart. Keep its history, but separate each attempt.
+    // launchd appends to the same log on every restart. Save the offset without deleting any history.
     public static func beginServiceStart(_ install: Install) {
         let log = install.logs.appendingPathComponent("error.log")
-        let fd = open(log.path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        guard fd >= 0 else { return }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        try? file.write(contentsOf: start)
+        let size = (try? log.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        try? Data(String(size).utf8).write(to: install.logs.appendingPathComponent(start), options: .atomic)
     }
 
     static func lastError(install: String) -> String? {
-        let log = Install(root: URL(fileURLWithPath: install)).logs.appendingPathComponent("error.log")
-        guard let data = try? Data(contentsOf: log, options: .mappedIfSafe) else { return nil }
-        let offset = data.range(of: start, options: .backwards)?.upperBound ?? data.startIndex
-        let text = String(decoding: data[offset...], as: UTF8.self)
+        let logs = Install(root: URL(fileURLWithPath: install)).logs
+        let log = logs.appendingPathComponent("error.log")
+        let fd = open(log.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard let end = try? file.seekToEnd() else { return nil }
+        let saved = try? String(contentsOf: logs.appendingPathComponent(start), encoding: .utf8)
+        let offset = saved.flatMap(UInt64.init) ?? 0
+        let first = offset <= end ? offset : 0
+
+        // Look for the startup error and the last failure. Phone requests can fill the rest of the log.
+        let limit = 128 * 1024
+        func reason(at position: UInt64) -> Substring? {
+            guard (try? file.seek(toOffset: position)) != nil,
+                  let data = try? file.read(upToCount: limit) else { return nil }
+            return errorReason(String(decoding: data, as: UTF8.self))
+        }
+        let last = end - first > limit ? end - UInt64(limit) : first
+        guard let message = reason(at: last) ?? (last == first ? nil : reason(at: first)) else { return nil }
+        return "\(message) (\(log.path))"
+    }
+
+    private static func errorReason(_ text: String) -> Substring? {
         var reason: Substring?
         var inTraceback = false
         for line in text.split(separator: "\n") {
@@ -150,7 +167,7 @@ public enum StatusText {
                 reason = line[range.upperBound...]
             }
         }
-        return reason.map { "\($0) (\(log.path))" }
+        return reason
     }
 
     /// The service, the relay sidecar of the phones and the notification previews of each phone.

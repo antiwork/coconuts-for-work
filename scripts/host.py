@@ -77,7 +77,7 @@ def port_setting(name: str, default: int) -> int:
         return default
     # A value that is set and wrong never falls back to the default: that is the port of the Coconuts of this Mac.
     if not re.fullmatch(r"[0-9]{1,5}", value, re.ASCII) or not 1 <= int(value) <= 65535:
-        raise SystemExit(f"{name} must be a port from 1 through 65535.")
+        raise SystemExit(f"error: {name} must be a port from 1 through 65535.")
     return int(value)
 
 
@@ -86,7 +86,7 @@ PORT = port_setting("COCONUT_PORT", 8960)
 # The tunnel sidecar (scripts/tunnel.py) forwards phone requests to this listener.
 TUNNEL_PORT = port_setting("COCONUT_TUNNEL_PORT", 8961)
 if PORT == TUNNEL_PORT:
-    raise SystemExit("COCONUT_PORT and COCONUT_TUNNEL_PORT must be two ports.")
+    raise SystemExit("error: COCONUT_PORT and COCONUT_TUNNEL_PORT must be two ports.")
 
 
 def private_directory(path: Path) -> None:
@@ -128,10 +128,10 @@ def service_path(value: str) -> str:
 def service_args(args: argparse.Namespace) -> list[str]:
     moved = args.data_dir / "moved-to.json"
     if moved.exists() or moved.is_symlink():
-        raise SystemExit("This data folder is marked as moved to another Mac, so Coconuts does not start on it. Check "
+        raise SystemExit("error: This data folder is marked as moved to another Mac, so Coconuts does not start on it. Check "
                          "where the data is now. For a new install, use a new data folder.")
     if not 1 <= args.port <= 65535:
-        raise SystemExit("Use a port from 1 through 65535.")
+        raise SystemExit("error: Use a port from 1 through 65535.")
     return [sys.executable, "-m", "coconut", "--data-dir", str(args.data_dir), "--port", str(args.port),
             "--tunnel-port", str(TUNNEL_PORT)]
 
