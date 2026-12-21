@@ -13,7 +13,7 @@ rules:
     paths: ["**/.claude/**"]
     nested: inherit  # once enforced, also holds under a directory's policy file
     verdict: { claude: comments, seats: 2 }
-  - purpose: "The vision, its check, CI, releases and repository rules always take a person who is not the author and not an agent account. Claude does not approve."
+  - purpose: "The vision, its check, CI, releases and repository rules require a member of the CI approvers team who did not author the change. Claude does not approve."
     paths:
       - "VISION.md"
       - "scripts/vision_check.py"
@@ -24,4 +24,4 @@ rules:
       - "**/.gitattributes"
       - "**/.gitmodules"
     nested: inherit
-    verdict: { claude: comments, seats: [{ count: 1, from: [humans, "!pr/authors", "!gumclaw", "!gumroad-buildkite"] }] }
+    verdict: { claude: comments, seats: [{ count: 1, from: [antiwork/ci-approvers, "!pr/authors"] }] }
