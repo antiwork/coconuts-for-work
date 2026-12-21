@@ -165,17 +165,21 @@ remove_app() {
 
 # Wait until the service state shows the value for the field. Return 1 after the seconds.
 wait_for() {
-  local field="$1" value="$2" seconds="$3" start=$SECONDS why previous="" since=$SECONDS
+  local field="$1" value="$2" seconds="$3" start=$SECONDS why previous=""
   while [ $((SECONDS - start)) -lt "$seconds" ]; do
     [ "$(status_field "$field")" = "$value" ] && return 0
-    # A restart can leave the log empty between two reports of the same failure.
-    if [ $((SECONDS - start)) -ge 15 ]; then
+    if [ $((SECONDS - start)) -ge 30 ]; then
       why="$("$TOOL" status </dev/null 2>/dev/null | grep '^Why: ' || true)"
+      # Retrying can free a port or a lock. It cannot change the data folder or install Python.
+      case "$why" in
+        "Why: This data folder belongs to an old full Coconuts install,"*|\
+        "Why: This data folder is marked as moved "*|\
+        "Why: Coconuts found no Python "*)
+          fail "The Coconuts service does not start. $why" ;;
+      esac
       if [ -n "$why" ] && [ "$why" != "$previous" ]; then
+        say "$why Retrying."
         previous="$why"
-        since=$SECONDS
-      elif [ -n "$why" ] && [ $((SECONDS - since)) -ge 15 ]; then
-        fail "The Coconuts service does not start. $why"
       fi
     fi
     sleep 3

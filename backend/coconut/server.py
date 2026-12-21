@@ -398,9 +398,6 @@ def main(argv=None):
     server.publish()
     write_process_record(service)
     service.start()
-    # Later errors can be recoverable. Status must not report them as startup failures.
-    with suppress(OSError):
-        (service.root / 'logs/error.log.start').unlink(missing_ok=True)
     print(f'Coconuts is listening on 127.0.0.1:{args.port}.', flush=True)
     # Which company this service belongs to, and so where it makes a new company and sends a notification.
     print(company.describe(service.root), flush=True)
@@ -432,6 +429,9 @@ def main(argv=None):
             tunnel.server_close()
         server.server_close()
         service.close()
+    # A clean stop has no cause to report. Keep the offset on an unhandled exception.
+    with suppress(OSError):
+        (service.root / 'logs/error.log.start').unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

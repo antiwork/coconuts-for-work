@@ -124,7 +124,7 @@ public struct UpdatePreferences {
 public enum StatusText {
     private static let start = "error.log.start"
 
-    // launchd reuses the log. The server removes this offset as soon as it starts successfully.
+    // launchd reuses the log. The server removes this offset after a clean shutdown.
     public static func beginServiceStart(_ install: Install) {
         guard install.isInstalled() else { return }
         try? FileManager.default.createDirectory(at: install.logs, withIntermediateDirectories: true,
