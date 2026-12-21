@@ -3,24 +3,34 @@
 
 The files of site/ hold the example company (company.example.json): the address of the site, the mail address of the
 privacy page, where /iphone goes, and the account and the name of the Worker. This script writes a copy of the folder
-with the values of the company (docs/company.md) and adds two things that only a deployment has:
+with the values of the company (docs/company.md) and adds what only a deployment has:
 
   /install       a redirect to the install script of its updates, so `curl -fsSL <site>/install | bash` is its one-line
                  install of the coconuts command
   /server.json   the values of a server (`relay.url`, `links.host`): what the company
                  file of a company holds that runs its own Macs with the apps of this publisher
+  store links    the buttons of an app that is public in a store (`stores` of the company file). With
+                 `stores.app_store_url` the page says "Download on the App Store" and /iphone goes
+                 to that page. With `stores.google_play_url` it says "Get it on Google Play" and /android goes there.
+                 Without a link the page names no store and says nothing of where an app stands, and site/ is
+                 committed like that (STORES).
+  web app        the links "Log in" and "Open in your browser" of a company whose app runs in a browser
+                 (`app_updates.url` of the company file): /app goes to that address. Without it the page has no
+                 such link and the site has no /app. The example company has it, so site/ is committed with the
+                 links (WEB_APP).
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
 
-qr.svg is a picture of the address of /iphone of one site. A company with another site draws its own.
 """
 from __future__ import annotations
 
 from pathlib import Path
 import argparse
 import json
+import re
 import shutil
+import urllib.parse
 import subprocess
 import sys
 
@@ -34,14 +44,163 @@ TEXT = {
     'privacy.html': ('support_email',),
     '_redirects': ('iphone_url',),
 }
+# The parts of index.html that a value of the company file switches, by their name in the page: a store by its link in
+# `stores` (STORES names the key), and the web app by `app_updates.url`. A part is the lines between two marks, each
+# mark on a line of its own. It stands in the page in one of two ways:
+#     <!--app-store:                                   inside one comment: the committed page does not show it
+#       <a href="/iphone">Download on the App Store</a>
+#     :app-store-->
+#     <!--web-app-->                                   between two comments: the committed page shows it
+#       <a href="/app">Log in</a>
+#     <!--/web-app-->
+# A part with the name of a switch (app-store) is for a company with the value, and a part with "no-" before the name
+# (no-app-store) is for a company without it. The committed page is the page of the example company, which has no
+# store link and has a web app: so a store part is inside a comment and a no-app-store part is not, and a web-app
+# part is not inside a comment and a no-web-app part is. A switch needs a part for a company with the value, and may
+# have none for a company without it.
+STORES = {'app-store': 'app_store_url', 'google-play': 'google_play_url'}
+WEB_APP = 'web-app'
+PARTS = (*STORES, WEB_APP)
 # The Wrangler version of the relay (relay/package.json).
 WRANGLER = 'wrangler@4.130.0'
+
+
+def store_links(company: dict) -> dict[str, str]:
+    """The store links of the company, by the name of their part of the page (STORES)."""
+    found = company.get('stores') or {}
+    links = {part: found[key] for part, key in STORES.items() if found.get(key)}
+    if 'google-play' in links:
+        # Google Play shows an app by its package: a link to another package would send people to another app.
+        package = urllib.parse.parse_qs(urllib.parse.urlsplit(links['google-play']).query).get('id', [''])
+        phone = (company.get('bundle_ids') or {}).get('phone')
+        if package != [phone]:
+            raise companies.CompanyError(f'stores.google_play_url names the package {", ".join(package)}, and the '
+                                         f'Android app of this company is {phone} (bundle_ids.phone).')
+    return links
+
+
+# The address of the page that each switch of PARTS puts in the page. A page for a company without the value has no
+# link to it, and a page for a company with the value has one.
+LINKS = {'app-store': '/iphone', 'google-play': '/android', WEB_APP: '/app'}
+HOST = re.compile(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+')
+# The longest rule that Cloudflare takes in _redirects.
+LONGEST_RULE = 1000
+
+
+def web_app(company: dict) -> str | None:
+    """The address where the app of the company runs in a browser: the Worker of its updates serves it there
+    (scripts/app.py). None for a company without `app_updates`. It fails for an address that a browser could not pair
+    at: the app pairs only at an HTTPS host with no port, and a test on this Mac at http://127.0.0.1 or localhost."""
+    url = (company.get('app_updates') or {}).get('url') or None
+    if url is None:
+        return None
+    try:
+        found = urllib.parse.urlsplit(url)
+        port = found.port
+    except ValueError:
+        found, port = None, None
+    local = found is not None and found.scheme == 'http' and found.hostname in ('127.0.0.1', 'localhost')
+    public = (found is not None and found.scheme == 'https' and port is None and found.netloc == found.hostname
+              and HOST.fullmatch(found.netloc or ''))
+    if not (local or public) or found.path not in ('', '/') or found.query or found.fragment:
+        raise companies.CompanyError(f'app_updates.url is no address for "Log in" of the site: {url}. It takes '
+                                     'https, a host in small letters, no port and no path.')
+    site = urllib.parse.urlsplit((company.get('site') or {}).get('url') or '')
+    if (found.scheme, found.netloc) == (site.scheme, site.netloc):
+        raise companies.CompanyError(f'app_updates.url is the address of the site itself ({url}): /app would lead '
+                                     'back to the site.')
+    return url
+
+
+def switched(company: dict) -> set[str]:
+    """The names of PARTS that the company has a value for."""
+    return set(store_links(company)) | ({WEB_APP} if web_app(company) else set())
+
+
+def _marks() -> dict[str, tuple[str, str, str]]:
+    """Each mark of a part, by its line: the name of the part, how it stands (inside one comment, or between two)
+    and whether the line opens or closes it."""
+    marks = {}
+    for part in PARTS:
+        for name in (part, f'no-{part}'):
+            marks[f'<!--{name}:'] = (name, 'hidden', 'open')
+            marks[f':{name}-->'] = (name, 'hidden', 'close')
+            marks[f'<!--{name}-->'] = (name, 'shown', 'open')
+            marks[f'<!--/{name}-->'] = (name, 'shown', 'close')
+    return marks
+
+
+def page_parts(text: str, company: dict) -> str:
+    """index.html with the parts for what the company has (a store link, a web app), and without the parts for a
+    company that has none. It reads the page line by line and fails when a mark is missing, not on its own line,
+    inside another part or crossed with one, so an edit of the page cannot drop a store or the web app, or cut what
+    stands between two parts, without a word. It also fails when the page that comes out links to a store or to the
+    web app that the company does not have, or has no link to one that it has."""
+    on, marks = switched(company), _marks()
+
+    def wrong(what: str) -> companies.CompanyError:
+        return companies.CompanyError(f'site/index.html has a part with a mark that is missing or misplaced: {what} '
+                                      '(PARTS of scripts/company_site.py).')
+    kept, open_part, seen = [], None, set()
+    for number, line in enumerate(text.splitlines(keepends=True), 1):
+        mark = marks.get(line.rstrip('\n'))
+        if mark is None:
+            if any(found in line for found in marks):
+                raise wrong(f'line {number} has a mark that is not on its own line')
+            if open_part is None or open_part[2]:
+                kept.append(line)
+            continue
+        name, form, side = mark
+        if side == 'open':
+            if open_part is not None:
+                raise wrong(f'line {number} opens {name} inside {open_part[0]}')
+            positive = not name.startswith('no-')
+            part = name if positive else name[len('no-'):]
+            open_part = (name, form, (part in on) == positive)
+            if positive:
+                seen.add(part)
+        elif open_part is None or open_part[:2] != (name, form):
+            raise wrong(f'line {number} closes {name}, which is not open like that')
+        else:
+            open_part = None
+    if open_part is not None:
+        raise wrong(f'{open_part[0]} is never closed')
+    page = ''.join(kept)
+    for part in PARTS:
+        if part not in seen:
+            raise companies.CompanyError(f'site/index.html has no part for {part} (PARTS of scripts/company_site.py).')
+        if (f'href="{LINKS[part]}"' in page) != (part in on):
+            raise companies.CompanyError(f'site/index.html {"has no" if part in on else "has a"} link to '
+                                         f'{LINKS[part]} outside the parts of {part} (PARTS of scripts/company_site.py).')
+    return page
+
+
+def redirects(text: str, company: dict) -> str:
+    """_redirects of the site: the rules of the page as it is committed, then the ones that only a deployment has.
+    It fails for two rules for one path, where Cloudflare would take the first, and for a rule that is too long."""
+    rules = [line for line in text.splitlines() if line.strip()]
+    if 'google-play' in store_links(company):
+        rules.append(f'/android {store_links(company)["google-play"]} 302')
+    if web_app(company):
+        # "Log in" and "Open in your browser" of the page: the app of the company in a browser.
+        rules.append(f'/app {web_app(company)} 302')
+    rules.append(f'/install {companies.values(company)["install_url"]} 302')
+    paths = [rule.split()[0] for rule in rules]
+    for rule, path in zip(rules, paths):
+        if paths.count(path) > 1:
+            raise companies.CompanyError(f'The site has two redirects for {path}.')
+        if len(rule) > LONGEST_RULE or len(rule.split()) != 3:
+            raise companies.CompanyError(f'The redirect of {path} is no rule that Cloudflare takes: {rule[:120]}')
+    return '\n'.join(rules) + '\n'
 
 
 def render(name: str, text: str, company: dict, example: dict | None = None) -> str:
     """The text of a file of TEXT with the values of the company. It fails when the file lost an example value."""
     old = companies.values(companies.read(companies.EXAMPLE) if example is None else example)
     new = companies.values(company)
+    if 'app-store' in store_links(company):
+        # /iphone is the address of each button: it follows the app into the App Store.
+        new['iphone_url'] = store_links(company)['app-store']
     for field in TEXT[name]:
         if old[field] not in text:
             raise companies.CompanyError(f'site/{name} does not hold the example value of {field} ({old[field]}).')
@@ -62,9 +221,10 @@ def build(output: Path, company: dict) -> Path:
         shutil.rmtree(output)
     shutil.copytree(SITE, output)
     for name in TEXT:
-        (output / name).write_text(render(name, (SITE / name).read_text(encoding='utf-8'), company), encoding='utf-8')
-    with (output / '_redirects').open('a', encoding='utf-8') as redirects:
-        redirects.write(f'/install {companies.values(company)["install_url"]} 302\n')
+        text = render(name, (SITE / name).read_text(encoding='utf-8'), company)
+        (output / name).write_text(page_parts(text, company) if name == 'index.html' else text, encoding='utf-8')
+    rules = output / '_redirects'
+    rules.write_text(redirects(rules.read_text(encoding='utf-8'), company), encoding='utf-8')
     (output / 'server.json').write_text(server_file(company), encoding='utf-8')
     config = output / 'wrangler.toml'
     config.write_text(companies.render_file('site/wrangler.toml', company), encoding='utf-8')

@@ -68,7 +68,7 @@
       "required": ["url", "worker", "certificate"],
       "description": "The over-the-air updates of the Expo app of app/ (scripts/app.py).",
       "properties": {
-        "url": { "type": "string", "pattern": "^https?://[A-Za-z0-9.:-]+$", "description": "The address of the Worker of the updates. The app asks `<url>/manifest`." },
+        "url": { "type": "string", "pattern": "^https?://[A-Za-z0-9.:-]+$", "description": "The address of the Worker of the updates. The app asks `<url>/manifest`. The same app runs in a browser at this address: with it the site says \"Log in\", and /app goes here (scripts/company_site.py)." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of the Worker of the updates, in the Cloudflare account of the company." },
         "connector": {
           "type": "object",
@@ -105,6 +105,15 @@
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of its Worker." },
         "support_email": { "type": "string", "pattern": "^[A-Za-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "Where a person writes about privacy or the deletion of data. The privacy page names it." },
         "iphone_url": { "type": "string", "pattern": "^https://[A-Za-z0-9./_?=&%-]+$", "description": "Where /iphone of the site sends a person for the iPhone app: its page in the App Store." }
+      }
+    },
+    "stores": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional. The pages of the apps in the stores, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link here (scripts/company_site.py). The pattern checks the shape of a link, not that the store shows the app.",
+      "properties": {
+        "app_store_url": { "type": "string", "pattern": "^https://apps\\.apple\\.com/([a-z]{2}/)?app/([A-Za-z0-9%-]+/)?id[0-9]+(\\?[A-Za-z0-9._=&%-]+)?$", "description": "The page of the iPhone and iPad app in the App Store: an address that ends in the id of the app. With it the site says \"Download on the App Store\" and /iphone goes to this page." },
+        "google_play_url": { "type": "string", "pattern": "^https://play\\.google\\.com/store/apps/details\\?id=[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+(&(hl|gl)=[A-Za-z_-]+)*$", "description": "The page of the Android app in Google Play, with the package of bundle_ids.phone. With it the site says \"Get it on Google Play\" and /android goes to this page." }
       }
     }
   }
