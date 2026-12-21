@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from unittest.mock import patch
@@ -25,6 +26,63 @@ from e2e_support import BACKEND, Phone, Refused, Scratch, ScratchCase, need_tool
 
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
+
+
+@need_tool
+class ServiceStart(unittest.TestCase):
+    def test_a_handled_error_does_not_explain_a_later_stop(self):
+        scratch = Scratch()
+        self.addCleanup(scratch.stop)
+        logs = scratch.data / 'logs'
+        logs.mkdir(parents=True)
+        (logs / 'error.log.start').write_text('0')
+        scratch.start()
+        (logs / 'error.log').write_text('Traceback (most recent call last):\nValueError: recovered\n')
+        scratch.process.terminate()
+        scratch.process.wait(timeout=10)
+        status = scratch.tool('status').stdout
+        self.assertIn('Service: stopped', status)
+        self.assertNotIn('Why:', status)
+
+    def test_status_only_reports_an_error_from_the_latest_start(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            env = dict(os.environ, HOME=folder, COCONUT_INSTALL_DIR=folder)
+            script = root / 'scripts/host.py'
+            script.parent.mkdir()
+            script.write_text('import sys; print("error: old folder", file=sys.stderr)')
+
+            def run(command):
+                return subprocess.run([str(tool_path()), command], cwd=root, env=env, capture_output=True,
+                                      check=True, text=True, timeout=15).stdout
+
+            with self.assertRaises(subprocess.CalledProcessError):
+                run('service')
+            self.assertIn('Why: Coconuts could not open', run('status'))
+            (root / 'backend').mkdir()
+            run('service')
+            log = root / '.runtime/host/logs/error.log'
+            with log.open('a') as output:
+                output.write('diagnostic line\n' * 100000)
+            self.assertIn('Why: old folder', run('status'))
+            with log.open('a') as output:
+                output.write('error: latest failure\n')
+            self.assertIn('Why: latest failure', run('status'))
+            script.write_text('import sys; print("starting", file=sys.stderr)')
+            run('service')
+            self.assertNotIn('Why:', run('status'))
+            script.write_text('import sys; print("error: old folder", file=sys.stderr)')
+            run('service')
+            self.assertIn('Why: old folder', run('status'))
+            script.write_text('import sqlite3; raise sqlite3.DatabaseError("file is not a database")')
+            with self.assertRaises(subprocess.CalledProcessError):
+                run('service')
+            self.assertIn('Why: sqlite3.DatabaseError: file is not a database', run('status'))
+            shutil.copyfile(BACKEND.parent / 'scripts/host.py', script)
+            (root / '.runtime/host/moved-to.json').write_text('{}')
+            with self.assertRaises(subprocess.CalledProcessError):
+                run('service')
+            self.assertIn('Why: This data folder is marked as moved', run('status'))
 
 
 @need_tool

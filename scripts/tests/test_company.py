@@ -463,6 +463,24 @@ class Rendered(unittest.TestCase):
             self.assertIn(line + '\n', script)
         self.assertEqual(subprocess.run(['bash', '-n'], input=script, text=True).returncode, 0)
 
+    def test_the_installer_keeps_retrying_a_busy_port(self):
+        script = company.render_file('updates/install.sh', other()).rsplit('main "$@"', 1)[0]
+        script += '''
+TOOL=report
+report() { echo "Why: $REASON"; }
+status_field() { if [ "$SECONDS" -ge 120 ]; then echo running; else echo stopped; fi; }
+sleep() { SECONDS=$((SECONDS + $1)); }
+unset SECONDS
+SECONDS=0
+wait_for service running 900
+'''
+        for reason, expected in [('The service could not listen: Address already in use', 0),
+                                 ('This data folder belongs to an old full Coconuts install, so Coconuts does not start here.', 1)]:
+            result = subprocess.run(['bash'], input=script, text=True, capture_output=True, timeout=10,
+                                    env=dict(os.environ, REASON=reason))
+            self.assertEqual(result.returncode, expected, result.stderr)
+            self.assertIn(reason, result.stderr if expected else result.stdout)
+
     def test_the_install_script_of_the_example_company_installs_nothing(self):
         with tempfile.TemporaryDirectory() as home:
             result = subprocess.run(['bash', str(ROOT / 'updates/install.sh')], capture_output=True, text=True,

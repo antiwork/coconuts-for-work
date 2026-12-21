@@ -7,6 +7,7 @@ the static key of the phone at the other end of each Noise session. Only that li
 from __future__ import annotations
 
 import argparse
+from contextlib import suppress
 import faulthandler
 import gzip
 import hmac
@@ -428,6 +429,9 @@ def main(argv=None):
             tunnel.server_close()
         server.server_close()
         service.close()
+    # A clean stop has no cause to report. Keep the offset on an unhandled exception.
+    with suppress(OSError):
+        (service.root / 'logs/error.log.start').unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

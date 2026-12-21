@@ -122,9 +122,61 @@ public struct UpdatePreferences {
 
 /// The plain text of `coconuts status`, for a person or an agent (StatusText.lines).
 public enum StatusText {
+    private static let start = "error.log.start"
+
+    // launchd reuses the log. The server removes this offset after a clean shutdown.
+    public static func beginServiceStart(_ install: Install) {
+        guard install.isInstalled() else { return }
+        try? FileManager.default.createDirectory(at: install.logs, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let log = install.logs.appendingPathComponent("error.log")
+        let size = (try? log.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        try? Data(String(size).utf8).write(to: install.logs.appendingPathComponent(start), options: .atomic)
+    }
+
+    static func lastError(install: String) -> String? {
+        let logs = Install(root: URL(fileURLWithPath: install)).logs
+        guard let saved = try? String(contentsOf: logs.appendingPathComponent(start), encoding: .utf8),
+              let offset = UInt64(saved) else { return nil }
+        let log = logs.appendingPathComponent("error.log")
+        let fd = open(log.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard let end = try? file.seekToEnd() else { return nil }
+        let first = offset <= end ? offset : 0
+
+        // Keep the first startup message and the final error even if the log grows between them.
+        let limit = 128 * 1024
+        func reason(at position: UInt64) -> Substring? {
+            guard (try? file.seek(toOffset: position)) != nil,
+                  let data = try? file.read(upToCount: limit) else { return nil }
+            return errorReason(String(decoding: data, as: UTF8.self))
+        }
+        let last = end - first > limit ? end - UInt64(limit) : first
+        guard let message = reason(at: last) ?? (last == first ? nil : reason(at: first)) else { return nil }
+        return "\(message) (\(log.path))"
+    }
+
+    private static func errorReason(_ text: String) -> Substring? {
+        var reason: Substring?
+        var inTraceback = false
+        for line in text.split(separator: "\n") {
+            if line == "Traceback (most recent call last):" {
+                inTraceback = true
+            } else if inTraceback, line.first?.isWhitespace == false {
+                reason = line
+                inTraceback = false
+            } else if !inTraceback, let range = line.range(of: "error: ") {
+                reason = line[range.upperBound...]
+            }
+        }
+        return reason
+    }
+
     /// The service, the relay sidecar of the phones and the notification previews of each phone.
     static func serviceLines(_ status: Status) -> [String] {
         var lines = ["Service: \(status.service.rawValue.replacingOccurrences(of: "_", with: " ")) (\(status.install))"]
+        if status.service == .stopped, let why = lastError(install: status.install) { lines.append("Why: \(why)") }
         lines.append("Relay: \(status.relay.replacingOccurrences(of: "_", with: " "))")
         if let last = status.relayLastDisconnect {
             var line = "Last relay disconnect: \(last.at), \(last.cause)"
