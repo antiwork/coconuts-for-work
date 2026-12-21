@@ -34,7 +34,6 @@ class ServiceStart(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             env = dict(os.environ, HOME=folder, COCONUT_INSTALL_DIR=folder)
-            (root / 'backend').mkdir()
             script = root / 'scripts/host.py'
             script.parent.mkdir()
             script.write_text('import sys; print("error: old folder", file=sys.stderr)')
@@ -43,6 +42,10 @@ class ServiceStart(unittest.TestCase):
                 return subprocess.run([str(tool_path()), command], cwd=root, env=env, capture_output=True,
                                       check=True, text=True, timeout=15).stdout
 
+            with self.assertRaises(subprocess.CalledProcessError):
+                run('service')
+            self.assertIn('Why: Coconuts could not open', run('status'))
+            (root / 'backend').mkdir()
             run('service')
             log = root / '.runtime/host/logs/error.log'
             with log.open('a') as output:

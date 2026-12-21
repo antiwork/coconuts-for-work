@@ -335,9 +335,20 @@ let executable = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.
 let helpers = URL(fileURLWithPath: executable).deletingLastPathComponent()
 let install = Install.standard()
 
+func openLog(_ log: URL) throws -> Int32 {
+    try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o700])
+    return open(log.path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
+}
+
 /// Wait, then exit. launchd starts the service agent again after each exit, also after a clean one: the service exits
 /// with 0 when a bot asks for a restart. The wait keeps an agent that cannot start from a restart every few seconds.
 func waitAndExit(_ message: String) -> Never {
+    // Python can be missing before run redirects stderr. Do not recreate a removed installation.
+    if install.isInstalled(), let fd = try? openLog(install.logs.appendingPathComponent("error.log")), fd >= 0 {
+        let log = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try? log.write(contentsOf: Data("error: \(message)\n".utf8))
+    }
     print(message)
     fflush(stdout)
     sleep(300)
@@ -348,22 +359,21 @@ func waitAndExit(_ message: String) -> Never {
 func run(_ launch: Launch) -> Never {
     for (log, descriptor) in [(launch.standardOutput, STDOUT_FILENO), (launch.standardError, STDERR_FILENO)] {
         guard let log else { continue }
-        let path = log.path
+        let file: Int32
         do {
-            try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
+            file = try openLog(log)
         } catch {
             fail("Coconuts could not create its log folder: \(error.localizedDescription)")
         }
-        let file = open(path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard file >= 0, dup2(file, descriptor) >= 0 else { fail("Coconuts could not open \(path).") }
+        guard file >= 0, dup2(file, descriptor) >= 0 else { fail("Coconuts could not open \(log.path).") }
         close(file)
     }
-    guard chdir(launch.directory.path) == 0 else { fail("Coconuts could not open \(launch.directory.path).") }
+    let prefix = launch.standardError == nil ? "" : "error: "
+    guard chdir(launch.directory.path) == 0 else { fail("\(prefix)Coconuts could not open \(launch.directory.path).") }
     let arguments = launch.arguments.map { strdup($0) } + [nil]
     let environment = launch.environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
     execve(launch.executable.path, arguments, environment)
-    fail("Coconuts could not start \(launch.executable.path): \(String(cString: strerror(errno)))")
+    fail("\(prefix)Coconuts could not start \(launch.executable.path): \(String(cString: strerror(errno)))")
 }
 
 /// The version and the build of the command, read again each time: `coconuts update` can replace the folder of the
