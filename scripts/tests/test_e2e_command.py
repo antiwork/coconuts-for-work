@@ -30,6 +30,20 @@ PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropi
 
 @need_tool
 class ServiceStart(unittest.TestCase):
+    def test_a_handled_error_does_not_explain_a_later_stop(self):
+        scratch = Scratch()
+        self.addCleanup(scratch.stop)
+        logs = scratch.data / 'logs'
+        logs.mkdir(parents=True)
+        (logs / 'error.log.start').write_text('0')
+        scratch.start()
+        (logs / 'error.log').write_text('Traceback (most recent call last):\nValueError: recovered\n')
+        scratch.process.terminate()
+        scratch.process.wait(timeout=10)
+        status = scratch.tool('status').stdout
+        self.assertIn('Service: stopped', status)
+        self.assertNotIn('Why:', status)
+
     def test_status_only_reports_an_error_from_the_latest_start(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

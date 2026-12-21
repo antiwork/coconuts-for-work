@@ -7,6 +7,7 @@ the static key of the phone at the other end of each Noise session. Only that li
 from __future__ import annotations
 
 import argparse
+from contextlib import suppress
 import faulthandler
 import gzip
 import hmac
@@ -397,6 +398,9 @@ def main(argv=None):
     server.publish()
     write_process_record(service)
     service.start()
+    # Later errors can be recoverable. Status must not report them as startup failures.
+    with suppress(OSError):
+        (service.root / 'logs/error.log.start').unlink(missing_ok=True)
     print(f'Coconuts is listening on 127.0.0.1:{args.port}.', flush=True)
     # Which company this service belongs to, and so where it makes a new company and sends a notification.
     print(company.describe(service.root), flush=True)

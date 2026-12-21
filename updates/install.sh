@@ -165,12 +165,18 @@ remove_app() {
 
 # Wait until the service state shows the value for the field. Return 1 after the seconds.
 wait_for() {
-  local field="$1" value="$2" seconds="$3" start=$SECONDS why
+  local field="$1" value="$2" seconds="$3" start=$SECONDS why previous="" since=$SECONDS
   while [ $((SECONDS - start)) -lt "$seconds" ]; do
     [ "$(status_field "$field")" = "$value" ] && return 0
-    if [ $((SECONDS - start)) -ge 30 ]; then
+    # A restart can leave the log empty between two reports of the same failure.
+    if [ $((SECONDS - start)) -ge 15 ]; then
       why="$("$TOOL" status </dev/null 2>/dev/null | grep '^Why: ' || true)"
-      [ -z "$why" ] || fail "The Coconuts service does not start. $why"
+      if [ -n "$why" ] && [ "$why" != "$previous" ]; then
+        previous="$why"
+        since=$SECONDS
+      elif [ -n "$why" ] && [ $((SECONDS - since)) -ge 15 ]; then
+        fail "The Coconuts service does not start. $why"
+      fi
     fi
     sleep 3
   done

@@ -463,6 +463,28 @@ class Rendered(unittest.TestCase):
             self.assertIn(line + '\n', script)
         self.assertEqual(subprocess.run(['bash', '-n'], input=script, text=True).returncode, 0)
 
+    def test_the_installer_waits_for_a_persistent_failure(self):
+        script = company.render_file('updates/install.sh', other()).rsplit('main "$@"', 1)[0]
+        script += '''
+TOOL=report
+report() {
+  if [ "$SECONDS" -ge 30 ] && [ "$SECONDS" -lt "$UNTIL" ] && [ $((SECONDS % 9)) -ge 3 ]; then
+    echo 'Why: busy'
+  fi
+}
+status_field() { if [ "$SECONDS" -ge 60 ]; then echo running; else echo stopped; fi; }
+sleep() { SECONDS=$((SECONDS + $1)); }
+unset SECONDS
+SECONDS=0
+wait_for service running 900
+'''
+        for until, expected in [(36, 0), (90, 1)]:
+            result = subprocess.run(['bash'], input=script, text=True, capture_output=True, timeout=10,
+                                    env=dict(os.environ, UNTIL=str(until)))
+            self.assertEqual(result.returncode, expected, result.stderr)
+            if expected:
+                self.assertIn('Why: busy', result.stderr)
+
     def test_the_install_script_of_the_example_company_installs_nothing(self):
         with tempfile.TemporaryDirectory() as home:
             result = subprocess.run(['bash', str(ROOT / 'updates/install.sh')], capture_output=True, text=True,
