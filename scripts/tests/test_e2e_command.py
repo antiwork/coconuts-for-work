@@ -5,12 +5,14 @@ then the app).
 These tests need the command of `cd mac && swift build --product CoconutTool`, so they run on a Mac. A machine
 without it skips them, and test_e2e_core.py covers the same routes there.
 """
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -20,7 +22,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import BACKEND, Phone, Refused, ScratchCase, need_tool, request, tool_path, wait_for  # noqa: E402
+from e2e_support import BACKEND, Phone, Refused, Scratch, ScratchCase, need_tool, request, tool_path, wait_for  # noqa: E402
 
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
@@ -363,32 +365,150 @@ esac
 
 
 @need_tool
+class PairCommand(unittest.TestCase):
+    code = 'aaaqeayeaudaocajbifqydiob4'
+    check_status = 204
+
+    def setUp(self):
+        self.mac = mac = Scratch({'relay': {'url': Scratch.STAND_IN}}).start()
+        self.addCleanup(mac.stop)
+        self.bin = mac.clients()
+        folder = mac.data / 'tunnel'
+        folder.mkdir(exist_ok=True)
+        (folder / 'route.json').write_text(json.dumps({'relay': mac.relay.url, 'route': '1' * 64, 'mac_key': 'A' * 43}))
+        route = mac.relay.route
+
+        def receive(method, parts, query, body):
+            if parts[1:] != ['message']:
+                return route(method, parts, query, body)
+            if parts[0] != '1d228ab884d178483a0e0e42db07204474f127216879f5b13ccca51c1a965173':
+                return 404, None
+            if hasattr(self, 'setup'):
+                return 409, None
+            if method == 'HEAD':
+                return self.check_status, None
+            self.setup = json.loads(subprocess.run(['swift', '-e', '''
+import CryptoKit
+import Foundation
+let message = try ChaChaPoly.SealedBox(combined: FileHandle.standardInput.readDataToEndOfFile())
+func derive(_ use: String) -> SymmetricKey {
+    HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(0..<16)),
+        info: Data(("coconut rendezvous " + use).utf8), outputByteCount: 32)
+}
+let id = derive("id").withUnsafeBytes { Data($0) }
+FileHandle.standardOutput.write(try ChaChaPoly.open(message, using: derive("key"), authenticating: id))
+'''], input=body, capture_output=True, check=True, timeout=25).stdout)
+            if not getattr(self, 'later', False):
+                self.open_phone()
+            return 204, None
+
+        mac.relay.route = receive
+
+    def open_phone(self):
+        mac = self.mac
+        reply = request(mac.tunnel_port, 'POST', '/v1/pair', {'code': self.setup['secret']}, {'X-Coconut-Peer': 'a' * 64})
+        self.phone = Phone(mac, '', 'a' * 64, reply['token'])
+
+    def pair(self, *args, code=None, ok=True):
+        code = code or self.code
+        result = self.mac.tool('member', 'pair', code, *args, stdin='', check=False)
+        output = result.stdout + result.stderr
+        self.assertNotIn(code, output)
+        self.assertEqual(result.returncode == 0, ok, output)
+        return output
+
+    def test_only_failed_pairings_count_toward_minute_hour_and_day_limits(self):
+        self.mac.company()
+        phone = self.mac.pair('Ann')
+        attempt = lambda: phone.status('POST', '/v1/pair', {'code': 'wrong'})
+        with closing(sqlite3.connect(self.mac.data / 'coconut.sqlite3', isolation_level=None)) as db:
+            for _ in range(4):
+                for _ in range(4):
+                    self.assertEqual([attempt() for _ in range(4)], [401, 401, 401, 429])
+                    db.execute('UPDATE pair_attempts SET created=created-61')
+                self.assertEqual(attempt(), 429)
+                db.execute('UPDATE pair_attempts SET created=created-3600')
+            self.assertEqual(attempt(), 429)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM pair_attempts').fetchone()[0], 48)
+            db.execute('UPDATE pair_attempts SET created=created-86400')
+            self.assertEqual(attempt(), 401)
+
+    def test_an_older_relay_gives_no_deadline_and_the_phone_can_open_after_the_command(self):
+        self.mac.company()
+        self.later = True
+        self.mac.environment['COCONUT_PAIR_WAIT_SECONDS'] = '0'
+        answer = json.loads(self.pair('Lee', '--json'))
+        self.assertFalse(answer['paired'])
+        self.assertNotIn('expires', answer)
+        self.assertRegex(answer['message'], '10 minutes.*coconuts member')
+        self.open_phone()
+        self.assertEqual(self.phone.get('/v1/bento')['me']['name'], 'Lee')
+
+    def test_expired_code_does_not_make_a_company_or_register_clients(self):
+        self.assertIn('expired', self.pair('--company', 'Acme', '--you', 'Ann', code='a' * 26, ok=False))
+        self.assertEqual(self.mac.tool_json('company')['rooms'], [])
+        self.assertFalse(list(self.bin.glob('*.server')))
+
+    def test_first_phone_sets_up_the_company_and_both_clients(self):
+        helpers = self.mac.home / 'Library/Coconuts/Contents/Helpers'
+        helpers.mkdir(parents=True)
+        shutil.copy(tool_path(), helpers / 'coconut')
+        command = helpers / 'coconuts'
+        command.symlink_to('coconut')
+        self.enterContext(patch.dict(os.environ, COCONUT_E2E_TOOL=str(command)))
+        self.assertIn('Copy the message from Coconuts', self.pair(code='wrong', ok=False))
+        self.assertIn('coconuts member pair <code> --you <name> --company <company>', self.pair(ok=False))
+        self.assertEqual(self.mac.tool_json('company')['rooms'], [])
+        self.assertFalse(list(self.bin.glob('*.server')))
+        options = ('--you', 'Ann Lee', '--company', 'Acme')
+        output = self.pair(*options)
+        self.assertTrue(output.endswith('Restart your agent, then ask it for a widget.\n'))
+        self.assertEqual(self.mac.tool_json('status')['registered'], ['Claude Code', 'Codex'])
+        for client in ['claude', 'codex']:
+            registered = (self.bin / f'{client}.server').read_text().split('Command: ')[1].splitlines()[0]
+            self.assertEqual(Path(registered).resolve(), command.resolve())
+        self.assertEqual(self.phone.get('/v1/bento')['me']['name'], 'Ann Lee')
+        call = dict(jsonrpc='2.0', id=1, method='tools/call', params={'name': 'bento'})
+        answer = json.loads(self.mac.tool('mcp', stdin=json.dumps(call) + '\n').stdout)['result']
+        self.assertEqual(json.loads(answer['content'][0]['text'])['member'], self.phone.get('/v1/bento')['me']['id'])
+        self.assertIn('already used', self.pair(*options, ok=False))
+        self.assertEqual(len(self.mac.tool_json('company')['rooms']), 1)
+        self.assertEqual(len(self.mac.tool_json('member')['members']), 1)
+        self.assertEqual(len((self.bin / 'claude.log').read_text().splitlines()), 1)
+
+    def test_pair_uses_setup_member_even_if_someone_else_paired_first(self):
+        self.mac.tool('setup', 'company', '--you', 'Ann', '--company', 'Acme')
+        self.mac.pair('Ben')
+        ann = self.mac.pair('Ann')
+        self.assertIn('expired', self.pair(code='a' * 26, ok=False))
+        self.assertFalse(list(self.bin.glob('*.server')))
+        (self.bin / 'codex').unlink()
+        self.assertIn('Codex: not found', self.pair())
+        self.assertEqual(self.phone.get('/v1/bento')['me']['id'], ann.member)
+
+    def test_choose_a_company_and_refuse_a_different_identity(self):
+        self.mac.tool('setup', 'company', '--you', 'Ann', '--company', 'Acme')
+        ann = self.mac.pair('Ann')
+        self.mac.company('Other')
+        self.assertIn('coconuts member pair <code> --company', self.pair(ok=False))
+        self.assertIn('Choose a member', self.pair('--company', 'Acme', '--you', 'Ben', ok=False))
+        self.assertEqual(json.loads(self.pair('--company', 'Acme', '--json')), {'member': 'Ann', 'paired': True})
+        self.assertEqual(self.phone.get('/v1/bento')['me']['id'], ann.member)
+
+    def test_explicit_name_still_pairs_another_member_on_an_older_relay(self):
+        self.check_status = 405
+        self.mac.company()
+        self.assertEqual(json.loads(self.pair('Ben', 'Acme', '--json')), {'member': 'Ben', 'paired': True})
+        self.assertEqual(self.phone.get('/v1/bento')['me']['name'], 'Ben')
+        self.assertFalse(list(self.bin.glob('*.server')))
+
+
+@need_tool
 class McpCommand(ScratchCase):
     @classmethod
     def make_company(cls):
         super().make_company()
-        (cls.scratch.install / 'backend').symlink_to(BACKEND)
-        cls.bin = cls.scratch.home / 'bin'
-        cls.bin.mkdir()
-        cls.scratch.environment.update(PATH=f'{cls.bin}:/usr/bin:/bin:/usr/sbin:/sbin', SHELL='/bin/sh')
-        for name in ('claude', 'codex'):
-            client = cls.bin / name
-            client.write_text('''#!/bin/sh
-set -e
-if [ "$1" != mcp ]; then
-    echo "$PWD"
-    echo "$*"
-    exit 0
-fi
-file="$0.server"
-case "$2" in
-    get) cat "$file" ;;
-    add) test ! -e "$file"; echo "$*" >> "$0.log"; printf "Scope: User config\nCommand: coconuts\nArgs: mcp\n" > "$file" ;;
-    remove) echo "$*" >> "$0.log"; rm "$file" ;;
-    *) exit 1 ;;
-esac
-''')
-            client.chmod(0o700)
+        cls.bin = cls.scratch.clients()
 
     def test_connect_both_clients_once_and_remove_only_our_server(self):
         tool = self.scratch.tool
@@ -470,19 +590,17 @@ esac
         sys.path.insert(0, str(BACKEND))
         from coconut.pairing_link import read_link
         scratch = self.scratch
-        for script in ['host.py', 'pairing.py']:
-            shutil.copy(BACKEND.parent / 'scripts' / script, scratch.install / 'scripts')
-        name = self.bin / 'scutil'
-        name.write_text('#!/bin/sh\necho "Mac of Acme"\n')
-        name.chmod(0o700)
         folder = scratch.data / 'tunnel'
         folder.mkdir(exist_ok=True)
         (folder / 'route.json').write_text(json.dumps({'relay': scratch.relay.url, 'route': '1' * 64, 'mac_key': 'A' * 43}))
+        before = int(time.time())
         invite = scratch.tool_json('member', 'invite', 'Ada')
         web = json.loads(Path(scratch.environment['COCONUTS_COMPANY']).read_text())['app_updates']['url']
         self.assertTrue(invite['link'].startswith(web + '/setup#invite/'))
         app, computer = [read_link('coconut://pair/' + token) for token in invite['link'].split('/')[-2:]]
         self.assertNotEqual(app['secret'], computer['secret'])
+        self.assertEqual({app['expires'], computer['expires']}, {invite['expires']})
+        self.assertTrue(before + 86400 <= invite['expires'] <= time.time() + 86400)
         self.assertEqual(len(list((folder / 'tickets').glob('*.json'))), 2)
         self.assertEqual(Path(invite['png']).stat().st_mode & 0o777, 0o600)
         self.addCleanup(Path(invite['png']).unlink)
@@ -497,6 +615,12 @@ esac
                             {'X-Coconut-Peer': peer * 64})
             return Phone(scratch, 'Ada', peer * 64, reply['token'])
 
+        with patch.dict(scratch.environment, COCONUT_PAIR_WAIT_SECONDS='0'):
+            pending = scratch.tool('member', 'invite', 'Sam').stdout
+        self.addCleanup(Path(re.search(r'PNG of the code: (.+)', pending)[1]).unlink)
+        self.assertRegex(pending, r'still works until .+\d:\d{2}:\d{2}.+automatically.*\nCheck with coconuts member')
+        delayed = read_link('coconut://pair/' + re.search(r'Link: .+#invite/([a-z2-7]+)', pending)[1])
+        self.assertEqual(pair(delayed, 'Phone', 'e').get('/v1/bento')['me']['name'], 'Sam')
         mcp = pair(computer, 'Coconuts MCP', 'a')
         phone = pair(app, 'Phone', 'b')
         self.assertEqual(pair(read_link(earlier['link']), 'Phone', 'f').get('/v1/bento')['me']['name'], 'Lee')
@@ -505,7 +629,7 @@ esac
         self.assertEqual(phone.status('POST', '/v1/device/invite', {'member': self.ann.member}), 400)
         before = int(time.time())
         fresh = phone.send('POST', '/v1/device/invite', {})
-        self.assertTrue(before + 600 <= fresh['expires'] <= time.time() + 600)
+        self.assertTrue(before + 86400 <= fresh['expires'] <= time.time() + 86400)
         setup = read_link(fresh['link'])
         self.assertEqual(setup['expires'], fresh['expires'])
         self.assertEqual(pair(setup, 'Computer', 'c').get('/v1/bento')['me'], own)

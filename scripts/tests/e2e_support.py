@@ -136,13 +136,15 @@ class Relay:
 
             def serve(self):
                 length = int(self.headers.get('Content-Length') or 0)
-                body = json.loads(self.rfile.read(length)) if length else {}
+                body = self.rfile.read(length)
+                if self.headers.get_content_type() != 'application/octet-stream':
+                    body = json.loads(body) if body else {}
                 path, _, query = self.path.partition('?')
                 parts = path.strip('/').split('/')[2:]
                 with relay.lock:
                     self.answer(*relay.route(self.command, parts, query, body))
 
-            do_GET = do_POST = do_PUT = do_DELETE = serve
+            do_HEAD = do_GET = do_POST = do_PUT = do_DELETE = serve
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.server.daemon_threads = True
@@ -231,8 +233,6 @@ class Scratch:
     def start(self, *, pictures=False) -> 'Scratch':
         self.data.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.home.mkdir()
-        # The command asks only whether this file is there (Install.isInstalled). No test runs it: a command that
-        # starts Python from the install (member) is not part of these tests.
         (self.install / 'scripts').mkdir()
         (self.install / 'scripts/host.py').write_text('# A scratch install of the end to end tests.\n')
         (self.data / 'team-phones').write_text('')
@@ -333,6 +333,38 @@ class Scratch:
         except Refused as refused:
             return refused.status
         return 200
+
+    def clients(self) -> Path:
+        (self.install / 'backend').symlink_to(BACKEND)
+        folder = self.home / 'bin'
+        folder.mkdir()
+        self.environment.update(PATH=f'{folder}:/usr/bin:/bin:/usr/sbin:/sbin', SHELL='/bin/sh')
+        for name in ('claude', 'codex'):
+            client = folder / name
+            client.write_text('''#!/bin/sh
+set -e
+if [ "$1" != mcp ]; then
+    echo "$PWD"
+    echo "$*"
+    exit 0
+fi
+file="$0.server"
+case "$2" in
+    get) cat "$file" ;;
+    add) test ! -e "$file"; echo "$*" >> "$0.log"
+        while [ "$1" != -- ]; do shift; done
+        printf "Scope: User config\nCommand: %s\nArgs: %s\n" "$2" "$3" > "$file" ;;
+    remove) echo "$*" >> "$0.log"; rm "$file" ;;
+    *) exit 1 ;;
+esac
+''')
+            client.chmod(0o700)
+        for script in ['host.py', 'pairing.py']:
+            shutil.copy(BACKEND.parent / 'scripts' / script, self.install / 'scripts')
+        name = folder / 'scutil'
+        name.write_text('#!/bin/sh\necho "Mac of Acme"\n')
+        name.chmod(0o700)
+        return folder
 
     def tool(self, *arguments: str, stdin: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
         """Run the built `coconuts` command against this service."""

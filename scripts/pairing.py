@@ -13,6 +13,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import time
 
 import host
 
@@ -58,8 +59,8 @@ def local_payload(member=None, team=None, of=None, invite=False) -> dict:
 
 def render(payload: dict) -> None:
     print("Setup link: " + link(payload))
-    print("Open Coconuts on the iPhone and paste the link. The link holds a one-time code.")
-    print("This setup code expires after ten minutes. Generate another code if it expires.")
+    until = time.strftime("%b %d at %H:%M:%S %Z", time.localtime(payload["expires"]))
+    print(f"Paste this link into Coconuts on the phone. It works once until {until}.")
 
 
 def main() -> None:

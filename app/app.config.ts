@@ -21,7 +21,7 @@ const firebase =
   process.env.COCONUTS_GOOGLE_SERVICES ??
   [join(__dirname, '.company', 'google-services.json'), join(dirname(named), 'google-services.json')].find(existsSync) ??
   '';
-// APNs: 'production' for TestFlight and the App Store, 'development' for a build by cable (scripts/app.py iphone), whose
+// APNs: 'production' for a build of the App Store, 'development' for a build by cable (scripts/app.py iphone), whose
 // profile allows only that one. App Attest stays 'production' in both, as Apple allows, so the relay needs no
 // development attestation.
 // A build for a store (scripts/app.py ipa, store, aab, play) is the app of the store record: the bundle ID `phone` of the company

@@ -1,12 +1,17 @@
 # Coconuts for Work
 
-On the [company’s Mac](docs/install-and-update.md), run `coconuts setup company`, `coconuts setup`, then `coconuts member invite <name>`.
-One invite connects [Claude Code or Codex](docs/mcp.md) to make widgets and [the app](docs/app.md) to view, arrange and share them.
-Keep widgets current for free with [named values](docs/mcp.md#named-values) from a webhook, a script or MCP. Schedule paid AI only for work that needs judgment every time.
+In [the app](docs/app.md#pair), choose **Send to my computer** or **Copy**. Paste the message into
+a coding agent on the [company’s Mac](docs/install-and-update.md), or open the link and choose **Copy command** for Terminal.
 
-## Install on the company’s Mac
+`Set up Coconuts for me: https://<host>/setup#pair/<code>`
 
-Use the install address from your company in place of this [example](docs/company.md).
+Reopen Coconuts to finish pairing. Restart your agent, then ask it for a widget.
+Use [named values](docs/mcp.md#named-values) for free updates from a webhook, script or MCP.
+
+## On the company’s Mac
+
+Setup installs `coconuts` if needed and runs `coconuts member pair <code>` for the first member.
+Invite others with `coconuts member invite <name>`. For a manual install, use your company’s address in place of this [example](docs/company.md).
 
 ```sh
 curl -fsSL https://coconuts-updates.acme.example/install | bash

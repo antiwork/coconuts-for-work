@@ -108,6 +108,7 @@ autocorrect="off" spellcheck="false">
 const REVIEW_NOTES = {
   401: 'This password is not right. Check the sign-in information of the submission.',
   429: 'Too many requests came in. Wait a minute, then try again.',
+  502: 'The review Mac could not make a link. Please try again later.',
   off: 'The review is closed now. Please write to the review contact.',
   offline: 'The review Mac is offline now. Try again in a minute. If it stays offline, please write to the review contact.',
 };
@@ -169,12 +170,11 @@ async function review(request, env) {
   }
   const link = escape(answer.link);
   return respond(`<h1>Your link is ready</h1>
-<p>It works once, on one iPhone, for ten minutes.</p>
+<p>Use this link once within 24 hours to pair your iPhone.</p>
 <a class="btn" href="${link}">Open Coconuts</a>
-<p class="small">If Coconuts does not open: copy the link below. Open Coconuts and paste it under "Or paste a link from
-your Mac".</p>
+<p class="small">If the app doesn’t open, copy this link and paste it in Coconuts under “Or paste a pairing link”.</p>
 <textarea readonly aria-label="Pairing link">${link}</textarea>
-<p class="small">For another iPhone, or after the ten minutes, <a href="/review">get a new link</a>.</p>`);
+<p class="small">For another iPhone or an expired link, <a href="/review">get a new link</a>.</p>`);
 }
 
 /// The file that Apple reads before it sends a link to the app: it names the apps of this team and the paths they own

@@ -13,7 +13,7 @@ from secrets import token_hex
 from uuid import UUID
 
 from .pairing_link import link, setup
-from .pairing import SCHEMA as PAIRING_SCHEMA, device_for_token, issue_pairing_code, migrate_device_peers, pair_device
+from .pairing import PAIRING_SECONDS, SCHEMA as PAIRING_SCHEMA, device_for_token, member_code, migrate_device_peers, pair_device
 from .service_base import TEAM_MODE, ServiceError, digest, folder_mode, now
 from .team_phone_admin import relay_full
 from .team_store import ACTIVE, same_name
@@ -65,13 +65,7 @@ def migrate(db) -> None:
         raise
 
 
-def member_code(db, member, lifetime=600):
-    code, expires = issue_pairing_code(db, lifetime, tunnel=True)
-    db.execute('UPDATE pairing SET member=? WHERE hash=?', (member, digest(code)))
-    return code, expires
-
-
-def phone_pairing(data_dir, name: str, team: str | None = None, lifetime: int = 600,
+def phone_pairing(data_dir, name: str, team: str | None = None, lifetime: int = PAIRING_SECONDS,
                   of: str | None = None, computer=False) -> tuple[list[tuple[str, int]], str | None]:
     from .team import checked_name
     given = name.strip().lower() if isinstance(name, str) and MEMBER_ID.fullmatch(name.strip().lower()) else None
@@ -128,7 +122,8 @@ def phone_pairing(data_dir, name: str, team: str | None = None, lifetime: int = 
             full = relay_full(db, path.parent)
             if full:
                 raise ServiceError(409, full)
-            codes = [member_code(db, member, lifetime) for _ in range(2 if computer else 1)]
+            expires = int(time.time() + min(lifetime, PAIRING_SECONDS))
+            codes = [member_code(db, member, expires) for _ in range(2 if computer else 1)]
             db.execute('COMMIT')
         except BaseException:
             db.execute('ROLLBACK')
@@ -160,15 +155,11 @@ class TeamPhones:
             # Only after a valid code. The refusal names no phone of another member: `coconuts member` shows them.
             if relay_full(self.db, self.root, peer):
                 raise ServiceError(409, 'This Mac has no room for one more phone. Ask its owner to remove a phone.')
-            # A device of this Mac always has a member: a code without one (coconuts member pair <code>) pairs nothing.
             member = self.db.execute('SELECT member FROM pairing WHERE hash=?', (digest(str(data['code'])),)).fetchone()
             if member[0] is None:
                 raise ServiceError(409, 'This code names no member of a company. Ask the owner of the Mac to pair your '
                                         'phone with coconuts member pair <code> <member>.')
             self.db.execute('UPDATE devices SET member=? WHERE id=?', (member[0], device_id))
-            # The limit of pair_device counts failed attempts only here: each member of a space pairs at the same time.
-            # Its attempt is the newest row, in this transaction.
-            self.db.execute('DELETE FROM pair_attempts WHERE rowid=(SELECT MAX(rowid) FROM pair_attempts)')
         with self.transaction():
             result = pair_device(self.db, data, bind, peer)
         if isinstance(result, ServiceError):

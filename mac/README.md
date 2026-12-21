@@ -56,18 +56,16 @@ An update builds the notification helper only while the phones are on. That buil
 
 ## Set up a Mac
 
-Use the names of your company and agent. Setup registers [MCP](../docs/mcp.md) with Claude Code and
-Codex when installed, asks about pairing and offers scheduled widget refreshes. Run `coconuts setup --json`
-to read the current state without changing anything.
+Open the [phone link](../docs/app.md#pair) or run `coconuts member pair <code>`. It pairs the first member,
+enables pairing and registers [MCP](../docs/mcp.md) with Claude Code and Codex where installed.
+A new Mac uses your account’s full name and asks for a company. Without a terminal run
+`coconuts member pair <code> --you <name> --company <company>`.
 
-```sh
-coconuts setup company --you Ann --company Acme --agent Juno
-coconuts setup
-coconuts member invite Ben
-```
-
-The private invite pairs the app and the member’s computer. Check the refresh job with
-`coconuts status`, list devices with `coconuts member` and read a bento with `coconuts member widgets Ben`.
+For [manual setup](../docs/install-and-update.md), run `coconuts setup company`, then `coconuts setup`.
+Read the current state with `coconuts setup --json`. Invite another member with `coconuts member invite Ben`.
+Phone codes and each invite step work once for 24 hours. An older relay keeps phone codes for ten minutes.
+After three minutes either command can exit 0 with pairing pending. Open Coconuts to finish and check
+`coconuts member`. With `--json`, invite returns immediately and pair reports `paired`, with the deadline when known.
 
 Use `coconuts help member` for bento order, pictures and pairing another device. Use `coconuts help usage`
 for runs reported by other clients. `coconuts github status` checks the Mac’s GitHub CLI login.

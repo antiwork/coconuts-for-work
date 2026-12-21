@@ -91,6 +91,25 @@ class Schema(unittest.TestCase):
         self.assertTrue(self.problems(lambda value: value.update(publisher='Globex Corporation\n')))
         self.assertTrue(self.problems(lambda value: value.update(apple_team_id='Z9Y8X7W6V5\n')))
 
+    def test_the_repository_names_no_beta_test_of_apple(self):
+        # VISION.md, decision 14: the iPhone app is a production build. Only that decision and this test name the
+        # beta service of Apple.
+        word = 'test' + 'flight'
+        files = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split('\0')
+        found = []
+        for name in filter(None, files):
+            path = ROOT / name
+            if name in ('VISION.md', 'scripts/tests/test_company.py') or not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding='utf-8')
+            except UnicodeDecodeError:
+                continue
+            if word in text.lower():
+                found.append(name)
+        self.assertEqual(found, [])
+        self.assertIn('**Production builds, no TestFlight.**', (ROOT / 'VISION.md').read_text())
+
     def test_a_file_that_does_not_fit_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'company.json'

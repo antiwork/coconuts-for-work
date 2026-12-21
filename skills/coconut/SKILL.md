@@ -1,7 +1,7 @@
 ---
 name: coconut
 description: Make and refresh business widgets from Claude Code or Codex. Read a company’s bento and spend, pair devices, and check the Mac.
-version: 1.16.0
+version: 1.17.0
 author: Coconuts
 platforms: [macos]
 metadata:
@@ -115,7 +115,7 @@ there. Identify the issue on the widget.
 ## Operate the Mac
 
 - [Command reference](references/cli.md)
-- [Pair a device](references/pairing.md)
+- [Set up Coconuts for me](references/pairing.md) pairs the first phone from its private link. Never print or keep the code.
 - [Troubleshooting](references/troubleshooting.md)
 - [Signed updates](references/updates.md)
 - [Changes to Coconuts](references/app-changes.md)

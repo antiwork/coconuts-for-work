@@ -5,6 +5,8 @@ import re
 import subprocess
 import sys
 
+import company
+
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
 sys.path.insert(0, str(ROOT / 'backend'))
@@ -26,46 +28,64 @@ def bundle(destination: Path, web: str, relay: str, *, callbacks=None) -> None:
                     '--define:process.env.EXPO_PUBLIC_COCONUTS_DIRECT=""', '--define:location=undefined'], cwd=APP, check=True)
 
 
-def build(folder: Path, web: str, relay: str) -> None:
+def build(folder: Path, web: str, relay: str, deployment=None) -> None:
     bundle(folder / 'mcp.cjs', web, relay)
-    sha = hashlib.sha256((folder / 'mcp.cjs').read_bytes()).hexdigest()
-    (folder / 'mcp.cjs.sha256').write_text(sha + '\n')
-    (folder / 'setup.txt').write_text(f"""Coconuts for Work shows your company's GitHub work as live widgets.
-Make them here with MCP. They appear on your bento and your phone.
+    (folder / 'install').write_text(company.render_file('updates/install.sh', deployment or company.load()))
 
-This private link pairs one device. Never print, log, forward or keep it.
-Only proceed at the member's request, on their computer, with Node.js 22+ and Claude Code or Codex.
-This replaces ~/.coconuts/mcp.cjs and ~/.coconuts/pairing.json (0600 in a 0700 folder).
-It registers coconuts for this user in each installed client. It installs no background job.
+    def verified(file, run):
+        sha = hashlib.sha256((folder / file).read_bytes()).hexdigest()
+        (folder / f'{file}.sha256').write_text(sha + '\n')
+        return f"""(set -eu; umask 077; dir=$(mktemp -d); trap 'rm -f "$dir/{file}" && rmdir "$dir"' EXIT; cd "$dir"; curl -fsS {web}/{file} -o {file}; echo '{sha}  {file}' | shasum -a 256 -c - || exit 1; {run})"""
 
-Pass the original link including its # fragment privately on stdin to this block.
-Use a shell without tracing or history. Stop on any error. Verify the SHA-256 before running.
+    install = verified('install', '/bin/bash install')
+    connect = verified('mcp.cjs', 'node mcp.cjs pair; node ~/.coconuts/mcp.cjs check')
+    (folder / 'setup.txt').write_text(f"""Coconuts for Work puts your company's GitHub work on your bento as live widgets.
+Only proceed at the person's request on their own computer. Choose one path by the original link's # fragment.
+Never print, log, forward or keep the link or its code. Use a shell without history or tracing.
+Each step works once for 24 hours. Stop if a download or SHA-256 check fails.
 
+#pair/<code> — Set up the company's Mac. Older relays keep phone codes for only 10 minutes.
+
+1. Install coconuts if missing. This starts the service and automatic updates.
 ```sh
-(
-  set -eu
-  umask 077
-  dir=$(mktemp -d)
-  trap 'rm -f "$dir/mcp.cjs" && rmdir "$dir"' EXIT
-  cd "$dir"
-  curl -fsS {web}/mcp.cjs -o mcp.cjs
-  echo '{sha}  mcp.cjs' | shasum -a 256 -c - || exit 1
-  node mcp.cjs pair
-  node ~/.coconuts/mcp.cjs check
-)
+PATH="$PATH:$HOME/Library/Coconuts/Contents/Helpers" command -v coconuts >/dev/null || {install}
 ```
 
+2. Pair the first member. Pass the 26 lowercase base32 characters after #pair/ as the private shell variable code.
+```sh
+PATH="$PATH:$HOME/Library/Coconuts/Contents/Helpers" coconuts member pair "$code"
+```
+This enables pairing and registers MCP with Claude Code and Codex where installed.
+If there is no company and no terminal, ask once for the person's full name and company, then run
+coconuts member pair <code> --you <name> --company <company> with each value quoted separately.
+For several companies, ask which and add --company <company>. If expired, ask for the current message from Coconuts.
+If still waiting, give the deadline or older relay warning. Ask the person to open Coconuts on the phone.
+Pairing finishes automatically. Check with coconuts member. Do not run pair again.
+Check coconuts status and that the MCP tool bento answers for that member.
+If MCP is not connected yet, pass this line on standard input to coconuts mcp.
+{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"bento"}}}}
+Use the same PATH. Once paired say “Restart your agent, then ask it for a widget.” Stop here.
+
+#connect/ or #invite/ — Connect a member's computer to an existing Mac.
+
+Use Node.js 22+ and Claude Code or Codex. This replaces ~/.coconuts/mcp.cjs and ~/.coconuts/pairing.json
+(0600 in a 0700 folder) and registers MCP for this user without a background job.
+Pass the original link privately on stdin to this command.
+```sh
+{connect}
+```
 Check that your client reports connected and 'Coconuts bento answered.' If either fails, tell the member.
-On success say: Restart me, then ask for a widget.
+On success say “Restart me, then ask for a widget.”
 """)
-    body = f"""<noscript><style>body{{overflow:auto;font:17px/1.5 system-ui;margin:auto;max-width:32em;padding:1em;
-color-scheme:light dark;background:Canvas;color:CanvasText}}#root{{display:none}}</style>
-<h1>Coconuts for Work</h1>Two steps, once. No account to make.
+    body = """<noscript><style>body{overflow:auto;font:17px/1.5 system-ui;margin:auto;max-width:32em;padding:1em;
+color-scheme:light dark;background:Canvas;color:CanvasText}#root{display:none}</style>
+<h1>Coconuts for Work</h1>From your phone? Paste “Set up Coconuts for me” and this private link into your agent
+on your Mac, or enable JavaScript for the Terminal command. Reopen Coconuts to pair.
+<p>Each step works once for 24 hours. Older relays keep phone codes for 10 minutes.</p>
 <h2>1. Get the app</h2>Open your private invite in Coconuts or pair this browser with JavaScript enabled.
 <h2>2. Connect Claude Code or Codex</h2>On your phone use Share to send this link privately to your computer.
 Paste “Set up Coconuts for me” and the link into your coding agent.
-<p>The command checks the SHA-256 of <a href="/mcp.cjs">mcp.cjs</a> before running it.
-<code style="overflow-wrap:anywhere">{sha}</code></p>
+<p>Setup checks the download’s SHA-256 before running it.</p>
 Widgets you make show up on your phone by themselves.</noscript>"""
     (folder / 'setup.html').write_text(re.sub(r'<noscript>.*?</noscript>', body, (folder / 'index.html').read_text(), flags=re.S))
 

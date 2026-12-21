@@ -1,17 +1,21 @@
-# Make widgets in Claude Code, Codex or a connected app
+# Make widgets with your agent
 
 ## On the company’s Mac
 
-After [installation](install-and-update.md), use your own names.
+On your phone choose **Send to my computer** or **Copy**. Paste the message into Rex, Claude Code,
+Codex or another agent with a shell. For Terminal, open the link and choose **Copy command**.
 
-```sh
-coconuts setup company --you Ann --company Acme --agent Juno
-coconuts setup
-coconuts member invite Ben
-```
+`Set up Coconuts for me: https://<host>/setup#pair/<code>`
 
-Setup registers `coconuts mcp` with each installed client for this user and offers pairing.
-It leaves the answering job off by default. To reconnect or disconnect, run `coconuts mcp install` or `coconuts mcp remove`.
+Setup checks SHA-256 and [installs](install-and-update.md) `coconuts` if needed. Then `coconuts member pair <code>`
+pairs the first member from `coconuts setup company --you`. For several companies, add `--company <company>`.
+A new Mac uses your full name and asks for a company. Without a terminal, pass `--you <name> --company <company>`.
+
+Never print or keep the code. It works once for 24 hours, or ten minutes on older relays. Reopen Coconuts
+to pair even after the command exits. If the code expired, send the current message from the phone.
+Check `coconuts member`, `coconuts status` and that `bento` answers over `coconuts mcp`. Restart your agent.
+
+Pairing registers Claude Code and Codex where installed. Reconnect or disconnect with `coconuts mcp install` or `coconuts mcp remove`.
 
 If a widget needs an AI schedule, its save reply and `coconuts status` tell you when the job is off.
 Run `coconuts agent on`, or run setup again to be asked. Each AI refresh can cost money.
@@ -25,23 +29,15 @@ direct save queues a question for this job. Making a widget in your client works
 
 ## On your computer
 
-Two steps, once. No account to make.
+With a link from `coconuts member invite <name>`, scan the QR code, open it in Coconuts or pair a browser.
+Choose **Send to my computer**, then paste the private sentence into Claude Code or Codex.
+On a computer use **Copy sentence** or **Copy command** for Terminal. Hold the empty space
+below your widgets for a fresh link.
 
-1. **Get the app**. Scan the QR code or open the private invite. Open Coconuts on
-   the phone or pair this browser.
-2. **Connect Claude Code or Codex**. Choose **Send to my computer** on the phone.
-   Paste “Set up Coconuts for me” with its private link into Claude Code or Codex.
-   On a computer use **Copy sentence** or **Copy command** for Terminal.
+Each step works once for 24 hours. The server never receives the URL fragment.
+Keep links out of chat logs and shell history. Pass the original member link on standard input.
 
-Widgets you make show up on your phone by themselves.
-
-The link pairs one computer, once, within ten minutes. Keep it private. Your client can
-keep chat history. Use the command if you prefer to keep the link out of a chat, and
-keep it out of shell history too. Each code stays in the URL fragment. The server never
-receives that fragment when serving instructions. The agent needs the original link on
-standard input. Already paired? Hold the empty space below your widgets for a new link.
-
-Use Node.js 22 or newer. Both paths verify the SHA-256 of the download against the hash
+Use Node.js 22 or newer. Both member setup options verify the SHA-256 of the download against the hash
 published with the web app over HTTPS before running it. This detects changed bytes.
 Both files come from the same host. The computer keeps the server and pairing in
 `~/.coconuts/mcp.cjs` and `~/.coconuts/pairing.json` (0600). It registers the server
@@ -95,7 +91,7 @@ on your bento automatically.
   Your phone controls placement, frame size and any specific choice.
 
 A paired server changes only its member’s bento. On the company’s Mac, the server uses
-the member with the name from `setup company --you`. Invite that member before making widgets.
+the member with the name from `setup company --you`. Pair that member before making widgets.
 An operator can start `coconuts mcp --member <ID>` for a specific member. A tool call cannot
 switch that identity. A scheduled refresh can update only the widget it took.
 

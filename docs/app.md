@@ -51,26 +51,28 @@ there. A browser pairs as a phone does, and reaches the relay through `/relay` o
 
 ## Pair
 
-`coconuts member invite <name>` prints one private link and QR code. Open it to pair a browser or
-the installed app and connect a computer. The two one-time codes are in the URL fragment. The web
-host never receives them. A paired device can request a new ten-minute link for the same member
-with `POST /v1/device/invite`. The app also accepts a scanned or pasted invite, a `coconut://pair/`
-link or the code from `coconuts member pair <code> <name>`.
+Choose **Send to my computer** or **Copy**. Paste this message into a coding agent on your Mac.
 
-`python3 scripts/app_scratch.py` starts a scratch Mac on this machine: the real service, the real relay Worker
-(`wrangler dev`) and the real Swift tunnel, with the company Acme. `curl '127.0.0.1:8798/link?member=Ann'` gives a
-pairing link and `curl '127.0.0.1:8798/code?code=<code>&member=Ann'` answers a code. An app built with
-`EXPO_PUBLIC_COCONUTS_RELAY=http://127.0.0.1:8797` pairs with it. A browser reaches that relay only through `/relay`
-of the address of the page. Add `--web` to serve the web build and connector on a local
-copy of the updates Worker, with a service binding to the local relay.
+`Set up Coconuts for me: https://<host>/setup#pair/<code>`
+
+For Terminal, open the link on the Mac and choose **Copy command**. The [command](mcp.md#on-the-companys-mac) pairs the first member.
+Your phone keeps the same code for 24 hours, even when closed. Older relays allow only ten minutes.
+Reopen Coconuts to finish pairing. An unpaired phone replaces a used or expired code automatically.
+
+Have an invite from `coconuts member invite <name>`? Choose **Scan the QR code** or paste the link.
+The app and computer steps each work once for 24 hours. A paired device can get a new computer link with `POST /v1/device/invite`.
+
+`python3 scripts/app_scratch.py --web` runs the service, local Workers and Swift tunnel for Acme.
+Open `http://127.0.0.1:8797` or get a link with `curl '127.0.0.1:8798/link?member=Ann'`.
 
 ## Tests
 
-`npm run typecheck` and `npm test` in `app/` check the Expo client, pairing, encrypted notifications,
-the bento and the Home Screen data. `npm run journey` pairs a browser with a scratch Mac using the real
-local relay and Swift tunnel. It times `save_widget` through a screenshot of the working state, the bento, an open session and a second member’s copy. Build `CoconutTool` with `cd mac && swift build` first on macOS to include WebKit pictures in two sizes. It also
-checks that dragging survives a reload and another device, then pairs the bundled MCP server from
-an invite and from a phone. The installer runs in a temporary home with stand-in clients.
+In `app/`, run `npm run typecheck` and `npm test`. Build the Mac command with `cd mac && swift build`
+from the repository root. Then run `npm run journey` in `app/`. The journeys check **Send to my computer** and **Copy**,
+run setup with stand-in clients in a temporary home, reopen the phone after the command exits and compare the phone and MCP bentos.
+They also check member invites, widget order across devices and how quickly `save_widget` reaches
+the bento, open session and another member’s copy, including WebKit pictures in two sizes.
+
 The hosted journey signs in with OAuth, approves a connector on a paired device,
 saves a widget, renews access and checks that removing the device stops the next call.
 The journeys need Xcode, Chrome, Node 22 and
@@ -130,11 +132,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30
   -addext keyUsage=critical,digitalSignature -addext extendedKeyUsage=critical,codeSigning
 ```
 
-After Expo exports the app, `scripts/connect.py` bundles the member’s server with the app’s existing
-esbuild. At `app_updates.url`, `/setup` serves a page to a browser and plain instructions to curl
-or any client that does not request HTML. The Worker serves `/mcp.cjs` and `/mcp.cjs.sha256`
-together. Both setup paths check that digest before running the server. The server connects
-to `relay.url` through the same encrypted tunnel as the phone.
+After Expo exports the app, `scripts/connect.py` renders `updates/install.sh` and bundles the member’s MCP server.
+At `app_updates.url`, `/setup` serves a page to browsers and plain instructions to agents.
+The app Worker serves `/install` and `/mcp.cjs` with a `.sha256` for each. Setup verifies each download before running it.
 
 An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside
 the repository. The company file names the Worker (`app_updates`, docs/company.md). Expo applies a downloaded update on the next launch.

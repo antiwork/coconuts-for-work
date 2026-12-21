@@ -8,10 +8,10 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 [vars]
-# The bundle ID of the Exact app from TestFlight. A route that the relay stored without a topic takes it as its APNs topic.
+# The bundle ID of the app of the App Store. A route that the relay stored without a topic takes it as its APNs topic.
 APP_BUNDLE_ID = "com.acme.coconuts"
-# The bundle IDs of the Exact app that may register a route, each for its own APNs topic: the TestFlight build and a
-# build with the ID of app.json.
+# The bundle IDs of the app that may register a route, each for its own APNs topic: the build of the App Store and a
+# build by cable.
 APP_BUNDLE_IDS = "com.acme.coconuts,com.acme.coconuts.exact"
 APPLE_TEAM_ID = "A1B2C3D4E5"
 ALLOW_DEVELOPMENT_ATTESTATION = "true"
@@ -91,7 +91,6 @@ name = "TUNNEL_CONNECT"
 namespace_id = "4"
 simple = { limit = 60, period = 60 }
 
-# The iPhone makes a rendezvous box for each pairing code. The other rendezvous requests share the second limit.
 [[ratelimits]]
 name = "RENDEZVOUS_CREATE"
 namespace_id = "5"
@@ -100,7 +99,12 @@ simple = { limit = 10, period = 60 }
 [[ratelimits]]
 name = "RENDEZVOUS_LIMIT"
 namespace_id = "6"
-simple = { limit = 60, period = 60 }
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "PAIRING_ATTEMPTS"
+namespace_id = "11"
+simple = { limit = 24, period = 60 }
 
 # A Mac makes a room for a team. The Room Durable Object also allows 10 per hour for each IP. The other room requests
 # share the second limit: several Macs of one office can have one IP address, and each write of a member makes each

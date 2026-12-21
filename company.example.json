@@ -39,6 +39,6 @@
     "url": "https://www.acme.example",
     "worker": "acme-coconuts-site",
     "support_email": "support@acme.example",
-    "iphone_url": "https://testflight.apple.com/join/Example0"
+    "iphone_url": "https://apps.apple.com/app/id1234567890"
   }
 }

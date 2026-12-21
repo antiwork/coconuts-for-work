@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Platform, ScrollView, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, mobile, PhoneCode } from './invite';
+import { Brand, Button, mobile, PhoneCode } from './invite';
 import { appAddress, type Mac } from './mac';
 import { useTheme } from './theme';
 
@@ -95,10 +95,7 @@ export function Approval({ request, mac, pair, loading, close }: {
   return <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center',
     padding: 16, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}>
     <View style={{ width: '100%', maxWidth: 446, alignSelf: 'center', gap: 20 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
-        <Image source={require('../assets/icon.png')} style={{ width: 38, height: 38, borderRadius: 11 }} />
-        <Text style={{ color: t.ink, fontSize: 20, fontWeight: '700' }}>Coconuts for Work</Text>
-      </View>
+      <Brand />
       <View style={{ padding: 22, gap: 16, backgroundColor: t.card, borderRadius: 24 }}>
         {answer !== undefined ? <>
           <Text accessibilityRole="header" style={title}>{answer ? 'Approved' : 'Declined'}</Text>
