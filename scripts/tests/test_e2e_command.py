@@ -11,17 +11,47 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import BACKEND, Phone, Refused, ScratchCase, need_tool, request, wait_for  # noqa: E402
+from e2e_support import BACKEND, Phone, Refused, ScratchCase, need_tool, request, tool_path, wait_for  # noqa: E402
 
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
           'output_tokens': 200, 'cost_usd': 0.0123}
+
+
+@need_tool
+class ServiceStart(unittest.TestCase):
+    def test_status_only_reports_an_error_from_the_latest_start(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            env = dict(os.environ, HOME=folder, COCONUT_INSTALL_DIR=folder)
+            (root / 'backend').mkdir()
+            script = root / 'scripts/host.py'
+            script.parent.mkdir()
+            script.write_text('import sys; print("error: old folder", file=sys.stderr)')
+
+            def run(command):
+                return subprocess.run([str(tool_path()), command], cwd=root, env=env, capture_output=True,
+                                      check=True, text=True, timeout=15).stdout
+
+            run('service')
+            log = root / '.runtime/host/logs/error.log'
+            with log.open('a') as output:
+                output.write('diagnostic line\n' * 5000)
+            self.assertIn('Why: old folder', run('status'))
+            script.write_text('import sys; print("starting", file=sys.stderr)')
+            run('service')
+            self.assertNotIn('Why:', run('status'))
+            script.write_text('import sys; print("error: old folder", file=sys.stderr)')
+            run('service')
+            self.assertIn('Why: old folder', run('status'))
 
 
 @need_tool

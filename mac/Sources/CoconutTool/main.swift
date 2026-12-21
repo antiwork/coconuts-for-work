@@ -1024,6 +1024,7 @@ case "mcp":
     guard flags.isEmpty, ["install", "remove"].contains(arguments[0]) else { fail("Run coconuts help mcp.", code: 64) }
     exit(MCPClient.configure(install: arguments[0] == "install").ok ? 0 : 1)
 case "service":
+    StatusText.beginServiceStart(install)
     // An update replaces the source now. launchd started this tool again after the update stopped the service.
     while install.isHeld() {
         sleep(2)

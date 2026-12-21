@@ -122,15 +122,28 @@ public struct UpdatePreferences {
 
 /// The plain text of `coconuts status`, for a person or an agent (StatusText.lines).
 public enum StatusText {
-    /// The service, the relay sidecar of the phones and the notification previews of each phone.
+    private static let start = Data("\n--- Coconuts service start ---\n".utf8)
+
+    // launchd appends to the same log on every restart. Keep its history, but separate each attempt.
+    public static func beginServiceStart(_ install: Install) {
+        let log = install.logs.appendingPathComponent("error.log")
+        let fd = open(log.path, O_WRONLY | O_APPEND | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try? file.write(contentsOf: start)
+    }
+
     static func lastError(install: String) -> String? {
         let log = Install(root: URL(fileURLWithPath: install)).logs.appendingPathComponent("error.log")
-        guard let text = try? String(contentsOf: log, encoding: .utf8),
-              let line = text.split(separator: "\n").last(where: { $0.contains("error: ") }),
+        guard let data = try? Data(contentsOf: log, options: .mappedIfSafe) else { return nil }
+        let offset = data.range(of: start, options: .backwards)?.upperBound ?? data.startIndex
+        let text = String(decoding: data[offset...], as: UTF8.self)
+        guard let line = text.split(separator: "\n").last(where: { $0.contains("error: ") }),
               let range = line.range(of: "error: ") else { return nil }
         return "\(line[range.upperBound...]) (\(log.path))"
     }
 
+    /// The service, the relay sidecar of the phones and the notification previews of each phone.
     static func serviceLines(_ status: Status) -> [String] {
         var lines = ["Service: \(status.service.rawValue.replacingOccurrences(of: "_", with: " ")) (\(status.install))"]
         if status.service == .stopped, let why = lastError(install: status.install) { lines.append("Why: \(why)") }

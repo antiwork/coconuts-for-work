@@ -180,9 +180,11 @@ wait_for() {
   local field="$1" value="$2" seconds="$3" start=$SECONDS why
   while [ $((SECONDS - start)) -lt "$seconds" ]; do
     [ "$(status_field "$field")" = "$value" ] && return 0
+    if [ $((SECONDS - start)) -ge 30 ]; then
+      why="$("$TOOL" status </dev/null 2>/dev/null | grep '^Why: ' || true)"
+      [ -z "$why" ] || fail "The Coconuts service does not start. $why"
+    fi
     sleep 3
-    why="$("$TOOL" status </dev/null 2>/dev/null | grep '^Why: ' || true)"
-    [ $((SECONDS - start)) -lt 30 ] || [ -z "$why" ] || fail "The Coconuts service does not start. $why"
   done
   return 1
 }
