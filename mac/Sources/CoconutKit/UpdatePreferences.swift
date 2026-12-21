@@ -138,9 +138,19 @@ public enum StatusText {
         guard let data = try? Data(contentsOf: log, options: .mappedIfSafe) else { return nil }
         let offset = data.range(of: start, options: .backwards)?.upperBound ?? data.startIndex
         let text = String(decoding: data[offset...], as: UTF8.self)
-        guard let line = text.split(separator: "\n").last(where: { $0.contains("error: ") }),
-              let range = line.range(of: "error: ") else { return nil }
-        return "\(line[range.upperBound...]) (\(log.path))"
+        var reason: Substring?
+        var inTraceback = false
+        for line in text.split(separator: "\n") {
+            if line == "Traceback (most recent call last):" {
+                inTraceback = true
+            } else if inTraceback, line.first?.isWhitespace == false {
+                reason = line
+                inTraceback = false
+            } else if !inTraceback, let range = line.range(of: "error: ") {
+                reason = line[range.upperBound...]
+            }
+        }
+        return reason.map { "\($0) (\(log.path))" }
     }
 
     /// The service, the relay sidecar of the phones and the notification previews of each phone.

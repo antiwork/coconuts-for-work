@@ -54,6 +54,10 @@ class ServiceStart(unittest.TestCase):
             script.write_text('import sys; print("error: old folder", file=sys.stderr)')
             run('service')
             self.assertIn('Why: old folder', run('status'))
+            script.write_text('import sqlite3; raise sqlite3.DatabaseError("file is not a database")')
+            with self.assertRaises(subprocess.CalledProcessError):
+                run('service')
+            self.assertIn('Why: sqlite3.DatabaseError: file is not a database', run('status'))
 
 
 @need_tool
