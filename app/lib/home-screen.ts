@@ -21,8 +21,6 @@ export interface Item {
 }
 
 const LINE = 280;
-const COUNT = /^\d+$/;
-const hasCounts = (rows: NonNullable<Tile['rows']>) => rows.length > 0 && rows.every((row) => COUNT.test(row.detail));
 const LINK = /^coconut:\/\/widget\/([^/?#]+)/;
 
 export const linkOf = (id: string): string => `coconut://widget/${encodeURIComponent(id)}`;
@@ -55,33 +53,50 @@ const countTitle = (title: string, rows: NonNullable<Tile['rows']>): string => {
   return `…${middle.slice(start, start + 10).join('')}…`;
 };
 
-const tileLine = (tile: Tile, index: number, large: boolean): string => {
-  const start = index ? '\n' : '';
+const tileLine = (tile: Tile): string => {
   if (tile.kind === 'list') {
-    const rows = (tile.rows ?? []).slice(0, 3);
-    const name = (title: string) => large ? title : countTitle(title, rows);
-    // Use all three lines on a medium iPhone widget. Keep each count with its title when the text wraps.
-    if (!large && rows.length > 1 && hasCounts(rows)) {
-      const separator = '\u2009·\u2009';
-      const counts = rows.map(({ title, detail }) => `${name(title)}:\u202f${detail}`).join(', ');
-      return (index ? separator : '') + [tile.label, counts].filter(Boolean).join(separator);
-    }
-    const lines = rows.map(({ title, detail }) => COUNT.test(detail) ? `${name(title)}: ${detail}` : title);
-    return start + [tile.label, ...(lines.length ? lines : [tile.empty ?? 'Nothing yet'])].join('\n');
+    const rows = (tile.rows ?? []).slice(0, 3).map((row) => row.title);
+    return [tile.label, ...(rows.length ? rows : [tile.empty ?? 'Nothing yet'])].join('\n');
   }
   const value = [tile.value, tile.unit].filter(Boolean).join(' ');
-  return start + [[tile.label, value].filter(Boolean).join(': '), tile.note].filter(Boolean).join('\n');
+  return [[tile.label, value].filter(Boolean).join(': '), tile.note].filter(Boolean).join('\n');
+};
+
+const countOf = (text = ''): number =>
+  /^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text) ? Number(text.replace(/,/g, '')) : NaN;
+
+// A bare issue number can match the total. Require a "By …" label for a breakdown.
+const breakdownLine = (total: Tile, list?: Tile): string | undefined => {
+  if (total.kind === 'list' || list?.kind !== 'list' || !/^by\s+\S/i.test(list.label)) return;
+  const rows = list.rows ?? [];
+  const value = countOf(total.value);
+  const sum = rows.reduce((n, row) => n + countOf(row.detail), 0);
+  if (!rows.length || !Number.isSafeInteger(value) || !Number.isSafeInteger(sum)) return;
+  // The service sends up to four rows and counts all of them.
+  const partial = (list.count ?? rows.length) > rows.length;
+  if (sum > value || (!partial && sum !== value)) return;
+
+  const separator = '\u2009·\u2009';
+  const heading = [tileLine(total), list.label].filter(Boolean).join(separator);
+  // Put the count first so the widget can wrap a full name without hiding the count.
+  if (rows.length === 1) return `${heading}\n${rows[0].detail}${separator}${rows[0].title}`;
+  const visible = rows.slice(0, 3);
+  const counts = visible.map(({ title, detail }) => `${countTitle(title, visible)}:\u202f${detail}`).join(', ');
+  return heading + separator + counts;
 };
 
 // What a widget shows of a session when it has no picture: the words of the answer, or the first tiles.
 export const lineOf = (s: Session): string => {
   const tiles = s.display?.tiles ?? [];
-  // The bento and Home Screen sizes can differ. Keep a total and its counts together in every frame.
-  const breakdown = tiles.length === 2 && tiles[0].kind !== 'list' && tiles[1].kind === 'list' && hasCounts(tiles[1].rows ?? []);
-  const size = breakdown ? 'medium' : s.size;
-  const text = tiles.length
-    ? tiles.slice(0, size === 'small' ? 1 : size === 'large' ? 4 : 3).map((tile, i) => tileLine(tile, i, size === 'large')).join('')
-    : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
+  const limit = s.size === 'small' ? 1 : s.size === 'large' ? 4 : 3;
+  const lines: string[] = [];
+  for (let i = 0; i < tiles.length && i < limit; i++) {
+    // The bento and Home Screen sizes can differ. Keep a total and its counts together.
+    const breakdown = breakdownLine(tiles[i], tiles[i + 1]);
+    lines.push(breakdown ?? tileLine(tiles[i]));
+    if (breakdown) i++;
+  }
+  const text = lines.length ? lines.join('\n') : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
   const flat = text.replace(/[ \t]+/g, ' ').trim();
   return flat.length > LINE ? `${flat.slice(0, LINE - 1)}…` : flat;
 };
