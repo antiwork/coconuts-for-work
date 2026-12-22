@@ -21,6 +21,8 @@ export interface Item {
 }
 
 const LINE = 280;
+const COUNT = /^\d+$/;
+const hasCounts = (rows: NonNullable<Tile['rows']>) => rows.length > 0 && rows.every((row) => COUNT.test(row.detail));
 const LINK = /^coconut:\/\/widget\/([^/?#]+)/;
 
 export const linkOf = (id: string): string => `coconut://widget/${encodeURIComponent(id)}`;
@@ -34,19 +36,52 @@ export const idOfLink = (url: string): string | null => {
   }
 };
 
-const tileLine = (tile: Tile): string => {
+// Leave room for counts. A long word without spaces or hyphens needs a tighter limit.
+const countTitle = (title: string, rows: NonNullable<Tile['rows']>): string => {
+  const chars = Array.from(title);
+  const canWrap = /[\s-]/.test(title);
+  if (chars.length <= (canWrap ? 18 : 12)) return title;
+  const first = chars.slice(0, canWrap ? 8 : 3).join('');
+  const last = chars.slice(canWrap ? -5 : -3).join('');
+  const peers = rows.filter((row) => row.title !== title && row.title.startsWith(first) && row.title.endsWith(last));
+  if (!peers.length) return `${first}…${last}`;
+  // Keep a short part around the first difference when both ends match.
+  const middle = Array.from(title.slice(first.length, -last.length));
+  const difference = middle.findIndex((_, i) => {
+    const prefix = first + middle.slice(0, i + 1).join('');
+    return peers.every((row) => !row.title.startsWith(prefix));
+  });
+  const start = Math.max(0, Math.min(middle.length - 10, difference - 2));
+  return `…${middle.slice(start, start + 10).join('')}…`;
+};
+
+const tileLine = (tile: Tile, index: number, large: boolean): string => {
+  const start = index ? '\n' : '';
   if (tile.kind === 'list') {
-    const rows = (tile.rows ?? []).slice(0, 3).map((row) => row.title);
-    return [tile.label, ...(rows.length ? rows : [tile.empty ?? 'Nothing yet'])].join('\n');
+    const rows = (tile.rows ?? []).slice(0, 3);
+    const name = (title: string) => large ? title : countTitle(title, rows);
+    // Use all three lines on a medium iPhone widget. Keep each count with its title when the text wraps.
+    if (!large && rows.length > 1 && hasCounts(rows)) {
+      const separator = '\u2009·\u2009';
+      const counts = rows.map(({ title, detail }) => `${name(title)}:\u202f${detail}`).join(', ');
+      return (index ? separator : '') + [tile.label, counts].filter(Boolean).join(separator);
+    }
+    const lines = rows.map(({ title, detail }) => COUNT.test(detail) ? `${name(title)}: ${detail}` : title);
+    return start + [tile.label, ...(lines.length ? lines : [tile.empty ?? 'Nothing yet'])].join('\n');
   }
   const value = [tile.value, tile.unit].filter(Boolean).join(' ');
-  return [[tile.label, value].filter(Boolean).join(': '), tile.note].filter(Boolean).join('\n');
+  return start + [[tile.label, value].filter(Boolean).join(': '), tile.note].filter(Boolean).join('\n');
 };
 
 // What a widget shows of a session when it has no picture: the words of the answer, or the first tiles.
 export const lineOf = (s: Session): string => {
   const tiles = s.display?.tiles ?? [];
-  const text = tiles.length ? tiles.slice(0, s.size === 'small' ? 1 : s.size === 'large' ? 4 : 3).map(tileLine).join('\n') : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
+  // The bento and Home Screen sizes can differ. Keep a total and its counts together in every frame.
+  const breakdown = tiles.length === 2 && tiles[0].kind !== 'list' && tiles[1].kind === 'list' && hasCounts(tiles[1].rows ?? []);
+  const size = breakdown ? 'medium' : s.size;
+  const text = tiles.length
+    ? tiles.slice(0, size === 'small' ? 1 : size === 'large' ? 4 : 3).map((tile, i) => tileLine(tile, i, size === 'large')).join('')
+    : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
   const flat = text.replace(/[ \t]+/g, ' ').trim();
   return flat.length > LINE ? `${flat.slice(0, LINE - 1)}…` : flat;
 };

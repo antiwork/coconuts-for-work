@@ -35,6 +35,60 @@ test('each thing of the bento becomes an item, a display with a picture name for
   assert.equal(lineOf(session({ id: 'x', title: 't', line: 'w'.repeat(400) })).length, 280);
 });
 
+test('the Home Screen lets the total and repository counts wrap together, including zero', () => {
+  const prs = session({ id: 'prs', title: 'Pull requests', size: 'medium', display: { tiles: [
+    { id: 'total', kind: 'hero', label: 'Open PRs', value: '7' },
+    { id: 'repos', kind: 'list', label: 'By repository', rows: [
+      { title: 'payments-dashboard', detail: '4', urgent: false },
+      { title: 'customer-support', detail: '3', urgent: false },
+      { title: 'accounting', detail: '0', urgent: false },
+    ] },
+  ] } });
+  for (const size of ['small', 'medium', 'large'] as const) {
+    assert.equal(lineOf({ ...prs, size }), 'Open PRs: 7\u2009·\u2009By repository\u2009·\u2009payments-dashboard:\u202f4, customer-support:\u202f3, accounting:\u202f0');
+  }
+});
+
+test('a single repository keeps its count below the list label', () => {
+  const list = { id: 'repos', kind: 'list' as const, label: 'By repository', rows: [
+    { title: 'api', detail: '4', urgent: false },
+  ] };
+  assert.equal(lineOf(session({ id: 'prs', title: 'Pull requests', display: { tiles: [list] } })), 'By repository\napi: 4');
+});
+
+test('three long repository names leave space for the last count', () => {
+  const rows = ['alpha', 'bravo', 'delta'].map((suffix, i) => ({
+    title: 'project-'.padEnd(75, 'a') + suffix, detail: String(i + 1), urgent: false,
+  }));
+  const prs = session({ id: 'prs', title: 'Pull requests', display: { tiles: [
+    { id: 'total', kind: 'hero', label: 'Open PRs', value: '6' },
+    { id: 'repos', kind: 'list', label: 'By repository', rows },
+  ] } });
+  assert.match(lineOf(prs), /alpha:\s1, .*bravo:\s2, .*delta:\s3$/);
+});
+
+test('counts stay distinct when repository names share both ends', () => {
+  const rows = ['US-west', 'EU-east'].map((region, i) => ({
+    title: `payments-${region}-prod`, detail: String(i + 1), urgent: false,
+  }));
+  const list = { id: 'repos', kind: 'list' as const, label: 'By repository', rows };
+  const line = lineOf(session({ id: 'prs', title: 'Pull requests', display: { tiles: [list] } }));
+  assert.match(line, /US-west.*:\s1, .*EU-east.*:\s2$/);
+  const long = ['alpha', 'bravo', 'delta'].map((region, i) => ({
+    title: `payments-${'a'.repeat(30)}${region}${'b'.repeat(31)}-prod`, detail: String(i + 1), urgent: false,
+  }));
+  const text = lineOf(session({ id: 'prs', title: 'Pull requests', display: { tiles: [{ ...list, rows: long }] } }));
+  assert.match(text, /alpha.*:\s1, .*bravo.*:\s2, .*delta.*:\s3$/);
+  assert.ok(text.length < 80);
+});
+
+test('a large widget keeps the full title of a counted row', () => {
+  const rows = [{ title: 'Fix checkout after sign-in', detail: '18', urgent: false }];
+  const list = { id: 'tasks', kind: 'list' as const, label: 'Tasks', rows };
+  const tasks = session({ id: 'tasks', title: 'Tasks', size: 'large', display: { tiles: [list] } });
+  assert.equal(lineOf(tasks), 'Tasks\nFix checkout after sign-in: 18');
+});
+
 test('a widget shows its last good update through a refresh, and no cost, with no update time for a first request', () => {
   const working = session({ id: 'ask:x', title: 'Open issues', shown_at: null, state: 'working' });
   const [initial] = itemsOf(bento([working]));
