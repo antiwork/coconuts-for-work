@@ -34,6 +34,25 @@ export const idOfLink = (url: string): string | null => {
   }
 };
 
+// Leave room for counts. A long word without spaces or hyphens needs a tighter limit.
+const countTitle = (title: string, rows: NonNullable<Tile['rows']>): string => {
+  const chars = Array.from(title);
+  const canWrap = /[\s-]/.test(title);
+  if (chars.length <= (canWrap ? 18 : 12)) return title;
+  const first = chars.slice(0, canWrap ? 8 : 3).join('');
+  const last = chars.slice(canWrap ? -5 : -3).join('');
+  const peers = rows.filter((row) => row.title !== title && row.title.startsWith(first) && row.title.endsWith(last));
+  if (!peers.length) return `${first}…${last}`;
+  // Keep a short part around the first difference when both ends match.
+  const middle = Array.from(title.slice(first.length, -last.length));
+  const difference = middle.findIndex((_, i) => {
+    const prefix = first + middle.slice(0, i + 1).join('');
+    return peers.every((row) => !row.title.startsWith(prefix));
+  });
+  const start = Math.max(0, Math.min(middle.length - 10, difference - 2));
+  return `…${middle.slice(start, start + 10).join('')}…`;
+};
+
 const tileLine = (tile: Tile): string => {
   if (tile.kind === 'list') {
     const rows = (tile.rows ?? []).slice(0, 3).map((row) => row.title);
@@ -43,10 +62,41 @@ const tileLine = (tile: Tile): string => {
   return [[tile.label, value].filter(Boolean).join(': '), tile.note].filter(Boolean).join('\n');
 };
 
+const countOf = (text = ''): number =>
+  /^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text) ? Number(text.replace(/,/g, '')) : NaN;
+
+// A bare issue number can match the total. Require a "By …" label for a breakdown.
+const breakdownLine = (total: Tile, list?: Tile): string | undefined => {
+  if (total.kind === 'list' || list?.kind !== 'list' || !/^by\s+\S/i.test(list.label)) return;
+  const rows = list.rows ?? [];
+  const value = countOf(total.value);
+  const sum = rows.reduce((n, row) => n + countOf(row.detail), 0);
+  if (!rows.length || !Number.isSafeInteger(value) || !Number.isSafeInteger(sum)) return;
+  // The service sends up to four rows and counts all of them.
+  const partial = (list.count ?? rows.length) > rows.length;
+  if (sum > value || (!partial && sum !== value)) return;
+
+  const separator = '\u2009·\u2009';
+  const heading = [tileLine(total), list.label].filter(Boolean).join(separator);
+  // Put the count first so the widget can wrap a full name without hiding the count.
+  if (rows.length === 1) return `${heading}\n${rows[0].detail}${separator}${rows[0].title}`;
+  const visible = rows.slice(0, 3);
+  const counts = visible.map(({ title, detail }) => `${countTitle(title, visible)}:\u202f${detail}`).join(', ');
+  return heading + separator + counts;
+};
+
 // What a widget shows of a session when it has no picture: the words of the answer, or the first tiles.
 export const lineOf = (s: Session): string => {
   const tiles = s.display?.tiles ?? [];
-  const text = tiles.length ? tiles.slice(0, s.size === 'small' ? 1 : s.size === 'large' ? 4 : 3).map(tileLine).join('\n') : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
+  const limit = s.size === 'small' ? 1 : s.size === 'large' ? 4 : 3;
+  const lines: string[] = [];
+  for (let i = 0; i < tiles.length && i < limit; i++) {
+    // The bento and Home Screen sizes can differ. Keep a total and its counts together.
+    const breakdown = breakdownLine(tiles[i], tiles[i + 1]);
+    lines.push(breakdown ?? tileLine(tiles[i]));
+    if (breakdown) i++;
+  }
+  const text = lines.length ? lines.join('\n') : s.reason || s.line || (s.state === 'working' ? 'Working…' : '');
   const flat = text.replace(/[ \t]+/g, ' ').trim();
   return flat.length > LINE ? `${flat.slice(0, LINE - 1)}…` : flat;
 };

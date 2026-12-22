@@ -35,6 +35,117 @@ test('each thing of the bento becomes an item, a display with a picture name for
   assert.equal(lineOf(session({ id: 'x', title: 't', line: 'w'.repeat(400) })).length, 280);
 });
 
+test('the Home Screen lets the total and repository counts wrap together, including zero', () => {
+  const prs = session({ id: 'prs', title: 'Pull requests', size: 'medium', display: { tiles: [
+    { id: 'total', kind: 'hero', label: 'Open PRs', value: '7' },
+    { id: 'repos', kind: 'list', label: 'By repository', rows: [
+      { title: 'payments-dashboard', detail: '4', urgent: false },
+      { title: 'customer-support', detail: '3', urgent: false },
+      { title: 'accounting', detail: '0', urgent: false },
+    ] },
+  ] } });
+  for (const size of ['small', 'medium', 'large'] as const) {
+    assert.equal(lineOf({ ...prs, size }), 'Open PRs: 7\u2009·\u2009By repository\u2009·\u2009payments-dashboard:\u202f4, customer-support:\u202f3, accounting:\u202f0');
+  }
+});
+
+test('a single repository shows the count before its full name so wrapping cannot hide the count', () => {
+  const title = 'payments-service-api-'.padEnd(80, 'a');
+  const total = { id: 'total', kind: 'hero' as const, label: 'Open PRs', value: '4' };
+  const list = { id: 'repos', kind: 'list' as const, label: 'By repository', rows: [{ title, detail: '4', urgent: false }] };
+  const prs = session({ id: 'prs', title: 'Pull requests', display: { tiles: [total, list] } });
+  assert.equal(lineOf(prs), 'Open PRs: 4\u2009·\u2009By repository\n4\u2009·\u2009' + title);
+});
+
+test('a breakdown keeps its counts alongside other tiles', () => {
+  const total = { id: 'total', kind: 'hero' as const, label: 'Open PRs', value: '2' };
+  const list = { id: 'repos', kind: 'list' as const, label: 'By repository', rows: [{ title: 'api', detail: '2', urgent: false }] };
+  const drafts = { id: 'drafts', kind: 'stat' as const, label: 'Drafts', value: '1' };
+  const prs = session({ id: 'prs', title: 'Pull requests', display: { tiles: [total, list, drafts] } });
+  const grouped = 'Open PRs: 2\u2009·\u2009By repository\n2\u2009·\u2009api';
+  assert.equal(lineOf(prs), grouped + '\nDrafts: 1');
+  assert.equal(lineOf({ ...prs, size: 'small' }), grouped);
+  assert.equal(lineOf({ ...prs, display: { tiles: [drafts, total, list] } }), 'Drafts: 1\n' + grouped);
+});
+
+test('three long repository names leave space for the last count', () => {
+  const rows = ['alpha', 'bravo', 'delta'].map((suffix, i) => ({
+    title: 'project-'.padEnd(75, 'a') + suffix, detail: String(i + 1), urgent: false,
+  }));
+  const prs = session({ id: 'prs', title: 'Pull requests', display: { tiles: [
+    { id: 'total', kind: 'hero', label: 'Open PRs', value: '6' },
+    { id: 'repos', kind: 'list', label: 'By repository', rows },
+  ] } });
+  assert.match(lineOf(prs), /alpha:\s1, .*bravo:\s2, .*delta:\s3$/);
+});
+
+test('counts stay distinct when repository names share both ends', () => {
+  const rows = ['US-west', 'EU-east'].map((region, i) => ({
+    title: `payments-${region}-prod`, detail: String(i + 1), urgent: false,
+  }));
+  const list = { id: 'repos', kind: 'list' as const, label: 'By repository', rows };
+  const total = { id: 'total', kind: 'hero' as const, label: 'Open PRs', value: '3' };
+  const line = lineOf(session({ id: 'prs', title: 'Pull requests', display: { tiles: [total, list] } }));
+  assert.match(line, /US-west.*:\s1, .*EU-east.*:\s2$/);
+  const long = ['alpha', 'bravo', 'delta'].map((region, i) => ({
+    title: `payments-${'a'.repeat(30)}${region}${'b'.repeat(31)}-prod`, detail: String(i + 1), urgent: false,
+  }));
+  const text = lineOf(session({ id: 'prs', title: 'Pull requests', display: { tiles: [{ ...total, value: '6' }, { ...list, rows: long }] } }));
+  assert.match(text, /alpha.*:\s1, .*bravo.*:\s2, .*delta.*:\s3$/);
+  assert.ok(text.length < 80);
+});
+
+test('issue numbers do not turn a list of titles into a breakdown', () => {
+  const total = { id: 'total', kind: 'hero' as const, label: 'Total', value: '2' };
+  const list = { id: 'tasks', kind: 'list' as const, label: 'Open issues', rows: [
+    { title: 'Fix checkout after sign-in', detail: '18', urgent: false },
+    { title: 'Update receipts', detail: '27', urgent: false },
+  ] };
+  const titles = 'Open issues\nFix checkout after sign-in\nUpdate receipts';
+  for (const size of ['small', 'medium', 'large'] as const) {
+    const tasks = session({ id: 'tasks', title: 'Tasks', size, display: { tiles: [list] } });
+    assert.equal(lineOf(tasks), titles);
+    assert.equal(lineOf({ ...tasks, display: { tiles: [total, list] } }), size === 'small' ? 'Total: 2' : 'Total: 2\n' + titles);
+  }
+});
+
+test('one issue numbered 1 is still an issue when the total is 1', () => {
+  const tasks = session({ id: 'tasks', title: 'Tasks', display: { tiles: [
+    { id: 'total', kind: 'hero', label: 'Total', value: '1' },
+    { id: 'tasks', kind: 'list', label: 'Open issues', rows: [{ title: 'Fix receipts', detail: '1', urgent: false }] },
+  ] } });
+  assert.equal(lineOf(tasks), 'Total: 1\nOpen issues\nFix receipts');
+  assert.equal(lineOf({ ...tasks, size: 'small' }), 'Total: 1');
+});
+
+test('numbers under a group label must account for the total', () => {
+  const tasks = session({ id: 'tasks', title: 'Tasks', display: { tiles: [
+    { id: 'total', kind: 'hero', label: 'Open issues', value: '2' },
+    { id: 'teams', kind: 'list', label: 'By team', rows: [{ title: 'Support', detail: '18', urgent: false }] },
+  ] } });
+  assert.equal(lineOf(tasks), 'Open issues: 2\nBy team\nSupport');
+});
+
+test('a partial breakdown keeps counts when the service omits rows', () => {
+  const rows = ['api', 'web', 'docs', 'ios'].map((title) => ({ title, detail: '1', urgent: false }));
+  const prs = session({ id: 'prs', title: 'Pull requests', display: { tiles: [
+    { id: 'total', kind: 'hero', label: 'Open PRs', value: '5' },
+    { id: 'repos', kind: 'list', label: 'By repository', count: 5, rows },
+  ] } });
+  assert.match(lineOf(prs), /api:\s1, web:\s1, docs:\s1$/);
+});
+
+test('a breakdown preserves thousands separators in the total and counts', () => {
+  const prs = session({ id: 'prs', title: 'Pull requests', size: 'small', display: { tiles: [
+    { id: 'total', kind: 'hero', label: 'Open PRs', value: '1,500' },
+    { id: 'repos', kind: 'list', label: 'By repository', rows: [
+      { title: 'api', detail: '1,000', urgent: false },
+      { title: 'web', detail: '500', urgent: false },
+    ] },
+  ] } });
+  assert.match(lineOf(prs), /Open PRs: 1,500.*api:\s1,000, web:\s500$/);
+});
+
 test('a widget shows its last good update through a refresh, and no cost, with no update time for a first request', () => {
   const working = session({ id: 'ask:x', title: 'Open issues', shown_at: null, state: 'working' });
   const [initial] = itemsOf(bento([working]));
