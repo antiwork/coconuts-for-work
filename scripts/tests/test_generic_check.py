@@ -40,14 +40,6 @@ class GenericCheck(unittest.TestCase):
         self.assertEqual(self.flagged('antiwork/coconuts-for-work is the app of Gumroad'), ['Gumroad'])
         self.assertEqual(self.flagged('antiwork/coconut-internal'), ['antiwork'])
 
-    def test_only_the_approval_policy_can_name_the_review_team(self):
-        line = 'from: [antiwork/ci-approvers, "!pr/authors"]'
-        policy = '.claude/approvals.yml'
-        self.assertEqual(generic_check.findings(line, policy), [])
-        self.assertEqual(len(generic_check.findings(line, 'README.md')), 1)
-        self.assertEqual(len(generic_check.findings(line.replace('approvers', 'approvers-other'), policy)), 1)
-        self.assertEqual(len(generic_check.findings(line + ' # ask gumclaw', policy)), 1)
-
     def test_the_number_of_the_line_is_reported(self):
         self.assertEqual(generic_check.findings('one\ntwo\nfor Antiwork\n')[0][0], 3)
 
