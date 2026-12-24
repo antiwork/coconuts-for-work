@@ -2,8 +2,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { Button, Copy, PhoneCode, deadline, mobile } from './invite';
+import { named } from './address';
+import { random, sha256 } from './crypto';
 import { Unpaired, appAddress, type Mac } from './mac';
-import { start } from './store';
+import { toBase64Url, utf8 } from './tunnel';
+import { SIGNED, keep, start } from './store';
 import { useTheme } from './theme';
 
 export const START = process.env.EXPO_PUBLIC_COCONUTS_START === '1';
@@ -16,7 +19,6 @@ export const SIGNIN: Account[] = !appAddress ? []
 export const HOSTED = START || SIGNIN.length > 0;
 // The zone in which each company has its address, `<name>.<zone>`. A person says the name first.
 const ZONE = process.env.EXPO_PUBLIC_COCONUTS_ADDRESSES ?? '';
-const named = (value: string) => /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(value);
 // The address of a company opens the app at `/#company/<name>`.
 const asked = (() => {
   if (Platform.OS !== 'web' || typeof location === 'undefined') return '';
@@ -52,7 +54,11 @@ export function SignIn() {
     if (web) {
       go(account);
       location.assign(address);
-    } else void Linking.openURL(address + 'app=1');
+    } else {
+      // The app keeps a secret and sends its hash. The link at the end pairs only with the secret (lib/mac pairDevice).
+      const secret = toBase64Url(random(32));
+      void keep(SIGNED, secret).then(() => Linking.openURL(`${address}app=${toBase64Url(sha256(utf8(secret)))}`));
+    }
   };
   const title = { color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' } as const, soft = { color: t.soft, fontSize: 16, lineHeight: 22 };
   if (ZONE && !chosen) return (

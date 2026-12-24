@@ -304,7 +304,9 @@ for it before anything else.
 
 1. A person types the name. An address that nobody has is theirs to take.
 2. They sign in. A new address becomes the company of their organization. With more than one
-   organization, they say which. Nobody takes the name of a GitHub organization that they are not in.
+   organization, they say which. Nobody takes the name of a GitHub organization that they are not in, and a
+   Google Workspace takes only the name of its domain: `acme` for `acme.example`. An address that nobody
+   pairs a device with in six minutes is free again.
 3. From then on only the people of that organization or domain sign in at that address. The first one
    who signs in is in the company at once, with no invite.
 
@@ -312,7 +314,9 @@ for it before anything else.
 a way in. The app, the sign-in and the connection of an agent stay at `app_updates.url`, which must be
 an address in the zone, for example `https://app.acme.example`. `scripts/app.py update` gives the Worker
 the route `*.<zone>/*`. Add one proxied DNS record for `*` in the zone by hand. A custom domain of
-another Worker in the zone keeps its address.
+another Worker in the zone keeps its address. Every other proxied name of the zone now reaches this Worker
+first: a name that can be a company's opens the app, and a name that cannot (`www`, `docs`, `api`, `status`
+and the like, `lib/address.ts`) goes on to what the zone has there. Only the root of an address opens the app.
 
 Without `addresses`, there is no first step: the company is the organization or the domain itself, and
 a person of several organizations chooses one. `github.organization` and `google.domain` make a server
@@ -326,6 +330,7 @@ Google account is two people, and a company belongs to one organization or one d
 sign-in ends with a link that pairs the device once, in five minutes.
 
 The phone app has the same buttons. It signs in in the browser of the phone, and the end opens the app.
+The app keeps a secret and gives the server its hash, and the link at the end pairs only with that secret.
 
 The server checks the account when the person signs in, not after. To keep someone out, do both: remove the
 account from the organization or the domain, and let the lead remove the person in **People**, which unpairs

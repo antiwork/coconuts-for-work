@@ -10,7 +10,10 @@ const claims = { iss: 'https://accounts.google.com', aud: 'client-1', exp: now /
 
 test('Google: an account of the domain comes in as itself', async () => {
   const { googleMember } = await import('../connector/signin');
-  assert.deepEqual(googleMember(claims, 'client-1', 'globex.test', now), { identity: 'google:1234567890', name: 'Hal Jordan', homes: [{ key: 'google:globex.test', name: 'globex.test' }] });
+  assert.deepEqual(googleMember(claims, 'client-1', 'globex.test', now), { identity: 'google:1234567890', name: 'Hal Jordan', homes: [{ key: 'google:globex.test', name: 'globex.test' }], kept: undefined });
+  // A Workspace takes only the address with the name of its domain.
+  assert.equal(googleMember(claims, 'client-1', undefined, now, 'globex').kept, undefined);
+  assert.match(googleMember(claims, 'client-1', undefined, now, 'acme').kept ?? '', /the address of globex.test is globex/);
   // With no domain in the company file, the company is the Workspace of the account.
   assert.deepEqual(googleMember({ ...claims, hd: 'other.test', email: 'hal@other.test' }, 'client-1', undefined, now).homes, [{ key: 'google:other.test', name: 'other.test' }]);
   assert.throws(() => googleMember({ ...claims, hd: undefined }, 'client-1', undefined, now), /not an account of a Google Workspace/);

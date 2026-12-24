@@ -15,7 +15,8 @@ interface Storage {
 // `identity`: the account that the person signed in with at the server, for example `github:1234`.
 interface Person { id: string; name: string; identity?: string }
 interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
-interface Invite { member: string; code: string; until: number; agent: boolean }
+// `challenge`: the hash of a secret of the phone app that signed in. Only that secret pairs with this invite.
+interface Invite { member: string; code: string; until: number; agent: boolean; challenge?: string }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
 // `home`: the GitHub organization or the Google Workspace domain whose people sign in to this company (connector/signin.ts).
 interface Records { route: string; name: string; home?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
@@ -295,8 +296,11 @@ export class Company {
     if (mine.length >= SIGNED) company.devices = company.devices.filter((one) => !mine.slice(0, mine.length - SIGNED + 1).includes(one));
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
-    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false });
+    const challenge = 'challenge' in body ? text(body, 'challenge', 43) : undefined;
+    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge });
     await this.save(state, ...(found ? [] : state.widgets.values()));
+    // A company that nobody pairs with leaves, and its address is free again.
+    if (!company.devices.length) await this.ctx.storage.setAlarm(until * 1000 + minute);
     this.state = Promise.resolve(state);
     return { link: setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name }) };
   }
@@ -306,6 +310,7 @@ export class Company {
     company.invites = company.invites.filter((one) => one.until > Date.now());
     const found = company.invites.find((one) => one.code === code);
     if (!found) throw new Refused('This code no longer works.', 401);
+    if (found.challenge && (typeof body.verifier !== 'string' || digest(body.verifier) !== found.challenge)) throw new Refused('This code no longer works.', 401);
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const token = toBase64Url(random(32));
     company.invites.splice(company.invites.indexOf(found), 1);
@@ -331,7 +336,14 @@ export class Company {
 
   async alarm() {
     const sent = await this.next(async () => {
-      const state = await this.load(), due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
+      const waiting = await this.load();
+      if (waiting && !waiting.company.devices.length && !waiting.company.invites.some((one) => one.until > Date.now())) {
+        await this.ctx.storage.deleteAll(); // Somebody signed in for this company and nobody paired.
+        this.state = this.runs = undefined;
+        this.changed();
+        return [];
+      }
+      const state = waiting, due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
       const messages = due.map(({ id, phone }) => ({ id, phone: phone!, tries: phone!.tries, sender: state!.company.sender }));
       for (const { phone } of due) Object.assign(phone!, { due: undefined, tries: undefined });
       if (state) await this.write(state);

@@ -1,9 +1,11 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import type { ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import { fromBase32, toBase64Url, toHex } from '../lib/tunnel';
 import { site, startScratch, stopScratch } from './scratch';
 
 // People sign in at the server with GitHub (docs/company.md): first the address of the company, then the account. A
@@ -119,19 +121,30 @@ test('a new address asks a person of two organizations which one it is, and then
 
 test('nobody takes the address of an organization of other people, and an account with no organization has no company', { timeout: 120_000 }, async () => {
   const eve = await signIn({ id: 9, login: 'eve', name: 'Eve', orgs: ['initech'] }, 'globex');
-  await eve.getByText('The address globex is kept for the organization globex on GitHub, and Eve is not a member of it.').waitFor();
+  await eve.getByText('The address globex is kept for the organization globex on GitHub. Coconuts does not see eve in it.', { exact: false }).waitFor();
   await eve.getByRole('link', { name: 'Back to Coconuts' }).click();
   await eve.getByTestId('sign-in').waitFor();
   const alone = await signIn({ id: 10, login: 'sol', name: 'Sol', orgs: [] }, 'solo');
   await alone.getByText('sol is in no organization on GitHub that Coconuts can see.', { exact: false }).waitFor();
 });
 
-test('the phone app signs in in the browser of the phone and gets a link that opens the app', { timeout: 120_000 }, async () => {
+test('the phone app signs in in the browser of the phone, and only its secret pairs with the link', { timeout: 120_000 }, async () => {
   account = hal;
+  const secret = 's'.repeat(43), challenge = createHash('sha256').update(secret).digest('base64url');
   const page = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
-  await page.goto(`${site}/signin/github?company=acme&app=1`).catch(() => undefined);
+  await page.goto(`${site}/signin/github?company=acme&app=${challenge}`).catch(() => undefined);
   await page.getByText('You are signed in').waitFor();
-  assert.match(await page.getByRole('link', { name: 'Open Coconuts' }).getAttribute('href') ?? '', /^coconut:\/\/pair\/[a-z2-7]+$/);
+  const link = await page.getByRole('link', { name: 'Open Coconuts' }).getAttribute('href') ?? '';
+  assert.match(link, /^coconut:\/\/pair\/[a-z2-7]+$/);
+  // The link holds the route of the company and the secret that pairs (lib/tunnel parseSetup).
+  const data = fromBase32(link.slice('coconut://pair/'.length))!, setup = { route: toHex(data.slice(1, 33)), code: toBase64Url(data.slice(65, 97)) };
+  const pair = (body: object) => fetch(`${site}/company/${setup.route}/v1/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: setup.code, device_name: 'Phone', ...body }) });
+  // Another app that took the link has no secret.
+  assert.equal((await pair({})).status, 401);
+  assert.equal((await pair({ verifier: 'x'.repeat(43) })).status, 401);
+  assert.equal((await pair({ verifier: secret })).status, 200);
+  assert.equal((await pair({ verifier: secret })).status, 401, 'the link works once');
 });
 
 test('a made-up answer, an unknown account kind and a sign-in with no address are refused', { timeout: 120_000 }, async () => {
@@ -148,4 +161,6 @@ test('a made-up answer, an unknown account kind and a sign-in with no address ar
   assert.equal(moved.status, 400);
   for (const name of ['google', 'constructor', '__proto__']) assert.equal((await fetch(`${site}/signin/${name}`, { redirect: 'manual' })).status, 404, name);
   for (const path of ['/signin/github', '/signin/github?company=www', '/signin/github?company=A_b']) assert.equal((await fetch(site + path, { redirect: 'manual' })).status, 400, path);
+  assert.equal((await fetch(site + '/signin/github?company=acme', { redirect: 'manual', headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
+  assert.equal((await fetch(site + '/signin/github?company=acme&app=1', { redirect: 'manual' })).status, 400);
 });

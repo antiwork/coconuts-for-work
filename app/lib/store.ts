@@ -110,7 +110,14 @@ const opened = async (pairing: Pairing): Promise<Mac> => {
   return new Mac(pairing);
 };
 
-export const pair = async (setup: Setup, device: string): Promise<Mac> => opened(await pairDevice(setup, device));
+// The secret of a sign-in that the phone app began (lib/hosted). The link at the end pairs only with it.
+export const SIGNED = 'coconuts.signin';
+
+export const pair = async (setup: Setup, device: string): Promise<Mac> => {
+  const mac = await opened(await pairDevice(setup, device, undefined, undefined, await kept(SIGNED).catch(() => null)));
+  await keep(SIGNED, null).catch(() => undefined);
+  return mac;
+};
 
 export const start = async (company: string, member: string, device: string): Promise<Mac> =>
   opened(await startCompany(company, member, device));

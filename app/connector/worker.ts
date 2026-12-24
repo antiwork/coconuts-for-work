@@ -182,8 +182,12 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
     // Where companies have addresses, the person says which one first.
     const nonce = id(), asked = url.searchParams.get('company') ?? '';
     if (asked ? !enters.zone() || !enters.named(asked) : enters.zone()) return enters.page('Say which company first.', 400);
-    // `app`: the phone app began this in the browser of the phone, and the end goes back to the app.
-    const app = url.searchParams.get('app') === '1' ? 'app' : '';
+    // Another site does not begin a sign-in for a person.
+    if (request.headers.get('sec-fetch-site') === 'cross-site') throw new Refused('access_denied', 403);
+    // `app`: the phone app began this in the browser of the phone, and the end goes back to the app. It gives the
+    // hash of a secret that it keeps, and only the secret pairs: another app that takes the link gets nothing.
+    const app = url.searchParams.get('app') ?? '';
+    if (app !== '' && !valid(app)) return enters.page('Start the sign-in again from the app.', 400);
     return reply(null, 302, { Location: provider.authorize(vault.proof(`signin:${name}:${asked}`, nonce), redirect), 'Set-Cookie': kept(`${nonce}.${asked}.${app}`, 600) });
   }
   const [nonce, address = '', app = ''] = (request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '').split('.');
@@ -191,7 +195,7 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const place = address ? 'address:' + address : '';
   const state = url.searchParams.get('state') ?? '', code = url.searchParams.get('code') ?? '', gone = { 'Set-Cookie': kept('', 0) };
   const over = enters.page('This sign-in ran out. Start again.', 400, gone);
-  if (!valid(nonce) || (address !== '' && !enters.named(address))) return over;
+  if (!valid(nonce) || (address !== '' && !enters.named(address)) || (app !== '' && !valid(app))) return over;
   let me: enters.Person, home: enters.Home | undefined;
   if (step === 'choose') {
     // The answer of the person to "Which company?". The ticket holds what the provider said, locked to this browser.
@@ -212,18 +216,18 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
     const { home: bound } = place ? await (await companyOf(place).fetch(new Request(issuer + '/home', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }))).json() as { home: string | null } : { home: null };
     home = bound ? me.homes.find((one) => one.key === bound) : me.homes.find((one) => one.name.toLowerCase() === address) ?? (me.homes.length === 1 ? me.homes[0] : undefined);
     if (bound && !home) return enters.page(`${me.name} is not in the organization of ${address}.`, 403, gone);
-    if (!bound && me.kept) return enters.page(`The address ${address} is kept for the organization ${address} on GitHub, and ${me.name} is not a member of it.`, 403, gone);
+    if (!bound && me.kept) return enters.page(me.kept, 403, gone);
     if (!home) {
-      const ticket = await vault.lock(`signin:${name}:${address}:${nonce}`, { ...me, until: Date.now() + 10 * minute });
-      return enters.choice(me.homes, (index) => `/signin/${name}/choose?company=${index}&ticket=${ticket}`, address ? `Which organization is ${address}?` : undefined);
+      const some = me.homes.slice(0, enters.HOMES), ticket = await vault.lock(`signin:${name}:${address}:${nonce}`, { ...me, homes: some, until: Date.now() + 10 * minute });
+      return enters.choice(some, (index) => `/signin/${name}/choose?company=${index}&ticket=${ticket}`, address ? `Which organization is ${address}?` : undefined);
     }
   }
   const route = homeRoute(vault, place || home.key);
   const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, identity: me.identity, member: me.name }) }));
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, identity: me.identity, member: me.name, ...(app && { challenge: app }) }) }));
   const { link, error } = await made.json() as { link?: string; error?: string };
   if (!made.ok || !link) return enters.page(error ?? 'The company did not answer. Start again.', made.ok ? 502 : made.status, gone);
-  if (app === 'app') return enters.opened(link, gone);
+  if (app) return enters.opened(link, gone);
   return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, ...gone, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
 }
 
@@ -231,7 +235,8 @@ export async function connector(request: Request, env: Env): Promise<Response | 
   const url = new URL(request.url), path = url.pathname;
   // The address of a company is its way in: it opens the app with the company chosen.
   const company = enters.entry(url.hostname, new URL(issuer).hostname);
-  if (company !== undefined) return company ? reply(null, 302, { Location: `${issuer}/#company/${company}` }) : enters.page('There is no company at this address.', 404);
+  // A name that is no company's (www, docs) goes on to whatever else the zone has there.
+  if (company !== undefined) return company ? reply(null, 302, { Location: `${issuer}/#company/${company}` }) : fetch(request);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);

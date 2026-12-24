@@ -273,11 +273,11 @@ export async function startCompany(name: string, member: string, device_name: st
   return hostedPairing(made.route, made.name, made.token);
 }
 
-export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf, site: Site = siteOf): Promise<Pairing> => {
+export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf, site: Site = siteOf, verifier?: string | null): Promise<Pairing> => {
   if (setup.relay !== GIVEN) throw new InvalidCode(`This ${hosted(setup.macKey) ? 'company' : 'Mac'} uses another Coconuts server, which this app cannot reach.`);
   if (hosted(setup.macKey)) {
     const reply = await site(new Request(`${appAddress}/company/${setup.route}/v1/pair`, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: setup.code, device_name: device }) }));
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: setup.code, device_name: device, ...(verifier && { verifier }) }) }));
     if (reply.status === 401) throw new InvalidCode('This code no longer works.');
     const made = await reply.json() as { token: string; error?: string };
     if (!reply.ok) throw new Error(made.error ?? `Coconuts refused the pairing (${reply.status}).`);

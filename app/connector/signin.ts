@@ -1,6 +1,9 @@
 // Sign-in at the server with GitHub or Google (`app_updates.connector.sign_in`, docs/company.md). One OAuth app of the
 // server serves every company: the company of a person is their GitHub organization or their Google Workspace domain.
+import { named } from '../lib/address';
 import { fromBase64Url, text } from '../lib/tunnel';
+
+export { named };
 
 // `organization` and `domain` are for a server of one company: nobody else comes in.
 interface GitHub { client_id: string; organization?: string; server?: string }
@@ -8,9 +11,6 @@ interface Google { client_id: string; domain?: string }
 // `addresses`: a zone. Each company has an address in it, `<name>.<zone>`, which a person chooses first.
 declare const SIGNIN: { addresses?: string; github?: GitHub; google?: Google } | null;
 
-const KEPT = ['www', 'app', 'api', 'admin', 'mail', 'status', 'help', 'docs', 'support', 'signin', 'login'];
-// The name of a company in its address.
-export const named = (value: string) => /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(value) && !KEPT.includes(value);
 export const zone = () => SIGNIN?.addresses ?? '';
 // The company that the address of a request names: `acme` for `acme.<zone>`. `null` for an address that is no company's.
 export function entry(host: string, home: string): string | null | undefined {
@@ -22,8 +22,8 @@ export function entry(host: string, home: string): string | null | undefined {
 
 // `key` never changes for an organization or a domain. `name` is what people read.
 export interface Home { key: string; name: string }
-// `kept`: the address that the person asked for has the name of an organization that they are not in.
-export interface Person { identity: string; name: string; homes: Home[]; kept?: boolean }
+// `kept`: why the person cannot take the address that they asked for, when it has no company yet.
+export interface Person { identity: string; name: string; homes: Home[]; kept?: string }
 export interface Provider {
   authorize(state: string, redirect: string): string;
   who(code: string, redirect: string, secret: string, address?: string): Promise<Person>;
@@ -59,17 +59,22 @@ const github = ({ client_id, organization, server }: GitHub): Provider => {
         .map((one) => ({ key: 'github:' + one.organization!.id, name: short(one.organization!.login, '') }))
         .filter((one) => !organization || one.name.toLowerCase() === organization.toLowerCase());
       // Nobody takes the address with the name of an organization of other people.
-      const kept = !!address && !homes.some((one) => one.name.toLowerCase() === address) && (await fetch(`${api}/orgs/${address}`, { headers })).status === 200;
+      let kept: string | undefined;
+      if (address && !homes.some((one) => one.name.toLowerCase() === address)) {
+        const found = (await fetch(`${api}/orgs/${address}`, { headers })).status;
+        if (found !== 404 && found !== 200) throw new Error(`GitHub answered ${found} for the organization`);
+        if (found === 200) kept = `The address ${address} is kept for the organization ${address} on GitHub. Coconuts does not see ${user.login} in it. If you are a member, an owner of it may have to approve Coconuts first.`;
+      }
       if (!homes.length) throw new Denied(organization ? `${user.login} is not a member of ${organization} on GitHub.`
         : `${user.login} is in no organization on GitHub that Coconuts can see. An owner of the organization may have to approve Coconuts first.`);
-      return { identity: 'github:' + user.id, name: short(user.name, user.login), homes: homes.slice(0, HOMES), kept };
+      return { identity: 'github:' + user.id, name: short(user.name, user.login), homes, kept };
     },
   };
 };
 
 // What Google says of the person, checked. The token came from Google over TLS, in answer to our secret, so its
 // signature is not checked again (OpenID Connect Core, 3.1.3.7).
-export function googleMember(claims: Record<string, unknown>, client_id: string, domain: string | undefined, now = Date.now()): Person {
+export function googleMember(claims: Record<string, unknown>, client_id: string, domain: string | undefined, now = Date.now(), address?: string): Person {
   const { iss, aud, exp, sub, email, email_verified, hd, name } = claims;
   if ((iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') || aud !== client_id || typeof exp !== 'number' || exp * 1000 <= now
     || typeof sub !== 'string' || !/^\d{1,255}$/.test(sub)) throw new Error('Google named no account');
@@ -77,18 +82,21 @@ export function googleMember(claims: Record<string, unknown>, client_id: string,
   if (typeof hd !== 'string' || !/^[a-z0-9.-]{1,80}$/.test(hd)) throw new Denied(`${who} is not an account of a Google Workspace.`);
   if ((domain && hd !== domain) || email_verified !== true || typeof email !== 'string' || !email.toLowerCase().endsWith('@' + hd))
     throw new Denied(`${who} is not an account of ${domain ?? hd}.`);
-  return { identity: 'google:' + sub, name: short(name, email.split('@')[0]), homes: [{ key: 'google:' + hd, name: hd }] };
+  // A Workspace takes only the address with the name of its domain, so it takes the name of nobody else.
+  const own = hd.split('.')[0];
+  const kept = address && address !== own ? `With Google, the address of ${hd} is ${own}. Sign in there, or take ${address} with GitHub.` : undefined;
+  return { identity: 'google:' + sub, name: short(name, email.split('@')[0]), homes: [{ key: 'google:' + hd, name: hd }], kept };
 }
 
 const google = ({ client_id, domain }: Google): Provider => ({
   authorize: (state, redirect_uri) => 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
     client_id, redirect_uri, response_type: 'code', scope: 'openid email profile', state, hd: domain ?? '*', prompt: 'select_account' }),
-  async who(code, redirect_uri, client_secret) {
+  async who(code, redirect_uri, client_secret, address) {
     const { id_token } = await answer(await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
       body: new URLSearchParams({ code, client_id, client_secret, redirect_uri, grant_type: 'authorization_code' }) }));
     const part = typeof id_token === 'string' ? fromBase64Url(id_token.split('.')[1] ?? '') : null;
     if (!part) throw new Error('Google gave no token');
-    return googleMember(JSON.parse(text(part)), client_id, domain);
+    return googleMember(JSON.parse(text(part)), client_id, domain, Date.now(), address);
   },
 });
 
