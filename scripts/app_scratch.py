@@ -6,7 +6,8 @@ It starts, in one temporary folder and on this machine only:
 - the real service, with the phones on and no runner (scripts/tests/e2e_support.py), and the company Acme with its
   agent Juno and its starter sessions;
 - the real relay Worker of `relay/`, with `wrangler dev`, on 127.0.0.1;
-- the real tunnel sidecar of the Mac (scripts/tunnel-sidecar.swift), registered with that relay;
+- the real tunnel sidecar of the Mac (scripts/tunnel-sidecar.swift), registered with that relay. With `--tunnel node`
+  the one in TypeScript (app/service/tunnel.ts) takes its place;
 - a local control server for pairing a member and saving widgets as their MCP client.
 
 So the app pairs through the same relay code, the same Noise handshake and the same service as a person's phone
@@ -81,11 +82,12 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
 
 
 class Stack:
-    def __init__(self, relay_port: int, web=False, mac=True, data: Path | None = None, sign_in: str | None = None):
+    def __init__(self, relay_port: int, web=False, mac=True, data: Path | None = None, sign_in: str | None = None,
+                 tunnel='swift'):
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
-        self.web, self.mac = web, mac
+        self.web, self.mac, self.tunnel = web, mac, tunnel
         # A second run on the port would take the answers of the first for its own.
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -161,10 +163,14 @@ export default {fetch(request, env) {
         wait_for_health(self.relay_url + '/health')
         if not self.mac:
             return
-        binary = sidecar_binary()
-        subprocess.run([str(binary), 'setup', '--data-dir', str(scratch.data), '--relay', self.relay_url],
+        if self.tunnel == 'node':
+            app = ROOT / 'app'
+            sidecar = [shutil.which('node'), '--import', (app / 'node_modules/tsx/dist/loader.mjs').as_uri(), str(app / 'service/tunnel.ts')]
+        else:
+            sidecar = [str(sidecar_binary())]
+        subprocess.run([*sidecar, 'setup', '--data-dir', str(scratch.data), '--relay', self.relay_url],
                        check=True, env=scratch.environment, capture_output=True)
-        self.spawn([str(binary), 'run', '--data-dir', str(scratch.data), '--backend',
+        self.spawn([*sidecar, 'run', '--data-dir', str(scratch.data), '--backend',
                     f'127.0.0.1:{scratch.tunnel_port}'], cwd=scratch.base, log='sidecar.log', env=scratch.environment)
         # The steps of `coconuts setup company`, as the routes that the command sends (e2e_support.ScratchCase).
         self.room = scratch.company(COMPANY)['room']
@@ -274,6 +280,8 @@ def main() -> None:
     parser.add_argument('--no-mac', dest='mac', action='store_false', help='with --web: no service and no Swift')
     parser.add_argument('--data', type=Path, help='with --no-mac: keep the companies in this folder')
     parser.add_argument('--sign-in', metavar='ADDRESS', help='with --no-mac: people sign in with GitHub, which a test plays at this address')
+    parser.add_argument('--tunnel', choices=['swift', 'node'], default=os.environ.get('SCRATCH_TUNNEL', 'swift'),
+                        help='the tunnel of the Mac: the Swift one of an installed Mac, or app/service/tunnel.ts')
     args = parser.parse_args()
     if not args.mac and not args.web:
         parser.error('--no-mac needs --web.')
@@ -281,10 +289,10 @@ def main() -> None:
         parser.error('--data needs --no-mac.')
     if args.sign_in and args.mac:
         parser.error('--sign-in needs --no-mac.')
-    if shutil.which('npx') is None or args.mac and shutil.which('swiftc') is None:
+    if shutil.which('npx') is None or args.mac and args.tunnel == 'swift' and shutil.which('swiftc') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    stack = Stack(args.relay_port, args.web, args.mac, args.data and args.data.expanduser().resolve(), args.sign_in)
+    stack = Stack(args.relay_port, args.web, args.mac, args.data and args.data.expanduser().resolve(), args.sign_in, args.tunnel)
     try:
         if not args.mac:
             # The control server speaks to the service of a Mac. Here it runs until the Workers stop.
