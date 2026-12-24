@@ -65,6 +65,8 @@ forward. In your report, say what you checked by hand and what you did not.
 GitHub runs `mac-release.yml` only when the release agent starts it twice a day. Do not start it yourself.
 
 Build the app in `app/` with Expo for iPhone, Android and the web ([docs/app.md](docs/app.md)).
+Write Swift, or other native code, only for what Expo cannot do, such as a Home Screen widget (VISION.md, decision 15).
+Look for the way in Expo first, and say in the pull request why none fits.
 The standard company has no Mac (VISION.md, decision 11). Every capability works there, in the TypeScript of the
 Expo project (`app/connector/`). Never ship one that needs a Mac or code that only a Mac runs.
 
