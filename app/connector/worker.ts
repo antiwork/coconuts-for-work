@@ -1,7 +1,7 @@
 import { Mac, pairDevice, RELAY, setupOfLink, socketLink, Unpaired, type Pairing, type Site, type Socket } from '../lib/mac';
 import { respond } from '../lib/member';
 import { connect, fromBase64Url, hosted, newKeys, text, utf8 } from '../lib/tunnel';
-import { authenticate, client, clientName, cookie, digest, fields, id, issuer, json, matches, metadata,
+import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
 import { failed, newRoute, ours } from './company';
 
@@ -259,7 +259,11 @@ export class ConnectorGrant {
       clearTimeout(this.timer);
       try {
         const saved = await this.grant();
-        if (new URL(request.url).pathname === '/mcp') return await this.rpc(request, saved);
+        if (new URL(request.url).pathname === '/mcp') {
+          try {
+            return await this.rpc(request, saved);
+          } finally { await drain(request); }
+        }
         const { key, action } = await request.json() as { key: string; action: Action };
         if (action.op === 'begin' && !saved) {
           await this.save(action.grant);

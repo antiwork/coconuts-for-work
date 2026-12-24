@@ -126,6 +126,8 @@ leave this job to that Mac: only its agent has `next_question`.
 
 Use tiles or self-contained HTML. Avoid external assets, scripts and interactions: with no
 Mac the server refuses them. Keep the most important information visible at the top in both light and dark appearances.
+For an HTML display, start from one of the [widget types](references/widget-types.md): nine ready pages whose
+numbers, bars, states and rows are all named values.
 
 ```json
 {"tiles":[{"kind":"hero","label":"Open support issues","value":"{{open}}"},{"kind":"stat","label":"Oldest","value":"{{age}}"}]}

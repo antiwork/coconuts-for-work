@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+:root{--bg:#fff;--ink:#0b0b0c;--dim:#8a8a8e;--line:#e9e9ec;--tint:#0b0b0c;--was:#b9b9be;
+ --good:#12833f;--goodbg:#e3f5ea;--goodink:#12833f;--bad:#c9342c;--badbg:#fce8e6;--badink:#c9342c}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--ink:#fff;--dim:#98989f;--line:#2e2e31;--tint:#fff;--was:#636368;
+ --good:#3ddc7c;--goodbg:#173524;--goodink:#3ddc7c;--bad:#ff6b61;--badbg:#3d1a17;--badink:#ff6b61}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden}
+body{font:13px/1.2 -apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
+ background:var(--bg);color:var(--ink);padding:16px 16px 34px;display:flex;flex-direction:column}
+.cap{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);white-space:nowrap;flex:none}
+.num{font-weight:700;letter-spacing:-.03em;line-height:1;white-space:nowrap}
+.dim{color:var(--dim)} .good{color:var(--good)} .bad{color:var(--bad)}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pill{border-radius:99px;padding:3px 8px;font-weight:700;white-space:nowrap}
+.pill.good{background:var(--goodbg);color:var(--goodink)} .pill.bad{background:var(--badbg);color:var(--badink)}
+.pill:empty,.num:empty{display:none}
+.bar{display:block;flex:none;width:20ch;height:6px;border-radius:3px;background:var(--line);overflow:hidden;
+ font-family:ui-monospace,Menlo,monospace;font-size:11.16px;line-height:6px}
+.bar>span{display:block;width:fit-content;height:100%;border-radius:3px;background:var(--tint);color:transparent;white-space:nowrap}
+.bar>span:empty{display:none}
+@media(max-width:200px){.wide,.tall{display:none!important}}
+@media(min-width:300px){.small{display:none!important}}
+@media(max-height:200px){.tall{display:none!important}}
+.top{display:flex;align-items:baseline;gap:8px;margin-top:8px} .top .num{font-size:44px} .note{font-size:13px;font-weight:500}
+.pair{display:flex;gap:12px;margin-top:12px;height:112px}
+.side{flex:1;display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+.v{font-size:15px;font-weight:700;margin-bottom:4px} .lab{font-size:12px;margin-top:5px}
+.col{display:block;writing-mode:vertical-rl;width:100%;white-space:nowrap;overflow:hidden;color:transparent;background:var(--tint);border-radius:5px 5px 2px 2px;
+ font-family:ui-monospace,Menlo,monospace;font-size:5.5px;line-height:1}
+.b .col{background:var(--was)} .b .v{color:var(--dim)}
+.table{margin-top:12px;border-top:1px solid var(--line)}
+.tr{display:grid;grid-template-columns:1fr 62px 62px 58px;align-items:center;height:26px;font-size:13px;border-bottom:1px solid var(--line)}
+.tr:last-child{border:0} .tr:has(.name:empty){display:none} .table:not(:has(.name:not(:empty))){display:none}
+.name{font-weight:600} .va,.vb,.dg,.db{text-align:right} .va{font-weight:700} .dg,.db{font-weight:700;grid-column:4} .tr span:empty{display:none}
+@media(min-width:300px) and (max-height:200px){body{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto 1fr;column-gap:22px}
+ .cap{grid-column:1/3} .top{flex-direction:column;align-items:flex-start;gap:6px;margin-top:10px;min-width:110px} .top .num{font-size:40px}
+ .note{max-width:130px;font-size:12px;white-space:normal}
+ .pair{margin-top:2px;height:101px;gap:14px} .col{font-size:4.9px}}
+@media(max-width:200px){.top{margin-top:6px} .top .num{font-size:26px} .pair{margin-top:6px;height:68px;gap:8px}
+ .v{font-size:12px;margin-bottom:3px} .lab{font-size:11px;margin-top:3px} .col{font-size:2.8px}}
+</style>
+<div class="cap">Infra cost</div>
+<div class="top"><span class="num good">{{good}}</span><span class="num bad">{{bad}}</span><span class="note dim wide">{{note}}</span></div>
+<div class="pair">
+<div class="side a"><div class="v one">{{a}}</div><span class="col">{{a_bar}}</span><div class="lab dim one">{{a_label}}</div></div>
+<div class="side b"><div class="v one">{{b}}</div><span class="col">{{b_bar}}</span><div class="lab dim one">{{b_label}}</div></div>
+</div>
+<div class="table tall"><div class="tr"><span class="name one">{{name1}}</span><span class="va">{{a1}}</span><span class="vb dim">{{b1}}</span><span class="dg good">{{good1}}</span><span class="db bad">{{bad1}}</span></div><div class="tr"><span class="name one">{{name2}}</span><span class="va">{{a2}}</span><span class="vb dim">{{b2}}</span><span class="dg good">{{good2}}</span><span class="db bad">{{bad2}}</span></div><div class="tr"><span class="name one">{{name3}}</span><span class="va">{{a3}}</span><span class="vb dim">{{b3}}</span><span class="dg good">{{good3}}</span><span class="db bad">{{bad3}}</span></div><div class="tr"><span class="name one">{{name4}}</span><span class="va">{{a4}}</span><span class="vb dim">{{b4}}</span><span class="dg good">{{good4}}</span><span class="db bad">{{bad4}}</span></div><div class="tr"><span class="name one">{{name5}}</span><span class="va">{{a5}}</span><span class="vb dim">{{b5}}</span><span class="dg good">{{good5}}</span><span class="db bad">{{bad5}}</span></div></div>

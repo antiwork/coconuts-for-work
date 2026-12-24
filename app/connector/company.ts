@@ -1,6 +1,6 @@
 import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
-import { digest, issuer, json, matches, Refused, reply, Vault } from './access';
+import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import { measured, outside, sessionCost, spend, spendTiles, type Run } from './spend';
 import { fill, prepared, type Display } from './tiles';
@@ -159,7 +159,10 @@ export class Company {
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
       const body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
       return await this.next(() => this.answer(request, url, body));
-    } catch (error) { return failed(error); }
+    } catch (error) {
+      await drain(request);
+      return failed(error);
+    }
   }
 
   // One change at a time.

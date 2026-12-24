@@ -53,6 +53,10 @@ export async function read(request: Request, type: string, limit = 16384) {
   }
 }
 
+// An answer before the body is read can break the connection, and the next request on it gets a 500.
+// Cancelling the body does the same, so read it to its end.
+export const drain = async (request: Request) => { if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream()); };
+
 export async function json(request: Request, limit?: number) {
   const body = await read(request, 'application/json', limit);
   try {

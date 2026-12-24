@@ -122,7 +122,7 @@ jobs:
         env:
           JOURNEY_OUT: ${{ runner.temp }}/journey
         run: npm run journey
-      - name: Keep the screens of a failed journey
+      - name: Keep the screens and the relay log of a failed journey
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

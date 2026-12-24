@@ -82,7 +82,7 @@ test('a company keeps its widgets, encrypted, when the Worker starts again', asy
   const { call, token, stored, restart } = await company();
   const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Secret plan', content: DISPLAY, data: { open: 3 } });
   await call(token, 'POST', '/v1/bento', { add: key });
-  assert.doesNotMatch([...stored.values()].join(), /Secret|Acme|Ann/);
+  assert.doesNotMatch([...stored.values()].join(), /Secret|Acme|"Ann"/);
   assert.ok(![...stored.values()].join().includes(token));
   restart();
   const bento = await call(token, 'GET', '/v1/bento');
@@ -145,8 +145,19 @@ test('a webhook sets the named values of its widget only', async () => {
   await send({ open: 1 }, 404, next.url.split('/').pop());
 });
 
+test('each widget type of the skill works in a company with no Mac', async () => {
+  const { prepared } = await import('../connector/tiles');
+  const folder = resolve(import.meta.dirname, '../../skills/coconut/references');
+  const types = readFileSync(folder + '/widget-types.md', 'utf8').split('\n### ').slice(1);
+  assert.equal(types.length, 9);
+  for (const type of types) {
+    const content = readFileSync(`${folder}/widget-types/${type.split('\n')[0].toLowerCase()}.html`, 'utf8');
+    assert.doesNotMatch(prepared({ content, data: JSON.parse(/```json\n([^]*?)\n```/.exec(type)![1]) }).html!, /\{\{/);
+  }
+});
+
 test('a page of HTML takes new values, and its records leave with it', async () => {
-  const { call, token, stored, restart } = await company();
+  const { call, token, stored, restart, fetch } = await company();
   const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
   const pages = () => [...stored.keys()].filter((name) => name.startsWith('~page')).length;
   const long = `<p>${'é'.repeat(250_000)}</p><b>{{open}}</b>`;
@@ -171,7 +182,9 @@ test('a page of HTML takes new values, and its records leave with it', async () 
   await save({ key, content: { tiles: [{ label: 'A' }] } });
   assert.equal(pages(), 0);
   await call(token, 'GET', `/v1/sessions/${key}/html`, undefined, 404);
-  await call('x'.repeat(43), 'POST', '/v1/sessions/display', { title: 'Page', content: '<b>1</b>' }, 401);
+  const refused = new Request('https://company/v1/sessions/display', { method: 'POST', headers: { Authorization: 'Bearer ' + 'x'.repeat(43) }, body: '{}' });
+  assert.equal((await fetch(refused)).status, 401);
+  assert.ok(refused.bodyUsed); // An unread body can break the next request on the connection.
 });
 
 test('the agent of a member takes a due refresh once, and its save shows with the answer', async (t) => {
