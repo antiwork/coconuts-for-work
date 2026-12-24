@@ -315,3 +315,16 @@ What the service of a Mac has and this does not have yet:
   due. Here a scheduled task of the client asks with `next_question`.
 - What every [company with no Mac](architecture.md#a-company-with-no-mac) lacks: a picture of an HTML widget for the
   Home Screen.
+
+## An address of your own, deployed from main
+
+`app_updates.url` can be an address in a zone of the company’s Cloudflare account, for example
+`https://work.acme.example`. `scripts/app.py update` then makes it a custom domain of the Worker,
+and the Worker has no `workers.dev` address beside it. Cloudflare writes the DNS record.
+
+The workflow `Hosted deploy` runs `scripts/app.py update` on each push to main. It is off until the
+repository variable `COCONUTS_HOSTED_DEPLOY` is `true`. Its environment `hosted` holds
+`COCONUTS_COMPANY_JSON`, `COCONUTS_APP_UPDATES_KEY` (the private key of `app_updates.certificate`) and
+`CLOUDFLARE_API_TOKEN`. The company file of that environment can name another Worker and another
+address than the file of the releases. Then a push to main changes a server for tests, and the apps
+of the stores keep their updates. Set `MCP_KEY` on that Worker once, by hand. A deploy keeps it.
