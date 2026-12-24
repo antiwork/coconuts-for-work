@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The store video and the store screenshots of the app, made by one command (docs/app.md, "Store media").
 
-It starts a scratch Mac (scripts/app_scratch.py) with the made-up company Acme, fills the bento of the member Ann with
+It starts a scratch Mac (scripts/app_scratch.py) with the made-up company Acme, fills the list of the member Ann with
 made-up numbers, builds the release app for a simulator against that Mac, pairs it, and records a story. Ann sees a widget
 arrive through MCP and opens it as the figures change. The same run takes the screenshots. Nothing here reads a
 real company, and nothing is sent to a store.
@@ -253,7 +253,7 @@ def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[P
     end: "50%, 80%"
     duration: 400
 {step('start')}{wait % 'Sales today'}- takeScreenshot: {kind}-3-working
-{beat}{step('first')}{wait % ANSWERS[0][1]}{beat}- tapOn: "(?s).*Sales today.*"
+{beat}{step('first')}{wait % ANSWERS[0][1]}{beat}- tapOn: "(?s)Sales today.*"
 - extendedWaitUntil:
     visible:
       id: "full-widget"

@@ -122,16 +122,16 @@ extension TeamTool {
                 switch change {
                 case "resize":
                     data = try await call("PUT", route + "/\(path(session))", ["member": command.member, "size": command.size])
-                    line = "The widget \(session) is \(command.size) on the bento of \(command.member)."
+                    line = "The widget \(session) is \(command.size) in the list of \(command.member)."
                 case "add":
                     data = try await call("POST", route, ["member": command.member, "add": session])
-                    line = "The session \(session) is on the bento of \(command.member)."
+                    line = "The widget \(session) is in the list of \(command.member)."
                 case "order":
                     data = try await call("PUT", route, ["member": command.member, "order": command.sessions])
-                    line = "The bento of \(command.member) has this order: \(command.sessions.joined(separator: ", "))."
+                    line = "The list of \(command.member) has this order: \(command.sessions.joined(separator: ", "))."
                 default:
                     data = try await call("DELETE", route + "/\(value(session))", ["member": command.member])
-                    line = "Removed the session \(session) from the bento of \(command.member). The session stays."
+                    line = "Removed the widget \(session) from the list of \(command.member). The widget stays."
                 }
                 return TeamOutput(lines: [command.json ? try AgentTool.text(data) : line])
             }

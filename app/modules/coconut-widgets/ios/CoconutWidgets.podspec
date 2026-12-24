@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name           = 'CoconutWidgets'
   s.version        = '1.0.0'
-  s.summary        = 'Home Screen widgets of the bento'
+  s.summary        = 'Home Screen widgets of the list'
   s.license        = 'MIT'
   s.author         = 'Coconuts'
   s.homepage       = 'https://example.com/coconuts'

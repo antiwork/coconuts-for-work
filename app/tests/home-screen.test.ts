@@ -9,7 +9,7 @@ const session = (fields: Partial<Session> & Pick<Session, 'id' | 'title'>): Sess
   state: 'ready', pinned: false, as_of: '2026-12-16T10:00:00Z', ...fields,
 });
 const me = { id: 'm1', name: 'Juno' };
-const bento = (sessions: Session[], of = me): Bento => ({ companyId: 'acme', company: 'Acme', agent: null, me, people: [me], of, sessions });
+const bento = (sessions: Session[]): Bento => ({ companyId: 'acme', company: 'Acme', agent: null, me, sessions });
 
 test('a link of a widget gives back its id, and other links give none', () => {
   assert.equal(linkOf('ask:t 1/x'), 'coconut://widget/ask%3At%201%2Fx');
@@ -186,11 +186,10 @@ test('publish fetches only the pictures that are not kept, and drops one the Mac
   assert.equal(again.saved.length, 0);
 });
 
-test('publish gives nothing for the bento of another member or without the native widgets', async () => {
+test('publish gives nothing without the native widgets', async () => {
   const mac = { picture: async () => { throw new Error('no'); } } as unknown as Mac;
   const kept = shelf();
-  await publish(mac, bento([], { id: 'm2', name: 'Ann' }), kept, 2);
-  await publish(mac, bento([]), null, 2);
+  await publish(mac, bento([session({ id: 'ask:growth', title: 'Growth', picture: true })]), null, 2);
   assert.equal(kept.saved.length, 0);
 });
 

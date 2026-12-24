@@ -1,7 +1,7 @@
 # Company log
 
 The relay keeps the sealed membership, agent profiles and key changes of a company.
-A session and its display stay on the company’s Mac. Members read them through the
+A widget and its display stay on the company’s Mac. Members read them through the
 [encrypted tunnel](relay-transport.md). The log retains earlier entry kinds for compatibility.
 The wire format uses `room` for a company.
 

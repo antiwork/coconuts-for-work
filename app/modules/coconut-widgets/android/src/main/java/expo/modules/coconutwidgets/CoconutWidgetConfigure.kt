@@ -13,7 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 
-// Where the person picks the thing of the bento that a new widget shows, and again on a long press of the widget
+// Where the person picks the widget of the list that a new widget shows, and again on a long press of the widget
 // ("reconfigurable"). With nothing kept yet, it says to open the app once.
 //
 // The screen draws its own title and keeps clear of the system bars: from Android 15 an app is drawn edge to edge, and

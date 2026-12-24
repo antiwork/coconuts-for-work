@@ -67,7 +67,7 @@ Phone codes and each invite step work once for 24 hours. An older relay keeps ph
 After three minutes either command can exit 0 with pairing pending. Open Coconuts to finish and check
 `coconuts member`. With `--json`, invite returns immediately and pair reports `paired`, with the deadline when known.
 
-Use `coconuts help member` for bento order, pictures and pairing another device. Use `coconuts help usage`
+Use `coconuts help member` for the order of widgets, pictures and pairing another device. Use `coconuts help usage`
 for runs reported by other clients. `coconuts github status` checks the Mac’s GitHub CLI login.
 `coconuts github reviews` lists that account’s direct review requests and assigned issues across repositories.
 Use `--json` for the [Waiting on the agent widget](../skills/coconut/references/github-reviews.md). See

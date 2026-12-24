@@ -1,7 +1,7 @@
 # The app
 
-Make widgets in [Claude Code or Codex](mcp.md). They appear on your bento as the agent works.
-Tap a widget to see the full display, the last update, the author and what was asked.
+Make widgets in [Claude Code or Codex](mcp.md). They appear in your list as the agent works.
+The app is that list. Tap a widget to see it at full size, and go back to the list. Put a widget on your Home Screen with **Add to Home Screen**.
 The app never calls a model. A scheduled refresh runs on the company’s Mac.
 Everyone who added the widget gets the same update.
 
@@ -9,41 +9,48 @@ Everyone who added the widget gets the same update.
 
 | File | What |
 |---|---|
-| `App.tsx` | Pairing, bento, full-size widget, drag and the juggling loader |
+| `App.tsx` | Pairing, the list of widgets, the full-size widget, drag and the juggling loader |
 | `lib/invite.tsx` | The two steps in an invite and the command to pair a computer |
 | `lib/approval.tsx` | Approving a connector on a paired phone or browser |
 | `mcp.ts`, `lib/member.ts`, `../scripts/connect.py` | The member’s MCP server and installer |
 | `connector/` | The hosted MCP endpoint, OAuth and encrypted connector pairings on the updates Worker |
-| `lib/data.ts` | Session data and requests to the service |
+| `lib/data.ts` | Widget data and requests to the service |
 | `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
 | `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the Mac; opening sealed alerts and Home Screen refreshes |
 | `modules/coconut-attest/` | App Attest (iOS) and Play Integrity (Android), the proof the relay asks for a route |
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
-| `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each thing of the bento shows, kept where the widgets read it; the Android widget |
+| `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each widget of the list shows, kept where the widgets read it; the Android widget |
 | `home-screen/`, `plugins/home-screen.js` | The iOS widget extension, and the plugin that adds it and the App Group to the build |
 | `lib/updates.ts` | Expo checks on launch. The paired app checks again on resume |
 | `app.config.ts` | The config of the build, from the company file (docs/company.md) |
 
 ## What it shows
 
-- `GET /v1/bento` reads the member’s ordered sessions. Finance, Product, Support and Marketing are company
-  sessions. Active sessions shows work in progress. AI spend shows recent costs. The top priority widget links
-  to the issue on GitHub. Tap the red band to retry a lost connection.
-- `GET /v1/sessions/<id>` opens the widget with its original request and any earlier history.
-  Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
-  bento has only the company’s widgets, or hold the empty space at the bottom at any time.
+- `GET /v1/bento` reads the member’s widgets in order. The app shows them as one list, one column, each at
+  full width. Each widget says when it last updated. Pull down to refresh. Finance, Product, Support and
+  Marketing are company widgets. Active sessions shows work in progress. AI spend shows recent costs. The top
+  priority widget links to the issue on GitHub. Tap the red band to retry a lost connection.
+- Tap a widget to open it at full size (`GET /v1/sessions/<id>`): the display, when it updated, who asked and
+  the requests. A company widget also shows the vision and values. Go back with the control at the top left,
+  the Android back button, a swipe from the left edge on iPhone or the browser’s back. The list is where you
+  left it.
+- **Add to Home Screen** is on each widget of the list and is the button of the full-size widget
+  ([Home Screen widgets](#home-screen-widgets)).
+- Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
+  list has only the company’s widgets, or hold the empty space at the bottom at any time.
 - Tiles render directly. For HTML, the Mac sends a PNG from `GET /v1/sessions/<id>/picture`.
   A failed refresh keeps the last good display and its time. Ask the connected client to try again.
-- Tap another member’s name to see their bento. Use **Add to my bento** to keep a session by ID
-  (`POST /v1/bento` with `add`). Each bento has its own order.
-- On your bento, hold and drag a widget to move it. The app scrolls at the edges and gives haptic
+- The app shows your own list. An MCP client or the command shows another member’s widgets and adds one to
+  your list (`bento` with `member`, `add_widget`). A widget of Active sessions that is not in your list opens with
+  **Add to my widgets** (`POST /v1/bento` with `add`). Each list has its own order.
+- Hold and drag a widget to move it. The app scrolls at the edges and gives haptic
   feedback on the phone. `PUT /v1/bento` saves the order across devices. A long press without a
-  drag opens the menu. Tap **Small**, **Medium** or **Large** to resize it. The service saves your
-  choice with `PUT /v1/bento/<id>` and `{ "size": "small" }`. The size applies to your bento alone.
-  You can move any widget to the top and remove one you added
+  drag opens the menu: add to Home Screen, move to the top, or remove one you added
   (`DELETE /v1/bento/<id>`). Company widgets stay.
+- The app has no size control. A size set with `resize_widget` decides how much of a widget the list shows:
+  a large one shows its whole display.
 - Hold the empty space below the widgets to connect Claude Code or Codex, see the build or unpair the phone.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
@@ -70,9 +77,9 @@ Open `http://127.0.0.1:8797` or get a link with `curl '127.0.0.1:8798/link?membe
 
 In `app/`, run `npm run typecheck` and `npm test`. Build the Mac command with `cd mac && swift build`
 from the repository root. Then run `npm run journey` in `app/`. The journeys check **Send to my computer** and **Copy**,
-run setup with stand-in clients in a temporary home, reopen the phone after the command exits and compare the phone and MCP bentos.
+run setup with stand-in clients in a temporary home, reopen the phone after the command exits and compare the list on the phone with the one MCP reads.
 They also check member invites, widget order across devices and how quickly `save_widget` reaches
-the bento, open session and another member’s copy, including WebKit pictures in two sizes.
+the list, the open widget and another member’s copy, including WebKit pictures in two sizes.
 
 The hosted journey signs in with OAuth, approves a connector on a paired device,
 saves a widget, renews access and checks that removing the device stops the next call.
@@ -82,7 +89,7 @@ The journeys need Xcode, Chrome, Node 22 and
 ## Store media
 
 `python3 scripts/store_media.py --out out/store` makes the App Preview video and the screenshots for a store, from the
-scratch company Acme and nothing else. It starts a scratch Mac (`scripts/app_scratch.py`), fills Ann’s bento with
+scratch company Acme and nothing else. It starts a scratch Mac (`scripts/app_scratch.py`), fills Ann’s list with
 made-up numbers, builds the release app for a simulator and pairs it. Then the simulator records one story, driven by
 Maestro. Ann sees a widget arrive through MCP and opens it as the figures change.
 The video is that recording, cut to the story and sized for an App Preview with a silent sound track. A story longer
@@ -139,10 +146,10 @@ The app Worker serves `/install` and `/mcp.cjs` with a `.sha256` for each. Setup
 
 An update is a Cloudflare Worker with static assets in the Expo Updates protocol, signed with a key that is outside
 the repository. The company file names the Worker (`app_updates`, docs/company.md). Expo applies a downloaded update on the next launch.
-After at least five minutes in the background, the app can also apply a pending update on the member’s own bento.
-An open session, a request in flight, a menu, a drag or a manual refresh blocks the reload.
+After at least five minutes in the background, the app can also apply a pending update while the list shows.
+An open widget, a request in flight, a menu, a drag or a manual refresh blocks the reload.
 The app skips the reload if you touch the screen, open a widget or tap a notification.
-It also skips the reload if the bento takes two seconds or more to refresh.
+It also skips the reload if the list takes two seconds or more to refresh.
 ### A build for the App Store
 
 ```
@@ -184,14 +191,14 @@ For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5
 
 ## Notifications
 
-An open app uses `/v1/updates`. The Mac wakes its waiting requests when a widget or bento changes.
-The app reads the latest bento, including the widget that’s open, and writes the member’s own
-Home Screen snapshot even while viewing someone else’s bento. Dragging pauses these reads until drop.
+An open app uses `/v1/updates`. The Mac wakes its waiting requests when a widget or a list changes.
+The app reads the latest list, including the widget that’s open, and writes the member’s
+Home Screen snapshot. Dragging pauses these reads until drop.
 
 For a phone with notifications enabled and a Home Screen widget, the Mac also sends a quiet signal.
 The app checks the widget selection at launch and on return to the foreground. Open the app after
 adding the first widget. A save, scheduled result or layout change queues one signal per affected
-device, including members who added that session. A phone that reads its own bento within the
+device, including members who added that widget. A phone that reads its list within the
 first second cancels its pending signal. The Mac checks the pairing again before sending.
 
 1. The app gets a device token and the Mac’s sender key and device ID from `GET /v1/push/config`.
@@ -200,9 +207,9 @@ first second cancels its pending signal. The Mac checks the pairing again before
 2. The Mac seals only a refresh instruction and device ID. The relay sees that it’s a background
    update. It sends a [background push through APNs](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app)
    or a [normal priority data message through FCM](https://firebase.google.com/docs/cloud-messaging/android/message-priority).
-   No session name, contents or credentials go to either provider.
+   No widget name, contents or credentials go to either provider.
 3. An [Expo background task](https://docs.expo.dev/push-notifications/what-you-need-to-know/#headless-background-notifications)
-   verifies the sender, device and expiry and fetches the bento through the paired tunnel.
+   verifies the sender, device and expiry and fetches the list through the paired tunnel.
    Widget updates make no sound and show no banner. GitHub alerts still use the iPhone notification
    service extension or the Android notification channel.
 
@@ -225,26 +232,26 @@ Each company sets up its own identifiers and permissions.
 
 ## Home Screen widgets
 
-Hold a widget on your bento and choose **Add to Home Screen**. The phone controls the
-frame size and final placement. Tap a Home Screen widget to open its session in the app
+Choose **Add to Home Screen** on a widget of your list or on the full-size widget. The phone controls the
+frame size and final placement. Tap a Home Screen widget to open it in the app
 (`coconut://widget/<id>`).
 
 - On [iPhone or iPad](https://support.apple.com/en-us/118610), hold the Home Screen, tap **Edit**,
-  **Add Widget**, find Coconuts and choose a size. The app suggests your session for five minutes
+  **Add Widget**, find Coconuts and choose a size. The app suggests your widget for five minutes
   if [WidgetKit asks for a default](https://developer.apple.com/documentation/widgetkit/making-a-configurable-widget).
   Check **Edit Widget** → **Shows** to change or confirm it.
 - On [Android 8 or later](https://developer.android.com/develop/ui/views/appwidgets/discoverability),
   supported launchers can ask you to confirm a pin. On success Coconuts assigns that widget
-  to the selected session. Otherwise hold the Home Screen, choose **Widgets**, drag Coconuts
-  onto it and select the session. Some launchers also support reconfiguration.
-- Select **First on my bento** to follow the first visible widget. An explicit selection stays put
+  to the selected widget. Otherwise hold the Home Screen, choose **Widgets**, drag Coconuts
+  onto it and select the widget. Some launchers also support reconfiguration.
+- Select **First on my list** to follow the first visible widget. An explicit selection stays put
   through reorders. Use `order` in your MCP client or drag in the app to change the default.
 
-The app owns the tunnel and pairing keys. Whenever the app reads your bento, `lib/home-screen.ts` passes a
+The app owns the tunnel and pairing keys. Whenever the app reads your list, `lib/home-screen.ts` passes a
 snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the last successful update and
 the pictures the Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
-Android. Removing a session prompts the member to choose another. Unpairing clears the snapshot and images.
+Android. Removing a widget prompts the member to choose another. Unpairing clears the snapshot and images.
 
 If you change a widget’s native code, rebuild the app for each affected platform. A build by cable
 (`scripts/app.py iphone`, `-allowProvisioningUpdates`) registers the App Group and the App ID `<bundle id>.widgets`

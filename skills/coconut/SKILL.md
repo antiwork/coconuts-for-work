@@ -1,6 +1,6 @@
 ---
 name: coconut
-description: Make and refresh business widgets about work in GitHub and Google Workspace from Claude Code or Codex. Read a company’s bento and spend, pair devices, and check the Mac.
+description: Make and refresh business widgets about work in GitHub and Google Workspace from Claude Code or Codex. Read a company’s widgets and spend, pair devices, and check the Mac.
 version: 1.17.0
 author: Coconuts
 platforms: [macos]
@@ -13,7 +13,7 @@ metadata:
 Coconuts is the app to run your business on GitHub and Google Workspace, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
 
 A member asks you for a widget in an MCP client. The app and Home Screen show the result.
-The company’s Mac hosts the session. Each member can see the request, answer and display, and add the
+The company’s Mac hosts the widget. Each member can see the request, answer and display, and add the
 same widget. Keep credentials and private material out of all three.
 
 ## Save a widget
@@ -21,7 +21,7 @@ same widget. Keep credentials and private material out of all three.
 Use the Coconuts MCP tools. See `docs/mcp.md` in the install for setup.
 
 - On a member’s computer, `bento` without arguments reads their widgets. Use `member` to read another
-  member’s bento. Only the paired member’s bento can change. Use `add_widget`, `remove_widget`,
+  member’s widgets. Only the paired member’s list can change. Use `add_widget`, `remove_widget`,
   `resize_widget` and `order` with the widget IDs from `bento`.
 - Call `save_widget` with `title`, the original `question` and `working: true` before gathering data.
   Finish with the returned `key`, `content` and a short `line`. The server names the member it acts for.

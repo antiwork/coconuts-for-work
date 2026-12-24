@@ -85,17 +85,17 @@ let commands = [
                     member of a company can see what another member sees, and the log has one line for each hour
                     of it. --json prints the answer of the service as JSON: room and views.
           member widgets <member> [--company <name or ID>] [--json]
-                    List the sessions on a member's bento in order, with their displays, costs and last updates.
+                    List a member's widgets in order, with their displays, costs and last updates.
           member widgets save <member> [--company <name or ID>] [--json]
                     Read the JSON fields of save_widget on standard input. Give a title and content
                     to create, or a key and the fields to change. Only the author can edit a widget.
-          member widgets add <member> <session ID> [--company <name or ID>] [--json]
-          member widgets resize <member> <session ID> --size small|medium|large [--company <name or ID>] [--json]
-          member widgets order <member> <session ID>,<session ID>... [--company <name or ID>] [--json]
-          member widgets remove <member> <session ID> [--company <name or ID>] [--json]
-                    Add a shared widget, move sessions to the front or remove a session from this bento.
-                    A member can move a pinned session. It stays on every bento.
-          member widgets picture <member> <session ID> --out <file.png> [--size small|medium|large]
+          member widgets add <member> <widget ID> [--company <name or ID>] [--json]
+          member widgets resize <member> <widget ID> --size small|medium|large [--company <name or ID>] [--json]
+          member widgets order <member> <widget ID>,<widget ID>... [--company <name or ID>] [--json]
+          member widgets remove <member> <widget ID> [--company <name or ID>] [--json]
+                    Add a shared widget, move widgets to the front or remove a widget from this list.
+                    A member can move a pinned widget. It stays in every list.
+          member widgets picture <member> <widget ID> --out <file.png> [--size small|medium|large]
                                  [--appearance light|dark] [--company <name or ID>]
                     Save a picture of an HTML display. The default size is medium in light mode.
           member invite <name> [<company>] [--of <member ID>] [--json]

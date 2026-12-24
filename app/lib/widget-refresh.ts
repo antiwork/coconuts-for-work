@@ -31,7 +31,7 @@ export async function refreshWidgets() {
   const mac = await savedMac();
   if (!mac) return;
   try {
-    const bento = await loadBento(mac, null);
+    const bento = await loadBento(mac);
     if (start === widgetRevision()) await publish(mac, bento, homeScreen, widgetScale(), pinned);
   } catch (error) {
     if (!(error instanceof Unpaired)) throw error;

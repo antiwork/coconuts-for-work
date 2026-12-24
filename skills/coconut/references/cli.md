@@ -19,18 +19,18 @@ Run `coconuts` on the company’s Mac. The installed command is
 | Read [what waits on the agent](github-reviews.md), oldest first | `coconuts github reviews --json` |
 | Set the company’s [GitHub repository](repos.md) | `coconuts github use acme/site` |
 | List members and paired devices | `coconuts member` |
-| See who viewed another bento | `coconuts member views` |
-| Read a bento, session IDs and sizes | `coconuts member widgets Ann --json` |
+| See who viewed another member’s widgets | `coconuts member views` |
+| Read a member’s widgets, IDs and sizes | `coconuts member widgets Ann --json` |
 | Save a widget from JSON on standard input | `coconuts member widgets save Ann` |
 | Supply named values from a file or pipe for free | `coconuts widget data <key> --json <file or ->` |
 | Get, replace or disable a private webhook | `coconuts widget webhook <key> [--rotate or --off]` |
-| Resize a widget | `coconuts member widgets resize Ann <session ID> --size medium` |
-| Add an existing widget | `coconuts member widgets add Ann <session ID>` |
-| Move a widget to the top | `coconuts member widgets order Ann <session ID>` |
-| Remove a member-added widget | `coconuts member widgets remove Ann <session ID>` |
-| Save a picture of an HTML display | `coconuts member widgets picture Ann <session ID> --out preview.png --size large` |
+| Resize a widget | `coconuts member widgets resize Ann <widget ID> --size medium` |
+| Add an existing widget | `coconuts member widgets add Ann <widget ID>` |
+| Move a widget to the top | `coconuts member widgets order Ann <widget ID>` |
+| Remove a member-added widget | `coconuts member widgets remove Ann <widget ID>` |
+| Save a picture of an HTML display | `coconuts member widgets picture Ann <widget ID> --out preview.png --size large` |
 | Read spend for the last week | `coconuts spend --days 7` |
-| Compare sessions | `coconuts spend --by session --range week --json` |
+| Compare widgets | `coconuts spend --by session --range week --json` |
 
 Use a member ID for an ambiguous name. Give `--company` where required if the Mac has several companies.
 Use the MCP tool `save_widget` to make or refresh a display. Record a run only once.

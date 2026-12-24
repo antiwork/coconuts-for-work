@@ -257,7 +257,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
             {invite && <Step number={1} title="Get the app">
               {mac ? <>
                 <Text style={{ color: t.soft }}>This browser is paired.</Text>
-                <Button text="Open my bento" onPress={onClose} />
+                <Button text="Open my widgets" onPress={onClose} />
               </> : expired ? (
                 <Text style={{ color: t.bad }}>This invite expired. Ask for a new one.</Text>
               ) : <>
