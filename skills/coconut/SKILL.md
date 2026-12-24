@@ -78,8 +78,9 @@ For the unread support mail, finish `save_widget` with the first real count and 
 {"content":{"tiles":[{"label":"Unread support mail","value":"{{unread}}"}]},"data":{"unread":12},"data_minutes":30}
 ```
 
-If the person asks for a webhook, call `webhook` with the key. Give them this Google Apps Script for the account that
-gets the support mail, with a trigger every 15 minutes. Keep the URL in the script property `WEBHOOK`.
+Offer a webhook to keep the count current. When the person agrees, call `webhook` with the key. Give them this Google
+Apps Script for the account that gets the support mail. They save the URL in the script property `WEBHOOK` and add a
+trigger that runs `send` every 15 minutes. Without a webhook, leave out `data_minutes`.
 
 ```js
 function send() {

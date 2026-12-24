@@ -46,8 +46,9 @@ check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a l
 
 Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository”
 or “Make a Coconuts widget showing the support mail in Gmail that needs a reply.”
-Your client reads Google Workspace with its own access, so give it read access first. Coconuts has no Google
-sign-in. A scheduled refresh by AI needs that access on the company’s Mac.
+Your client reads GitHub and Google Workspace with its own access, so give it read access to each one first. You sign
+in to neither in the Coconuts app. For a scheduled refresh by AI, connect the same sources to the client on the
+company’s Mac. In Claude Code, also allow their read tools in its settings, because the job cannot ask.
 Everyone in the company can see it. Use the app to arrange your bento or add someone else’s widget.
 
 ## In Claude or ChatGPT
