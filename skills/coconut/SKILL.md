@@ -138,7 +138,8 @@ numbers, bars, states and rows are all named values.
 ```
 
 A list tile has `kind` set to `list`, a `label` and `rows` with `title` and optional `detail`.
-Use short labels. The phone can show up to four rows per list.
+Use short labels. A list keeps up to 25 rows and shows the first few; the expanded widget shows them all.
+Give a row a `note` (the last comment, 240 characters) and an `url` (https) so that a tap opens the source.
 
 When a person needs to act, use a GitHub issue assigned to them. Put the detail, choices and replies
 there. Identify the issue on the widget.

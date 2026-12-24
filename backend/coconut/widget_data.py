@@ -43,10 +43,11 @@ def scalar(value):
     return type(value) in (int, float) or isinstance(value, str) and not re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]', value)
 
 
-def record(value, required, extra, flags):
-    return (isinstance(value, dict) and not value.keys() - {required, extra, *flags}
+def record(value, required, extra, flags, more=()):
+    return (isinstance(value, dict) and not value.keys() - {required, extra, *flags, *more}
             and scalar(value.get(required)) and str(value[required]).strip()
-            and scalar(value.get(extra, '')) and all(type(value.get(key, False)) is bool for key in flags))
+            and all(scalar(value.get(key, '')) for key in (extra, *more))
+            and all(type(value.get(key, False)) is bool for key in flags))
 
 
 def fill(content, data):
@@ -64,8 +65,8 @@ def fill(content, data):
         names.add(name)
         item = data.get(name)
         if kind == 'rows':
-            if not isinstance(item, list) or not all(record(row, 'title', 'detail', ('urgent', 'late')) for row in item):
-                raise ServiceError(400, f'Expected {name} to be a list of rows with title and optional detail and urgent flag.')
+            if not isinstance(item, list) or not all(record(row, 'title', 'detail', ('urgent', 'late'), ('note', 'url')) for row in item):
+                raise ServiceError(400, f'Expected {name} to be a list of rows with title and optional detail, note, url and urgent flag.')
         elif kind == 'delta':
             if not record(item, 'text', 'label', ('up', 'rise')):
                 raise ServiceError(400, f'Expected {name} to have text and optional label, up and rise flags.')
