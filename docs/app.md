@@ -69,6 +69,7 @@ The first person invites and removes people. Add a second device early: a person
 their only device needs an invite from the first person, and the first person has no way back in.
 The data of the company is erased when its last app device leaves.
 A company holds 500 widgets. A new one then replaces the oldest widget that is in no list.
+It holds 100 million characters of HTML, and makes room for more in the same way.
 
 ## Pair
 

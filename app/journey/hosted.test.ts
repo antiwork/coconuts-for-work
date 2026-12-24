@@ -56,7 +56,7 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await once(server, 'listening');
   const out = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   const html = `<style>@import "${out}a"; @font-face{font-family:x;src:url(${out}b)} b{font-family:x;background:url(${out}c)}</style>
-    <meta http-equiv="refresh" content="0;url=${out}d"><base href="${out}"><b>{{total}}</b> orders <img src="${out}e" onerror="document.title='ran'">
+    <base href="${out}"><b>{{total}}</b> orders <img src="${out}e" onerror="document.title='ran'">
     <video src="${out}j" poster="${out}k" autoplay></video><svg onload="document.title='ran'"><image href="${out}l"/><use href="${out}m#a"/></svg>
     <form action="${out}n"><button autofocus>1</button></form><a href="${out}o" target="_top">o</a><img srcset="${out}p 1x">`;
   const drawn = await call('save_widget', { title: 'Orders this week', content: html, data: { total: 188 } });
@@ -69,8 +69,9 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   assert.equal(await page.title(), 'Coconuts');
   assert.equal(new URL(page.url()).origin, site);
   server.close();
-  for (const content of [`<script src="${out}q"></script>`, `<link rel="preconnect" href="${out}">`, `<iframe src="${out}f"></iframe>`, `<object data="${out}h">`, `<embed src="${out}i">`])
-    assert.match((await tool('save_widget', { title: 'Page', content })).content[0].text, /Scripts, links and frames do not work/);
+  for (const content of [`<script src="${out}q"></script>`, `<link rel="preconnect" href="${out}">`, `<iframe src="${out}f"></iframe>`, `<object data="${out}h">`, `<embed src="${out}i">`,
+    `<meta http-equiv="refresh" content="0;url=${out}d">`])
+    assert.match((await tool('save_widget', { title: 'Page', content })).content[0].text, /Scripts, links, frames and http-equiv do not work/);
   await page.getByTestId(`widget-${drawn.key}`).click();
   const full = page.getByTestId('full-widget');
   await full.frameLocator('iframe').getByText('<i>189</i>').waitFor();

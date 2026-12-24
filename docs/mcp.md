@@ -13,7 +13,7 @@ codex mcp add coconuts --url https://<host>/mcp
 In Claude on the web, add the same address as a custom connector. Allow the connection in the app.
 The operator of the address must [turn this on](company.md#companies-with-no-mac).
 
-- Send tiles or HTML. HTML is a static page here: CSS and SVG, with no script, link or frame.
+- Send tiles or HTML. HTML is a static page here: CSS and SVG, with no script, link, frame or `http-equiv`.
 - For new numbers on a schedule, use [named values](#named-values) with a [webhook](#a-webhook-for-one-widget).
 - For a widget with `refresh_minutes`, make a scheduled task in Claude or Codex that says “Refresh my Coconuts
   widgets”. It calls `next_question`, reads the sources, calls `save_widget` and then `answer`. The company starts

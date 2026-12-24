@@ -52,9 +52,9 @@ export function tileOf(id: string, tile: Row): Row {
 function page(html: string): string {
   if (!html.trim() || !html.isWellFormed() || new TextEncoder().encode(html).length > PAGE)
     throw new Refused('Give self-contained HTML up to 1 MB or an object with tiles.');
-  // A browser connects to the address of a frame before it reads the policy that forbids the frame.
-  if (/<(?:script|link|i?frame|fencedframe|portal|object|embed)/i.test(html))
-    throw new Refused('Draw with HTML, CSS and SVG in one page. Scripts, links and frames do not work in a widget of this company.');
+  // A browser connects to the address of a frame before it reads the policy that forbids the frame. With http-equiv a page can leave or ask for names.
+  if (/<(?:script|link|i?frame|fencedframe|portal|object|embed)|http-equiv/i.test(html))
+    throw new Refused('Draw with HTML, CSS and SVG in one page. Scripts, links, frames and http-equiv do not work in a widget of this company.');
   return html;
 }
 

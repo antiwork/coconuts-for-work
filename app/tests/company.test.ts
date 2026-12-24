@@ -161,6 +161,7 @@ test('a page of HTML takes new values, and its records leave with it', async () 
   assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, long.replace('{{open}}', '&lt;4&gt;'));
   await save({ key, content: '<b>1</b><script>1</script>' }, 400);
   await save({ key, content: '<b>1</b><IFrame src="https://example.com">' }, 400);
+  await save({ key, content: '<b>1</b><META HTTP-EQUIV="refresh" content="0;url=https://example.com">' }, 400);
   await save({ key, content: 'x'.repeat(1024 * 1024 + 1) }, 400);
   await save({ key, title: 'Orders' });
   assert.equal(pages(), 2);
@@ -452,4 +453,40 @@ test('a phone hears once of a change of its bento, and the relay cannot read it'
   t.mock.timers.tick(1000);
   assert.deepEqual([await alarm(), sent.length], [false, 5]);
   assert.doesNotMatch([...stored.values()].join(), new RegExp(`${hex('c')}|F{40}`));
+});
+
+test('a refused save changes no page, also when a phone message saves the company', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const { call, token, stored, restart, alarm } = await company(), hex = (one: string) => one.repeat(64);
+  relay = () => Response.json({ status: 200, reason: 'OK' });
+  await call(token, 'PUT', '/v1/device/push', { token: 'F'.repeat(40), environment: 'fcm', enabled: true, widgets: true,
+    relay: { route_id: hex('b'), send_token: hex('c'), public_key: Buffer.from(await publicKeyOf(random(32))).toString('base64') } });
+  const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
+  const { key } = await save({ title: 'Page', question: '"'.repeat(16000), content: '<b>1</b>' });
+  for (let i = 1; i < 20; i++) await save({ title: 'Open', content: DISPLAY, data: { open: i } });
+  const pages = () => [...stored.keys()].filter((name) => name.startsWith('~page')), before = pages();
+  await save({ title: 'One more', content: '<b>2</b>' }, 409);
+  await save({ key, content: '<b>{{long}}</b>', data: { long: '"'.repeat(8000) } }, 413);
+  t.mock.timers.tick(60_000);
+  assert.equal(await alarm(), true);
+  assert.deepEqual(pages(), before);
+  restart();
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<b>1</b>');
+});
+
+test('the HTML of a company has a limit, and widgets in no list make room', async () => {
+  const { call, token, stored } = await company();
+  const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
+  const pages = () => [...stored.keys()].filter((name) => name.startsWith('~page')).length;
+  const content = 'x'.repeat(1_000_001); // 6 parts
+  const { key: plain } = await save({ title: 'Plain', content: DISPLAY, data: { open: 1 } });
+  await call(token, 'DELETE', '/v1/bento/' + plain);
+  const keys: string[] = [];
+  for (let i = 0; i < 84; i++) {
+    keys.push((await save({ title: 'Page', content })).key);
+    await call(token, 'DELETE', '/v1/bento/' + keys[i]);
+  }
+  assert.equal(pages(), 83 * 6);
+  await call(token, 'GET', '/v1/sessions/' + keys[0], undefined, 404);
+  for (const key of [plain, keys[1], keys[83]]) await call(token, 'GET', '/v1/sessions/' + key);
 });

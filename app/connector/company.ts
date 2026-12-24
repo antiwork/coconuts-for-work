@@ -31,6 +31,7 @@ interface State { company: Records; widgets: Map<string, Widget> }
 
 const minute = 60_000, day = 24 * 60 * minute;
 const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
+const PAGES = 500; // Parts of HTML in one company, 100 million characters.
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
 const NO_WIDGET = 'This company has no such widget.';
@@ -163,7 +164,7 @@ export class Company {
 
   // One change at a time.
   private next<T>(work: () => Promise<T>) {
-    const answer = this.pending.then(work);
+    const answer = this.pending.then(() => { this.staged.clear(); return work(); }); // A refused change leaves no records.
     this.pending = answer.catch((error) => {
       if (!(error instanceof Refused && error.status < 500)) this.state = this.runs = undefined; // Read again what the storage has.
     });
@@ -191,7 +192,6 @@ export class Company {
 
   private async answer(request: Request, url: URL, body: Fields): Promise<Response> {
     const { method } = request, path = url.pathname, state = await this.load();
-    this.staged.clear();
     if (path === '/start') return reply(await this.start(state, body));
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
@@ -518,11 +518,23 @@ export class Company {
     return widget;
   }
 
-  // The oldest widget that is in no list. It makes room when the company is full.
-  private unused({ company, widgets }: State) {
-    const kept = new Set([...FIXED, ...Object.values(company.bentos).flatMap(({ ids }) => ids)]);
-    return [...widgets.values()].filter((one) => !kept.has(one.id) && !this.busy(one))
-      .sort((a, b) => (a.shown ?? a.asked).localeCompare(b.shown ?? b.asked))[0];
+  // The oldest widgets that are in no list make room for this one when the company is full.
+  private room({ company, widgets }: State, next: Widget) {
+    const listed = new Set([next.id, ...FIXED, ...Object.values(company.bentos).flatMap(({ ids }) => ids)]);
+    const parts = ({ page, ask }: Widget) => (page?.parts ?? 0) + (ask?.saved?.page?.parts ?? 0);
+    const unused = [...widgets.values()].filter((one) => !listed.has(one.id) && !this.busy(one))
+      .sort((a, b) => (a.shown ?? a.asked).localeCompare(b.shown ?? b.asked));
+    const all = new Map(widgets).set(next.id, next), gone: Widget[] = [];
+    let pages = [...all.values()].reduce((sum, one) => sum + parts(one), 0);
+    while (pages > PAGES || all.size > WIDGETS) {
+      const at = unused.findIndex((one) => pages <= PAGES || parts(one)), [old] = at < 0 ? [] : unused.splice(at, 1);
+      if (!old) throw new Refused(pages > PAGES ? 'The widgets of this company hold too much HTML. Send a smaller page, or tiles.'
+        : `This company has ${WIDGETS} widgets. Save one with its key.`, 409);
+      pages -= parts(old);
+      all.delete(old.id);
+      gone.push(old);
+    }
+    return gone;
   }
 
   // One save of an agent is in the list from now on.
@@ -585,7 +597,6 @@ export class Company {
       if ('question' in body) throw new Refused('Give the original question only when making the widget.');
       widget = this.editable(state, me, body, SAVE);
     } else {
-      if (state.widgets.size >= WIDGETS && !this.unused(state)) throw new Refused(`This company has ${WIDGETS} widgets. Save one with its key.`, 409);
       const title = text(body, 'title', 120);
       widget = { id: key('ask:'), title, question: 'question' in body ? text(body, 'question', 16000) : title, member: me.id, asked: now(), minutes: 0 };
     }
@@ -618,14 +629,12 @@ export class Company {
       else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * minute : undefined });
     }
     if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
-    if (!('key' in body)) {
-      const old = state.widgets.size >= WIDGETS && this.unused(state);
-      this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
-      if (old) {
-        this.setPage(old);
-        this.staged.set(old.id, null);
-        state.widgets.delete(old.id);
-      }
+    const gone = this.room(state, next);
+    if (!('key' in body)) this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
+    for (const old of gone) {
+      this.setPage(old);
+      this.staged.set(old.id, null);
+      state.widgets.delete(old.id);
     }
     state.widgets.set(next.id, next);
     if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
