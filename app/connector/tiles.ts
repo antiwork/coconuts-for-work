@@ -2,11 +2,15 @@ import { Refused } from './access';
 
 type Row = Record<string, unknown>;
 export interface Display { accent: string; tiles: Row[] }
+export interface Content { display?: Display; html?: string }
 
-// The rules of backend/coconut/widgets.py and widget_data.py for tiles. tests/tiles.json holds both to one answer.
-const TILES = 12, BARS = 30, ROWS = 4, TEXT = 80, LIMIT = 16 * 1024;
+// The rules of backend/coconut/widgets.py and widget_data.py. tests/tiles.json holds both to one answer.
+const TILES = 12, BARS = 30, ROWS = 4, TEXT = 80, SLOTS = 128, LIMIT = 16 * 1024, PAGE = 1024 * 1024;
 const slot = /^\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}$/;
-const anySlot = /\{\{[A-Za-z_][A-Za-z_0-9]{0,63}\}\}/;
+const slots = /\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}/g;
+// Comments, styles and tags. Each part also ends with the page, so a page that leaves one open takes no more time.
+const markup = /<!--[^]*?(?:-->|$)|<style\b[^]*?(?:<\/style\s*>|$)|<[!?/a-z](?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^"'>]+)*(?:>|$)/gi;
+const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' };
 
 const record = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
 const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -44,8 +48,17 @@ function tileOf(id: string, tile: Row): Row {
   return out;
 }
 
+// The app draws the page in a frame with no script and no network.
+function page(html: string): string {
+  if (!html.trim() || !html.isWellFormed() || new TextEncoder().encode(html).length > PAGE)
+    throw new Refused('Give self-contained HTML up to 1 MB or an object with tiles.');
+  // A browser connects to the address of a frame before it reads the policy that forbids the frame.
+  if (/<(?:script|link|i?frame|fencedframe|portal|object|embed)/i.test(html))
+    throw new Refused('Draw with HTML, CSS and SVG in one page. Scripts, links and frames do not work in a widget of this company.');
+  return html;
+}
+
 function display(content: unknown): Display {
-  if (typeof content === 'string') throw new Refused('A company with no Mac cannot draw HTML yet. Send tiles.');
   const tiles = record(content) && Array.isArray(content.tiles) && content.tiles.length && content.tiles.every(record)
     ? content.tiles.slice(0, TILES).map((tile, i) => tileOf(String(i + 1), tile)) : null;
   if (!tiles || tiles.some((tile) => !(tile.label || tile.value || (tile.rows as Row[] | undefined)?.length || tile.empty)))
@@ -61,12 +74,9 @@ const shaped = (value: unknown, required: string, extra: string, flags: string[]
   && scalar(value[required]) && String(value[required]).trim() !== '' && (value[extra] === undefined || scalar(value[extra]))
   && flags.every((key) => value[key] === undefined || typeof value[key] === 'boolean');
 
-export function fill(content: unknown, data: unknown): Display {
-  if (typeof content === 'string') return display(content);
+export function fill(content: unknown, data: unknown): Content {
   if (!record(data)) throw new Refused('Send one JSON object with the named values.');
   if (new TextEncoder().encode(JSON.stringify(data)).length > LIMIT) throw new Refused('Send at most 16 KiB of widget data.', 413);
-  if (!record(content) || !Array.isArray(content.tiles) || content.tiles.length > TILES || !content.tiles.every(record))
-    throw new Refused(`Give up to ${TILES} tiles with named values.`);
   const names = new Set<string>();
   const value = (name: string, key: string) => {
     names.add(name);
@@ -79,6 +89,23 @@ export function fill(content: unknown, data: unknown): Display {
     } else if (!scalar(item)) throw new Refused(`Expected ${name} to be text or a number.`);
     return item;
   };
+  const found = drawn(content, value);
+  if (!names.size) throw new Refused('Name a value with {{name}} in a tile or HTML text before setting data.');
+  if (Object.keys(data).length !== names.size || Object.keys(data).some((name) => !names.has(name)))
+    throw new Refused('Expected exactly these data fields: ' + [...names].sort().join(', ') + '.');
+  return found;
+}
+
+function drawn(content: unknown, value: (name: string, key: string) => unknown): Content {
+  if (typeof content === 'string') {
+    const all = page(content).match(slots) ?? [];
+    if (all.length !== (content.replace(markup, ' ').match(slots) ?? []).length)
+      throw new Refused('Place {{name}} in HTML text only, outside tags, scripts and styles.');
+    if (all.length > SLOTS) throw new Refused(`Use at most ${SLOTS} placeholders.`);
+    return { html: page(content.replace(slots, (_, name) => String(value(name, 'text')).replace(/[&<>"']/g, (one) => escapes[one]))) };
+  }
+  if (!record(content) || !Array.isArray(content.tiles) || content.tiles.length > TILES || !content.tiles.every(record))
+    throw new Refused(`Give HTML or up to ${TILES} tiles with named values.`);
   const tiles = content.tiles.map((given: Row) => {
     const tile = { ...given };
     for (const key of ['value', 'label', 'delta', 'rows']) {
@@ -89,14 +116,13 @@ export function fill(content: unknown, data: unknown): Display {
     }
     return tile;
   });
-  if (!names.size) throw new Refused('Name a value with {{name}} in a tile before setting data.');
-  if (Object.keys(data).length !== names.size || Object.keys(data).some((name) => !names.has(name)))
-    throw new Refused('Expected exactly these data fields: ' + [...names].sort().join(', ') + '.');
-  return display({ ...content, tiles });
+  return { display: display({ ...content, tiles }) };
 }
 
-export function prepared(given: Row): { display: Display; template?: unknown; data?: Row } {
-  if (given.data === undefined && !anySlot.test(JSON.stringify(given.content))) return { display: display(given.content) };
+// `template` and `data` stay with a widget that takes new values.
+export function prepared(given: Row): Content & { template?: unknown; data?: Row } {
+  if (given.data === undefined && !(JSON.stringify(given.content) ?? '').match(slots))
+    return typeof given.content === 'string' ? { html: page(given.content) } : { display: display(given.content) };
   const data = given.data ?? {};
-  return { display: fill(given.content, data), template: given.content, data: data as Row };
+  return { ...fill(given.content, data), template: given.content, data: data as Row };
 }

@@ -16,12 +16,22 @@ async function company(route = 'a'.repeat(64)) {
   const { Company } = await import('../connector/company');
   const stored = new Map<string, string>();
   const ctx = { id: { toString: () => 'object' }, storage: {
-    list: async () => new Map(stored),
+    list: async ({ end }: { end: string }) => new Map([...stored].filter(([name]) => name < end)),
+    get: async (names: string[]) => {
+      assert.ok(names.length <= 128);
+      return new Map(names.flatMap((name) => stored.has(name) ? [[name, stored.get(name)!] as const] : []));
+    },
     put: async (values: Record<string, string>) => {
       assert.ok(Object.keys(values).length <= 128);
-      for (const [name, value] of Object.entries(values)) stored.set(name, value);
+      for (const [name, value] of Object.entries(values)) {
+        assert.ok(value.length < 2 ** 21);
+        stored.set(name, value);
+      }
     },
-    delete: async (name: string) => stored.delete(name),
+    delete: async (names: string[]) => {
+      assert.ok(names.length <= 128);
+      for (const name of names) stored.delete(name);
+    },
     deleteAll: async () => stored.clear(),
   } };
   let object: CompanyObject = new Company(ctx, env);
@@ -45,7 +55,7 @@ test('the hosted company draws the tiles that the Mac draws', async () => {
   const { prepared } = await import('../connector/tiles');
   for (const { name, content, data, display } of JSON.parse(readFileSync(resolve(import.meta.dirname, 'tiles.json'), 'utf8'))) {
     let got = null;
-    try { got = prepared({ content, data }).display; } catch (error) { assert.ok('status' in (error as object), `${name}: ${error}`); }
+    try { const { html, display } = prepared({ content, data }); got = display ?? { html }; } catch (error) { assert.ok('status' in (error as object), `${name}: ${error}`); }
     assert.deepEqual(got, display, name);
   }
 });
@@ -117,9 +127,36 @@ test('a webhook sets the named values of its widget only', async () => {
   await send({ open: 1 }, 404, next.url.split('/').pop());
 });
 
-test('a company refuses HTML and an AI schedule, and a refused change leaves what was there', async () => {
+test('a page of HTML takes new values, and its records leave with it', async () => {
+  const { call, token, stored, restart } = await company();
+  const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
+  const pages = () => [...stored.keys()].filter((name) => name.startsWith('~')).length;
+  const long = `<p>${'é'.repeat(250_000)}</p><b>{{open}}</b>`;
+  const { key, refresh } = await save({ title: 'Page', content: long, data: { open: 3 } });
+  assert.equal(refresh, 'data');
+  assert.equal(pages(), 2);
+  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: '<4>' } });
+  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { other: 1 } }, 400);
+  restart();
+  const { display, picture, size, state } = await call(token, 'GET', `/v1/sessions/${key}`);
+  assert.deepEqual([display, picture, size, state], [null, true, 'large', 'ready']);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, long.replace('{{open}}', '&lt;4&gt;'));
+  await save({ key, content: '<b>1</b><script>1</script>' }, 400);
+  await save({ key, content: '<b>1</b><IFrame src="https://example.com">' }, 400);
+  await save({ key, content: 'x'.repeat(1024 * 1024 + 1) }, 400);
+  await save({ key, title: 'Orders' });
+  assert.equal(pages(), 2);
+  await save({ key, content: '<b>1</b>' });
+  assert.equal(pages(), 1);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<b>1</b>');
+  await save({ key, content: { tiles: [{ label: 'A' }] } });
+  assert.equal(pages(), 0);
+  await call(token, 'GET', `/v1/sessions/${key}/html`, undefined, 404);
+  await call('x'.repeat(43), 'POST', '/v1/sessions/display', { title: 'Page', content: '<b>1</b>' }, 401);
+});
+
+test('a company refuses an AI schedule, and a refused change leaves what was there', async () => {
   const { call, token } = await company();
-  await call(token, 'POST', '/v1/sessions/display', { title: 'Page', content: '<b>a</b>' }, 400);
   await call(token, 'POST', '/v1/sessions/display', { title: 'A', content: { tiles: [{ label: 'A' }] }, refresh_minutes: 60 }, 400);
   await call(token, 'POST', '/v1/sessions/display', { key: 'finance', title: 'Money', content: { tiles: [] } }, 400);
   assert.equal((await call(token, 'GET', '/v1/sessions/finance')).title, 'Finance');

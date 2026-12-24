@@ -17,7 +17,8 @@ class Tiles(unittest.TestCase):
         for case in json.loads((ROOT / 'app/tests/tiles.json').read_text()):
             with self.subTest(case['name']):
                 try:
-                    got = display_of(fill(case['content'], case['data'])[0] if 'data' in case else case['content'])
+                    got = fill(case['content'], case['data'])[0] if 'data' in case else case['content']
+                    got = {'html': got} if isinstance(got, str) else display_of(got)
                 except ServiceError:
                     got = None
                 self.assertEqual(got, case['display'])

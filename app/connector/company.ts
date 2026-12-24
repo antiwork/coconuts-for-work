@@ -6,15 +6,17 @@ import { fill, prepared, type Display } from './tiles';
 // A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
 
 interface Storage {
-  list(): Promise<Map<string, string>>; put(values: Record<string, string>): Promise<void>; delete(name: string): Promise<unknown>; deleteAll(): Promise<void>;
+  list(options: { end: string }): Promise<Map<string, string>>; get(names: string[]): Promise<Map<string, string>>;
+  put(values: Record<string, string>): Promise<void>; delete(names: string[]): Promise<unknown>; deleteAll(): Promise<void>;
 }
 interface Person { id: string; name: string }
 interface Device { member: string; name: string; token: string; agent: boolean }
 interface Invite { member: string; code: string; until: number; agent: boolean }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento> }
+interface Page { at: string; parts: number }
 interface Widget {
-  id: string; title: string; question: string; member?: string; asked: string; shown?: string; line?: string; display?: Display;
+  id: string; title: string; question: string; member?: string; asked: string; shown?: string; line?: string; display?: Display; page?: Page;
   template?: unknown; data?: Fields; minutes: number; webhook?: string; working?: number; reason?: string;
 }
 type Fields = Record<string, unknown>;
@@ -23,6 +25,7 @@ interface State { company: Records; widgets: Map<string, Widget> }
 
 const minute = 60_000, day = 24 * 60 * minute;
 const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
+const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
 const NO_WIDGET = 'This company has no such session.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
 const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
@@ -67,6 +70,7 @@ export class Company {
   private pending: Promise<unknown> = Promise.resolve();
   private cursor = 0;
   private waiting = new Set<() => void>();
+  private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
 
   constructor(private ctx: { id: { toString(): string }; storage: Storage }, env: { MCP_KEY: string }) {
     this.vault = new Vault(env.MCP_KEY);
@@ -75,11 +79,7 @@ export class Company {
   private load() {
     return this.state ??= (async () => {
       const found = new Map<string, unknown>();
-      for (const [name, value] of await this.ctx.storage.list()) {
-        const clear = await this.vault.unlock(this.ctx.id + '/' + name, value);
-        if (!clear) throw new Refused('temporarily_unavailable', 503);
-        found.set(name, clear);
-      }
+      for (const [name, value] of await this.ctx.storage.list({ end: '~' })) found.set(name, await this.clear(name, value));
       this.cursor = Math.max(this.cursor + 1, Date.now());
       const company = found.get('company') as Records | undefined;
       found.delete('company');
@@ -87,14 +87,27 @@ export class Company {
     })();
   }
 
+  private async clear<T>(name: string, value = '') {
+    const clear = await this.vault.unlock<T>(this.ctx.id + '/' + name, value);
+    if (!clear) throw new Refused('temporarily_unavailable', 503);
+    return clear;
+  }
+
+  // The records of a name that starts with `~`. A company reads them only when it needs them.
+  private async read<T>(names: string[]) {
+    const found = names.length ? await this.ctx.storage.get(names) : new Map<string, string>();
+    return Promise.all(names.map((name) => this.clear<T>(name, found.get(name))));
+  }
+
   private async save(state: State, ...widgets: Widget[]) {
-    const values: Record<string, string> = {};
-    for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget])] as [string, object][])
-      values[name] = await this.vault.lock(this.ctx.id + '/' + name, value);
-    // One put takes 128 names. The storage writes puts with no wait between them all together or not at all.
-    const all = Object.entries(values), puts: Promise<void>[] = [];
-    for (let i = 0; i < all.length; i += 100) puts.push(this.ctx.storage.put(Object.fromEntries(all.slice(i, i + 100))));
-    await Promise.all(puts);
+    const values: [string, string][] = [], gone: string[] = [];
+    for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget]), ...this.staged] as [string, object | null][])
+      if (value) values.push([name, await this.vault.lock(this.ctx.id + '/' + name, value)]); else gone.push(name);
+    // One call takes 128 names. The storage writes calls with no wait between them all together or not at all.
+    const { storage } = this.ctx, writes: Promise<unknown>[] = [];
+    for (let i = 0; i < values.length; i += 100) writes.push(storage.put(Object.fromEntries(values.slice(i, i + 100))));
+    for (let i = 0; i < gone.length; i += 100) writes.push(storage.delete(gone.slice(i, i + 100)));
+    await Promise.all(writes);
     this.changed();
   }
 
@@ -107,7 +120,9 @@ export class Company {
     const url = new URL(request.url);
     try {
       if (request.method === 'GET' && url.pathname === '/v1/updates') return await this.updates(request, url);
-      const body = request.method === 'GET' ? {} : await json(request, 65536);
+      const page = url.pathname === '/v1/sessions/display';
+      if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
+      const body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
       const answer = this.pending.then(() => this.answer(request, url, body));
       this.pending = answer.catch((error) => {
         if (!(error instanceof Refused && error.status < 500)) this.state = undefined; // Read again what the storage has.
@@ -137,6 +152,7 @@ export class Company {
 
   private async answer(request: Request, url: URL, body: Fields): Promise<Response> {
     const { method } = request, path = url.pathname, state = await this.load();
+    this.staged.clear();
     if (path === '/start') return reply(await this.start(state, body));
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
@@ -158,6 +174,7 @@ export class Company {
       const widget = this.view(state, this.widget(state, parts[1]));
       return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
     }
+    if (method === 'GET' && parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'html') return reply({ html: await this.html(this.widget(state, parts[1])) });
     if (method === 'DELETE' && parts.length === 2 && parts[0] === 'people') return reply(await this.removePerson(state, device, me, parts[1]));
     if (method !== 'GET' && parts[0] === 'bento' && parts.length < 3)
       return reply({ room: route, member: me.id, ...await this.arrange(state, me, method, parts[1], body) });
@@ -270,23 +287,41 @@ export class Company {
     return found;
   }
 
+  private pageNames = ({ id, page }: Widget) => Array.from({ length: page?.parts ?? 0 }, (_, i) => `~page/${id}/${page!.at}/${i}`);
+
+  private setPage(widget: Widget, html?: string) {
+    for (const name of this.pageNames(widget)) this.staged.set(name, null);
+    widget.page = html ? { at: toHex(random(8)), parts: Math.ceil(html.length / PART) } : undefined;
+    this.pageNames(widget).forEach((name, i) => this.staged.set(name, { text: html!.slice(i * PART, (i + 1) * PART) }));
+  }
+
+  private async template(widget: Widget) {
+    return widget.page ? (await this.read<{ text: string }>(this.pageNames(widget))).map(({ text }) => text).join('') : widget.template;
+  }
+
+  private async html(widget: Widget) {
+    if (!widget.page) throw new Refused('This widget has no page.', 404);
+    const page = await this.template(widget);
+    return widget.data ? fill(page, widget.data).html : page;
+  }
+
   private stopped = (widget: Widget) => widget.working !== undefined && widget.working < Date.now() - 30 * minute;
   private busy = (widget: Widget) => widget.working !== undefined && !this.stopped(widget);
 
   private view({ company }: State, widget: Widget) {
-    const { id, title, question, line, display, member, minutes, data } = widget, first = display?.tiles[0];
-    const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || line ? undefined : NO_ANSWER);
+    const { id, title, question, line, display, page, member, minutes, data } = widget, first = display?.tiles[0];
+    const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || page || line ? undefined : NO_ANSWER);
     const due = minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
-    const size: Size = first?.kind === 'list' ? 'large' : first?.kind === 'hero' || first?.bars ? 'medium' : 'small';
-    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, picture: false, cost: null,
+    const size: Size = page || first?.kind === 'list' ? 'large' : first?.kind === 'hero' || first?.bars ? 'medium' : 'small';
+    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, picture: !!page, cost: null,
       ...(this.busy(widget) ? { state: 'working' } : reason ? { state: 'failed', reason } : { state: 'ready' }),
       as_of: widget.shown ?? widget.asked, shown_at: widget.shown ?? null, asked_at: widget.asked,
       ...(member && { by: { member, name: company.people.find((one) => one.id === member)?.name ?? 'Former member' } }), ...(data && { data }),
       ...this.freshness(widget), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
   }
 
-  private freshness = ({ template, minutes }: Widget) => ({
-    refresh: template ? 'data' : 'manual', refresh_minutes: 0, data_minutes: minutes, ...(template ? { update_cost_usd: 0 } : {}) });
+  private freshness = ({ data, minutes }: Widget) => ({
+    refresh: data ? 'data' : 'manual', refresh_minutes: 0, data_minutes: minutes, ...(data ? { update_cost_usd: 0 } : {}) });
 
   private bento(state: State, me: Person, id: string) {
     const { company } = state, at = now(), of = company.people.find((one) => one.id === id);
@@ -370,7 +405,7 @@ export class Company {
       const title = text(body, 'title', 120);
       widget = { id: key('ask:'), title, question: 'question' in body ? text(body, 'question', 16000) : title, member: me.id, asked: now(), minutes: 0 };
     }
-    const next = { ...widget }, content = 'content' in body, bound = content ? 'data' in body : !!widget.template;
+    const next = { ...widget }, content = 'content' in body, bound = content ? 'data' in body : !!widget.data;
     if ('title' in body) next.title = text(body, 'title', 120);
     if (working) {
       if (this.busy(widget) || ['content', 'line', 'usage', 'refresh_minutes', 'data_minutes'].some((name) => name in body))
@@ -383,9 +418,11 @@ export class Company {
       next.minutes = Number(minutes);
       if ('line' in body) next.line = body.line === '' ? '' : text(body, 'line', 500);
       if (content) {
-        Object.assign(next, { template: undefined, data: undefined }, prepared(body), { shown: now(), working: undefined, reason: undefined });
-        if (!next.template) next.webhook = undefined;
-      } else if (this.busy(widget) || !widget.display || !['title', 'line', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
+        const { html, display, template, data } = prepared(body);
+        Object.assign(next, { display, template: display && template, data, shown: now(), working: undefined, reason: undefined });
+        this.setPage(next, html && (data ? body.content as string : html));
+        if (!data) next.webhook = undefined;
+      } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
         throw new Refused('Give content for a new widget or the fields to change with a key.');
     }
     if (JSON.stringify(next).length > 48_000) throw new Refused('This widget is too large.', 413);
@@ -393,8 +430,9 @@ export class Company {
       const old = state.widgets.size >= WIDGETS && this.unused(state);
       this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
       if (old) {
+        this.setPage(old);
+        this.staged.set(old.id, null);
         state.widgets.delete(old.id);
-        await this.ctx.storage.delete(old.id);
       }
     }
     state.widgets.set(next.id, next);
@@ -404,9 +442,9 @@ export class Company {
   }
 
   private async setData(state: State, widget: Widget, data: unknown) {
-    if (!widget.template) throw new Refused(TEMPLATE);
+    if (!widget.data) throw new Refused(TEMPLATE);
     if (this.busy(widget)) throw new Refused('This widget is being edited. Try again when it is ready.', 409);
-    const display = fill(widget.template, data), shown = now();
+    const { display } = fill(await this.template(widget), data), shown = now();
     Object.assign(widget, { display, data, shown, reason: undefined, working: undefined });
     await this.save(state, widget);
     return { key: widget.id, shown_at: shown, cost_usd: 0, message: 'Data updated for free. No AI used.' };
@@ -416,7 +454,7 @@ export class Company {
     const { rotate = false, off = false } = body;
     if (typeof rotate !== 'boolean' || typeof off !== 'boolean' || (rotate && off)) throw new Refused('Choose rotate or off, each true or false.');
     const widget = this.editable(state, me, body, ['rotate', 'off']);
-    if (!off && !widget.template) throw new Refused(TEMPLATE);
+    if (!off && !widget.data) throw new Refused(TEMPLATE);
     widget.webhook = off ? undefined : rotate || !widget.webhook ? toHex(random(32)) : widget.webhook;
     await this.save(state, widget);
     return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${state.company.route}/${toBase64Url(NO_MAC)}/${widget.webhook}` : null };

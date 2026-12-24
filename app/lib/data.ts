@@ -91,6 +91,8 @@ export const ago = (at: string): string => {
 
 const drawing = new WeakMap<Mac, Map<string, Promise<string>>>();
 
+export const pageOf = async (mac: Mac, id: string): Promise<string> => (await mac.get<{ html: string }>(pathOf(id) + '/html')).html;
+
 export const pictureOf = (mac: Mac, session: Session, size: Size, dark: boolean, scale = 2): Promise<string> => {
   const path = `${pathOf(session.id)}/picture?size=${size}&appearance=${dark ? 'dark' : 'light'}&scale=${scale}`;
   const key = path + session.as_of;

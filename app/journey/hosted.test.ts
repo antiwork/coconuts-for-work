@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer, type AddressInfo } from 'node:net';
 import { client } from './connector';
 import { journey, newPage, site } from './scratch';
 
@@ -35,7 +37,31 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await widget.getByText('37', { exact: true }).waitFor({ timeout: 10_000 });
   await call('save_widget', { key: 'finance', content: { tiles: [{ kind: 'hero', label: 'Revenue', value: '$5' }] } });
   await finance.getByText('$5', { exact: true }).waitFor({ timeout: 10_000 });
-  assert.equal((await tool('save_widget', { title: 'Page', content: '<b>1</b>' })).isError, true);
+
+  // A page of HTML shows its values. Nothing in it runs, reaches a server or touches the app.
+  let reached = 0;
+  const server = createServer((socket) => { reached++; socket.destroy(); }).listen(0, '127.0.0.1').unref();
+  await once(server, 'listening');
+  const out = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const html = `<style>@import "${out}a"; @font-face{font-family:x;src:url(${out}b)} b{font-family:x;background:url(${out}c)}</style>
+    <meta http-equiv="refresh" content="0;url=${out}d"><base href="${out}"><b>{{total}}</b> orders <img src="${out}e" onerror="document.title='ran'">
+    <video src="${out}j" poster="${out}k" autoplay></video><svg onload="document.title='ran'"><image href="${out}l"/><use href="${out}m#a"/></svg>
+    <form action="${out}n"><button autofocus>1</button></form><a href="${out}o" target="_top">o</a><img srcset="${out}p 1x">`;
+  const drawn = await call('save_widget', { title: 'Orders this week', content: html, data: { total: 188 } });
+  const inside = page.getByTestId(`picture-${drawn.key}`).frameLocator('iframe');
+  await inside.getByText('188', { exact: true }).waitFor({ timeout: 10_000 });
+  await call('set_data', { key: drawn.key, data: { total: '<i>189</i>' } });
+  await inside.getByText('<i>189</i>', { exact: true }).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(1000);
+  assert.equal(reached, 0);
+  assert.equal(await page.title(), 'Coconuts');
+  assert.equal(new URL(page.url()).origin, site);
+  server.close();
+  for (const content of [`<script src="${out}q"></script>`, `<link rel="preconnect" href="${out}">`, `<iframe src="${out}f"></iframe>`, `<object data="${out}h">`, `<embed src="${out}i">`])
+    assert.match((await tool('save_widget', { title: 'Page', content })).content[0].text, /Scripts, links and frames do not work/);
+  await page.getByTestId(`widget-${drawn.key}`).click();
+  await page.getByTestId(`picture-${drawn.key}`).last().frameLocator('iframe').getByText('<i>189</i>').waitFor();
+  await page.reload();
 
   const { url } = await call('webhook', { key });
   const posted = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ open: 41 }) });

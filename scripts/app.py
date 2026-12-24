@@ -82,7 +82,7 @@ export default {
     if (url.pathname === '/' || url.pathname === '/index.html') {
       const file = await env.ASSETS.fetch(new Request(new URL('/index.html', url), request));
       const result = new Response(file.body, file);
-      result.headers.set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+      result.headers.set('Content-Security-Policy', "frame-ancestors 'none'; frame-src 'none'; base-uri 'none'; object-src 'none'");
       result.headers.set('Referrer-Policy', 'no-referrer');
       result.headers.set('X-Frame-Options', 'DENY');
       return result;

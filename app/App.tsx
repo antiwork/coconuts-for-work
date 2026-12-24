@@ -11,7 +11,7 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
   useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, ago, loadBento, loadSession, moved, pictureOf, putOrder, remove, resize, toTop, type Bento, type Session, type Size, type Tile } from './lib/data';
+import { add, ago, loadBento, loadSession, moved, pageOf, pictureOf, putOrder, remove, resize, toTop, type Bento, type Session, type Size, type Tile } from './lib/data';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, deadline, useInvite } from './lib/invite';
@@ -21,6 +21,7 @@ import { clearWidgets, idOfLink, publish, SIZES, widgetSessions } from './lib/ho
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
+import { Page } from './lib/page';
 import { useTheme, type Theme } from './lib/theme';
 import { BOX, MARK, holes } from './lib/juggle';
 import { hosted, type Setup } from './lib/tunnel';
@@ -310,26 +311,28 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
 
 const Connection = React.createContext<Mac | null>(null);
 
+// The Mac draws a picture of a page. With no Mac, this device draws the page itself.
 function Picture({ session, whole }: { session: Session; whole: boolean }) {
   const size = whole ? 'large' : session.size ?? 'medium';
   const t = useTheme();
   const dark = useColorScheme() === 'dark';
   const mac = React.useContext(Connection)!;
   const frame = `${session.id}/${size}/${dark}`;
-  const [picture, setPicture] = useState<{ frame: string; uri: string } | null>(null);
+  const [picture, setPicture] = useState<{ frame: string; found: string } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let going = true;
     setFailed(false);
-    pictureOf(mac, session, size, dark, Math.max(2, widgetScale())).then((uri) => {
-      if (going) setPicture({ frame, uri });
+    (mac.hosted ? pageOf(mac, session.id) : pictureOf(mac, session, size, dark, Math.max(2, widgetScale()))).then((found) => {
+      if (going) setPicture({ frame, found });
     }).catch(() => { if (going) setFailed(true); });
     return () => { going = false; };
   }, [mac, frame, session.as_of]);
   if (failed) return <Text style={{ color: t.soft, fontSize: 15 }}>{(!whole && session.line) || 'Picture unavailable'}</Text>;
   return (
     <View testID={`picture-${session.id}`} style={{ aspectRatio: size === 'small' ? 1 : size === 'large' ? 364 / 382 : 364 / 170, borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
-      {picture?.frame === frame && <Image source={{ uri: picture.uri }} fadeDuration={0} resizeMode="cover" style={{ width: '100%', height: '100%' }} />}
+      {picture?.frame === frame && (mac.hosted ? <Page html={picture.found} dark={dark} title={session.title} />
+        : <Image source={{ uri: picture.found }} fadeDuration={0} resizeMode="cover" style={{ width: '100%', height: '100%' }} />)}
     </View>
   );
 }
