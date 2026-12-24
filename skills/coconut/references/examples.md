@@ -10,7 +10,6 @@ then change an example or make a new widget in the same three parts.
 |---|---|---|
 | [Assigned across an organization](examples/assigned-across-an-organization.md) | Pull requests assigned to one person, by repository | GitHub, a whole organization |
 | [Review queue](examples/review-queue.md) | Reviews that wait for one person | GitHub, the repositories you name |
-| [Top priority](examples/top-priority.md) | The open issues with the label that marks what comes first | GitHub, one repository or all |
 | [Issues by label](examples/issues-by-label.md) | Open issues for finance, support and product | GitHub, one repository or all |
 | [Failed checks on main](examples/failed-checks-on-main.md) | How many of the last runs failed, and which | GitHub Actions |
 | [Merged this week](examples/merged-this-week.md) | What the team shipped in seven days | GitHub, a whole organization |

@@ -68,12 +68,12 @@ test('the hosted company draws the tiles that the Mac draws', async () => {
 });
 
 test('the hosted company counts the spend that the Mac counts', async () => {
-  const { sessionCost, spend, spendTiles } = await import('../connector/spend');
+  const { sessionCost, spend } = await import('../connector/spend');
   const { answers, runs: given, now, ...names } = JSON.parse(readFileSync(resolve(import.meta.dirname, 'spend.json'), 'utf8'));
   const runs = given.map((run: object) => ({ harness: 'mcp', model: '', provider: '', cost_usd: null, input_tokens: 0, output_tokens: 0,
     cache_read_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, ...run }));
   const day = spend(runs, 'day', now, 0, names), week = spend(runs, 'week', now, -480, names), month = spend(runs, 'month', now, 330, names);
-  const got = { day, week, month: { ...month.total, start: month.start }, tiles: spendTiles(day, week).tiles, costs: Object.fromEntries(
+  const got = { day, week, month: { ...month.total, start: month.start }, costs: Object.fromEntries(
     Object.keys(names.titles).map((key) => [key, sessionCost(runs.filter((run: { chat_id: string }) => run.chat_id === key))])) };
   assert.deepEqual(JSON.parse(JSON.stringify(got)), answers);
 });
@@ -88,10 +88,24 @@ test('a company keeps its widgets, encrypted, when the Worker starts again', asy
   const bento = await call(token, 'GET', '/v1/bento');
   assert.equal(bento.name, 'Acme');
   assert.equal(bento.widgets[0].display.tiles[0].value, '3');
-  assert.deepEqual(bento.widgets.slice(1).map((one: { id: string }) => one.id), ['sessions', 'spend', 'finance', 'product', 'support', 'marketing']);
+  assert.deepEqual(bento.widgets.slice(1).map((one: { id: string }) => one.id), ['finance', 'product', 'support', 'marketing']);
   await call('', 'GET', '/v1/bento', undefined, 401);
   await call('x'.repeat(43), 'GET', '/v1/bento', undefined, 401);
   await call('', 'POST', '/start', { route, name: 'Other', member: 'Eve', device_name: 'Browser' }, 409);
+});
+
+test('a saved list that names a missing widget still opens and changes', async () => {
+  const { call, token, stored, restart } = await company();
+  const { Vault } = await import('../connector/access');
+  const vault = new Vault(env.MCP_KEY), starters = ['finance', 'product', 'support', 'marketing'];
+  const saved = (await vault.unlock<{ people: { id: string }[]; bentos: object }>('object/company', stored.get('company')!))!;
+  saved.bentos = { [saved.people[0].id]: { ids: ['missing', ...starters], sizes: { missing: 'large' } } };
+  stored.set('company', await vault.lock('object/company', saved));
+  restart();
+  const shown = async () => (await call(token, 'GET', '/v1/bento')).widgets.map((one: { id: string }) => one.id);
+  assert.deepEqual(await shown(), starters);
+  await call(token, 'PUT', '/v1/bento', { order: [...starters].reverse() });
+  assert.deepEqual(await shown(), [...starters].reverse());
 });
 
 test('an invite works once, and only the app of the first person invites and removes people', async () => {
@@ -378,8 +392,6 @@ test('a company counts each run once, and only its lead writes the vision', asyn
   restart();
   const day = await spend('&tz=0');
   assert.deepEqual([day.total.cost_usd, day.total.turns, day.sessions.map((one: { title: string }) => one.title)], [1.52, 3, [undefined, 'Orders today']]);
-  const tile = async () => (await call(token, 'GET', '/v1/bento')).widgets.find((one: { id: string }) => one.id === 'spend').display.tiles[0];
-  assert.deepEqual([(await tile()).value, (await tile()).note], ['≈$1.52', '3 turns']);
 
   // 200 runs are one record.
   for (let i = 3; i < 201; i++) await call(token, 'POST', '/v1/usage', { ...run, run: 'more' + i, cost_usd: 0 });

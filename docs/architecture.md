@@ -75,7 +75,6 @@ helper and caches PNGs by content, version, size, scale and appearance. The help
 and screen update. The service draws up to two frames at a time and shares the same frame across
 devices. A save wakes the company’s long polls on `/v1/updates`. Each phone reads the list again
 and updates the open widget. Text can reach the Home Screen while the Mac is drawing.
-Active sessions and AI spend get their values from the service when the list loads.
 
 `usage.py` records each run once in `turn_usage`. The existing `chat_id` column carries the widget
 reference. `spend.py` groups the rows by widget, agent, model and time. A client may supply a measured

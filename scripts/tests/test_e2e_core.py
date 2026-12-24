@@ -14,7 +14,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e_support import Refused, ScratchCase, wait_for  # noqa: E402
+from e2e_support import Refused, ScratchCase  # noqa: E402
 
 # What a priced turn of the stand-in harness used.
 PRICED = {'harness': 'test', 'model': 'claude-sonnet-4-5', 'provider': 'anthropic', 'input_tokens': 1000,
@@ -101,22 +101,12 @@ class Company(ScratchCase):
         # A view only reads.
         self.assertEqual(self.ben.status('PUT', f'{self.base}/view-as/{self.ann.member}', {}), 405)
 
-    def test_a_widget_shows_the_sessions_of_the_company_to_each_member(self):
-        widget = self.ann.send('POST', '/v1/sessions/display', {'title': 'The words of Ann.', 'working': True})
-        self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + widget['id'])
-        mine = self.ann.get('/v1/bento')['sessions']
-        self.assertEqual((mine['working'], mine['waiting'], len(mine['items'])), (1, 0, 1))
-        self.assertEqual(mine['items'][0]['id'], widget['id'])
+    def test_each_member_reads_the_widgets_of_the_company(self):
         other = self.ben.get('/v1/bento')
-        self.assertEqual(other['sessions']['items'][0]['member'], self.ann.member)
-        self.assertEqual(self.ben.get('/v1/bento?member=' + self.ann.member)['sessions'], mine)
-        tool = self.scratch.mac('GET', f'{self.base}/widgets?member=Ben')
-        self.assertEqual(tool['sessions'], other['sessions'])
+        self.assertEqual([w['title'] for w in other['widgets'] if w['pinned']], ['Finance', 'Product', 'Support', 'Marketing'])
         finance = next(w for w in other['widgets'] if w['title'] == 'Finance')
         self.assertEqual(finance['display']['tiles'][0]['kind'], 'hero')
         self.assertEqual(self.ben.status('GET', '/v1/sessions/finance/picture?size=small'), 404)
-        self.ann.send('POST', '/v1/sessions/display', {'key': widget['id'], 'content': '<h1>Done</h1>'})
-        wait_for(lambda: not self.ann.get(f'{self.base}/widgets')['sessions']['items'], 'the end of the session')
         self.assertEqual(self.ben.status('POST', f'{self.base}/widgets/picture', {}), 405)
 
     def asked(self, phone, member: str | None = None) -> list[dict]:
@@ -185,7 +175,6 @@ class Company(ScratchCase):
         features = self.ann.get(f'{self.base}/settings')['settings']['features']
         self.assertEqual({name: features[name] for name in off}, off)
         self.assertEqual(self.ann.status('GET', f'{self.base}/spend?range=day&tz=0'), 404)
-        self.assertNotIn('spend', [item['id'] for item in self.ann.get('/v1/bento')['widgets']])
         self.assertEqual(self.scratch.mac_status('GET', '/v1/agents/spend?range=day&tz=0'), 200)
         # On again, each part is back.
         self.reset_settings()
@@ -193,7 +182,7 @@ class Company(ScratchCase):
 
     def test_a_company_starts_with_finance_product_support_and_marketing(self):
         """Decision 8, and Marketing since 2026-12-17. The four starter sessions are pinned and have displays."""
-        starters = [w for w in self.ann.get('/v1/bento')['widgets'] if w.get('display') and w['id'] != 'spend']
+        starters = [w for w in self.ann.get('/v1/bento')['widgets'] if w.get('display')]
         self.assertEqual([w['title'] for w in starters], ['Finance', 'Product', 'Support', 'Marketing'])
         self.assertTrue(all(w['pinned'] and w['display']['tiles'] for w in starters))
         self.assertIn('Releases', [tile['label'] for tile in starters[1]['display']['tiles']])

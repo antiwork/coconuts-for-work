@@ -43,7 +43,7 @@ class ViewAs(unittest.TestCase):
         started = self.phone('POST', BASE + '/view-as', {'member': BEN})
         self.assertEqual((started['member'], started['name']), (BEN, 'Ben'))
         self.assertEqual(self.phone('GET', '/v1/bento', {'member': BEN})['widgets'][0]['id'], 'product')
-        self.assertEqual(self.phone('GET', '/v1/bento', {'member': ANN}, member=BEN)['widgets'][0]['id'], 'sessions')
+        self.assertEqual(self.phone('GET', '/v1/bento', {'member': ANN}, member=BEN)['widgets'][0]['id'], 'finance')
         # The operator reads each start, and a member reads who looked at the own view.
         views = self.service.team_request('GET', BASE + '/view-as', {})['views']
         self.assertEqual([(view['viewer_name'], view['member_name']) for view in views], [('Ben', 'Ann'), ('Ann', 'Ben'), ('Ann', 'Ben')])

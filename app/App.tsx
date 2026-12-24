@@ -17,7 +17,7 @@ import { Approval } from './lib/approval';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, deadline, useInvite } from './lib/invite';
 import { DEVICE, Device, LEAVE, PEOPLE, People, START, Start, hostedFailure, leaving } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message } from './lib/store';
-import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
+import { clearWidgets, idOfLink, publish } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
@@ -512,16 +512,15 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
   );
 }
 
-function Expanded({ mac, bento, session: opened, onActive, onAdd, onHome, onClose }: {
-  mac: Mac; bento: Bento; session: Session; onActive: (id: string) => void; onAdd: () => void; onHome: (session: Session) => void; onClose: () => void;
+function Expanded({ mac, bento, session: opened, onAdd, onHome, onClose }: {
+  mac: Mac; bento: Bento; session: Session; onAdd: () => void; onHome: (session: Session) => void; onClose: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const still = useReducedMotion();
   const [detail, setDetail] = useState(opened);
-  // The list leaves out Active sessions when nothing runs, and the open one must say so.
-  const listed = bento.sessions.find((s) => s.id === opened.id) ?? (bento.idle?.id === opened.id ? bento.idle : undefined);
+  const listed = bento.sessions.find((s) => s.id === opened.id);
   const session = listed ?? detail;
   const { id, title, state, by } = session;
   const at = session.shown_at === undefined ? session.as_of : session.shown_at;
@@ -578,14 +577,7 @@ function Expanded({ mac, bento, session: opened, onActive, onAdd, onHome, onClos
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ ...column, padding: 12, paddingTop: 4 }}>
         <View testID="full-widget" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 16 }}>
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 22, fontWeight: '700' }}>{title}</Text>
-          <Display session={session.active?.length ? { ...session, line: '' } : session} whole />
-          {session.active?.map((item) => (
-            <Pressable key={item.id} testID={`active-${item.id}`} accessibilityRole="button" onPress={() => onActive(item.id)}
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 32, opacity: pressed ? 0.6 : 1 })}>
-              <Text style={{ flex: 1, color: t.ink, fontSize: 18, lineHeight: 25 }}>{item.title}</Text>
-              <Text style={{ color: t.soft, fontSize: 20 }}>›</Text>
-            </Pressable>
-          ))}
+          <Display session={session} whole />
           {state === 'working' && <Working />}
           {session.pinned && [['Vision', bento.vision], ['Values', bento.values]].map(([label, words]) => words ? (
             <View key={label} style={{ gap: 5 }}>
@@ -629,7 +621,6 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
     setMenu(null);
     setOpen(session);
   }, []);
-  const openActive = (id: string) => { loadSession(mac, id).then(openSession).catch((error) => setFailure(failureOf(error, mac.hosted))); };
   const close = useCallback(() => setOpen(null), []);
 
   // The browser's back button returns from the expanded widget to the list.
@@ -680,7 +671,7 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
       const id = pending.current;
       pending.current = null;
       if (id) {
-        const target = widgetSessions(found).find((s) => s.id === id);
+        const target = found.sessions.find((s) => s.id === id);
         if (target) openSession(target);
         else loadSession(mac, id).then(setOpen).catch(() => undefined);
       }
@@ -853,7 +844,7 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
         </View>
       )}
       {open !== null && bento !== null && (
-        <Expanded key={open.id} mac={mac} bento={bento} session={open} onActive={openActive} onAdd={() => act(add(mac, open.id))} onHome={home} onClose={close} />
+        <Expanded key={open.id} mac={mac} bento={bento} session={open} onAdd={() => act(add(mac, open.id))} onHome={home} onClose={close} />
       )}
       <Menu menu={menu} onClose={() => setMenu(null)} />
       </View>

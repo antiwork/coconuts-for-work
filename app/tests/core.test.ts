@@ -43,8 +43,6 @@ test('a link of the Mac opens as its setup, and other words do not', () => {
 test('a single read gives the list in order, with the time and display of each widget', async () => {
   const me = { id: 'ann', name: 'Ann' };
   const widgets = [
-    { id: 'sessions', active: [] },
-    { id: 'top-priority', line: 'From an older Mac' },
     { id: 'finance', display: { tiles: [{ label: 'Revenue' }] } },
     { id: 'ask:1', title: 'Cash', question: 'Cash?', as_of: 'a', state: 'ready', line: 'Plenty.', by: { member: 'ben', name: 'Ben' }, picture: true },
     { id: 'ask:2', title: 'Churn?', state: 'failed', reason: 'No access.' },
@@ -54,8 +52,8 @@ test('a single read gives the list in order, with the time and display of each w
     return { name: 'Acme', vision: 'Faster delivery', values: 'Keep promises', me, member: 'ann', member_name: 'Ann', people: [me], widgets };
   } } as unknown as Mac;
   const bento = await loadBento(mac);
-  assert.deepEqual([bento.me, bento.idle], [me, widgets[0]]);
-  assert.deepEqual(bento.sessions, widgets.slice(2));
+  assert.equal(bento.me, me);
+  assert.deepEqual(bento.sessions, widgets);
   assert.deepEqual([bento.vision, bento.values], ['Faster delivery', 'Keep promises']);
 });
 

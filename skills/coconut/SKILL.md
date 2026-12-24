@@ -109,7 +109,7 @@ Only after agreement, finish `save_widget` with the actual assessment and `refre
 
 With no Mac, offer to make a scheduled task in this client that refreshes the widget. If a save on a company’s Mac warns
 that the job is off, tell the operator to run `coconuts agent on` there.
-Zero minutes stops a widget’s AI schedule. Use the AI spend widget or `spend` to check costs.
+Zero minutes stops a widget’s AI schedule. Use `spend` to check costs.
 
 ## Refresh a scheduled widget
 

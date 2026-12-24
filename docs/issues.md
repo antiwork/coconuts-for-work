@@ -5,12 +5,6 @@ When the agent needs something from a person, it opens an issue in the relevant 
 to that member. A comment or a checked box answers the question. The client reads GitHub again when
 it refreshes the widget.
 
-## The top priority
-
-The top priority is a widget like any other. Ask your agent for it, and say which label marks the work and which
-repositories to look in. Both are in the script of the widget, and Coconuts knows neither. Start from
-[the example](../skills/coconut/references/examples/top-priority.md). It needs no Mac.
-
 ## The work of an agent
 
 The agent opens the issue with `gh`, or with the GitHub tools of its client:

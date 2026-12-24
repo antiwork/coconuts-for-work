@@ -1,29 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import type { Page } from 'playwright-core';
 import { client } from './connector';
 import { journey, newPage, site, useScratch } from './scratch';
 
 useScratch({ mac: false });
 
 // A company from the first tap to an agent, a second person and a webhook. Its browsers open no tunnel to a Mac.
-test('start a company, connect Claude, share it and update it by a webhook, with no Mac', { timeout: 300_000 }, () => journey('hosted', async (page) => {
-  const tunnels: string[] = [];
-  page.on('websocket', (socket) => tunnels.push(socket.url()));
-  const start = page.getByRole('button', { name: 'Start', exact: true });
-  await page.getByTestId('start-company').fill('Globex');
-  await page.getByTestId('start-member').fill('Hal');
-  await start.click();
-  const finance = page.getByTestId('widget-finance');
-  await finance.waitFor({ timeout: 60_000 });
-  await page.getByText('Globex is only on this device.', { exact: false }).waitFor();
-  await page.getByTestId('menu-Later').click();
-  await page.reload();
-  await finance.waitFor({ timeout: 60_000 });
-
+// The tools of an MCP client that the person of this browser lets in.
+async function connected(page: Page) {
   const { begin, grant, rpc, redirect_uri } = await client(site);
   const approval = await page.context().newPage();
   await begin(approval);
@@ -38,6 +25,24 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     assert.equal(result.isError, false, result.content[0].text);
     return JSON.parse(result.content[0].text);
   };
+  return { tool, call };
+}
+
+test('start a company, connect Claude, share it and update it by a webhook, with no Mac', { timeout: 300_000 }, () => journey('hosted', async (page) => {
+  const tunnels: string[] = [];
+  page.on('websocket', (socket) => tunnels.push(socket.url()));
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  await page.getByTestId('start-company').fill('Globex');
+  await page.getByTestId('start-member').fill('Hal');
+  await start.click();
+  const finance = page.getByTestId('widget-finance');
+  await finance.waitFor({ timeout: 60_000 });
+  await page.getByText('Globex is only on this device.', { exact: false }).waitFor();
+  await page.getByTestId('menu-Later').click();
+  await page.reload();
+  await finance.waitFor({ timeout: 60_000 });
+
+  const { tool, call } = await connected(page);
   const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] };
   const { key } = await call('save_widget', { title: 'Open orders', content, data: { open: 37 } });
   const widget = page.getByTestId(`widget-${key}`);
@@ -90,19 +95,6 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   assert.equal(posted.status, 200);
   await widget.getByText('41', { exact: true }).waitFor({ timeout: 10_000 });
 
-  // The example of a top priority is a widget like any other: save its display, then send what its script prints.
-  const guide = readFileSync(join(import.meta.dirname, '../../skills/coconut/references/examples/top-priority.md'), 'utf8');
-  const [shown, printed] = [...guide.matchAll(/```json\n([\s\S]+?)```/g)].map((block) => JSON.parse(block[1]));
-  const top = await call('save_widget', shown);
-  const priority = page.getByTestId(`widget-${top.key}`);
-  await priority.getByText('Checkout fails for some cards').waitFor({ timeout: 10_000 });
-  const { url: address } = await call('webhook', { key: top.key });
-  const send = (data: object) => fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-  assert.equal((await send(printed)).status, 200);
-  await priority.getByText('Refunds wait for a day').waitFor({ timeout: 10_000 });
-  assert.equal((await send({ issues: [] })).status, 200);
-  await priority.getByText('Nothing is marked').waitFor({ timeout: 10_000 });
-
   await page.getByTestId('company-menu').click();
   await page.getByTestId('menu-People').click();
   await page.getByTestId('people-name').fill('Ida');
@@ -116,12 +108,14 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.getByTestId('connector').getByText(site + '/mcp', { exact: true }).waitFor();
     await other.getByRole('button', { name: 'Open my widgets' }).click();
 
-    // A second person opens what the agent works on, and adds it to the own list.
-    await call('save_widget', { key, working: true });
-    await other.getByTestId('widget-sessions').getByText('Open orders').waitFor({ timeout: 60_000 });
-    await other.getByTestId('widget-sessions').click();
-    await other.getByTestId(`active-${key}`).click();
+    // The agent of a second person finds the widget and adds it. A widget that is open stays open when it leaves the list.
+    const { call: ask } = await connected(other);
+    const [{ id: member }] = (await ask('bento')).people;
+    const found = (await ask('bento', { member })).widgets.find((one: { title: string }) => one.title === 'Open orders');
+    await ask('add_widget', { key: found.id });
+    await other.getByTestId(`widget-${key}`).click();
     await other.getByTestId('full-widget').getByText('41', { exact: true }).waitFor();
+    await ask('remove_widget', { key });
     await other.getByRole('button', { name: 'Add to my widgets' }).click();
     await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
     await other.getByTestId('session-close').click();
@@ -136,14 +130,13 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.getByTestId('start-company').waitFor({ timeout: 60_000 });
   } finally { await other.context().close(); }
 
-  // What a run cost shows in the list, and the company says what it is for.
+  // MCP says what the runs cost, and the company says what it is for.
   await call('save_widget', { key, line: 'Checked', usage: { model: 'claude-opus-5-5', cost_usd: 1.25 } });
   const now = Date.now() / 1000;
   await call('record_usage', { run: 'fix-1', client: 'Claude Code', model: 'claude-opus-5-5', started_at: now - 60, ended_at: now, cost_usd: 2 });
   assert.equal((await call('spend', { range: 'day' })).total.known_usd, 3.25);
   await call('company_settings', { vision: 'Every shop sells online.' });
   await page.goto(site);
-  await page.getByTestId('widget-spend').getByText('$3.25').first().waitFor({ timeout: 60_000 });
   await finance.click();
   await page.getByText('Every shop sells online.').waitFor({ timeout: 10_000 });
   await page.getByTestId('session-close').click();
