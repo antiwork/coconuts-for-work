@@ -223,7 +223,15 @@ export class ConnectorGrant {
       clearTimeout(this.timer);
       try {
         const saved = await this.grant();
-        if (new URL(request.url).pathname === '/mcp') return await this.rpc(request, saved);
+        if (new URL(request.url).pathname === '/mcp') {
+          try {
+            return await this.rpc(request, saved);
+          } finally {
+            // An answer before the body is read can break the connection, and the next request on it gets a 500.
+            // Cancelling the body does the same, so read it to its end.
+            if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
+          }
+        }
         const { key, action } = await request.json() as { key: string; action: Action };
         if (action.op === 'begin' && !saved) {
           await this.save(action.grant);
