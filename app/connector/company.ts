@@ -41,7 +41,7 @@ const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One val
 const NO_WIDGET = 'This company has no such widget.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
 const NO_QUESTION = 'This widget has no matching refresh in progress.';
-const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null. Each refresh can cost money.';
+const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null, or run node ~/.coconuts/mcp.cjs refresh on a paired computer. Each refresh can cost money.';
 const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
 const STARTERS = {
   Finance: ['GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'],
@@ -604,10 +604,13 @@ export class Company {
 
   // A member's agent takes the refreshes of the widgets that this member can edit. The company starts no agent itself.
   private async nextQuestion(state: State, device: Device, me: Person, body: Fields) {
-    only(body, []);
+    only(body, ['peek']);
+    const { peek = false } = body;
+    if (typeof peek !== 'boolean') throw new Refused('Give peek as true or false.');
     const kept = new Set([...FIXED, ...Object.values(state.company.bentos).flatMap(({ ids }) => ids)]);
     const widget = [...state.widgets.values()].filter((one) => one.refresh && one.next! <= Date.now() && !this.busy(one) && kept.has(one.id)
       && (one.member ?? me.id) === me.id).sort((a, b) => a.next! - b.next!)[0];
+    if (peek) return { ready: !!widget, key: widget?.id ?? null }; // A job waits with this and takes nothing (app/mcp.ts).
     if (!widget) return { question: null };
     widget.ask = { id: toHex(random(16)), by: device.token, started: Date.now() };
     await this.save(state, widget);

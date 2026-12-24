@@ -217,9 +217,15 @@ test('the agent of a member takes a due refresh once, and its save shows with th
   assert.match(made.warning, /starts no AI/);
   assert.equal(Date.parse(made.due_at), Date.now() + 3600_000);
   assert.deepEqual(await next(), { question: null });
+  const peek = (by = agent) => call(by, 'POST', '/v1/sessions/next', { peek: true });
+  assert.deepEqual(await peek(), { ready: false, key: null });
   t.mock.timers.tick(3600_000);
   assert.deepEqual(await next(ben), { question: null });
+  // A job that waits for a due widget asks with peek, and that takes nothing.
+  assert.deepEqual([await peek(ben), await peek(), await peek()], [{ ready: false, key: null }, { ready: true, key }, { ready: true, key }]);
+  await call(agent, 'POST', '/v1/sessions/next', { peek: 'yes' }, 400);
   const one = await next();
+  assert.deepEqual(await peek(), { ready: false, key: null });
   assert.deepEqual({ ...one, id: '', rules: '' }, { id: '', key, session: 'Risks', question: 'What can go wrong?', asked_by: 'Ann',
     original: 'What can go wrong?', refresh: true, refresh_minutes: 60, history: [], display: { html: '<p>One</p>' }, rules: '' });
   assert.deepEqual(await next(), { question: null });

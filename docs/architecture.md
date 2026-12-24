@@ -57,7 +57,9 @@ The app that is open sees each change at once.
   access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such
   a widget, because a picture of HTML needs a browser on a server.
 - **A refresh by AI.** `next_question`, `save_widget` and `answer` work as on the Mac. The client starts itself on a
-  schedule. A refresh that is due starts nothing.
+  schedule, or a paired computer starts it with `node ~/.coconuts/mcp.cjs refresh` (`app/mcp.ts`): that job asks
+  `POST /v1/sessions/next` with `peek`, which takes nothing, and starts no model before a widget is due. The company
+  itself starts nothing.
 - **Spend.** `app/connector/spend.ts` groups the runs as `spend.py` does, with the same `prices.json`, and
   `app/tests/spend.json` holds both to one answer. The company keeps the last 20,000 runs.
 - **Notifications.** The company seals the message that refreshes a Home Screen and sends it through the relay
