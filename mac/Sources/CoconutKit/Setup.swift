@@ -798,7 +798,6 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
         status.phoneMembers = status.phoneMembers.filter { room == nil || $0.room == room?.room }
         if let folder = status.agentFolder.map({ URL(fileURLWithPath: $0, isDirectory: true) }) {
             status.skills = Skills.list(install: install, folder: folder)
-            status.github.repository = GitHubFacts.repository(folder: folder)
         }
         return status
     }
@@ -849,12 +848,10 @@ public struct SetupStatus: Equatable, Sendable, Encodable {
         return [
             "Skills: " + (skills.isEmpty ? "unknown" : skillsReady ? "\(installed) of \(skills.count) installed"
                 : "\(installed) of \(skills.count) installed. Run: coconuts skills install"),
-            "GitHub: " + (!github.asked ? (github.repository.map { "repository \($0). " } ?? "")
-                    + "For gh and its account, run: coconuts github status"
+            "GitHub: " + (!github.asked ? "For gh and its account, run: coconuts github status"
                 : github.gh == nil ? "gh is not on this Mac. Run: brew install gh"
                 : github.login == nil ? "signed out. Run it yourself in Terminal: gh auth login"
-                : github.repository.map { "\(github.login ?? ""), repository \($0)" }
-                    ?? "\(github.login ?? ""), no repository. Run: coconuts github use <owner>/<name>"),
+                : github.login ?? ""),
         ]
     }
 }

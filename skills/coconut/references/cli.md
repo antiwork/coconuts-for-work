@@ -17,7 +17,6 @@ Run `coconuts` on the company’s Mac. The installed command is
 | Check the company’s features | `coconuts company settings` |
 | Check the GitHub account | `coconuts github status` |
 | Read [what waits on the agent](github-reviews.md), oldest first | `coconuts github reviews --json` |
-| Set the company’s [GitHub repository](repos.md) | `coconuts github use acme/site` |
 | List members and paired devices | `coconuts member` |
 | See who viewed another member’s widgets | `coconuts member views` |
 | Read a member’s widgets, IDs and sizes | `coconuts member widgets Ann --json` |
