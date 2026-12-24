@@ -485,6 +485,9 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  // On the web, a closed sheet gives the focus back to its button, and the browser scrolls to that button. This does it at
+  // once. After a fade the list may have moved, and it would lose its place.
+  if (Platform.OS === 'web' && menu === null) return null;
   return (
     <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
