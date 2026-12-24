@@ -65,7 +65,10 @@ async function useBento(page: Page, member: string) {
 }
 
 // The place of a widget once the list has stopped moving.
+// A widget takes its new size in a short animation. On a busy computer that animation can stand still, so wait for its end.
 async function settled(widget: Locator) {
+  await widget.evaluate((node) => Promise.allSettled(document.getAnimations()
+    .filter((one) => (one.effect as KeyframeEffect).target?.contains(node)).map((one) => one.finished)));
   for (let last = '', box = await widget.boundingBox(); ; last = JSON.stringify(box), box = await widget.boundingBox()) {
     if (JSON.stringify(box) === last) return box!;
     await widget.page().waitForTimeout(250);
