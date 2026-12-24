@@ -62,7 +62,7 @@ OUT = APP / 'dist' / 'updates'
 KEY = Path(os.environ.get('COCONUTS_APP_UPDATES_KEY') or Path.home() / '.config/coconuts/app-updates/private-key.pem')
 WORKER = '''import manifests from './manifests.json';
 import { connector } from './connector.js';
-export { ConnectorGrant } from './connector.js';
+export { ConnectorGrant, Company } from './connector.js';
 
 export default {
   async fetch(request, env) {
@@ -121,10 +121,12 @@ def company() -> dict:
 
 def env(found: dict) -> None:
     direct = os.environ.get('COCONUTS_APP_DIRECT')
+    updates = found.get('app_updates', {})
     path = os.environ[company_file.ENVIRONMENT].replace('$', r'\$')
     quote = next((mark for mark in ("'", '"', '`') if mark not in path), '')
     (APP / '.env.local').write_text(f'EXPO_PUBLIC_COCONUTS_RELAY={found["relay"]["url"]}\n'
-                                    f'EXPO_PUBLIC_COCONUTS_WEB={found.get("app_updates", {}).get("url", "")}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_WEB={updates.get("url", "")}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_START={1 if updates.get("connector", {}).get("companies") else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ANDROID={found.get("android_url", "")}\n'
                                     f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'
@@ -153,13 +155,18 @@ def worker(folder: Path, found: dict, manifests: dict) -> None:
     (folder / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
     limits = (f'\n[[ratelimits]]\nname = "MCP_LIMIT"\nnamespace_id = "{config["rate_limit"]}"\n'
               'simple = { limit = 120, period = 60 }\n') if config else ''
+    if config.get('companies'):
+        limits += (f'\n[[ratelimits]]\nname = "START_LIMIT"\nnamespace_id = "{config["companies"]}"\n'
+                   'simple = { limit = 5, period = 60 }\n')
     (folder / 'wrangler.toml').write_text(
         f'name = "{updates["worker"]}"\naccount_id = "{found["cloudflare_account_id"]}"\nmain = "worker.js"\n'
         'compatibility_date = "2026-09-10"\nworkers_dev = true\npreview_urls = false\n\n'
         '[observability]\nenabled = false\n\n'
         '[[durable_objects.bindings]]\nname = "GRANTS"\nclass_name = "ConnectorGrant"\n\n'
+        '[[durable_objects.bindings]]\nname = "COMPANIES"\nclass_name = "Company"\n\n'
         '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["ConnectorGrant"]\n\n'
-        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        '[[migrations]]\ntag = "v2"\nnew_sqlite_classes = ["Company"]\n\n'
+        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/company", "/company/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
         f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
         f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits)
 

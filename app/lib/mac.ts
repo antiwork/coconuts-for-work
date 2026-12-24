@@ -1,5 +1,5 @@
 import {
-  clientToken, connect, fromBase64Url, newKeys, pairingPsk, parseSetup, relayTicket, text, toBase64Url, utf8,
+  clientToken, connect, fromBase64Url, hosted, newKeys, NO_MAC, pairingPsk, parseSetup, relayTicket, text, toBase64Url, utf8,
   type Keys, type Link, type Setup, type Tunnel,
   toBase64,
 } from './tunnel';
@@ -19,6 +19,10 @@ export class Unpaired extends Error {}
 export class InvalidCode extends Error {}
 
 export type Socket = (route: string, authorization: string) => Promise<{ link: Link; close: () => void }>;
+
+// Where a company with no Mac answers: the server of the app. The Worker passes its own function, because it cannot call its own address.
+export type Site = (request: Request) => Promise<Response>;
+const siteOf: Site = (request) => fetch(request).catch(() => { throw new Error('Coconuts is not reachable. Check your connection.'); });
 
 const socketOf: Socket = async (route, authorization) => {
   const mint = () => fetch(`${RELAY}/v1/tunnels/${route}/client-ticket`, { method: 'POST', headers: { Authorization: authorization } });
@@ -103,15 +107,17 @@ interface Open { tunnel: Tunnel; close: () => void; alive: () => boolean }
 
 interface Refusal { error?: string; code?: string }
 const refusal = ({ status, data }: Answer<Refusal>) =>
-  Object.assign(new Error(data.error ?? `Your Mac refused (${status}).`), { status, code: data.code });
+  Object.assign(new Error(data.error ?? `Coconuts refused (${status}).`), { status, code: data.code });
 
 export class Mac {
   readonly name: string;
+  readonly hosted: boolean;
   private pairing: Pairing | null;
   private tunnel: Promise<Open> | null = null;
 
-  constructor(pairing: Pairing | null, private readonly socket: Socket = socketOf) {
+  constructor(pairing: Pairing | null, private readonly socket: Socket = socketOf, private readonly site: Site = siteOf) {
     this.pairing = pairing;
+    this.hosted = !!pairing && hosted(pairing.macKey);
     this.name = pairing?.macName ?? 'This Mac';
   }
 
@@ -151,6 +157,19 @@ export class Mac {
       return { status: reply.status, data: (await reply.json().catch(() => ({}))) as T };
     }
     headers.Authorization = `Bearer ${(this.pairing as Pairing).token}`;
+    if (this.hosted) {
+      const { route } = this.pairing as Pairing;
+      for (let attempt = 0; ; attempt++) {
+        const late = new AbortController(), timer = setTimeout(() => late.abort(), patience ?? 20000);
+        try {
+          const reply = await this.site(new Request(`${appAddress}/company/${route}${path}`, { method, headers, body: payload, signal: late.signal }));
+          if (reply.status === 401) throw new Unpaired('This device is no longer part of this company.');
+          if (reply.status !== 503 || attempt > 0 || method !== 'GET') return { status: reply.status, data: (await reply.json().catch(() => ({}))) as T };
+        } catch (error) {
+          if (error instanceof Unpaired || attempt > 0 || method !== 'GET') throw error;
+        } finally { clearTimeout(timer); }
+      }
+    }
     const opening = this.tunnel;
     const live = opening ? await opening.catch(() => null) : null;
     if (opening && this.tunnel === opening && (!live || !live.alive() || live.tunnel.session.broken)) this.close();
@@ -242,8 +261,28 @@ export function computerLink(link: string) {
   return `${appAddress}/setup#connect/${link.slice('coconut://pair/'.length)}`;
 }
 
-export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf): Promise<Pairing> => {
+const hostedPairing = (route: string, name: string, token: string): Pairing =>
+  ({ route, macKey: toBase64Url(NO_MAC), macName: name, token, client: '', privateKey: '', publicKey: '' });
+
+export async function startCompany(name: string, member: string, device_name: string): Promise<Pairing> {
+  const reply = await siteOf(new Request(appAddress + '/company', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, member, device_name }) }));
+  const made = await reply.json().catch(() => ({})) as { route: string; name: string; token: string; error?: string };
+  if (reply.status === 429) throw new Error('Too many companies started from here. Try again in a minute.');
+  if (!reply.ok) throw new Error(made.error ?? `Coconuts refused (${reply.status}).`);
+  return hostedPairing(made.route, made.name, made.token);
+}
+
+export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf, site: Site = siteOf): Promise<Pairing> => {
   if (setup.relay !== GIVEN) throw new InvalidCode('This Mac uses another Coconuts server, which this app cannot reach.');
+  if (hosted(setup.macKey)) {
+    const reply = await site(new Request(`${appAddress}/company/${setup.route}/v1/pair`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: setup.code, device_name: device }) }));
+    if (reply.status === 401) throw new InvalidCode('This code no longer works.');
+    const made = await reply.json() as { token: string; error?: string };
+    if (!reply.ok) throw new Error(made.error ?? `Coconuts refused the pairing (${reply.status}).`);
+    return hostedPairing(setup.route, setup.name, made.token);
+  }
   const keys = await newKeys();
   const { link, close } = await socket(setup.route, `Ticket ${relayTicket(setup.secret)}`).catch((error) => {
     throw error instanceof Unpaired ? new InvalidCode('This code no longer works.') : error;

@@ -118,6 +118,18 @@ export function parseSetup(input: string): Setup | null {
   }
 }
 
+// The Mac key of a company with no Mac: its data is on the server of the app, at the same address.
+export const NO_MAC = new Uint8Array(32);
+export const hosted = (macKey: Uint8Array | string): boolean => (typeof macKey === 'string' ? macKey : toBase64Url(macKey)) === toBase64Url(NO_MAC);
+
+export function setupLink(setup: Pick<Setup, 'route' | 'macKey' | 'secret' | 'expires' | 'name'>): string {
+  const relay = utf8(process.env.EXPO_PUBLIC_COCONUTS_RELAY ?? ''), numbers = new DataView(new ArrayBuffer(6));
+  numbers.setUint32(0, setup.expires);
+  numbers.setUint16(4, relay.length);
+  return 'coconut://pair/' + toBase32(concat(Uint8Array.of(3), fromHex(setup.route)!, setup.macKey, setup.secret,
+    new Uint8Array(numbers.buffer), relay, utf8(setup.name)));
+}
+
 // A pairing code from the phone (docs/relay-transport.md, "Pairing code from the iPhone"): 16 random bytes as 26
 // characters of base32. The Mac seals a setup into the box that the code names.
 export type Box = { code: string; id: string; key: Uint8Array; token: string };

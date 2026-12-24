@@ -78,7 +78,8 @@
             "claude": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
             "chatgpt": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
             "codex": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
-            "rate_limit": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" }
+            "rate_limit": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" },
+            "companies": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$", "description": "With it anyone can start a company with no Mac in the app at `url`. A second Cloudflare rate limit namespace, for how many one address starts." }
           }
         },
         "certificate": { "type": "string", "description": "The PEM certificate of the key that signs each update. An app takes no update that the key did not sign." }

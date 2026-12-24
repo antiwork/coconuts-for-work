@@ -27,7 +27,8 @@
     "connector": {
       "claude": "https://claude.ai/api/mcp/auth_callback",
       "chatgpt": "https://chatgpt.com/connector_platform_oauth_redirect",
-      "rate_limit": "12001"
+      "rate_limit": "12001",
+      "companies": "12002"
     },
     "certificate": "-----BEGIN CERTIFICATE-----\nAcme\n-----END CERTIFICATE-----\n"
   },

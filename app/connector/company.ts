@@ -1,0 +1,411 @@
+import { random } from '../lib/crypto';
+import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
+import { digest, issuer, json, matches, Refused, reply, Vault } from './access';
+import { fill, prepared, type Display } from './tiles';
+
+// A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
+
+interface Storage {
+  list(): Promise<Map<string, string>>; put(values: Record<string, string>): Promise<void>; deleteAll(): Promise<void>;
+}
+interface Person { id: string; name: string }
+interface Device { member: string; name: string; token: string; agent: boolean }
+interface Invite { member: string; code: string; until: number; agent: boolean }
+interface Bento { ids: string[]; sizes: Record<string, Size> }
+interface Records { route: string; name: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento> }
+interface Widget {
+  id: string; title: string; question: string; member?: string; asked: string; shown?: string; line?: string; display?: Display;
+  template?: unknown; data?: Fields; minutes: number; webhook?: string; working?: number; reason?: string;
+}
+type Fields = Record<string, unknown>;
+type Size = 'small' | 'medium' | 'large';
+interface State { company: Records; widgets: Map<string, Widget> }
+
+const minute = 60_000, day = 24 * 60 * minute;
+const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
+const NO_WIDGET = 'This company has no such session.';
+const TEMPLATE = 'Save a display with {{name}} and initial data first.';
+const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
+const STARTERS = {
+  Finance: ['GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'],
+  Product: ['Waiting on a person', 'To-dos', 'Releases'],
+  Support: ['Incoming · 7 days', 'Open', 'Unassigned', 'Closed · 24 hours'],
+  Marketing: ['Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'],
+};
+const FIXED = ['sessions', ...Object.keys(STARTERS).map((title) => title.toLowerCase())];
+const SAVE = ['key', 'data', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
+
+const now = () => new Date().toISOString();
+const key = (kind: string) => kind + toHex(random(16));
+
+export function text(data: Fields, name: string, limit: number) {
+  const value = data[name];
+  if (typeof value !== 'string' || !value.trim() || value.length > limit || !value.isWellFormed())
+    throw new Refused(`${name} must contain between 1 and ${limit} characters.`);
+  return value.trim();
+}
+
+function only(data: Fields, names: string[]) {
+  if (Object.keys(data).some((name) => !names.includes(name))) throw new Refused('Give only the fields of this request.');
+}
+
+// The second half of a route proves that this Worker made it, so an address that somebody made up starts no object.
+const proof = (vault: Vault, id: string) => toHex(fromBase64Url(vault.proof('company', id))!.slice(0, 16));
+export const newRoute = (vault: Vault) => {
+  const id = toHex(random(16));
+  return id + proof(vault, id);
+};
+export const ours = (vault: Vault, route: string) => /^[a-f0-9]{64}$/.test(route) && matches(proof(vault, route.slice(0, 32)), route.slice(32));
+
+// Without the sign-in window that a browser opens for `WWW-Authenticate: Basic`.
+export const failed = (error: unknown) => error instanceof Refused ? reply({ error: error.error }, error.status)
+  : reply({ error: 'Coconuts could not do this now. Try again.' }, 503);
+
+export class Company {
+  private vault: Vault;
+  private state?: Promise<State | null>;
+  private pending: Promise<unknown> = Promise.resolve();
+  private cursor = 0;
+  private waiting = new Set<() => void>();
+
+  constructor(private ctx: { id: { toString(): string }; storage: Storage }, env: { MCP_KEY: string }) {
+    this.vault = new Vault(env.MCP_KEY);
+  }
+
+  private load() {
+    return this.state ??= (async () => {
+      const found = new Map<string, unknown>();
+      for (const [name, value] of await this.ctx.storage.list()) {
+        const clear = await this.vault.unlock(this.ctx.id + '/' + name, value);
+        if (!clear) throw new Refused('temporarily_unavailable', 503);
+        found.set(name, clear);
+      }
+      this.cursor = Math.max(this.cursor + 1, Date.now());
+      const company = found.get('company') as Records | undefined;
+      found.delete('company');
+      return company ? { company, widgets: found as Map<string, Widget> } : null;
+    })();
+  }
+
+  private async save(state: State, ...widgets: Widget[]) {
+    const values: Record<string, string> = {};
+    for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget])] as [string, object][])
+      values[name] = await this.vault.lock(this.ctx.id + '/' + name, value);
+    await this.ctx.storage.put(values);
+    this.changed();
+  }
+
+  private changed() {
+    this.cursor = Math.max(this.cursor + 1, Date.now());
+    for (const wake of this.waiting) wake();
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+      if (request.method === 'GET' && url.pathname === '/v1/updates') return await this.updates(request, url);
+      const body = request.method === 'GET' ? {} : await json(request, 65536);
+      const answer = this.pending.then(() => this.answer(request, url, body));
+      this.pending = answer.catch((error) => {
+        if (!(error instanceof Refused && error.status === 401)) this.state = undefined; // Read again what the storage has.
+      });
+      return await answer;
+    } catch (error) { return failed(error); }
+  }
+
+  private device(state: State | null, request: Request) {
+    const token = /^Bearer ([\w-]{43})$/.exec(request.headers.get('authorization') ?? '')?.[1];
+    const found = token && state?.company.devices.find((one) => one.token === digest(token));
+    if (!found) throw new Refused('This device is no longer paired.', 401);
+    return found;
+  }
+
+  private async updates(request: Request, url: URL) {
+    this.device(await this.load(), request);
+    const after = Number(url.searchParams.get('after')), wait = Math.min(Number(url.searchParams.get('wait')) || 0, 20);
+    if (after === this.cursor && wait > 0) await new Promise<void>((resolve) => {
+      const done = () => { clearTimeout(timer); this.waiting.delete(done); resolve(); };
+      const timer = setTimeout(done, wait * 1000);
+      this.waiting.add(done);
+    });
+    this.device(await this.load(), request); // The device can leave during the wait.
+    return reply({ cursor: this.cursor });
+  }
+
+  private async answer(request: Request, url: URL, body: Fields): Promise<Response> {
+    const { method } = request, path = url.pathname, state = await this.load();
+    if (path === '/start') return reply(await this.start(state, body));
+    if (!state) throw new Refused('This device is no longer paired.', 401);
+    if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
+    if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
+    const device = this.device(state, request), me = state.company.people.find((one) => one.id === device.member)!;
+    const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
+    switch (method + ' ' + path) {
+      case 'GET /v1/state': return reply({ name });
+      case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
+      case 'GET /v1/bento': return reply(this.bento(state, me, url.searchParams.get('member') || me.id));
+      case 'POST /v1/sessions/display': return reply(await this.saveWidget(state, me, body));
+      case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
+      case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
+      case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
+      case 'GET /v1/people': return reply(this.people(state, me));
+      case 'DELETE /v1/device': return reply(await this.leave(state, device));
+    }
+    if (method === 'GET' && parts.length === 2 && parts[0] === 'sessions') {
+      const widget = this.view(state, this.widget(state, parts[1]));
+      return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
+    }
+    if (method === 'DELETE' && parts.length === 2 && parts[0] === 'people') return reply(await this.removePerson(state, me, parts[1]));
+    if (method !== 'GET' && parts[0] === 'bento' && parts.length < 3)
+      return reply({ room: route, member: me.id, ...await this.arrange(state, me, method, parts[1], body) });
+    throw new Refused('A company with no Mac does not have this yet.', 404);
+  }
+
+  // People and devices
+
+  private async start(state: State | null, body: Fields) {
+    if (state) throw new Refused('This company exists.', 409);
+    const me = { id: key('person:'), name: text(body, 'member', 80) }, token = toBase64Url(random(32)), at = now();
+    const made: State = { widgets: new Map(), company: { route: String(body.route), name: text(body, 'name', 80), people: [me], invites: [], bentos: {},
+      devices: [{ member: me.id, name: text(body, 'device_name', 80), token: digest(token), agent: false }] } };
+    for (const [title, labels] of Object.entries(STARTERS)) {
+      const id = title.toLowerCase();
+      made.widgets.set(id, { id, title, question: '', asked: at, shown: at, minutes: 0, display: { accent: '',
+        tiles: labels.map((label, i) => ({ id: String(i + 1), kind: i ? 'stat' : 'hero', label, value: '—' })) } });
+    }
+    await this.save(made, ...made.widgets.values());
+    this.state = Promise.resolve(made);
+    return { token };
+  }
+
+  private async pair({ company, ...rest }: State, body: Fields) {
+    const code = digest(text(body, 'code', 100));
+    company.invites = company.invites.filter((one) => one.until > Date.now());
+    const found = company.invites.find((one) => one.code === code);
+    if (!found) throw new Refused('This code no longer works.', 401);
+    if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
+    const token = toBase64Url(random(32));
+    company.invites.splice(company.invites.indexOf(found), 1);
+    company.devices.push({ member: found.member, name: text(body, 'device_name', 80), token: digest(token), agent: found.agent });
+    await this.save({ company, ...rest });
+    return { token };
+  }
+
+  // The person who can invite and remove people: the first one who still has the app.
+  private lead = ({ people, devices }: Records) => people.find((one) => devices.some((device) => !device.agent && device.member === one.id));
+
+  private people({ company }: State, me: Person) {
+    const lead = this.lead(company);
+    return { lead: lead?.id === me.id, people: company.people.map(({ id, name }) => ({
+      id, name, me: id === me.id, lead: id === lead?.id, devices: company.devices.filter((one) => one.member === id).length })) };
+  }
+
+  private async invite(state: State, device: Device, me: Person, body: Fields) {
+    const { company } = state, until = Math.floor(Date.now() / 1000) + 86400;
+    if (device.agent) throw new Refused('Only the app can invite a person or a device.', 403);
+    only(body, ['phone', 'name', 'member']);
+    let person: Person | undefined = me;
+    if ('name' in body || 'member' in body) {
+      if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to invite people.`, 403);
+      if ('name' in body) {
+        // A person whose invite ran out unused leaves the list.
+        company.people = company.people.filter((one) => [...company.devices, ...company.invites.filter((invite) => invite.until > Date.now())]
+          .some((other) => other.member === one.id) || [...state.widgets.values()].some((widget) => widget.member === one.id));
+        if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Remove one first.`, 409);
+        person = { id: key('person:'), name: text(body, 'name', 80) };
+        company.people.push(person);
+      } else person = company.people.find((one) => one.id === body.member);
+      if (!person) throw new Refused('This company has no such person.', 404);
+    }
+    company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
+    const make = (agent: boolean) => {
+      const secret = random(32);
+      company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent });
+      return setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name });
+    };
+    const phone = person !== me || body.phone === true ? { phone: make(false) } : {};
+    const answer = { ...phone, link: make(true), expires: until };
+    await this.save(state);
+    return answer;
+  }
+
+  private async leave(state: State, device: Device) {
+    const { company } = state;
+    company.devices = company.devices.filter((one) => one !== device);
+    if (this.lead(company)) await this.save(state);
+    else {
+      await this.ctx.storage.deleteAll(); // Nobody can open the company any more.
+      this.state = undefined;
+      this.changed();
+    }
+    return { left: true };
+  }
+
+  private async removePerson(state: State, me: Person, id: string) {
+    const { company } = state;
+    if (this.lead(company) !== me || id === me.id) throw new Refused('Only the person who leads the company can remove another person.', 403);
+    if (!company.people.some((one) => one.id === id)) throw new Refused('This company has no such person.', 404);
+    company.devices = company.devices.filter((one) => one.member !== id);
+    company.invites = company.invites.filter((one) => one.member !== id);
+    company.people = company.people.filter((one) => one.id !== id);
+    delete company.bentos[id];
+    const hooks = [...state.widgets.values()].filter((widget) => (widget.member ?? id) === id && widget.webhook); // Everyone could read those of the starters.
+    for (const widget of hooks) widget.webhook = undefined;
+    await this.save(state, ...hooks);
+    return { removed: id };
+  }
+
+  // Widgets
+
+  private widget({ widgets }: State, id: string) {
+    const found = widgets.get(id);
+    if (!found) throw new Refused(NO_WIDGET, 404);
+    return found;
+  }
+
+  private stopped = (widget: Widget) => widget.working !== undefined && widget.working < Date.now() - 30 * minute;
+  private busy = (widget: Widget) => widget.working !== undefined && !this.stopped(widget);
+
+  private view({ company }: State, widget: Widget) {
+    const { id, title, question, line, display, member, minutes, data } = widget, first = display?.tiles[0];
+    const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || line ? undefined : NO_ANSWER);
+    const due = minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
+    const size: Size = first?.kind === 'list' ? 'large' : first?.kind === 'hero' || first?.bars ? 'medium' : 'small';
+    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, picture: false, cost: null,
+      ...(this.busy(widget) ? { state: 'working' } : reason ? { state: 'failed', reason } : { state: 'ready' }),
+      as_of: widget.shown ?? widget.asked, shown_at: widget.shown ?? null, asked_at: widget.asked,
+      ...(member && { by: { member, name: company.people.find((one) => one.id === member)?.name ?? 'Former member' } }), ...(data && { data }),
+      ...this.freshness(widget), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
+  }
+
+  private freshness = ({ template, minutes }: Widget) => ({
+    refresh: template ? 'data' : 'manual', refresh_minutes: 0, data_minutes: minutes, ...(template ? { update_cost_usd: 0 } : {}) });
+
+  private bento(state: State, me: Person, id: string) {
+    const { company } = state, at = now(), of = company.people.find((one) => one.id === id);
+    if (!of) throw new Refused('This company has no such person.', 404);
+    const active = [...state.widgets.values()].filter(this.busy).map(({ id, title }) => ({ id, title }));
+    const sizes = company.bentos[id]?.sizes ?? {};
+    const widgets = this.ids(company, id).map((one) => one === 'sessions' ? { id: one, title: 'Active sessions', active, pinned: true, size: 'medium',
+      line: active.map(({ title }) => title).join('\n') || 'No active sessions', state: 'ready', as_of: at, refresh: 'data', overdue: false, update_cost_usd: 0 }
+      : this.view(state, this.widget(state, one))).map((one) => ({ ...one, size: sizes[one.id] ?? one.size }));
+    return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: at, view_seconds: 60, widgets,
+      sessions: { count: active.length, items: active }, me, agent: null,
+      people: company.people.filter((one) => one !== me && company.devices.some((device) => device.member === one.id)) };
+  }
+
+  private ids = ({ bentos }: Records, member: string) => [...new Set([...bentos[member]?.ids ?? [], ...FIXED])];
+
+  private keep(company: Records, member: string, ids: string[]) {
+    if (ids.length > MOST + FIXED.length) throw new Refused(`This bento has ${MOST} sessions that the member added. Remove one first.`, 409);
+    company.bentos[member] = { sizes: company.bentos[member]?.sizes ?? {}, ids };
+  }
+
+  private async arrange(state: State, me: Person, method: string, id: string | undefined, body: Fields) {
+    const { company } = state, ids = this.ids(company, me.id), sizes = { ...company.bentos[me.id]?.sizes };
+    const given = Object.keys(body).join();
+    let result: object;
+    if (method === 'POST' && !id && given === 'add') {
+      const added = text(body, 'add', 100);
+      if (!ids.includes(added)) ids.push(this.widget(state, added).id);
+      result = { added };
+    } else if (method === 'PUT' && !id && given === 'order') {
+      const order = body.order;
+      if (!Array.isArray(order) || !order.every((one) => ids.includes(one)) || new Set(order).size !== order.length)
+        throw new Refused('Send the IDs of sessions on this bento in order.');
+      ids.splice(0, ids.length, ...order, ...ids.filter((one) => !order.includes(one)));
+      result = { order: ids };
+    } else if (method === 'PUT' && id && given === 'size') {
+      if (!['small', 'medium', 'large'].includes(String(body.size))) throw new Refused('Choose small, medium or large.');
+      if (!ids.includes(id)) throw new Refused('Add this widget to the bento before resizing it.', 404);
+      sizes[id] = body.size as Size;
+      result = { key: id, size: body.size };
+    } else if (method === 'DELETE' && id && !given) {
+      if (FIXED.includes(id)) throw new Refused('The company keeps this one on every bento. You can move it.', 403);
+      if (!ids.includes(id)) throw new Refused(NO_WIDGET, 404);
+      ids.splice(ids.indexOf(id), 1);
+      delete sizes[id];
+      result = { removed: id };
+    } else throw new Refused('Send a widget to add, resize or remove, or the order of the bento.');
+    this.keep(company, me.id, ids);
+    company.bentos[me.id].sizes = sizes;
+    await this.save(state);
+    return result;
+  }
+
+  // No agent of the company fills the starters here, so each member can.
+  private editable(state: State, me: Person, body: Fields, names: string[]) {
+    only(body, ['key', ...names]);
+    const widget = this.widget(state, text(body, 'key', 100));
+    if (widget.member && widget.member !== me.id) throw new Refused('Only the member who made this widget can refresh it.', 403);
+    return widget;
+  }
+
+  private async saveWidget(state: State, me: Person, body: Fields) {
+    only(body, SAVE);
+    const { working = false } = body;
+    if (typeof working !== 'boolean') throw new Refused('Give working as true or false.');
+    if ('data' in body && !('content' in body)) throw new Refused('Use set_data to update values without changing the display.');
+    if (body.refresh_minutes) throw new Refused('A company with no Mac has no AI schedule. Schedule this work in Claude or Codex, or use data_minutes.');
+    let widget: Widget;
+    if ('key' in body) {
+      if ('question' in body) throw new Refused('Give the original question only when making the widget.');
+      widget = this.editable(state, me, body, SAVE);
+    } else {
+      if (state.widgets.size >= WIDGETS) throw new Refused(`This company has ${WIDGETS} widgets. Save one with its key.`, 409);
+      const title = text(body, 'title', 120);
+      widget = { id: key('ask:'), title, question: 'question' in body ? text(body, 'question', 16000) : title, member: me.id, asked: now(), minutes: 0 };
+    }
+    const next = { ...widget }, content = 'content' in body, bound = content ? 'data' in body : !!widget.template;
+    if ('title' in body) next.title = text(body, 'title', 120);
+    if (working) {
+      if (this.busy(widget) || ['content', 'line', 'usage', 'refresh_minutes', 'data_minutes'].some((name) => name in body))
+        throw new Refused('Start once with a title or key. Send content when ready.', 409);
+      next.working = Date.now();
+    } else {
+      const minutes = body.data_minutes ?? (bound ? widget.minutes : 0);
+      if (!Number.isInteger(minutes) || Number(minutes) < 0 || Number(minutes) > 525600) throw new Refused('Give data_minutes from 1 to 525600, or 0 to stop.');
+      if (minutes && !bound) throw new Refused('Use data_minutes with named values.');
+      next.minutes = Number(minutes);
+      if ('line' in body) next.line = body.line === '' ? '' : text(body, 'line', 500);
+      if (content) {
+        Object.assign(next, { template: undefined, data: undefined }, prepared(body), { shown: now(), working: undefined, reason: undefined });
+        if (!next.template) next.webhook = undefined;
+      } else if (this.busy(widget) || !widget.display || !['title', 'line', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
+        throw new Refused('Give content for a new widget or the fields to change with a key.');
+    }
+    if (JSON.stringify(next).length > 48_000) throw new Refused('This widget is too large.', 413);
+    if (!('key' in body)) this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
+    state.widgets.set(next.id, next);
+    await this.save(state, next);
+    const { id, state: status, shown_at, due_at, overdue } = this.view(state, next);
+    return { id, key: id, member: next.member ?? null, shown_at, state: status, cost: null, ...this.freshness(next), due_at, overdue };
+  }
+
+  private async setData(state: State, widget: Widget, data: unknown) {
+    if (!widget.template) throw new Refused(TEMPLATE);
+    if (this.busy(widget)) throw new Refused('This widget is being edited. Try again when it is ready.', 409);
+    const display = fill(widget.template, data), shown = now();
+    Object.assign(widget, { display, data, shown, reason: undefined, working: undefined });
+    await this.save(state, widget);
+    return { key: widget.id, shown_at: shown, cost_usd: 0, message: 'Data updated for free. No AI used.' };
+  }
+
+  private async webhook(state: State, me: Person, body: Fields) {
+    const { rotate = false, off = false } = body;
+    if (typeof rotate !== 'boolean' || typeof off !== 'boolean' || (rotate && off)) throw new Refused('Choose rotate or off, each true or false.');
+    const widget = this.editable(state, me, body, ['rotate', 'off']);
+    if (!off && !widget.template) throw new Refused(TEMPLATE);
+    widget.webhook = off ? undefined : rotate || !widget.webhook ? toHex(random(32)) : widget.webhook;
+    await this.save(state, widget);
+    return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${state.company.route}/${toBase64Url(NO_MAC)}/${widget.webhook}` : null };
+  }
+
+  private async webhookData(state: State, request: Request, body: Fields) {
+    const secret = /^Webhook ([a-f0-9]{64})$/.exec(request.headers.get('authorization') ?? '')?.[1];
+    const widget = secret && [...state.widgets.values()].find((one) => one.webhook && matches(one.webhook, secret));
+    if (!widget) throw new Refused('This webhook is not active.', 404);
+    const { shown_at, message } = await this.setData(state, widget, body);
+    return { shown_at, message };
+  }
+}

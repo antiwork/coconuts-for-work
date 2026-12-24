@@ -103,11 +103,11 @@ class Stack:
         subprocess.run(['npx', '--no-install', 'expo', 'export', '--platform', 'web', '--output-dir', str(public)],
                        cwd=ROOT / 'app', check=True, stdout=sys.stderr, env=dict(os.environ, CI='1', EXPO_NO_DOTENV='1',
                            EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
-                           EXPO_PUBLIC_COCONUTS_DIRECT=''))
+                           EXPO_PUBLIC_COCONUTS_DIRECT='', EXPO_PUBLIC_COCONUTS_START='1'))
         connect.build(public, self.relay_url, self.relay_url, self.company)
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
-export { ConnectorGrant } from './worker.js';
+export { ConnectorGrant, Company } from './worker.js';
 export default {fetch(request, env) {
   const path = new URL(request.url).pathname;
   if (path === '/health' || path.startsWith('/v1/')) return env.RELAY.fetch(request);

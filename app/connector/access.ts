@@ -53,8 +53,8 @@ export async function read(request: Request, type: string, limit = 16384) {
   }
 }
 
-export async function json(request: Request) {
-  const body = await read(request, 'application/json');
+export async function json(request: Request, limit?: number) {
+  const body = await read(request, 'application/json', limit);
   try {
     const value: unknown = JSON.parse(body);
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;

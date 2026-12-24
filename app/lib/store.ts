@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { direct, Mac, pairDevice, pairLink, RELAY, type Pairing } from './mac';
+import { direct, Mac, pairDevice, pairLink, RELAY, startCompany, type Pairing } from './mac';
 import { boxOf, fromBase32, newBox, openBox, type Box, type Setup } from './tunnel';
 
 const web = Platform.OS === 'web';
@@ -104,9 +104,13 @@ export const allowWidgetRefresh = (enabled: boolean) => setBackgroundAccess(SAVE
 
 export const forget = (): Promise<void> => keep(SAVED, null);
 
-export const pair = async (setup: Setup, device: string): Promise<Mac> => {
-  const pairing = await pairDevice(setup, device);
+const opened = async (pairing: Pairing): Promise<Mac> => {
   await keep(SAVED, JSON.stringify(pairing));
   await forgetCode().catch(() => undefined);
   return new Mac(pairing);
 };
+
+export const pair = async (setup: Setup, device: string): Promise<Mac> => opened(await pairDevice(setup, device));
+
+export const start = async (company: string, member: string, device: string): Promise<Mac> =>
+  opened(await startCompany(company, member, device));
