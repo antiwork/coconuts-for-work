@@ -19,7 +19,8 @@ with the values of the company (docs/company.md) and adds what only a deployment
                  such link and the site has no /app. The example company has it, so site/ is committed with the
                  links (WEB_APP).
   start          the ways to start a company with no Mac, where `app_updates.connector.companies` turns that on: /start
-                 goes to the app. Without it the page starts with a Mac (START).
+                 goes to the app. Without it the page starts with a Mac, and the privacy page says nothing of a
+                 company on our server (START).
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
@@ -63,6 +64,8 @@ TEXT = {
 STORES = {'app-store': 'app_store_url', 'google-play': 'google_play_url'}
 WEB_APP, START = 'web-app', 'start'
 PARTS = (*STORES, WEB_APP, START)
+# The pages with parts, and the parts that each one needs.
+PAGES = {'index.html': PARTS, 'privacy.html': (START,)}
 # The Wrangler version of the relay (relay/package.json).
 WRANGLER = 'wrangler@4.130.0'
 
@@ -137,16 +140,16 @@ def _marks() -> dict[str, tuple[str, str, str]]:
     return marks
 
 
-def page_parts(text: str, company: dict) -> str:
-    """index.html with the parts for what the company has (a store link, a web app), and without the parts for a
+def page_parts(text: str, company: dict, name: str = 'index.html') -> str:
+    """A page of PAGES with the parts for what the company has (a store link, a web app), and without the parts for a
     company that has none. It reads the page line by line and fails when a mark is missing, not on its own line,
     inside another part or crossed with one, so an edit of the page cannot drop a store or the web app, or cut what
     stands between two parts, without a word. It also fails when the page that comes out links to a store or to the
-    web app that the company does not have, or has no link to one that it has."""
+    web app that the company does not have, or index.html has no link to one that it has."""
     on, marks = switched(company), _marks()
 
     def wrong(what: str) -> companies.CompanyError:
-        return companies.CompanyError(f'site/index.html has a part with a mark that is missing or misplaced: {what} '
+        return companies.CompanyError(f'site/{name} has a part with a mark that is missing or misplaced: {what} '
                                       '(PARTS of scripts/company_site.py).')
     kept, open_part, seen = [], None, set()
     for number, line in enumerate(text.splitlines(keepends=True), 1):
@@ -157,27 +160,28 @@ def page_parts(text: str, company: dict) -> str:
             if open_part is None or open_part[2]:
                 kept.append(line)
             continue
-        name, form, side = mark
+        mark_name, form, side = mark
         if side == 'open':
             if open_part is not None:
-                raise wrong(f'line {number} opens {name} inside {open_part[0]}')
-            positive = not name.startswith('no-')
-            part = name if positive else name[len('no-'):]
-            open_part = (name, form, (part in on) == positive)
+                raise wrong(f'line {number} opens {mark_name} inside {open_part[0]}')
+            positive = not mark_name.startswith('no-')
+            part = mark_name if positive else mark_name[len('no-'):]
+            open_part = (mark_name, form, (part in on) == positive)
             if positive:
                 seen.add(part)
-        elif open_part is None or open_part[:2] != (name, form):
-            raise wrong(f'line {number} closes {name}, which is not open like that')
+        elif open_part is None or open_part[:2] != (mark_name, form):
+            raise wrong(f'line {number} closes {mark_name}, which is not open like that')
         else:
             open_part = None
     if open_part is not None:
         raise wrong(f'{open_part[0]} is never closed')
     page = ''.join(kept)
     for part in PARTS:
-        if part not in seen:
-            raise companies.CompanyError(f'site/index.html has no part for {part} (PARTS of scripts/company_site.py).')
-        if (f'href="{LINKS[part]}"' in page) != (part in on):
-            raise companies.CompanyError(f'site/index.html {"has no" if part in on else "has a"} link to '
+        if part in PAGES[name] and part not in seen:
+            raise companies.CompanyError(f'site/{name} has no part for {part} (PARTS of scripts/company_site.py).')
+        linked = f'href="{LINKS[part]}"' in page
+        if linked != (part in on) and (linked or name == 'index.html'):
+            raise companies.CompanyError(f'site/{name} {"has no" if part in on else "has a"} link to '
                                          f'{LINKS[part]} outside the parts of {part} (PARTS of scripts/company_site.py).')
     return page
 
@@ -231,7 +235,7 @@ def build(output: Path, company: dict) -> Path:
     shutil.copytree(SITE, output)
     for name in TEXT:
         text = render(name, (SITE / name).read_text(encoding='utf-8'), company)
-        (output / name).write_text(page_parts(text, company) if name == 'index.html' else text, encoding='utf-8')
+        (output / name).write_text(page_parts(text, company, name) if name in PAGES else text, encoding='utf-8')
     rules = output / '_redirects'
     rules.write_text(redirects(rules.read_text(encoding='utf-8'), company), encoding='utf-8')
     (output / 'server.json').write_text(server_file(company), encoding='utf-8')

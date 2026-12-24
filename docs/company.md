@@ -196,7 +196,8 @@ In `site/index.html`, a part is the lines between two marks, and each mark stand
 the committed page does not show is inside one comment (`<!--app-store:` to `:app-store-->`). A part that it shows
 stands between two comments (`<!--web-app-->` to `<!--/web-app-->`). A part with `no-` before its name
 (`no-app-store`, `no-web-app`, `no-start`) is for a company without the value. The committed page is the page of the example
-company: it has a web app and no store link. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
+company: it has a web app and no store link. `site/privacy.html` has the parts `start` and `no-start` too, so only a
+site where people can start a company says what our server keeps. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
 page line by line. It fails when a mark is missing, not on its own line, inside another part or crossed with one, and
 when the page that comes out links to a store or to the web app that the company does not have.
 

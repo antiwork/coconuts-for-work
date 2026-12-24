@@ -601,7 +601,8 @@ wait_for service running 900
                 site = company_site.build(Path(folder) / name, {**other(), **more}).parent
                 page = (site / 'index.html').read_text()
                 # No part is left for a browser to skip, and no mark of one. Each section is still there.
-                self.assertNotRegex(page, r'(app-store|google-play|web-app|start)(:|-->)', name)
+                for file in ('index.html', 'privacy.html'):
+                    self.assertNotRegex((site / file).read_text(), r'(app-store|google-play|web-app|start)(:|-->)', (name, file))
                 self.assertEqual([section for section in sections if page.count(section) != 1], [], name)
                 # Each address of the page leads somewhere: a file, a redirect, a place on the page.
                 redirects = (site / '_redirects').read_text()
@@ -716,6 +717,31 @@ wait_for service running 900
         bare = page[:first] + page[first:].replace('<!--web-app-->\n', '', 1).replace('<!--/web-app-->\n', '', 1)
         with self.assertRaisesRegex(company.CompanyError, 'has a link to /app outside the parts of web-app'):
             company_site.page_parts(bare, other())
+
+    def test_the_privacy_page_speaks_of_our_server_only_where_a_company_can_start_there(self):
+        import company_site
+        committed = (ROOT / 'site/privacy.html').read_text()
+        ours = 'A company runs on our server or on its own Mac.', 'On our server this data is encrypted with a key that we hold'
+        with tempfile.TemporaryDirectory() as folder:
+            def build(name, updates):
+                page = company_site.build(Path(folder) / name, {**other(), 'app_updates': updates}).parent / 'privacy.html'
+                return page.read_text()
+            started = build('start', {**web(), 'connector': {'companies': '12002'}})
+            for words in ours:
+                self.assertIn(words, started)
+            self.assertNotIn('<h2>What stays on your devices</h2>', started)
+            for name, updates in (('mac', web()), ('connector', {**web(), 'connector': {'claude': 'https://claude.ai/callback'}})):
+                page = build(name, updates)
+                self.assertNotRegex(page, 'our server|Our server')
+                self.assertIn('<h2>What stays on your devices</h2>', page)
+                self.assertEqual(page.count('<h2>'), started.count('<h2>'))
+        # A lost mark stops the build: it would publish both texts, or neither.
+        value = {**other(), 'app_updates': web()}
+        for mark in ('<!--start-->\n', '<!--/start-->\n', ':no-start-->\n'):
+            with self.assertRaisesRegex(company.CompanyError, 'site/privacy.html has a part with a mark'):
+                company_site.page_parts(committed.replace(mark, '', 1), value, 'privacy.html')
+        with self.assertRaisesRegex(company.CompanyError, 'site/privacy.html has no part for start'):
+            company_site.page_parts('<p>Privacy</p>\n', value, 'privacy.html')
 
     def test_the_web_app_and_the_redirects_take_only_what_works(self):
         import company_site
