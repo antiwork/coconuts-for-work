@@ -1,5 +1,8 @@
 # Coconuts for Work
 
+See your work in GitHub and Google Workspace as live widgets on your phone, such as pull requests to review or
+support mail in Gmail. Your agent, Claude Code or Codex, reads both with the access that your company gave it.
+
 One Expo app for the web, iPhone and Android. Start a company in it, connect Claude or Codex as its
 agent, and [ask for a widget](docs/mcp.md#with-no-mac). No Mac is needed.
 
@@ -24,7 +27,7 @@ curl -fsSL https://coconuts-updates.acme.example/install | bash
 
 ## Direction
 
-Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
+Coconuts is the app to run your business on GitHub and Google Workspace, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
 
 Read [VISION.md](VISION.md) and [AGENTS.md](AGENTS.md) before making changes. See the
 [architecture](docs/architecture.md) and [how to test](CONTRIBUTING.md#tests).

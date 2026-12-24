@@ -39,7 +39,7 @@ def build(folder: Path, web: str, relay: str, deployment=None) -> None:
 
     install = verified('install', '/bin/bash install')
     connect = verified('mcp.cjs', 'node mcp.cjs pair; node ~/.coconuts/mcp.cjs check')
-    (folder / 'setup.txt').write_text(f"""Coconuts for Work puts your company's GitHub work on your bento as live widgets.
+    (folder / 'setup.txt').write_text(f"""Coconuts for Work shows your company's work in GitHub and Google Workspace as live widgets on your bento.
 Only proceed at the person's request on their own computer. Choose one path by the original link's # fragment.
 Never print, log, forward or keep the link or its code. Use a shell without history or tracing.
 Each step works once for 24 hours. Stop if a download or SHA-256 check fails.
