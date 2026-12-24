@@ -562,7 +562,7 @@ export class Company {
     widget.ask = { id: toHex(random(16)), by: device.token, started: Date.now() };
     await this.save(state, widget);
     const { id, title, question, refresh, page, display } = widget;
-    return { id: widget.ask.id, key: id, session: title, question: question || title, repository: null, asked_by: widget.member ? me.name : null,
+    return { id: widget.ask.id, key: id, session: title, question: question || title, asked_by: widget.member ? me.name : null,
       original: question, refresh: true, refresh_minutes: refresh, history: [], display: page ? { html: await this.html(widget) } : display ?? null,
       rules: `Update this widget with save_widget using the key \`${id}\`. Then call answer with the question id and a short line. On failure call answer with failed true and the reason.` };
   }

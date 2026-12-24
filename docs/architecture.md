@@ -63,7 +63,7 @@ The app that is open sees each change at once.
 - **Notifications.** The company seals the message that refreshes a Home Screen and sends it through the relay
   (`app/connector/phones.ts`), as the Mac does. An alarm of the object holds the delay and the retries.
 
-The widget Top priority and the repository of a widget need a Mac: the Mac reads GitHub for them with the login of a member. With no
+The widget Top priority needs a Mac: the Mac reads GitHub for it with the login of a member. With no
 Mac, ask your agent for a widget about the issue.
 
 ## Data on the Mac

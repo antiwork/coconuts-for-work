@@ -8,7 +8,6 @@ import threading
 from pathlib import Path
 from secrets import token_hex
 
-from . import org_repos
 from .service_base import ServiceError
 from .team_store import unicode_text
 
@@ -108,11 +107,6 @@ class SpaceSettings:
             return self._space_settings_read(space)[0]['features'].get(feature, True)
         except ServiceError:
             return True
-
-    def github_owner(self, company: str) -> str | None:
-        with self.lock:
-            home = next((agent['home'] for _, agent in self._team_live_agents(company).values()), None)
-        return org_repos.owner_of(Path(home) if home else None)
 
     def agent_company_settings(self, data):
         with self.lock:

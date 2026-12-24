@@ -508,10 +508,10 @@ class ScratchCase(unittest.TestCase):
         self.assertEqual((widget['state'], widget['line']), ('ready', line))
         return path, widget
 
-    def due(self, key, repo=None):
+    def due(self, key):
         with closing(sqlite3.connect(self.scratch.data / 'coconut.sqlite3', isolation_level=None)) as db:
-            changed = db.execute('UPDATE sessions SET next_refresh=0, repo=? WHERE company=? AND id=? AND refresh_minutes>0',
-                                 (repo, self.room, key))
+            changed = db.execute('UPDATE sessions SET next_refresh=0 WHERE company=? AND id=? AND refresh_minutes>0',
+                                 (self.room, key))
             self.assertEqual(changed.rowcount, 1)
 
     def reset_settings(self):

@@ -148,66 +148,31 @@ public enum Skills {
     }
 }
 
-/// GitHub on this Mac, for the agent: the `gh` command, the account that it is signed in as, and the repository that
-/// holds the work of the space. Coconuts signs nobody in and reads no token: a person runs `gh auth login`.
+/// GitHub on this Mac, for the agent: the `gh` command and the account that it is signed in as. Coconuts signs nobody in and reads no token: a person runs `gh auth login`.
 public struct GitHubFacts: Equatable, Sendable, Encodable {
     /// The path of `gh`, or nil when this Mac does not have it.
     public var gh: String?
     /// The login name that `gh api user` answers, or nil when `gh` is signed out or GitHub does not answer.
     public var login: String?
-    /// `<owner>/<name>`, from `github.json` of the agent folder.
-    public var repository: String?
     /// False when nobody asked `gh`: then `gh` and `login` say nothing.
     public var asked = false
 
-    public init(gh: String? = nil, login: String? = nil, repository: String? = nil) {
+    public init(gh: String? = nil, login: String? = nil) {
         self.gh = gh
         self.login = login
-        self.repository = repository
     }
 
-    public var ready: Bool { gh != nil && login != nil && repository != nil }
+    public var ready: Bool { gh != nil && login != nil }
 
-    enum CodingKeys: String, CodingKey { case gh, login, repository, ready, asked }
+    enum CodingKeys: String, CodingKey { case gh, login, ready, asked }
 
     /// A field with no value is null in the JSON, so a reader sees which one is missing.
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(gh, forKey: .gh)
         try container.encode(login, forKey: .login)
-        try container.encode(repository, forKey: .repository)
         try container.encode(asked ? ready : nil, forKey: .ready)
         try container.encode(asked, forKey: .asked)
-    }
-
-    /// The setting of a space: one file in the folder of its agent, which the agent reads.
-    public static func file(folder: URL) -> URL { folder.appendingPathComponent("github.json") }
-
-    public static func repository(folder: URL) -> String? {
-        (ProcessFiles.jsonObject(at: file(folder: folder))?["repository"] as? String).flatMap { isRepository($0) ? $0 : nil }
-    }
-
-    public static func isRepository(_ text: String) -> Bool {
-        text.range(of: #"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$"#, options: .regularExpression) != nil
-    }
-
-    /// `coconuts github use <owner>/<name>`: write the setting. The other fields of the file stay.
-    public static func use(_ repository: String, folder: URL, fileManager: FileManager = .default) throws {
-        guard isRepository(repository) else {
-            throw TeamFailure(lines: ["Give the repository as <owner>/<name>, for example ada/engine."], status: 64)
-        }
-        var directory: ObjCBool = false
-        guard fileManager.fileExists(atPath: folder.path, isDirectory: &directory), directory.boolValue else {
-            throw TeamFailure("The agent folder \(folder.path) is not there. Run coconuts setup company first.")
-        }
-        var fields = ProcessFiles.jsonObject(at: file(folder: folder)) ?? [:]
-        fields["repository"] = repository
-        do {
-            let data = try JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-            try (data + Data("\n".utf8)).write(to: file(folder: folder), options: .atomic)
-        } catch {
-            throw TeamFailure("Coconuts could not write \(file(folder: folder).path): \(error.localizedDescription)")
-        }
     }
 
     /// Find `gh` and ask it who is signed in (`gh api user --jq .login`, as docs/install-and-update.md says). It asks
@@ -248,7 +213,6 @@ public struct GitHubFacts: Equatable, Sendable, Encodable {
             gh.map { "gh: \($0)" } ?? "gh: not found. Install it with Homebrew: brew install gh",
             gh == nil ? "Signed in: unknown"
                 : login.map { "Signed in as: \($0)" } ?? "Signed in: no. Run it yourself in Terminal: gh auth login",
-            repository.map { "Repository: \($0)" } ?? "Repository: none. Run: coconuts github use <owner>/<name>",
         ]
     }
 }

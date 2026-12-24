@@ -186,17 +186,13 @@ let commands = [
                     second run changes nothing. Without --folder, the folder is that of the agent of this Mac.
         """, example: "coconuts skills install", flags: nil),
     Command(name: "github", text: """
-          github status [--folder <agent folder>] [--json]
-                    Print whether gh is on this Mac, the account that it is signed in as, and the repository of
-                    the work of the company. Coconuts signs nobody in: run gh auth login yourself.
+          github status [--json]
+                    Print whether gh is on this Mac and the account that it is signed in as. Coconuts signs
+                    nobody in: run gh auth login yourself.
           github reviews [--json]
                     List open direct review requests and assigned issues for the signed-in gh account across
                     repositories, oldest wait first. This reads GitHub on demand and starts no agent.
-          github use <owner>/<name> [--folder <agent folder>] [--json]
-                    Write the repository of the work of the company into github.json of the agent folder, where
-                    the agent reads it. --folder can name only the folder of the agent of this Mac. --json prints
-                    repository and file as JSON.
-        """, example: "coconuts github use ada/engine", flags: nil),
+        """, example: "coconuts github status", flags: nil),
     Command(name: "version", text: """
           version [--json]
                     Print the version of the coconuts command. --json prints the version and the build.
@@ -731,12 +727,6 @@ func pairLink(_ made: PairLink, json: Bool) async throws -> TeamOutput {
                               "Check with coconuts member."])
 }
 
-/// What `coconuts github use --json` prints.
-struct RepositoryReport: Encodable {
-    let repository: String
-    let file: String
-}
-
 func pairMember(_ command: Command, _ arguments: [String], form: Launch.PairingForm) -> Never {
     let pair = form == .code
     let words = finishWords(command, arguments, options: pair ? ["--of", "--you", "--company"] : ["--of"], flags: ["--json"])
@@ -1120,7 +1110,7 @@ case "skills":
         if items.isEmpty { print("This Coconuts ships no skill.") }
     }
 case "github":
-    let words = finishWords(command, rest, options: ["--folder"], flags: ["--json"])
+    let words = finishWords(command, rest, options: [], flags: ["--json"])
     switch (words.positional.first, words.positional.count) {
     case ("reviews"?, 1) where words.options.isEmpty:
         let loginPath = LoginEnvironment.loginPath()
@@ -1135,35 +1125,11 @@ case "github":
         }
     case ("status"?, 1):
         let loginPath = LoginEnvironment.loginPath()
-        var facts = GitHubFacts.account(loginPath: loginPath, environment: commandEnvironment(loginPath: loginPath))
-        // Without --folder and without an agent, the other two lines still print.
-        let folder = words.options["--folder"].map { agentFolder($0) }
-            ?? readSetup(account: false).agentFolder.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        facts.repository = folder.flatMap { GitHubFacts.repository(folder: $0) }
+        let facts = GitHubFacts.account(loginPath: loginPath, environment: commandEnvironment(loginPath: loginPath))
         if words.flags.contains("--json") {
             printJSON(facts)
         } else {
             facts.lines().forEach { print($0) }
-        }
-    case ("use"?, 2):
-        // The file goes only into the folder of the agent of this Mac: --folder can name that folder, and no other.
-        let folder = agentFolder(nil, canGive: false)
-        if let given = words.options["--folder"],
-           agentFolder(given).resolvingSymlinksInPath().path != folder.resolvingSymlinksInPath().path {
-            fail("\(agentFolder(given).path) is not the folder of the agent of this Mac (\(folder.path)). Nothing changed.")
-        }
-        do {
-            try GitHubFacts.use(words.positional[1], folder: folder)
-        } catch let failure as TeamFailure {
-            fail(failure.lines.joined(separator: "\n"), code: failure.status)
-        } catch {
-            fail("Coconuts could not write the repository.")
-        }
-        if words.flags.contains("--json") {
-            printJSON(RepositoryReport(repository: words.positional[1], file: GitHubFacts.file(folder: folder).path))
-        } else {
-            print("The repository of the work of the company is \(words.positional[1]). It is in "
-                  + "\(GitHubFacts.file(folder: folder).path), where the agent reads it.")
         }
     default:
         fail("This is not a form of coconuts github. Run coconuts help github.", code: 64)

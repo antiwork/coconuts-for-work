@@ -83,8 +83,8 @@ Use the same words in code, guides, the command and the app.
   person to choose a company when a Mac serves more than one.
 - A **member** is one person in the company. Together they are its **people**.
 - The **agent** is the company's one agent. Claude Code or Codex connects through MCP.
-- A **repository** is a GitHub repository. A request can name one from the company's GitHub account.
-  Without one, the agent takes the request as written.
+- A **repository** is a GitHub repository. A request can name one, several or all of an organization.
+  Coconuts keeps none with a widget: the agent takes the request as written.
 - An **issue** is a GitHub issue. People and agents talk on GitHub.
 - A **widget** keeps a request, the agent's answer, its display, refresh schedule and cost. It refreshes.
   The app and the Home Screen show it. It is the only thing the app has.

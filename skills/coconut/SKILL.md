@@ -113,8 +113,8 @@ With no Mac, a scheduled task of your client does this for the widgets that your
 leave this job to that Mac: only its agent has `next_question`.
 
 1. Call `next_question`. Stop if `question` is null. The request ID identifies this run. The key identifies
-   the widget. Use the original request, recent changes and current display as context. If the request
-   gives a [repository](references/repos.md), work in it.
+   the widget. Use the original request, recent changes and current display as context. The request says
+   which [repositories](references/repos.md) it covers.
 2. Read the sources. Keep the display useful at a glance. Put the number, time period or exception first.
 3. Use `save_widget` with the returned key, then `answer` with the request ID and a short line. Use the
    same connection for all three calls.

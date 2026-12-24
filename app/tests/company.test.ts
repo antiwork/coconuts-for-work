@@ -205,7 +205,7 @@ test('the agent of a member takes a due refresh once, and its save shows with th
   t.mock.timers.tick(3600_000);
   assert.deepEqual(await next(ben), { question: null });
   const one = await next();
-  assert.deepEqual({ ...one, id: '', rules: '' }, { id: '', key, session: 'Risks', question: 'What can go wrong?', repository: null, asked_by: 'Ann',
+  assert.deepEqual({ ...one, id: '', rules: '' }, { id: '', key, session: 'Risks', question: 'What can go wrong?', asked_by: 'Ann',
     original: 'What can go wrong?', refresh: true, refresh_minutes: 60, history: [], display: { html: '<p>One</p>' }, rules: '' });
   assert.deepEqual(await next(), { question: null });
   assert.equal((await call(token, 'GET', `/v1/sessions/${key}`)).state, 'working');

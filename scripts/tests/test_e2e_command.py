@@ -253,16 +253,15 @@ class Command(ScratchCase):
         for old in ['feature.chat_costs', 'feature.group_chats']:
             self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', old, 'on', check=False).returncode, 0)
 
-    def test_an_existing_scheduled_session_keeps_its_company_repository(self):
+    def test_a_widget_keeps_no_repository(self):
+        """The request says what a widget covers. No setting, save or refresh carries a repository."""
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'project.shop', 'Shop', check=False).returncode, 0)
         self.assertNotIn('projects', self.ann.get(f'{self.base}/settings')['settings'])
-        self.scratch.tool('github', 'use', 'acme/site', '--folder', self.home)
-        self.addCleanup((Path(self.home) / 'github.json').unlink)
         self.assertEqual(self.ann.status('POST', f'{self.base}/widgets', {'text': 'What is open?', 'repo': 'other/shop'}), 400)
         _, asked = self.save(self.ann, 'What is open?', 'One issue.', refresh_minutes=30)
-        self.due(asked['id'], 'acme/shop')
-        self.assertEqual(self.scratch.answer(self.home, 'Two issues.')['repository'], 'acme/shop')
-        self.assertIn('asked by Ann, in the repository acme/shop, ready', self.scratch.tool('member', 'widgets', 'Ann').stdout)
+        self.due(asked['id'])
+        self.assertNotIn('repository', self.scratch.answer(self.home, 'Two issues.'))
+        self.assertIn('asked by Ann, ready', self.scratch.tool('member', 'widgets', 'Ann').stdout)
 
     def test_github_reviews_reads_the_agent_account_once_without_a_model(self):
         """Decision 7. An operator can read the widget's sources with gh, including reassignments and drafts."""

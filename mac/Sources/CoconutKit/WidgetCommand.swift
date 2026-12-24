@@ -173,7 +173,6 @@ extension TeamTool {
             let id = widget["id"] as? String ?? "?"
             let author = (widget["by"] as? [String: Any])?["name"] as? String
             let by = author.map { ", asked by \($0)" } ?? ", pinned"
-            let repo = (widget["repo"] as? String).map { ", in the repository \($0)" } ?? ""
             let spent = (widget["cost"] as? [String: Any]).map { cost in
                 guard cost["cost_known"] as? Bool == true else { return ", cost unavailable" }
                 let estimate = cost["cost_estimated"] as? Bool == true ? "≈" : ""
@@ -188,7 +187,7 @@ extension TeamTool {
             default: refresh = "By hand"
             }
             let due = widget["overdue"] as? Bool == true ? " · Overdue" : ""
-            lines.append("\(title) (\(id))\(by)\(repo), \(widget["state"] as? String ?? "?")\(spent), \(refresh)\(due), \(widget["size"] as? String ?? "medium"), as of \(widget["as_of"] as? String ?? "?")")
+            lines.append("\(title) (\(id))\(by), \(widget["state"] as? String ?? "?")\(spent), \(refresh)\(due), \(widget["size"] as? String ?? "medium"), as of \(widget["as_of"] as? String ?? "?")")
             let display = widget["display"] as? [String: Any]
             for tile in display?["tiles"] as? [[String: Any]] ?? [] {
                 let value = [tile["value"], tile["unit"], tile["note"]].compactMap { $0 as? String }.joined(separator: " ")
