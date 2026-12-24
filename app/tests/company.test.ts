@@ -60,6 +60,17 @@ test('the hosted company draws the tiles that the Mac draws', async () => {
   }
 });
 
+test('the hosted company counts the spend that the Mac counts', async () => {
+  const { sessionCost, spend, spendTiles } = await import('../connector/spend');
+  const { answers, runs: given, now, ...names } = JSON.parse(readFileSync(resolve(import.meta.dirname, 'spend.json'), 'utf8'));
+  const runs = given.map((run: object) => ({ harness: 'mcp', model: '', provider: '', cost_usd: null, input_tokens: 0, output_tokens: 0,
+    cache_read_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, ...run }));
+  const day = spend(runs, 'day', now, 0, names), week = spend(runs, 'week', now, -480, names), month = spend(runs, 'month', now, 330, names);
+  const got = { day, week, month: { ...month.total, start: month.start }, tiles: spendTiles(day, week).tiles, costs: Object.fromEntries(
+    Object.keys(names.titles).map((key) => [key, sessionCost(runs.filter((run: { chat_id: string }) => run.chat_id === key))])) };
+  assert.deepEqual(JSON.parse(JSON.stringify(got)), answers);
+});
+
 test('a company keeps its widgets, encrypted, when the Worker starts again', async () => {
   const { call, token, stored, restart } = await company();
   const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Secret plan', content: DISPLAY, data: { open: 3 } });
@@ -70,7 +81,7 @@ test('a company keeps its widgets, encrypted, when the Worker starts again', asy
   const bento = await call(token, 'GET', '/v1/bento');
   assert.equal(bento.name, 'Acme');
   assert.equal(bento.widgets[0].display.tiles[0].value, '3');
-  assert.deepEqual(bento.widgets.slice(1).map((one: { id: string }) => one.id), ['sessions', 'finance', 'product', 'support', 'marketing']);
+  assert.deepEqual(bento.widgets.slice(1).map((one: { id: string }) => one.id), ['sessions', 'spend', 'finance', 'product', 'support', 'marketing']);
   await call('', 'GET', '/v1/bento', undefined, 401);
   await call('x'.repeat(43), 'GET', '/v1/bento', undefined, 401);
   await call('', 'POST', '/start', { route, name: 'Other', member: 'Eve', device_name: 'Browser' }, 409);
@@ -130,7 +141,7 @@ test('a webhook sets the named values of its widget only', async () => {
 test('a page of HTML takes new values, and its records leave with it', async () => {
   const { call, token, stored, restart } = await company();
   const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
-  const pages = () => [...stored.keys()].filter((name) => name.startsWith('~')).length;
+  const pages = () => [...stored.keys()].filter((name) => name.startsWith('~page')).length;
   const long = `<p>${'é'.repeat(250_000)}</p><b>{{open}}</b>`;
   const { key, refresh } = await save({ title: 'Page', content: long, data: { open: 3 } });
   assert.equal(refresh, 'data');
@@ -186,7 +197,8 @@ test('the agent of a member takes a due refresh once, and its save shows with th
   await save({ key, content: '<p>Three</p>' });
   restart();
   assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<p>One</p>');
-  assert.deepEqual(await finish({ id: one.id, text: 'Nothing new' }), { answered: true, cost: null });
+  assert.deepEqual(await finish({ id: one.id, text: 'Nothing new' }), { answered: true,
+    cost: { cost_usd: 0, cost_known: false, cost_estimated: false, turns: 1, no_price_turns: 1, tokens: 0 } });
   await finish({ id: one.id, text: 'Again' }, 409);
   const shown = await call(token, 'GET', `/v1/sessions/${key}`);
   assert.deepEqual([shown.state, shown.line, shown.overdue, Date.parse(shown.due_at) - Date.now()], ['ready', 'Nothing new', false, 3600_000]);
@@ -267,8 +279,8 @@ test('a full company drops the oldest widget that is on no bento, also with many
   const make = (one: string, status = 200) => call(one, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } }, status);
   const { key: kept } = await make(ben);
   await call(token, 'POST', '/v1/bento', { add: kept });
-  const keys: string[] = [];
-  while (stored.size < 501) { // 500 widgets and the company
+  const keys: string[] = [], records = () => [...stored.keys()].filter((name) => !name.startsWith('~')).length;
+  while (records() < 501) { // 500 widgets and the company
     const { key } = await make(ben);
     keys.push(key);
     if (keys.length <= 130) await call(ben, 'POST', '/v1/sessions/webhook', { key });
@@ -276,7 +288,7 @@ test('a full company drops the oldest widget that is on no bento, also with many
   }
   await call(token, 'DELETE', '/v1/people/' + (await call(token, 'GET', '/v1/people')).people[1].id);
   const { key } = await make(token);
-  assert.equal(stored.size, 501);
+  assert.equal(records(), 501);
   restart();
   await call(token, 'GET', '/v1/sessions/' + keys[0], undefined, 404);
   for (const one of [kept, keys[1], key]) await call(token, 'GET', '/v1/sessions/' + one);
@@ -316,4 +328,52 @@ test('a connection that ends takes its device out of the company', async () => {
   assert.equal(saved, undefined);
   await call(agent, 'GET', '/v1/bento', undefined, 401);
   assert.equal((await call(token, 'GET', '/v1/people')).people[0].devices, 1);
+});
+
+test('a company counts each run once, and only its lead writes the vision', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const { call, token, pair, stored, restart } = await company();
+  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+  const save = (body: object, status = 200) => call(ben, 'POST', '/v1/sessions/display', body, status);
+  const spend = (query = '', status = 200) => call(token, 'GET', `/v1/team/rooms/${route}/spend?range=day${query}`, undefined, status);
+  const made = await save({ title: 'Orders', content: DISPLAY, data: { open: 1 }, refresh_minutes: 60, usage: { model: 'claude-opus-5-5', output_tokens: 1000 } });
+  assert.deepEqual([made.cost.cost_usd, made.cost.cost_estimated, made.cost.turns], [0.02, true, 1]);
+  await save({ key: made.key, title: 'Orders today' }); // This is no run.
+  await save({ key: made.key, line: 'x', usage: { output_tokens: -1 } }, 400);
+  t.mock.timers.tick(3600_000);
+  const { id } = await call(ben, 'POST', '/v1/sessions/next');
+  await save({ key: made.key, content: DISPLAY, data: { open: 2 } });
+  const { cost } = await call(ben, 'POST', '/v1/sessions/answer', { id, text: 'Two', usage: { cost_usd: 0.5 } });
+  assert.deepEqual([cost.cost_usd, cost.turns], [0.5, 1]);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${made.key}`)).cost.cost_usd, 0.52);
+
+  const at = Date.now() / 1000, run = { run: 'r1', client: 'Codex', model: 'm', started_at: at - 60, ended_at: at, cost_usd: 1 };
+  assert.deepEqual(await call(token, 'POST', '/v1/usage', run), { recorded: true, run: 'r1' });
+  assert.deepEqual(await call(token, 'POST', '/v1/usage', run), { recorded: false, run: 'r1' });
+  await call(token, 'POST', '/v1/usage', { ...run, cost_usd: 2 }, 409);
+  await call(token, 'POST', '/v1/usage', { ...run, run: 'r2', started_at: at * 1000 }, 400);
+  await spend('&tz=2000', 400);
+  await call(token, 'GET', '/v1/team/rooms/other/spend?range=day', undefined, 404);
+  restart();
+  const day = await spend('&tz=0');
+  assert.deepEqual([day.total.cost_usd, day.total.turns, day.sessions.map((one: { title: string }) => one.title)], [1.52, 3, [undefined, 'Orders today']]);
+  const tile = async () => (await call(token, 'GET', '/v1/bento')).widgets.find((one: { id: string }) => one.id === 'spend').display.tiles[0];
+  assert.deepEqual([(await tile()).value, (await tile()).note], ['≈$1.52', '3 turns']);
+
+  // 200 runs are one record.
+  for (let i = 3; i < 201; i++) await call(token, 'POST', '/v1/usage', { ...run, run: 'more' + i, cost_usd: 0 });
+  assert.deepEqual([...stored.keys()].filter((name) => name.startsWith('~run')), ['~run/0', '~run/1']);
+  restart();
+  assert.equal((await spend()).total.turns, 201);
+  assert.equal((await call(token, 'POST', '/v1/usage', run)).recorded, false);
+
+  const words = (body: object, by = token, status = 200) => call(by, 'PUT', `/v1/team/rooms/${route}/settings`, body, status);
+  await words({ vision: 'Every shop sells online.', values: 'Ship.\r\nListen.' });
+  assert.match((await words({ vision: 'Mine' }, ben, 403)).error, /Ask Ann/);
+  await words({ vision: 'x'.repeat(1001) }, token, 400);
+  const { vision, values } = await call(ben, 'GET', '/v1/bento');
+  assert.deepEqual([vision, values], ['Every shop sells online.', 'Ship.\nListen.']);
+  await words({ vision: '' });
+  assert.deepEqual((await call(ben, 'GET', `/v1/team/rooms/${route}/settings`)).settings, { values: 'Ship.\nListen.' });
+  assert.doesNotMatch([...stored.values()].join(), /Listen|Codex/);
 });

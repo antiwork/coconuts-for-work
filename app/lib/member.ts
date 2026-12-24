@@ -23,6 +23,11 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
     case 'save_widget': return mac.send('POST', '/v1/sessions/display', args);
     case 'set_data': return mac.send('POST', '/v1/sessions/set_data', args);
     case 'webhook': return mac.send('POST', '/v1/sessions/webhook', args);
+    case 'record_usage': return mac.send('POST', '/v1/usage', args);
+    case 'company_settings': {
+      const path = `/v1/team/rooms/${encodeURIComponent((await mac.member()).room)}/settings`;
+      return Object.keys(args).length ? mac.send('PUT', path, args) : mac.get(path);
+    }
     case 'next_question': return mac.send('POST', '/v1/sessions/next', args);
     case 'answer': return mac.send('POST', '/v1/sessions/answer', args);
     case 'bento': return mac.get('/v1/bento' + (args.member ? `?member=${encodeURIComponent(String(args.member))}` : ''));

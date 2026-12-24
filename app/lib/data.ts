@@ -48,7 +48,9 @@ const pathOf = (id: string) => `/v1/sessions/${enc(id)}`;
 
 export const loadBento = async (mac: Mac, member: string | null): Promise<Bento> => {
   const start = Date.now();
-  const found = await mac.get<Snapshot>(`/v1/bento${member ? `?member=${enc(member)}` : ''}`);
+  // A day of the spend starts at midnight. A Mac has a clock of its own for it.
+  const query = [member && `member=${enc(member)}`, mac.hosted && `tz=${-new Date().getTimezoneOffset()}`].filter(Boolean).join('&');
+  const found = await mac.get<Snapshot>('/v1/bento' + (query && '?' + query));
   const { me, agent, people, widgets } = found;
   const idle = widgets.find((s) => s.active?.length === 0);
   return {

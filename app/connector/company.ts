@@ -1,6 +1,7 @@
 import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import { digest, issuer, json, matches, Refused, reply, Vault } from './access';
+import { measured, outside, sessionCost, spend, spendTiles, type Run } from './spend';
 import { fill, prepared, type Display } from './tiles';
 
 // A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
@@ -13,7 +14,8 @@ interface Person { id: string; name: string }
 interface Device { member: string; name: string; token: string; agent: boolean }
 interface Invite { member: string; code: string; until: number; agent: boolean }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
-interface Records { route: string; name: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento> }
+interface Records { route: string; name: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
+  runs?: number; vision?: string; values?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
 interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; data?: Fields; minutes: number; refresh?: number }
@@ -27,6 +29,7 @@ interface State { company: Records; widgets: Map<string, Widget> }
 
 const minute = 60_000, day = 24 * 60 * minute;
 const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
+const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
 const NO_WIDGET = 'This company has no such session.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
@@ -39,7 +42,7 @@ const STARTERS = {
   Support: ['Incoming · 7 days', 'Open', 'Unassigned', 'Closed · 24 hours'],
   Marketing: ['Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'],
 };
-const FIXED = ['sessions', ...Object.keys(STARTERS).map((title) => title.toLowerCase())];
+const FIXED = ['sessions', 'spend', ...Object.keys(STARTERS).map((title) => title.toLowerCase())];
 const SAVE = ['key', 'data', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
 
 const now = () => new Date().toISOString();
@@ -74,6 +77,7 @@ export class Company {
   private pending: Promise<unknown> = Promise.resolve();
   private cursor = 0;
   private waiting = new Set<() => void>();
+  private runs?: Promise<Run[]>;
   private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
 
   constructor(private ctx: { id: { toString(): string }; storage: Storage }, env: { MCP_KEY: string }) {
@@ -103,6 +107,24 @@ export class Company {
     return Promise.all(names.map((name) => this.clear<T>(name, found.get(name))));
   }
 
+  // What the company knows of its past runs, oldest first.
+  private history({ company }: State) {
+    const last = Math.ceil((company.runs ?? 0) / RUNS), first = Math.max(0, last - PARTS);
+    return this.runs ??= this.read<{ runs: Run[] }>(Array.from({ length: last - first }, (_, i) => `~run/${first + i}`)).then((parts) => parts.flatMap(({ runs }) => runs));
+  }
+
+  // The next save writes the run. Call it when nothing can refuse the request any more.
+  private async record(state: State, run: Run) {
+    const runs = await this.history(state), total = state.company.runs ?? 0, part = Math.floor(total / RUNS);
+    runs.push(run);
+    this.staged.set(`~run/${part}`, { runs: runs.slice(-(total % RUNS) - 1) });
+    if (total % RUNS === 0 && part >= PARTS) {
+      this.staged.set(`~run/${part - PARTS}`, null);
+      runs.splice(0, RUNS);
+    }
+    state.company.runs = total + 1;
+  }
+
   private async save(state: State, ...widgets: Widget[]) {
     const values: [string, string][] = [], gone: string[] = [];
     for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget]), ...this.staged] as [string, object | null][])
@@ -129,7 +151,7 @@ export class Company {
       const body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
       const answer = this.pending.then(() => this.answer(request, url, body));
       this.pending = answer.catch((error) => {
-        if (!(error instanceof Refused && error.status < 500)) this.state = undefined; // Read again what the storage has.
+        if (!(error instanceof Refused && error.status < 500)) this.state = this.runs = undefined; // Read again what the storage has.
       });
       return await answer;
     } catch (error) { return failed(error); }
@@ -169,18 +191,22 @@ export class Company {
     switch (method + ' ' + path) {
       case 'GET /v1/state': return reply({ name });
       case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
-      case 'GET /v1/bento': return reply(this.bento(state, me, url.searchParams.get('member') || me.id));
+      case 'GET /v1/bento': return reply(await this.bento(state, me, url.searchParams.get('member') || me.id, url.searchParams.get('tz')));
       case 'POST /v1/sessions/display': return reply(await this.saveWidget(state, device, me, body));
       case 'POST /v1/sessions/next': return reply(await this.nextQuestion(state, device, me, body));
       case 'POST /v1/sessions/answer': return reply(await this.finish(state, device, body));
       case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
       case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
+      case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
       case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
       case 'GET /v1/people': return reply(this.people(state, device, me));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
     }
+    if (path === `/v1/team/rooms/${route}/spend` && method === 'GET')
+      return reply({ room: route, ...await this.spent(state, url.searchParams.get('range') || 'day', url.searchParams.get('tz')) });
+    if (path === `/v1/team/rooms/${route}/settings` && ['GET', 'PUT'].includes(method)) return reply({ settings: await this.words(state, me, body) });
     if (method === 'GET' && parts.length === 2 && parts[0] === 'sessions') {
-      const widget = this.view(state, this.widget(state, parts[1]));
+      const widget = this.view(state, this.widget(state, parts[1]), await this.history(state));
       return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
     }
     if (method === 'GET' && parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'html') return reply({ html: await this.html(this.widget(state, parts[1])) });
@@ -267,7 +293,7 @@ export class Company {
     if (this.lead(company)) await this.save(state);
     else {
       await this.ctx.storage.deleteAll(); // Nobody can open the company any more.
-      this.state = undefined;
+      this.state = this.runs = undefined;
       this.changed();
     }
     return { left: true };
@@ -286,6 +312,43 @@ export class Company {
     for (const widget of hooks) widget.webhook = undefined;
     await this.save(state, ...hooks);
     return { removed: id };
+  }
+
+  // The vision and the values that everyone sees. An empty text clears one.
+  private async words(state: State, me: Person, body: Fields) {
+    const { company } = state, names = ['vision', 'values'] as const;
+    if (Object.keys(body).some((name) => !names.includes(name as 'vision'))) throw new Refused('Send only vision and values.');
+    if (Object.keys(body).length) {
+      if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to change the vision or the values.`, 403);
+      const given = names.filter((name) => name in body).map((name) => {
+        const value = body[name];
+        if (typeof value !== 'string' || !value.isWellFormed() || [...value].length > 1000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(value))
+          throw new Refused(`${name} must be plain text of at most 1,000 characters.`);
+        return [name, value.replace(/\r\n?/g, '\n').trim() || undefined];
+      });
+      Object.assign(company, Object.fromEntries(given));
+      await this.save(state);
+    }
+    return { vision: company.vision, values: company.values };
+  }
+
+  // Usage
+
+  private async spent(state: State, range: string, tz: string | null) {
+    const people = Object.fromEntries(state.company.people.map(({ id, name }) => [id, name]));
+    const titles = Object.fromEntries([...state.widgets.values()].map(({ id, title }) => [id, title]));
+    return spend(await this.history(state), range, Date.now() / 1000, Number(tz || 0), { people, titles });
+  }
+
+  private async outsideRun(state: State, me: Person, body: Fields) {
+    const run = outside(body, me.id), old = (await this.history(state)).find(({ turn_id }) => turn_id === run.turn_id);
+    if (old && (Object.keys(run) as (keyof Run)[]).some((name) => old[name] !== run[name]))
+      throw new Refused(`The run ${body.run} is recorded already with other details. Give each run its own ID.`, 409);
+    if (!old) {
+      await this.record(state, run);
+      await this.save(state);
+    }
+    return { recorded: !old, run: body.run };
   }
 
   // Widgets
@@ -317,12 +380,12 @@ export class Company {
   private stopped = (widget: Widget) => widget.working !== undefined && widget.working < Date.now() - 30 * minute;
   private busy = (widget: Widget) => !!widget.ask || (widget.working !== undefined && !this.stopped(widget));
 
-  private view({ company }: State, widget: Widget) {
+  private view({ company }: State, widget: Widget, runs: Run[]) {
     const { id, title, question, line, display, page, member, minutes, data, refresh } = widget, first = display?.tiles[0];
     const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || page || line ? undefined : NO_ANSWER);
     const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
     const size: Size = page || first?.kind === 'list' ? 'large' : first?.kind === 'hero' || first?.bars ? 'medium' : 'small';
-    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, picture: !!page, cost: null,
+    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
       ...(this.busy(widget) ? { state: 'working' } : reason ? { state: 'failed', reason } : { state: 'ready' }),
       as_of: widget.shown ?? widget.asked, shown_at: widget.shown ?? null, asked_at: widget.asked,
       ...(member && { by: { member, name: company.people.find((one) => one.id === member)?.name ?? 'Former member' } }), ...(data && { data }),
@@ -332,15 +395,16 @@ export class Company {
   private freshness = ({ data, minutes, refresh = 0 }: Widget) => ({ refresh: refresh ? 'ai' : data ? 'data' : 'manual',
     refresh_minutes: refresh, data_minutes: minutes, ...(data && !refresh ? { update_cost_usd: 0 } : {}) });
 
-  private bento(state: State, me: Person, id: string) {
+  private async bento(state: State, me: Person, id: string, tz: string | null) {
     const { company } = state, at = now(), of = company.people.find((one) => one.id === id);
     if (!of) throw new Refused('This company has no such person.', 404);
     const active = [...state.widgets.values()].filter(this.busy).map(({ id, title }) => ({ id, title }));
-    const sizes = company.bentos[id]?.sizes ?? {};
-    const widgets = this.ids(company, id).map((one) => one === 'sessions' ? { id: one, title: 'Active sessions', active, pinned: true, size: 'medium',
-      line: active.map(({ title }) => title).join('\n') || 'No active sessions', state: 'ready', as_of: at, refresh: 'data', overdue: false, update_cost_usd: 0 }
-      : this.view(state, this.widget(state, one))).map((one) => ({ ...one, size: sizes[one.id] ?? one.size }));
-    return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: at, view_seconds: 60, widgets,
+    const sizes = company.bentos[id]?.sizes ?? {}, runs = await this.history(state), fixed = { pinned: true, state: 'ready', as_of: at, refresh: 'data', overdue: false, update_cost_usd: 0 };
+    const display = spendTiles(await this.spent(state, 'day', tz), await this.spent(state, 'week', tz));
+    const widgets = this.ids(company, id).map((one) => one === 'sessions' ? { id: one, title: 'Active sessions', active, size: 'medium',
+      line: active.map(({ title }) => title).join('\n') || 'No active sessions', ...fixed }
+      : one === 'spend' ? { id: one, kind: 'spend', title: 'AI spend', size: 'medium', display, ...fixed } : this.view(state, this.widget(state, one), runs)).map((one) => ({ ...one, size: sizes[one.id] ?? one.size }));
+    return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: at, view_seconds: 60, vision: company.vision, values: company.values, widgets,
       sessions: { count: active.length, items: active }, me, agent: null,
       people: company.people.filter((one) => one !== me && company.devices.some((device) => device.member === one.id)) };
   }
@@ -432,6 +496,7 @@ export class Company {
     if (typeof failed !== 'boolean') throw new Refused('Give failed as true or false.');
     const widget = [...state.widgets.values()].find(({ ask }) => ask?.id === id && ask.by === device.token), saved = widget?.ask?.saved;
     if (!widget) throw new Refused(NO_QUESTION, 409);
+    const run = this.run(id, widget, device, widget.ask!.started, body.usage);
     if (failed) this.fail(widget, line, Date.now());
     else {
       if (!saved) throw new Refused('Save the widget before answering.', 409);
@@ -439,9 +504,13 @@ export class Company {
       this.show(widget, saved);
       widget.line = line;
     }
+    await this.record(state, run);
     await this.save(state, widget);
-    return { answered: true, cost: null };
+    return { answered: true, cost: sessionCost([run]) };
   }
+
+  private run = (id: string, widget: Widget, device: Device, started: number, usage: unknown): Run =>
+    ({ ...measured(usage, ['harness']), turn_id: id, chat_id: widget.id, starter: device.member, started_at: started / 1000, ended_at: Date.now() / 1000 });
 
   private async saveWidget(state: State, device: Device, me: Person, body: Fields) {
     only(body, SAVE);
@@ -457,6 +526,7 @@ export class Company {
       const title = text(body, 'title', 120);
       widget = { id: key('ask:'), title, question: 'question' in body ? text(body, 'question', 16000) : title, member: me.id, asked: now(), minutes: 0 };
     }
+    const run = this.run(toHex(random(16)), widget, device, Date.now(), body.usage);
     const next = { ...widget }, content = 'content' in body, bound = content ? 'data' in body : !!widget.data;
     if ('title' in body) next.title = text(body, 'title', 120);
     if (working) {
@@ -480,7 +550,7 @@ export class Company {
         this.setPage(made, html && (data ? body.content as string : html));
         if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The bento shows it with the answer.
         else this.show(next, made);
-      } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
+      } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'usage', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
         throw new Refused('Give content for a new widget or the fields to change with a key.');
       else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * minute : undefined });
     }
@@ -495,9 +565,10 @@ export class Company {
       }
     }
     state.widgets.set(next.id, next);
+    if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
     await this.save(state, next);
-    const { id, state: status, shown_at, due_at, overdue } = this.view(state, next);
-    return { id, key: id, member: next.member ?? null, shown_at, state: status, cost: null, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
+    const { id, state: status, shown_at, due_at, overdue, cost } = this.view(state, next, await this.history(state));
+    return { id, key: id, member: next.member ?? null, shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
   }
 
   private async setData(state: State, widget: Widget, data: unknown) {

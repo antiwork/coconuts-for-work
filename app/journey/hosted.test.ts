@@ -93,6 +93,18 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.getByTestId('start-company').waitFor({ timeout: 60_000 });
   } finally { await other.context().close(); }
 
+  // What a run cost shows on the bento, and the company says what it is for.
+  await call('save_widget', { key, line: 'Checked', usage: { model: 'claude-opus-5-5', cost_usd: 1.25 } });
+  const now = Date.now() / 1000;
+  await call('record_usage', { run: 'fix-1', client: 'Claude Code', model: 'claude-opus-5-5', started_at: now - 60, ended_at: now, cost_usd: 2 });
+  assert.equal((await call('spend', { range: 'day' })).total.known_usd, 3.25);
+  await call('company_settings', { vision: 'Every shop sells online.' });
+  await page.goto(site);
+  await page.getByTestId('widget-spend').getByText('$3.25').first().waitFor({ timeout: 60_000 });
+  await finance.click();
+  await page.getByText('Every shop sells online.').waitFor({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Close' }).click();
+
   // The schedule of a client takes the refresh when it is due.
   let due = await call('next_question');
   for (let i = 0; i < 80 && !due.id; i++) {
