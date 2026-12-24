@@ -44,7 +44,8 @@ Both files come from the same host. The computer keeps the server and pairing in
 with each installed client for this user. Run `node ~/.coconuts/mcp.cjs check` to
 check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a later client.
 
-Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository.”
+Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository”
+or “Make a Coconuts widget showing the support mail in Gmail that waits for an answer.”
 Everyone in the company can see it. Use the app to arrange your bento or add someone else’s widget.
 
 ## In Claude or ChatGPT
@@ -70,7 +71,7 @@ On another computer scan the QR code with the paired phone. Check the code on bo
 screens and approve only a sign-in you started. A paired browser can approve directly.
 Go back to the original sign-in screen to finish. In the connected app ask
 “Make a Coconuts widget showing the number of open issues in this repository.”
-Your client needs access to the source you ask it to read. Coconuts shows the result
+Your client needs access to the source you ask it to read, such as GitHub or Gmail. Coconuts shows the result
 on your bento automatically.
 
 ## Member tools

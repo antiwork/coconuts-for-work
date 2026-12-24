@@ -1,5 +1,8 @@
 # Coconuts for Work
 
+Widgets about your work on GitHub or Google Workspace: pull requests to review, or support in Gmail.
+Your agent makes them from the sources that your company gave it access to.
+
 In [the app](docs/app.md#pair), choose **Send to my computer** or **Copy**. Paste the message into
 a coding agent on the [company’s Mac](docs/install-and-update.md), or open the link and choose **Copy command** for Terminal.
 
@@ -19,7 +22,7 @@ curl -fsSL https://coconuts-updates.acme.example/install | bash
 
 ## Direction
 
-Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
+Coconuts is the app to run your business on GitHub and Google Workspace, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
 
 Read [VISION.md](VISION.md) and [AGENTS.md](AGENTS.md) before making changes. See the
 [architecture](docs/architecture.md) and [how to test](CONTRIBUTING.md#tests).

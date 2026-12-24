@@ -5,12 +5,12 @@ version: 1.17.0
 author: Coconuts
 platforms: [macos]
 metadata:
-  tags: [coconut, widgets, bento, mcp, github, pairing, company, spend]
+  tags: [coconut, widgets, bento, mcp, github, google-workspace, pairing, company, spend]
 ---
 
 # Coconuts
 
-Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
+Coconuts is the app to run your business on GitHub and Google Workspace, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
 
 A member asks you for a widget in an MCP client. The app and Home Screen show the result.
 The company’s Mac hosts the session. Each member can see the request, answer and display, and add the
