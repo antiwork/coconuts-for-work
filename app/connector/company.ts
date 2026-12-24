@@ -1,6 +1,7 @@
 import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import { digest, issuer, json, matches, Refused, reply, Vault } from './access';
+import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import { measured, outside, sessionCost, spend, spendTiles, type Run } from './spend';
 import { fill, prepared, type Display } from './tiles';
 
@@ -9,12 +10,13 @@ import { fill, prepared, type Display } from './tiles';
 interface Storage {
   list(options: { end: string }): Promise<Map<string, string>>; get(names: string[]): Promise<Map<string, string>>;
   put(values: Record<string, string>): Promise<void>; delete(names: string[]): Promise<unknown>; deleteAll(): Promise<void>;
+  setAlarm(at: number): Promise<void>;
 }
 interface Person { id: string; name: string }
-interface Device { member: string; name: string; token: string; agent: boolean }
+interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
 interface Invite { member: string; code: string; until: number; agent: boolean }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
-interface Records { route: string; name: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
+interface Records { route: string; name: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   runs?: number; vision?: string; values?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
@@ -80,7 +82,7 @@ export class Company {
   private runs?: Promise<Run[]>;
   private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
 
-  constructor(private ctx: { id: { toString(): string }; storage: Storage }, env: { MCP_KEY: string }) {
+  constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: { MCP_KEY: string; RELAY: Relay }) {
     this.vault = new Vault(env.MCP_KEY);
   }
 
@@ -125,7 +127,7 @@ export class Company {
     state.company.runs = total + 1;
   }
 
-  private async save(state: State, ...widgets: Widget[]) {
+  private async write(state: State, ...widgets: Widget[]) {
     const values: [string, string][] = [], gone: string[] = [];
     for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget]), ...this.staged] as [string, object | null][])
       if (value) values.push([name, await this.vault.lock(this.ctx.id + '/' + name, value)]); else gone.push(name);
@@ -133,7 +135,13 @@ export class Company {
     const { storage } = this.ctx, writes: Promise<unknown>[] = [];
     for (let i = 0; i < values.length; i += 100) writes.push(storage.put(Object.fromEntries(values.slice(i, i + 100))));
     for (let i = 0; i < gone.length; i += 100) writes.push(storage.delete(gone.slice(i, i + 100)));
+    const due = Math.min(...state.company.devices.map((one) => one.phone?.due ?? Infinity));
+    if (due < Infinity) writes.push(storage.setAlarm(due));
     await Promise.all(writes);
+  }
+
+  private async save(state: State, ...widgets: Widget[]) {
+    await this.write(state, ...widgets);
     this.changed();
   }
 
@@ -149,12 +157,17 @@ export class Company {
       const page = url.pathname === '/v1/sessions/display';
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
       const body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
-      const answer = this.pending.then(() => this.answer(request, url, body));
-      this.pending = answer.catch((error) => {
-        if (!(error instanceof Refused && error.status < 500)) this.state = this.runs = undefined; // Read again what the storage has.
-      });
-      return await answer;
+      return await this.next(() => this.answer(request, url, body));
     } catch (error) { return failed(error); }
+  }
+
+  // One change at a time.
+  private next<T>(work: () => Promise<T>) {
+    const answer = this.pending.then(work);
+    this.pending = answer.catch((error) => {
+      if (!(error instanceof Refused && error.status < 500)) this.state = this.runs = undefined; // Read again what the storage has.
+    });
+    return answer;
   }
 
   private device(state: State | null, request: Request) {
@@ -186,12 +199,22 @@ export class Company {
     const device = this.device(state, request), me = state.company.people.find((one) => one.id === device.member)!;
     const late = [...state.widgets.values()].filter(({ ask }) => ask && ask.started <= Date.now() - 30 * minute);
     for (const widget of late) this.fail(widget, NO_ANSWER, widget.ask!.started + 30 * minute);
-    if (late.length) await this.save(state, ...late);
+    if (late.length) {
+      this.tell(state, ...late);
+      await this.save(state, ...late);
+    }
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     switch (method + ' ' + path) {
       case 'GET /v1/state': return reply({ name });
       case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
-      case 'GET /v1/bento': return reply(await this.bento(state, me, url.searchParams.get('member') || me.id, url.searchParams.get('tz')));
+      case 'GET /v1/push/config': return reply(await setup(device.id, state.company.sender));
+      case 'PUT /v1/device/push': case 'DELETE /v1/device/push': return reply(await this.push(state, device, method === 'PUT' ? phone(body) : undefined));
+      case 'GET /v1/bento':
+        if (device.phone?.due && (url.searchParams.get('member') || me.id) === me.id) { // The phone has the news now.
+          device.phone.due = undefined;
+          await this.write(state);
+        }
+        return reply(await this.bento(state, me, url.searchParams.get('member') || me.id, url.searchParams.get('tz')));
       case 'POST /v1/sessions/display': return reply(await this.saveWidget(state, device, me, body));
       case 'POST /v1/sessions/next': return reply(await this.nextQuestion(state, device, me, body));
       case 'POST /v1/sessions/answer': return reply(await this.finish(state, device, body));
@@ -222,7 +245,8 @@ export class Company {
     if (state) throw new Refused('This company exists.', 409);
     const me = { id: key('person:'), name: text(body, 'member', 80) }, token = toBase64Url(random(32)), at = now();
     const made: State = { widgets: new Map(), company: { route: String(body.route), name: text(body, 'name', 80), people: [me], invites: [], bentos: {},
-      devices: [{ member: me.id, name: text(body, 'device_name', 80), token: digest(token), agent: false }] } };
+      sender: toBase64Url(random(32)),
+      devices: [{ id: toHex(random(16)), member: me.id, name: text(body, 'device_name', 80), token: digest(token), agent: false }] } };
     for (const [title, labels] of Object.entries(STARTERS)) {
       const id = title.toLowerCase();
       made.widgets.set(id, { id, title, question: '', asked: at, shown: at, minutes: 0, display: { accent: '',
@@ -241,9 +265,46 @@ export class Company {
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const token = toBase64Url(random(32));
     company.invites.splice(company.invites.indexOf(found), 1);
-    company.devices.push({ member: found.member, name, token: digest(token), agent: found.agent });
+    company.devices.push({ id: toHex(random(16)), member: found.member, name, token: digest(token), agent: found.agent });
     await this.save({ company, ...rest });
     return { token };
+  }
+
+  // Notifications
+
+  private async push(state: State, device: Device, given?: Phone) {
+    for (const one of state.company.devices) if (given && one.phone?.token === given.token && one !== device) one.phone = undefined;
+    device.phone = given && { after: device.phone?.after, ...given };
+    await this.write(state);
+    return { registered: !!given, configured: true };
+  }
+
+  // The next save sets the time of the message to each phone that has one of these widgets on its bento.
+  private tell({ company }: State, ...changed: { id: string }[]) {
+    for (const { phone, member } of company.devices)
+      if (phone?.widgets && changed.some(({ id }) => id === member || this.ids(company, member).includes(id))) phone.due = soon(phone);
+  }
+
+  async alarm() {
+    const sent = await this.next(async () => {
+      const state = await this.load(), due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
+      const messages = due.map(({ id, phone }) => ({ id, phone: phone!, tries: phone!.tries, sender: state!.company.sender }));
+      for (const { phone } of due) Object.assign(phone!, { due: undefined, tries: undefined });
+      if (state) await this.write(state);
+      return messages;
+    });
+    // The company answers its people during a slow message.
+    const results = await Promise.all(sent.map(async (one) => ({ ...one, pending: await notify(this.env.RELAY, one.phone, one.id, one.sender, one.tries) })));
+    if (results.length) await this.next(async () => {
+      const state = await this.load();
+      for (const { phone, id, pending } of results) {
+        const device = state?.company.devices.find((one) => one.id === id && one.phone?.relay.send_token === phone.relay.send_token);
+        if (!device) continue;
+        if (!pending) device.phone = undefined;
+        else Object.assign(device.phone!, pending, device.phone!.due && { due: Math.max(device.phone!.due, pending.after ?? 0) });
+      }
+      if (state) await this.write(state);
+    });
   }
 
   // The person who can invite and remove people: the first one who still has the app.
@@ -444,6 +505,7 @@ export class Company {
     } else throw new Refused('Send a widget to add, resize or remove, or the order of the bento.');
     this.keep(company, me.id, ids);
     company.bentos[me.id].sizes = sizes;
+    this.tell(state, me);
     await this.save(state);
     return result;
   }
@@ -505,6 +567,7 @@ export class Company {
       widget.line = line;
     }
     await this.record(state, run);
+    this.tell(state, widget);
     await this.save(state, widget);
     return { answered: true, cost: sessionCost([run]) };
   }
@@ -566,6 +629,7 @@ export class Company {
     }
     state.widgets.set(next.id, next);
     if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
+    if (!this.busy(next)) this.tell(state, next);
     await this.save(state, next);
     const { id, state: status, shown_at, due_at, overdue, cost } = this.view(state, next, await this.history(state));
     return { id, key: id, member: next.member ?? null, shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
@@ -576,6 +640,7 @@ export class Company {
     if (this.busy(widget)) throw new Refused('This widget is being edited. Try again when it is ready.', 409);
     const { display } = fill(await this.template(widget), data), shown = now();
     Object.assign(widget, { display, data, shown, reason: undefined, working: undefined });
+    this.tell(state, widget);
     await this.save(state, widget);
     return { key: widget.id, shown_at: shown, cost_usd: 0, message: 'Data updated for free. No AI used.' };
   }

@@ -1,5 +1,5 @@
 // Notifications on an iPhone and on Android (docs/app.md, Notifications). The relay sends them through APNs and FCM;
-// the Mac seals the words for this phone, and the relay never sees them (lib/push.ts, lib/push-envelope.ts).
+// the Mac, or the company with no Mac, seals the words for this phone, and the relay never sees them (lib/push.ts, lib/push-envelope.ts).
 // - iPhone: a visible alert that the notification service (`notification-service/`) opens before iOS shows it.
 // - Android: a data message of high priority, opened here in a background task and shown as a local notification.
 // expo-notifications gives the permission, the token of the device (never Expo's push service) and the tap.
@@ -85,13 +85,13 @@ if (native) {
   });
 }
 
-// Registers this phone with the relay and the Mac, once at each start of the bento and at each new token. A phone
+// Registers this phone with the relay and the company, once at each start of the bento and at each new token. A phone
 // that refuses notifications, or a Mac before `device_id`, gets none, and the app works as before.
 const subscriptions = new WeakMap<Mac, boolean>();
 export const register = async (mac: Mac, changed?: Notifications.DevicePushToken, resume = false): Promise<string> => {
   if (!native) return '';
   const widgets = await checkWidgetAccess().catch(() => false);
-  if (mac.hosted || revoked.has(mac) || (resume && subscriptions.get(mac) === widgets)) return '';
+  if (revoked.has(mac) || (resume && subscriptions.get(mac) === widgets)) return '';
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Messages', importance: Notifications.AndroidImportance.HIGH });
   }

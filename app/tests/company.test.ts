@@ -3,18 +3,22 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import type { Company as CompanyObject } from '../connector/company';
+import { noPause, publicKeyOf, random } from '../lib/crypto';
+import { openNotification } from '../lib/push-envelope';
 import { fromBase64Url, parseSetup } from '../lib/tunnel';
 
 process.env.EXPO_PUBLIC_COCONUTS_WEB = 'https://app.example.com';
 process.env.EXPO_PUBLIC_COCONUTS_RELAY = 'https://relay.example.com';
 
-const env = { MCP_KEY: '7'.repeat(64) };
+const env = { MCP_KEY: '7'.repeat(64), RELAY: { fetch: async (request: Request) => relay(request) } };
+let relay = (_request: Request): Response | Promise<Response> => { throw new Error('No message is due.'); };
 const route = 'a'.repeat(64);
 const DISPLAY = { accent: '', tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}' }] };
 
 async function company(route = 'a'.repeat(64)) {
   const { Company } = await import('../connector/company');
   const stored = new Map<string, string>();
+  let alarm: number | undefined;
   const ctx = { id: { toString: () => 'object' }, storage: {
     list: async ({ end }: { end: string }) => new Map([...stored].filter(([name]) => name < end)),
     get: async (names: string[]) => {
@@ -33,6 +37,7 @@ async function company(route = 'a'.repeat(64)) {
       for (const name of names) stored.delete(name);
     },
     deleteAll: async () => stored.clear(),
+    setAlarm: async (at: number) => { alarm = at; },
   } };
   let object: CompanyObject = new Company(ctx, env);
   const call = async (token: string, method: string, path: string, body?: object, status = 200, scheme = 'Bearer') => {
@@ -48,7 +53,9 @@ async function company(route = 'a'.repeat(64)) {
     const code = parseSetup(link)!.secret;
     return (await call('', 'POST', '/v1/pair', { code: Buffer.from(code).toString('base64url'), device_name: 'Device' }, status)).token as string;
   };
-  return { call, token: token as string, pair, stored, fetch: (request: Request) => object.fetch(request), restart: () => { object = new Company(ctx, env); } };
+  return { call, token: token as string, pair, stored, fetch: (request: Request) => object.fetch(request), restart: () => { object = new Company(ctx, env); },
+    // The Worker starts the alarm at its time.
+    alarm: async () => { const at = alarm; if (at === undefined || at > Date.now()) return false; alarm = undefined; await object.alarm(); return true; } };
 }
 
 test('the hosted company draws the tiles that the Mac draws', async () => {
@@ -376,4 +383,73 @@ test('a company counts each run once, and only its lead writes the vision', asyn
   await words({ vision: '' });
   assert.deepEqual((await call(ben, 'GET', `/v1/team/rooms/${route}/settings`)).settings, { values: 'Ship.\nListen.' });
   assert.doesNotMatch([...stored.values()].join(), /Listen|Codex/);
+});
+
+test('a phone hears once of a change of its bento, and the relay cannot read it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const { call, token, pair, stored, restart, alarm } = await company();
+  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+  const b64 = (data: Uint8Array) => Buffer.from(data).toString('base64'), secret = random(32), hex = (one: string) => one.repeat(64);
+  const config = await call(token, 'GET', '/v1/push/config');
+  assert.deepEqual([config.configured, config.fcm, config.relay_url], [true, true, 'https://relay.example.com']);
+  const route = { route_id: hex('b'), send_token: hex('c'), public_key: b64(await publicKeyOf(secret)) };
+  const phone = { token: 'F'.repeat(40), environment: 'fcm', enabled: true, relay: route, widgets: true };
+  for (const wrong of [{ token: 'short' }, { environment: 'other' }, { relay: undefined }, { relay: { ...route, route_id: '../x' } }, { widgets: 1 }])
+    await call(token, 'PUT', '/v1/device/push', { ...phone, ...wrong }, 400);
+  assert.deepEqual(await call(token, 'PUT', '/v1/device/push', phone), { registered: true, configured: true });
+
+  let answer: object = { status: 200, reason: 'OK' };
+  const sent: { url: string; auth: string | null; body: { envelope: object; id: string; expires: number; collapse_id: string; widgets: boolean } }[] = [];
+  relay = async (request) => {
+    sent.push({ url: request.url, auth: request.headers.get('authorization'), body: await request.json() });
+    return Response.json(answer);
+  };
+  const save = (by = token, content: object = DISPLAY, status = 200) => call(by, 'POST', '/v1/sessions/display', { title: 'Secret plan', content, data: { open: 3 } }, status);
+  const { key } = await save(ben);
+  t.mock.timers.tick(1000);
+  assert.equal(await alarm(), false); // It is on the bento of Ben, who has no phone here.
+  await call(ben, 'POST', '/v1/sessions/display', { key: 'finance', content: { tiles: [{ label: 'Revenue', value: '1' }] } });
+  assert.equal(await alarm(), false);
+  t.mock.timers.tick(1000);
+  restart();
+  assert.equal(await alarm(), true);
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].url, sent[0].auth], [`https://relay.example.com/v1/routes/${hex('b')}/send`, 'Bearer ' + hex('c')]);
+  assert.deepEqual(Object.keys(sent[0].body).sort(), ['collapse_id', 'envelope', 'expires', 'id', 'widgets']);
+  const kept = JSON.stringify({ deviceId: config.device_id, sender: config.sender_public_key, privateKey: b64(secret), publicKey: route.public_key, keyId: 'routing' });
+  const data = JSON.stringify({ coconut_encrypted: JSON.stringify(sent[0].body.envelope) });
+  assert.equal(await openNotification(data, kept, config.device_id, Date.now(), noPause), 'widgets');
+  assert.equal(await openNotification(data, kept.replace(config.sender_public_key, route.public_key), config.device_id, Date.now(), noPause), null);
+
+  await call(token, 'POST', '/v1/bento', { add: key }); // Changes wait 15 seconds and go as one.
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 4 } });
+  t.mock.timers.tick(14_000);
+  assert.equal(await alarm(), false);
+  t.mock.timers.tick(1000);
+  answer = { status: 503, reason: 'Unavailable' };
+  await alarm();
+  for (const wait of [30_000, 60_000]) { // It tries two more times.
+    t.mock.timers.tick(wait - 1);
+    assert.equal(await alarm(), false);
+    t.mock.timers.tick(1);
+    assert.equal(await alarm(), true);
+  }
+  t.mock.timers.tick(3600_000);
+  assert.deepEqual([await alarm(), sent.length], [false, 4]);
+
+  answer = { status: 200, reason: 'OK' };
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 5 } });
+  await call(token, 'GET', '/v1/bento'); // The app is open and has the news.
+  t.mock.timers.tick(1000);
+  await alarm();
+  assert.equal(sent.length, 4);
+
+  answer = { status: 410, reason: 'Unregistered' };
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 6 } });
+  t.mock.timers.tick(1000);
+  await alarm();
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 7 } });
+  t.mock.timers.tick(1000);
+  assert.deepEqual([await alarm(), sent.length], [false, 5]);
+  assert.doesNotMatch([...stored.values()].join(), new RegExp(`${hex('c')}|F{40}`));
 });
