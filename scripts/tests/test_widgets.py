@@ -37,9 +37,25 @@ class Display(unittest.TestCase):
         self.assertNotIn('wash', hero)
         self.assertEqual((stat['bars'], stat['note']), ([3, 5], 'Yesterday: 14'))
         self.assertEqual((rows['count'], len(rows['rows']), rows['rows'][0]['urgent'], rows['empty']),
-                         (6, widgets.ROWS, True, 'Nothing waits'))
+                         (6, min(6, widgets.ROWS), True, 'Nothing waits'))
         self.assertLessEqual(len(rows['rows'][0]['title']), widgets.TEXT)
         self.assertTrue(rows['rows'][0]['title'].endswith('…'))
+
+    def test_a_row_keeps_a_note_and_an_https_address_and_a_list_keeps_25_rows(self):
+        """A person opens the widget to see what each row is, with its last comment, and taps a row to go there."""
+        row = {'title': 'Checkout fails', 'detail': 'shop #18', 'note': 'x' * 400, 'url': 'https://github.com/acme/shop/issues/18'}
+        bad = ['http://github.com/acme/shop/issues/1', 'javascript:alert(1)', 'https://', 'https://a b', 'https://user@evil.example/x',
+               'https://github.com/' + 'a' * 600, 7, None]
+        tiles = {'tiles': [{'kind': 'list', 'label': 'Open', 'rows': [row] + [dict(row, url=url) for url in bad] + [row] * 40}]}
+        rows = widgets.display_of(tiles)['tiles'][0]
+        self.assertEqual((rows['count'], len(rows['rows'])), (49, widgets.ROWS))
+        self.assertEqual(widgets.ROWS, 25)
+        first = rows['rows'][0]
+        self.assertEqual((first['url'], len(first['note']), first['note'][-1]), (row['url'], widgets.NOTE, '…'))
+        for kept in rows['rows'][1:1 + len(bad)]:
+            self.assertNotIn('url', kept)
+        self.assertEqual(widgets.display_of({'tiles': [{'kind': 'list', 'label': 'Open', 'rows': [{'title': 'Plain'}]}]})['tiles'][0]['rows'],
+                         [{'title': 'Plain', 'detail': '', 'urgent': False}])
 
     def test_tiles_from_a_widget_can_be_used_for_its_next_display(self):
         first = widgets.display_of(DISPLAY)

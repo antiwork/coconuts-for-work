@@ -3,7 +3,7 @@ import type { Mac } from './mac';
 export interface Tile {
   id: string; kind: 'hero' | 'stat' | 'list'; label: string; value?: string; unit?: string; note?: string; aside?: string;
   tone?: string; delta?: { text: string; up: boolean; rise: boolean }; bars?: number[]; count?: number; empty?: string;
-  rows?: { title: string; detail: string; urgent: boolean }[];
+  rows?: { title: string; detail: string; urgent: boolean; note?: string; url?: string }[];
 }
 
 export interface Person { id: string; name: string }
