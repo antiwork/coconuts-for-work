@@ -37,8 +37,6 @@ struct NoiseCipher: Sendable {
 
     init(key: SymmetricKey? = nil) { self.key = key }
 
-    var hasKey: Bool { key != nil }
-
     private static func nonceBytes(_ value: UInt64) -> ChaChaPoly.Nonce {
         var bytes = Data(repeating: 0, count: 4)
         withUnsafeBytes(of: value.littleEndian) { bytes.append(contentsOf: $0) }

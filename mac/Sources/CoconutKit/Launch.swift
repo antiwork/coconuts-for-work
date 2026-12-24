@@ -21,10 +21,10 @@ public struct Launch: Equatable {
     /// The service: `host.py serve`.
     /// `teamHelper` is the helper of the team log in this bundle, which the service runs (team_helper.py).
     /// `sidecar` is the relay sidecar of this bundle, which the service runs as its child while the phones of the
-    /// members are on (backend/coconut/team_phone_relay.py). OlderBackend gives the variable that an older backend needs.
+    /// members are on (backend/coconut/team_phone_relay.py).
     public static func service(install: Install, python: URL, environment: [String: String],
                                teamHelper: URL? = nil, sidecar: URL? = nil) -> Launch {
-        var environment = environment.merging(OlderBackend.environment) { _, older in older }
+        var environment = environment
         environment["PYTHONUNBUFFERED"] = "1"
         if let teamHelper {
             environment["COCONUT_TEAM_HELPER"] = teamHelper.path

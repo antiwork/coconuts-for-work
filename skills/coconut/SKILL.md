@@ -1,16 +1,16 @@
 ---
 name: coconut
-description: Make and refresh business widgets from Claude Code or Codex. Read a company’s widgets and spend, pair devices, and check the Mac.
+description: Make and refresh business widgets about work in GitHub and Google Workspace from Claude Code or Codex. Read a company’s widgets and spend, pair devices, and check the Mac.
 version: 1.17.0
 author: Coconuts
 platforms: [macos]
 metadata:
-  tags: [coconut, widgets, bento, mcp, github, pairing, company, spend]
+  tags: [coconut, widgets, bento, mcp, github, google-workspace, pairing, company, spend]
 ---
 
 # Coconuts
 
-Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
+Coconuts is the app to run your business on GitHub and Google Workspace, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
 
 A member asks you for a widget in an MCP client. The app and Home Screen show the result.
 The company’s Mac hosts the widget. Each member can see the request, answer and display, and add the
@@ -27,8 +27,8 @@ Use the Coconuts MCP tools. See `docs/mcp.md` in the install for setup.
   Finish with the returned `key`, `content` and a short `line`. The server names the member it acts for.
   On the company’s Mac supply `company` when the agent serves more than one.
 - To update a widget, send its existing `key` and just the fields to change.
-- Read current data each time. Use `spend` for the company’s agent costs. For other sources use the
-  company’s approved tools. Report a missing permission or a stale source honestly.
+- Read current data each time. Use `spend` for the company’s agent costs. For GitHub, Google
+  Workspace and other sources use the company’s approved tools. Report a missing permission or a stale source honestly.
 - For GitHub review requests and assigned issues, follow [Waiting on the agent](references/github-reviews.md).
 
 ## Keep a widget current
@@ -69,6 +69,28 @@ gh issue list --repo acme/shop --state open --limit 4 --json title,number --jq '
 ```
 
 A failed read leaves the prior list in place. A missed deadline shows Overdue. Neither starts AI.
+
+### A number from Gmail
+
+For the unread support mail, finish `save_widget` with the first real count and a 30-minute deadline.
+
+```json
+{"content":{"tiles":[{"label":"Unread support mail","value":"{{unread}}"}]},"data":{"unread":12},"data_minutes":30}
+```
+
+Offer a webhook to keep the count current. When the person agrees, call `webhook` with the key. Give them this Google
+Apps Script for the account that gets the support mail. They save the URL in the script property `WEBHOOK` and add a
+trigger that runs `send` every 15 minutes. Without a webhook, leave out `data_minutes`.
+
+```js
+function send() {
+  const url = PropertiesService.getScriptProperties().getProperty('WEBHOOK');
+  const unread = GmailApp.search('in:inbox is:unread', 0, 100).length;
+  UrlFetchApp.fetch(url, {method: 'post', contentType: 'application/json', payload: JSON.stringify({unread})});
+}
+```
+
+It counts conversations and stops at 100. Send the count, never the mail.
 
 ### A summary that needs judgment
 
