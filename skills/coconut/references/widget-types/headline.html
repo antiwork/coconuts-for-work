@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>
+:root{--bg:#fff;--ink:#0b0b0c;--dim:#8a8a8e;--line:#e9e9ec;--tint:#0b0b0c;--was:#b9b9be;
+ --good:#12833f;--goodbg:#e3f5ea;--goodink:#12833f;--bad:#c9342c;--badbg:#fce8e6;--badink:#c9342c}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--ink:#fff;--dim:#98989f;--line:#2e2e31;--tint:#fff;--was:#636368;
+ --good:#3ddc7c;--goodbg:#173524;--goodink:#3ddc7c;--bad:#ff6b61;--badbg:#3d1a17;--badink:#ff6b61}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden}
+body{font:13px/1.2 -apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
+ background:var(--bg);color:var(--ink);padding:16px 16px 34px;display:flex;flex-direction:column}
+.cap{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);white-space:nowrap;flex:none}
+.num{font-weight:700;letter-spacing:-.03em;line-height:1;white-space:nowrap}
+.dim{color:var(--dim)} .good{color:var(--good)} .bad{color:var(--bad)}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pill{border-radius:99px;padding:3px 8px;font-weight:700;white-space:nowrap}
+.pill.good{background:var(--goodbg);color:var(--goodink)} .pill.bad{background:var(--badbg);color:var(--badink)}
+.pill:empty,.num:empty{display:none}
+.bar{display:block;flex:none;width:20ch;height:6px;border-radius:3px;background:var(--line);overflow:hidden;
+ font-family:ui-monospace,Menlo,monospace;font-size:11.16px;line-height:6px}
+.bar>span{display:block;width:fit-content;height:100%;border-radius:3px;background:var(--tint);color:transparent;white-space:nowrap}
+.bar>span:empty{display:none}
+@media(max-width:200px){.wide,.tall{display:none!important}}
+@media(min-width:300px){.small{display:none!important}}
+@media(max-height:200px){.tall{display:none!important}}
+.cap{color:#c2410c}
+@media(prefers-color-scheme:dark){.cap{color:#ff9f43}}
+.what{font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.14;margin-top:10px;
+ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.note{font-size:13px;color:var(--dim);margin-top:8px;font-weight:500}
+@media(min-width:300px) and (max-height:200px){.what{font-size:26px;-webkit-line-clamp:2}}
+@media(min-height:300px){.what{font-size:38px;-webkit-line-clamp:6}}
+</style>
+<div class="cap">Top priority</div>
+<div class="what">{{what}}</div>
+<div class="note one">{{note}}</div>

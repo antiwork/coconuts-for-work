@@ -1,7 +1,7 @@
 ---
 name: coconut
 description: Make and refresh business widgets about work in GitHub and Google Workspace from Claude Code or Codex. Read a company’s widgets and spend, pair devices, and check the Mac.
-version: 1.17.0
+version: 1.18.0
 author: Coconuts
 platforms: [macos]
 metadata:
@@ -123,6 +123,8 @@ Only the company’s agent takes scheduled refreshes. Leave this job to the comp
 
 Use tiles or self-contained HTML. The Mac draws HTML into pictures. Avoid external assets, scripts and
 interactions. Keep the most important information visible at the top in both light and dark appearances.
+For an HTML display, start from one of the [widget types](references/widget-types.md): nine ready pages whose
+numbers, bars, states and rows are all named values.
 
 ```json
 {"tiles":[{"kind":"hero","label":"Open support issues","value":"{{open}}"},{"kind":"stat","label":"Oldest","value":"{{age}}"}]}
