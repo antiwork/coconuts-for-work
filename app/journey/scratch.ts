@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
@@ -47,6 +47,8 @@ export async function control(path: string): Promise<string> {
   return body.trim();
 }
 
+export const relayLog = () => readFileSync(join(folder, 'relay.log'), 'utf8');
+
 export async function newPage(): Promise<Page> {
   const video = process.env.JOURNEY_VIDEO ? { recordVideo: { dir: process.env.JOURNEY_VIDEO, size: { width: 430, height: 932 } } } : {};
   const page = await (await browser!.newContext({ viewport: { width: 430, height: 932 }, ...video })).newPage();
@@ -64,6 +66,9 @@ export async function journey(name: string, steps: (page: Page) => Promise<void>
     mkdirSync(OUT, { recursive: true });
     await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true }).catch(() => undefined);
     console.error(`The screen of ${name}: ${join(OUT, `${name}.png`)}`);
+    // The scratch folder goes when the test ends, so keep the output of `wrangler dev` with the screen.
+    copyFileSync(join(folder, 'relay.log'), join(OUT, `${name}.relay.log`));
+    console.error(`The log of the relay: ${join(OUT, `${name}.relay.log`)}`);
     throw error;
   } finally {
     await page.context().close();
