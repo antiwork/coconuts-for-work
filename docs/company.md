@@ -278,32 +278,58 @@ stops new companies. It does not touch the ones that exist.
 ## Sign in with an account of the company
 
 `app_updates.connector.sign_in` lets people sign in at `app_updates.url` with GitHub, Google or both.
-Everyone who signs in is in one company with no Mac, with the name `sign_in.name`. The first person
-starts it. It works with or without `companies`.
+The server has one OAuth app for every company. A company sets up nothing: the company of a person is
+their GitHub organization or their Google Workspace domain. It works with or without `companies`.
 
 ```json
 "sign_in": {
-  "name": "Acme",
-  "github": { "client_id": "<of the OAuth app>", "organization": "acme" },
-  "google": { "client_id": "<of the OAuth client>", "domain": "acme.example" }
+  "addresses": "acme.example",
+  "github": { "client_id": "<of the OAuth app>" },
+  "google": { "client_id": "<of the OAuth client>" }
 }
 ```
 
-- **GitHub**: make an OAuth app in the organization, with the callback `<url>/signin/github/callback`.
-  Only an active member of `organization` comes in. The server asks GitHub for `read:org`, reads who the
-  person is and whether they are a member, and keeps no token. `server` names a GitHub Enterprise Server.
-- **Google**: make an OAuth client of the type "Web application", with the redirect address
-  `<url>/signin/google/callback`. Only a verified account of the Workspace `domain` comes in.
+- **GitHub**: one OAuth app, with the callback `<url>/signin/github/callback`. The server asks for
+  `read:org`, reads who the person is and in which organizations they are an active member, and keeps
+  no token. An organization that limits OAuth apps is not seen until one of its owners approves the app.
+  `server` names a GitHub Enterprise Server.
+- **Google**: one OAuth client of the type "Web application", with the redirect address
+  `<url>/signin/google/callback`. Only a verified account of a Google Workspace comes in, and its domain is its company.
 - The secrets are secrets of the Worker: `GITHUB_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. A deploy keeps them.
 
+### The address of a company
+
+With `addresses`, each company has an address in that zone: `<name>.acme.example`. The first screen asks
+for it before anything else.
+
+1. A person types the name. An address that nobody has is theirs to take.
+2. They sign in. A new address becomes the company of their organization. With more than one
+   organization, they say which. Nobody takes the name of a GitHub organization that they are not in.
+3. From then on only the people of that organization or domain sign in at that address. The first one
+   who signs in is in the company at once, with no invite.
+
+`https://<name>.acme.example` opens the app at `app_updates.url` with the company chosen. That address is
+a way in. The app, the sign-in and the connection of an agent stay at `app_updates.url`, which must be
+an address in the zone, for example `https://app.acme.example`. `scripts/app.py update` gives the Worker
+the route `*.<zone>/*`. Add one proxied DNS record for `*` in the zone by hand. A custom domain of
+another Worker in the zone keeps its address.
+
+Without `addresses`, there is no first step: the company is the organization or the domain itself, and
+a person of several organizations chooses one. `github.organization` and `google.domain` make a server
+of one company: nobody else comes in.
+
+### What the server keeps, and who stays
+
 The server keeps the account as `github:<id>` or `google:<id>` with the person, and the name of the
-account. A person who signs in again, on any browser, is the same person. The same human with a GitHub
-account and a Google account is two people. The sign-in ends with a link that pairs the browser once,
-in five minutes. The buttons are in the web app only. A phone joins with "Add another device".
+account. A person who signs in again is the same person. The same human with a GitHub account and a
+Google account is two people, and a company belongs to one organization or one domain, not both. The
+sign-in ends with a link that pairs the device once, in five minutes.
+
+The phone app has the same buttons. It signs in in the browser of the phone, and the end opens the app.
 
 The server checks the account when the person signs in, not after. To keep someone out, do both: remove the
 account from the organization or the domain, and let the lead remove the person in **People**, which unpairs
-their devices. A person whom only the lead removes can sign in again. One person has at most 10 browsers
+their devices. A person whom only the lead removes can sign in again. One person has at most 10 devices
 from sign-ins: the oldest leaves when an eleventh comes.
 
 Claude and ChatGPT are not accounts to sign in with here. They connect to a company as its agent

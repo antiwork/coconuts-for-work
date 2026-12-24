@@ -1,19 +1,36 @@
-// Sign-in at the server with an account of the company: a GitHub organization, a Google Workspace domain, or both.
-// The company file names them (`app_updates.connector.sign_in`, docs/company.md). Everyone who signs in is in one company.
+// Sign-in at the server with GitHub or Google (`app_updates.connector.sign_in`, docs/company.md). One OAuth app of the
+// server serves every company: the company of a person is their GitHub organization or their Google Workspace domain.
 import { fromBase64Url, text } from '../lib/tunnel';
 
-interface GitHub { client_id: string; organization: string; server?: string }
-interface Google { client_id: string; domain: string }
-declare const SIGNIN: { name: string; github?: GitHub; google?: Google } | null;
+// `organization` and `domain` are for a server of one company: nobody else comes in.
+interface GitHub { client_id: string; organization?: string; server?: string }
+interface Google { client_id: string; domain?: string }
+// `addresses`: a zone. Each company has an address in it, `<name>.<zone>`, which a person chooses first.
+declare const SIGNIN: { addresses?: string; github?: GitHub; google?: Google } | null;
 
+const KEPT = ['www', 'app', 'api', 'admin', 'mail', 'status', 'help', 'docs', 'support', 'signin', 'login'];
+// The name of a company in its address.
+export const named = (value: string) => /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(value) && !KEPT.includes(value);
+export const zone = () => SIGNIN?.addresses ?? '';
+// The company that the address of a request names: `acme` for `acme.<zone>`. `null` for an address that is no company's.
+export function entry(host: string, home: string): string | null | undefined {
+  const all = zone();
+  if (!all || host === home || !host.endsWith('.' + all)) return undefined;
+  const name = host.slice(0, -all.length - 1);
+  return named(name) ? name : null;
+}
+
+// `key` never changes for an organization or a domain. `name` is what people read.
+export interface Home { key: string; name: string }
+// `kept`: the address that the person asked for has the name of an organization that they are not in.
+export interface Person { identity: string; name: string; homes: Home[]; kept?: boolean }
 export interface Provider {
   authorize(state: string, redirect: string): string;
-  who(code: string, redirect: string, secret: string): Promise<{ identity: string; name: string }>;
+  who(code: string, redirect: string, secret: string, address?: string): Promise<Person>;
 }
-// The account is real, and it is not one of the company.
+// The account is real, and it has no company here.
 export class Denied extends Error {}
-
-export const company = () => SIGNIN?.name ?? '';
+export const HOMES = 30;
 
 const answer = async (reply: Response): Promise<Record<string, unknown>> => {
   if (!reply.ok) throw new Error(`${new URL(reply.url).host} answered ${reply.status}`);
@@ -27,35 +44,45 @@ const github = ({ client_id, organization, server }: GitHub): Provider => {
   const web = server ?? 'https://github.com', api = server ? server + '/api/v3' : 'https://api.github.com';
   return {
     authorize: (state, redirect_uri) => `${web}/login/oauth/authorize?` + new URLSearchParams({ client_id, redirect_uri, scope: 'read:org', state, allow_signup: 'false' }),
-    async who(code, redirect_uri, client_secret) {
+    async who(code, redirect_uri, client_secret, address) {
       const { access_token } = await answer(await fetch(`${web}/login/oauth/access_token`, { method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ client_id, client_secret, code, redirect_uri }) }));
       if (typeof access_token !== 'string') throw new Error('GitHub gave no token');
       const headers = { Authorization: 'Bearer ' + access_token, Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts' };
       const user = await answer(await fetch(api + '/user', { headers }));
       if (!Number.isSafeInteger(user.id) || typeof user.login !== 'string') throw new Error('GitHub named no account');
-      const member = await fetch(`${api}/user/memberships/orgs/${encodeURIComponent(organization)}`, { headers });
-      if (member.status !== 200 || (await member.json() as { state?: string }).state !== 'active')
-        throw new Denied(`${user.login} is not a member of ${organization} on GitHub.`);
-      return { identity: 'github:' + user.id, name: short(user.name, user.login) };
+      // The organizations in which the person is an active member. One that limits OAuth apps is not in the list
+      // until an owner of it approves this app.
+      const listed = await (await fetch(`${api}/user/memberships/orgs?state=active&per_page=100`, { headers })).json().catch(() => null);
+      const homes = (Array.isArray(listed) ? listed as { state?: string; organization?: { id?: unknown; login?: unknown } }[] : [])
+        .filter((one) => one.state === 'active' && Number.isSafeInteger(one.organization?.id) && typeof one.organization?.login === 'string')
+        .map((one) => ({ key: 'github:' + one.organization!.id, name: short(one.organization!.login, '') }))
+        .filter((one) => !organization || one.name.toLowerCase() === organization.toLowerCase());
+      // Nobody takes the address with the name of an organization of other people.
+      const kept = !!address && !homes.some((one) => one.name.toLowerCase() === address) && (await fetch(`${api}/orgs/${address}`, { headers })).status === 200;
+      if (!homes.length) throw new Denied(organization ? `${user.login} is not a member of ${organization} on GitHub.`
+        : `${user.login} is in no organization on GitHub that Coconuts can see. An owner of the organization may have to approve Coconuts first.`);
+      return { identity: 'github:' + user.id, name: short(user.name, user.login), homes: homes.slice(0, HOMES), kept };
     },
   };
 };
 
 // What Google says of the person, checked. The token came from Google over TLS, in answer to our secret, so its
 // signature is not checked again (OpenID Connect Core, 3.1.3.7).
-export function googleMember(claims: Record<string, unknown>, client_id: string, domain: string, now = Date.now()) {
+export function googleMember(claims: Record<string, unknown>, client_id: string, domain: string | undefined, now = Date.now()): Person {
   const { iss, aud, exp, sub, email, email_verified, hd, name } = claims;
   if ((iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') || aud !== client_id || typeof exp !== 'number' || exp * 1000 <= now
     || typeof sub !== 'string' || !/^\d{1,255}$/.test(sub)) throw new Error('Google named no account');
-  if (hd !== domain || email_verified !== true || typeof email !== 'string' || !email.toLowerCase().endsWith('@' + domain))
-    throw new Denied(`${typeof email === 'string' ? email : 'This account'} is not an account of ${domain}.`);
-  return { identity: 'google:' + sub, name: short(name, email.split('@')[0]) };
+  const who = typeof email === 'string' ? email : 'This account';
+  if (typeof hd !== 'string' || !/^[a-z0-9.-]{1,80}$/.test(hd)) throw new Denied(`${who} is not an account of a Google Workspace.`);
+  if ((domain && hd !== domain) || email_verified !== true || typeof email !== 'string' || !email.toLowerCase().endsWith('@' + hd))
+    throw new Denied(`${who} is not an account of ${domain ?? hd}.`);
+  return { identity: 'google:' + sub, name: short(name, email.split('@')[0]), homes: [{ key: 'google:' + hd, name: hd }] };
 }
 
 const google = ({ client_id, domain }: Google): Provider => ({
   authorize: (state, redirect_uri) => 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-    client_id, redirect_uri, response_type: 'code', scope: 'openid email profile', state, hd: domain, prompt: 'select_account' }),
+    client_id, redirect_uri, response_type: 'code', scope: 'openid email profile', state, hd: domain ?? '*', prompt: 'select_account' }),
   async who(code, redirect_uri, client_secret) {
     const { id_token } = await answer(await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
       body: new URLSearchParams({ code, client_id, client_secret, redirect_uri, grant_type: 'authorization_code' }) }));
@@ -70,11 +97,25 @@ export const providers = (): Record<string, Provider | undefined> =>
 
 const escaped = (value: string) => value.replace(/[&<>"']/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
-// What a person reads when the sign-in ends without the company.
-export const page = (line: string, status: number, headers: Record<string, string> = {}) => new Response(
+const sheet = (body: string, status: number, headers: Record<string, string>) => new Response(
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Coconuts</title>
 <body style="font: 17px/1.5 system-ui, sans-serif; max-width: 26em; margin: 20vh auto; padding: 0 24px; color-scheme: light dark">
-<p role="alert">${escaped(line)}</p><p><a href="/">Back to Coconuts</a></p>`,
+${body}<p><a href="/">Back to Coconuts</a></p>`,
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     ...headers } });
+
+// What a person reads when the sign-in ends without a company.
+export const page = (line: string, status: number, headers: Record<string, string> = {}) => sheet(`<p role="alert">${escaped(line)}</p>`, status, headers);
+
+// A person of more than one organization says which company to open. Each address works for this browser, for ten minutes.
+export const choice = (homes: Home[], address: (index: number) => string, title = 'Which company?') => sheet(
+  `<h1 style="font-size: 25px; letter-spacing: -0.5px">${escaped(title)}</h1><ul style="list-style: none; padding: 0">${homes.map((home, index) =>
+    `<li style="margin: 10px 0"><a style="display: block; padding: 13px 16px; border-radius: 16px; border: 1px solid; text-decoration: none; color: inherit; font-weight: 600" href="${escaped(address(index))}">${escaped(home.name)}</a></li>`).join('')}</ul>`,
+  200, {});
+
+// The end of a sign-in that the phone app began: the link opens the app and pairs it, once.
+export const opened = (link: string, headers: Record<string, string>) => /^coconut:\/\/pair\/[a-z2-7]+$/.test(link) ? sheet(
+  `<meta http-equiv="refresh" content="0;url=${link}"><h1 style="font-size: 25px; letter-spacing: -0.5px">You are signed in</h1>
+<p><a style="display: block; padding: 13px 16px; border-radius: 16px; border: 1px solid; text-decoration: none; color: inherit; font-weight: 600; text-align: center" href="${link}">Open Coconuts</a></p>`,
+  200, headers) : page('The sign-in did not finish. Start again.', 502, headers);

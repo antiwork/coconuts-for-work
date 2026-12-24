@@ -167,7 +167,7 @@ async function companies(request: Request, env: Env, url: URL) {
 // checks the account and passes this browser a link that pairs it, once.
 async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const [, , name, step, more] = url.pathname.split('/'), list = enters.providers(), provider = Object.hasOwn(list, name) ? list[name] : undefined;
-  if (!provider || more !== undefined || (step !== undefined && step !== 'callback')) return reply({ error: 'This server has no such sign-in.' }, 404);
+  if (!provider || more !== undefined || (step !== undefined && step !== 'callback' && step !== 'choose')) return reply({ error: 'This server has no such sign-in.' }, 404);
   if (request.method !== 'GET') return reply(null, 405, { Allow: 'GET' });
   if (url.origin !== issuer) throw new Refused('access_denied', 403);
   if (!(await env.MCP_LIMIT.limit({ key: 'signin:' + (request.headers.get('cf-connecting-ip') ?? 'unknown') })).success)
@@ -179,29 +179,59 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const safe = issuer.startsWith('https:'), jar = `${safe ? '__Host-' : ''}coconut-signin-${name}`, kept = (value: string, age: number) =>
     `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${safe ? '; Secure' : ''}`;
   if (!step) {
-    const nonce = id();
-    return reply(null, 302, { Location: provider.authorize(vault.proof('signin:' + name, nonce), redirect), 'Set-Cookie': kept(nonce, 600) });
+    // Where companies have addresses, the person says which one first.
+    const nonce = id(), asked = url.searchParams.get('company') ?? '';
+    if (asked ? !enters.zone() || !enters.named(asked) : enters.zone()) return enters.page('Say which company first.', 400);
+    // `app`: the phone app began this in the browser of the phone, and the end goes back to the app.
+    const app = url.searchParams.get('app') === '1' ? 'app' : '';
+    return reply(null, 302, { Location: provider.authorize(vault.proof(`signin:${name}:${asked}`, nonce), redirect), 'Set-Cookie': kept(`${nonce}.${asked}.${app}`, 600) });
   }
-  const nonce = request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '';
+  const [nonce, address = '', app = ''] = (request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '').split('.');
+  const companyOf = (key: string) => env.COMPANIES.get(env.COMPANIES.idFromName(homeRoute(vault, key)));
+  const place = address ? 'address:' + address : '';
   const state = url.searchParams.get('state') ?? '', code = url.searchParams.get('code') ?? '', gone = { 'Set-Cookie': kept('', 0) };
-  if (!valid(nonce) || !matches(vault.proof('signin:' + name, nonce), state)) return enters.page('This sign-in ran out. Start again.', 400, gone);
-  if (!code) return enters.page('The sign-in was cancelled.', 400, gone);
-  let me;
-  try {
-    me = await provider.who(code, redirect, secret);
-  } catch (error) {
-    return enters.page(error instanceof enters.Denied ? error.message : 'The sign-in did not finish. Start again.', error instanceof enters.Denied ? 403 : 502, gone);
+  const over = enters.page('This sign-in ran out. Start again.', 400, gone);
+  if (!valid(nonce) || (address !== '' && !enters.named(address))) return over;
+  let me: enters.Person, home: enters.Home | undefined;
+  if (step === 'choose') {
+    // The answer of the person to "Which company?". The ticket holds what the provider said, locked to this browser.
+    const ticket = await vault.unlock<enters.Person & { until: number }>(`signin:${name}:${address}:${nonce}`, url.searchParams.get('ticket') ?? '');
+    home = ticket?.homes[Number(url.searchParams.get('company'))];
+    if (!ticket || ticket.until <= Date.now() || !home) return over;
+    me = ticket;
+  } else {
+    if (!matches(vault.proof(`signin:${name}:${address}`, nonce), state)) return over;
+    if (!code) return enters.page('The sign-in was cancelled.', 400, gone);
+    try {
+      me = await provider.who(code, redirect, secret, address || undefined);
+    } catch (error) {
+      return enters.page(error instanceof enters.Denied ? error.message : 'The sign-in did not finish. Start again.', error instanceof enters.Denied ? 403 : 502, gone);
+    }
+    // An address that has its company takes only the people of its organization. A new one goes to the first person
+    // who asks, with one of their organizations, unless its name is the name of an organization of other people.
+    const { home: bound } = place ? await (await companyOf(place).fetch(new Request(issuer + '/home', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }))).json() as { home: string | null } : { home: null };
+    home = bound ? me.homes.find((one) => one.key === bound) : me.homes.find((one) => one.name.toLowerCase() === address) ?? (me.homes.length === 1 ? me.homes[0] : undefined);
+    if (bound && !home) return enters.page(`${me.name} is not in the organization of ${address}.`, 403, gone);
+    if (!bound && me.kept) return enters.page(`The address ${address} is kept for the organization ${address} on GitHub, and ${me.name} is not a member of it.`, 403, gone);
+    if (!home) {
+      const ticket = await vault.lock(`signin:${name}:${address}:${nonce}`, { ...me, until: Date.now() + 10 * minute });
+      return enters.choice(me.homes, (index) => `/signin/${name}/choose?company=${index}&ticket=${ticket}`, address ? `Which organization is ${address}?` : undefined);
+    }
   }
-  const route = homeRoute(vault);
+  const route = homeRoute(vault, place || home.key);
   const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: enters.company(), identity: me.identity, member: me.name }) }));
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, identity: me.identity, member: me.name }) }));
   const { link, error } = await made.json() as { link?: string; error?: string };
   if (!made.ok || !link) return enters.page(error ?? 'The company did not answer. Start again.', made.ok ? 502 : made.status, gone);
+  if (app === 'app') return enters.opened(link, gone);
   return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, ...gone, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
 }
 
 export async function connector(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url), path = url.pathname;
+  // The address of a company is its way in: it opens the app with the company chosen.
+  const company = enters.entry(url.hostname, new URL(issuer).hostname);
+  if (company !== undefined) return company ? reply(null, 302, { Location: `${issuer}/#company/${company}` }) : enters.page('There is no company at this address.', 404);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);
