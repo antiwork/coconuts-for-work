@@ -199,7 +199,7 @@ export class Cipher {
   }
 }
 
-class SymmetricState {
+export class SymmetricState {
   hash: Uint8Array;
   chainingKey: Uint8Array;
   cipher = new Cipher();
@@ -235,7 +235,7 @@ class SymmetricState {
 
   async decryptAndHash(ciphertext: Uint8Array): Promise<Uint8Array> {
     const plaintext = await this.cipher.decrypt(ciphertext, this.hash);
-    if (!plaintext) throw new Error('A message from the Mac did not decrypt.');
+    if (!plaintext) throw new Error('A message of the tunnel did not decrypt.');
     this.mixHash(ciphertext);
     return plaintext;
   }
@@ -299,8 +299,8 @@ export class Handshake {
 
 export const FRAME = { requestHead: 1, body: 2, end: 3, responseHead: 4, cancel: 5, ping: 6, pong: 7, rekey: 8, window: 9, error: 10 } as const;
 export const MAX_PAYLOAD = 60 * 1024;
-const INITIAL_WINDOW = 1024 * 1024;
-const WINDOW_STEP = 256 * 1024;
+export const INITIAL_WINDOW = 1024 * 1024;
+export const WINDOW_STEP = 256 * 1024;
 const REKEY_AFTER = 1 << 16;
 
 export interface Frame {
@@ -325,7 +325,7 @@ export const decodeFrame = (data: Uint8Array): Frame => {
   return { type: data[0], stream: new DataView(data.buffer, data.byteOffset, data.length).getUint32(1), flags: data[5], payload: data.slice(6) };
 };
 
-const frame = (type: number, stream: number, payload: Uint8Array = new Uint8Array(0)): Frame => ({ type, stream, flags: 0, payload });
+export const frame = (type: number, stream: number, payload: Uint8Array = new Uint8Array(0)): Frame => ({ type, stream, flags: 0, payload });
 
 // The send side of a session: its key, its nonce, and the messages since its last rekey.
 export interface SendState {
@@ -339,7 +339,8 @@ export interface Sealed {
   after: SendState;
 }
 
-// The ciphers of one connection (TunnelSession). The phone rekeys its send key after 65,536 frames.
+// The ciphers of one connection (TunnelSession). Both ends rekey their send key after 65,536 frames. The Mac also seals a
+// REKEY frame of its own after 30 minutes.
 //
 // Nonces count up strictly, and the Mac closes the session at a skipped one (docs/relay-transport.md). Exact can stop a
 // message on its way: an answer let go may not send, and the runner takes back what a turn sent when that turn goes
@@ -364,11 +365,12 @@ export class Session {
     cipher.nonce = this.sender.nonce;
     let sent = this.sent;
     const out: Sealed[] = [];
-    if (sent >= REKEY_AFTER) {
+    if (sent >= REKEY_AFTER || f.type === FRAME.rekey) {
       const bytes = await cipher.encrypt(encodeFrame(frame(FRAME.rekey, 0)), new Uint8Array(0));
       await cipher.rekey();
       sent = 0;
       out.push({ bytes, after: { key: cipher.key, nonce: cipher.nonce, sent } });
+      if (f.type === FRAME.rekey) return out;
     }
     const bytes = await cipher.encrypt(encodeFrame(f), new Uint8Array(0), pause);
     sent += 1;
@@ -387,7 +389,7 @@ export class Session {
   async open(ciphertext: Uint8Array, pause: Pause = noPause): Promise<Frame | null> {
     const plain = await this.receiver.decrypt(ciphertext, new Uint8Array(0), pause);
     try {
-      if (!plain) throw new Error('A message from the Mac did not decrypt.');
+      if (!plain) throw new Error('A message of the tunnel did not decrypt.');
       const f = decodeFrame(plain);
       if (f.type !== FRAME.rekey) return f;
       if (f.stream !== 0 || f.flags !== 0 || f.payload.length > 0) throw new Error('The Mac sent a rekey that is not valid.');

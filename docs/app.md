@@ -91,6 +91,7 @@ Have an invite from `coconuts member invite <name>`? Choose **Scan the QR code**
 The app and computer steps each work once for 24 hours. A paired device can get a new computer link with `POST /v1/device/invite`.
 
 `python3 scripts/app_scratch.py --web` runs the service, local Workers and Swift tunnel for Acme.
+Add `--tunnel node` for the [tunnel in TypeScript](relay-transport.md#the-same-sidecar-in-typescript). For the journeys, set `SCRATCH_TUNNEL=node`.
 Open `http://127.0.0.1:8797` or get a link with `curl '127.0.0.1:8798/link?member=Ann'`.
 
 ## Tests
