@@ -22,7 +22,7 @@ The owner decided this on 2026-12-10:
 | The desk of the Mac | `scripts/review_desk.py` | Asks the relay for requests. Makes each link with `coconuts pair-link`. Saves the sample widgets and removes old members. |
 
 The Mac polls the relay without opening a port. Each reviewer gets a private `coconut://pair/<token>` link
-to pair one iPhone within 24 hours. Each has a separate member and bento in the review company.
+to pair one iPhone within 24 hours. Each has a separate member and list in the review company.
 
 ## Limits
 
@@ -58,7 +58,7 @@ as_review_user() {
 ```
 
 What was checked: on 2026-12-17 the desk ran against a scratch service of this repository
-(`scripts/tests/test_review_desk.py`): the sample widgets came on the bento of a paired phone, and a question got the
+(`scripts/tests/test_review_desk.py`): the sample widgets came in the list of a paired phone, and a question got the
 sample answer. On 2026-12-10 the steps 2 to 7 ran on a Mac with the desk of that day. Not checked with the desk of
 today: the steps below on a Mac, and a real iPhone (step 9). Check those when you do them.
 
@@ -288,9 +288,9 @@ sudo -u $REVIEW_USER -H tail "$DESK/desk.log"
 1. Install the build that goes to review. Open it: it shows "Pair with your Mac".
 2. In Safari on that iPhone open `https://coconuts.acme.example/review` and enter the password.
 3. Tap **Open Coconuts**. If needed, copy the link and paste it under **Or paste a pairing link**.
-4. The bento shows Finance, Product, Support and Marketing with the sample figures.
+4. The list shows Finance, Product, Support and Marketing with the sample figures.
 5. Open a sample widget, check its full display and the line under it, then drag it to a new position.
-6. Hold the empty space under the widgets, then unpair. Do the steps again: the phone gets a new bento.
+6. Hold the empty space under the widgets, then unpair. Do the steps again: the phone gets a new list.
 7. `as_review_user $HELPERS/coconuts member` lists the members. `desk.log` has one line for each link.
 
 Do this check before each submission, and read the health of step 8: a review Mac that is offline fails the review.
@@ -321,7 +321,7 @@ sudo launchctl kickstart -k system/com.acme.coconuts.review-desk
 ```
 
 A review Mac from before 2026-12-16 has the service and the desk of the app with a chat. The app of today reads a
-bento, which that service does not have, so update it before a build of the app of today goes to review. After the
+list of widgets, which that service does not have, so update it before a build of the app of today goes to review. After the
 pull, take `pages` and `seed` out of `$DESK/desk.json` (the desk of today refuses settings that it does not know), run
 `review_desk.py once`, and do the check of step 9. Not checked: this move on a Mac.
 

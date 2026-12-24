@@ -33,7 +33,7 @@ const minute = 60_000, day = 24 * 60 * minute;
 const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
-const NO_WIDGET = 'This company has no such session.';
+const NO_WIDGET = 'This company has no such widget.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
 const NO_QUESTION = 'This widget has no matching refresh in progress.';
 const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null. Each refresh can cost money.';
@@ -279,7 +279,7 @@ export class Company {
     return { registered: !!given, configured: true };
   }
 
-  // The next save sets the time of the message to each phone that has one of these widgets on its bento.
+  // The next save sets the time of the message to each phone that has one of these widgets in its list.
   private tell({ company }: State, ...changed: { id: string }[]) {
     for (const { phone, member } of company.devices)
       if (phone?.widgets && changed.some(({ id }) => id === member || this.ids(company, member).includes(id))) phone.due = soon(phone);
@@ -473,7 +473,7 @@ export class Company {
   private ids = ({ bentos }: Records, member: string) => [...new Set([...bentos[member]?.ids ?? [], ...FIXED])];
 
   private keep(company: Records, member: string, ids: string[]) {
-    if (ids.length > MOST + FIXED.length) throw new Refused(`This bento has ${MOST} sessions that the member added. Remove one first.`, 409);
+    if (ids.length > MOST + FIXED.length) throw new Refused(`This list has ${MOST} widgets that the member added. Remove one first.`, 409);
     company.bentos[member] = { sizes: company.bentos[member]?.sizes ?? {}, ids };
   }
 
@@ -488,21 +488,21 @@ export class Company {
     } else if (method === 'PUT' && !id && given === 'order') {
       const order = body.order;
       if (!Array.isArray(order) || !order.every((one) => ids.includes(one)) || new Set(order).size !== order.length)
-        throw new Refused('Send the IDs of sessions on this bento in order.');
+        throw new Refused('Send the IDs of widgets in this list in order.');
       ids.splice(0, ids.length, ...order, ...ids.filter((one) => !order.includes(one)));
       result = { order: ids };
     } else if (method === 'PUT' && id && given === 'size') {
       if (!['small', 'medium', 'large'].includes(String(body.size))) throw new Refused('Choose small, medium or large.');
-      if (!ids.includes(id)) throw new Refused('Add this widget to the bento before resizing it.', 404);
+      if (!ids.includes(id)) throw new Refused('Add this widget to the list before resizing it.', 404);
       sizes[id] = body.size as Size;
       result = { key: id, size: body.size };
     } else if (method === 'DELETE' && id && !given) {
-      if (FIXED.includes(id)) throw new Refused('The company keeps this one on every bento. You can move it.', 403);
+      if (FIXED.includes(id)) throw new Refused('The company keeps this one in every list. You can move it.', 403);
       if (!ids.includes(id)) throw new Refused(NO_WIDGET, 404);
       ids.splice(ids.indexOf(id), 1);
       delete sizes[id];
       result = { removed: id };
-    } else throw new Refused('Send a widget to add, resize or remove, or the order of the bento.');
+    } else throw new Refused('Send a widget to add, resize or remove, or the order of the list.');
     this.keep(company, me.id, ids);
     company.bentos[me.id].sizes = sizes;
     this.tell(state, me);
@@ -518,14 +518,14 @@ export class Company {
     return widget;
   }
 
-  // The oldest widget that is on no bento. It makes room when the company is full.
+  // The oldest widget that is in no list. It makes room when the company is full.
   private unused({ company, widgets }: State) {
     const kept = new Set([...FIXED, ...Object.values(company.bentos).flatMap(({ ids }) => ids)]);
     return [...widgets.values()].filter((one) => !kept.has(one.id) && !this.busy(one))
       .sort((a, b) => (a.shown ?? a.asked).localeCompare(b.shown ?? b.asked))[0];
   }
 
-  // One save of an agent is on the bento from now on.
+  // One save of an agent is in the list from now on.
   private show(widget: Widget, content: Content) {
     const { data, refresh } = content;
     Object.assign(widget, content, { shown: now(), next: refresh ? Date.now() + refresh * minute : undefined, working: undefined, reason: undefined, ask: undefined });
@@ -611,7 +611,7 @@ export class Company {
         const { html, display, template, data } = prepared(body);
         const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, data, page: ask ? ask.saved?.page : widget.page };
         this.setPage(made, html && (data ? body.content as string : html));
-        if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The bento shows it with the answer.
+        if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The list shows it with the answer.
         else this.show(next, made);
       } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'usage', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
         throw new Refused('Give content for a new widget or the fields to change with a key.');

@@ -204,6 +204,11 @@ def serve(stack: Stack, port: int) -> ThreadingHTTPServer:
                         'content': {'tiles': [{'kind': query.get('kind', 'stat'), 'label': 'Open', 'value': query['value']}]},
                         'line': 'Across all repositories.', 'usage': {'cost_usd': 0.01}}
                     body = Server(stack.scratch.data, stack.home, member).run('save_widget', {**where, **change})['key']
+                elif parts.path == '/add':
+                    # A member's MCP server reads the widgets of another member and adds one of them.
+                    server = Server(stack.scratch.data, stack.home, member)
+                    body = next(w['id'] for w in server.run('bento', {'member': query['from']})['widgets'] if w['id'].startswith('ask:'))
+                    server.run('add_widget', {'key': body})
                 elif stack.web and parts.path == '/members':
                     body = json.dumps(stack.scratch.tool_json('member'))
                 elif parts.path == '/mac':

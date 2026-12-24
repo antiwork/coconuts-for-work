@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as c from '../lib/crypto';
-import { loadBento, moved } from '../lib/data';
+import { loadBento, moved, updated, type Session } from '../lib/data';
 import type { Mac } from '../lib/mac';
 import * as t from '../lib/tunnel';
 
@@ -40,8 +40,8 @@ test('a link of the Mac opens as its setup, and other words do not', () => {
   assert.equal(t.parseSetup('coconut://pair/aaaa'), null);
 });
 
-test('a single read gives the bento in order, with the time and display of each session', async () => {
-  const me = { id: 'ann', name: 'Ann' }, other = { id: 'ben', name: 'Ben' };
+test('a single read gives the list in order, with the time and display of each widget', async () => {
+  const me = { id: 'ann', name: 'Ann' };
   const widgets = [
     { id: 'sessions', active: [] },
     { id: 'top-priority', line: 'Ship the app', url: 'https://github.com/acme/shop/issues/1' },
@@ -50,13 +50,21 @@ test('a single read gives the bento in order, with the time and display of each 
     { id: 'ask:2', title: 'Churn?', state: 'failed', reason: 'No access.' },
   ];
   const mac = { get: async (path: string) => {
-    assert.equal(path, '/v1/bento?member=ben');
-    return { name: 'Acme', vision: 'Faster delivery', values: 'Keep promises', me, member: 'ben', member_name: 'Ben', people: [other], widgets };
+    assert.equal(path, '/v1/bento');
+    return { name: 'Acme', vision: 'Faster delivery', values: 'Keep promises', me, member: 'ann', member_name: 'Ann', people: [me], widgets };
   } } as unknown as Mac;
-  const bento = await loadBento(mac, 'ben');
-  assert.deepEqual([bento.of, bento.me, bento.idle], [other, me, widgets[0]]);
+  const bento = await loadBento(mac);
+  assert.deepEqual([bento.me, bento.idle], [me, widgets[0]]);
   assert.deepEqual(bento.sessions, widgets.slice(1));
   assert.deepEqual([bento.vision, bento.values], ['Faster delivery', 'Keep promises']);
+});
+
+test('a widget says when it was last updated', () => {
+  const at = (seconds: number) => ({ id: 'a', as_of: new Date(Date.now() - seconds * 1000).toISOString() }) as Session;
+  assert.deepEqual([updated(at(5)), updated(at(300)), updated(at(7200)), updated({ id: 'a' } as Session)],
+    ['Updated just now', 'Updated 5m ago', 'Updated 2h ago', 'No update yet']);
+  // A failed refresh keeps the time of the display that still shows.
+  assert.equal(updated({ ...at(5), shown_at: new Date(Date.now() - 3 * 86400000).toISOString() }), 'Updated 3d ago');
 });
 
 test('a session dragged onto another takes its place', () => {

@@ -17,7 +17,7 @@ The operator of the address must [turn this on](company.md#companies-with-no-mac
 - For new numbers on a schedule, use [named values](#named-values) with a [webhook](#a-webhook-for-one-widget).
 - For a widget with `refresh_minutes`, make a scheduled task in Claude or Codex that says “Refresh my Coconuts
   widgets”. It calls `next_question`, reads the sources, calls `save_widget` and then `answer`. The company starts
-  no AI. A client takes the widgets that its member can edit, when they are on a bento.
+  no AI. A client takes the widgets that its member can edit, when they are in a list.
 - `spend` and `record_usage` count the cost, and `company_settings` holds the company’s vision and values. The first
   person of the company changes those two.
 
@@ -70,12 +70,12 @@ or “Make a Coconuts widget showing the support mail in Gmail that needs a repl
 Your client reads GitHub and Google Workspace with its own access, so give it read access to each one first. You sign
 in to neither in the Coconuts app. For a scheduled refresh by AI, connect the same sources to the client
 that runs it. In Claude Code, also allow their read tools in its settings, because the job cannot ask.
-Everyone in the company can see it. Use the app to arrange your bento or add someone else’s widget.
+Everyone in the company can see it. Use the app to arrange your widgets. Ask your agent to add someone else’s widget.
 
 ## In Claude or ChatGPT
 
 Start with a paired phone or browser. Choose **Connect Claude Code or Codex** on an
-empty bento, or hold the empty space below your widgets. Under the app heading,
+empty list, or hold the empty space below your widgets. Under the app heading,
 choose **Copy address**. Only use the public HTTPS address ending in `/mcp` here.
 Keep the private setup sentence for your own computer.
 
@@ -97,7 +97,7 @@ Go back to the original sign-in screen to finish. In the connected app ask
 “Make a Coconuts widget showing the number of open issues in acme/shop”
 or “Make a Coconuts widget showing how much support mail in Gmail needs a reply.”
 Your client needs access to the source you ask it to read, such as GitHub or Gmail. Coconuts shows the result
-on your bento automatically.
+in your widgets automatically.
 
 ## Member tools
 
@@ -108,15 +108,15 @@ on your bento automatically.
   To change the title, line, display or schedule, send the key and just the fields to change.
   An empty line clears it. A layout change adds no cost.
 - Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.
-  Zero stops it. Each `answer` reports the cost of that refresh. Read session totals with `bento` or `spend`.
+  Zero stops it. Each `answer` reports the cost of that refresh. Read widget totals with `bento` or `spend`.
   Only AI spend shows dollars in the app.
 - `bento` reads yours or another member’s by name or ID. `add_widget` shares a live widget
-  by key. Only its author can edit it. `remove_widget` removes it from your bento only.
+  by key. Only its author can edit it. `remove_widget` removes it from your list only.
 - `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
   `order` puts the given IDs first. The first visible widget is the Home Screen default.
   Your phone controls placement, frame size and any specific choice.
 
-A paired server changes only its member’s bento. On the company’s Mac, the server uses
+A paired server changes only its member’s list. On the company’s Mac, the server uses
 the member with the name from `setup company --you`. Pair that member before making widgets.
 An operator can start `coconuts mcp --member <ID>` for a specific member. A tool call cannot
 switch that identity. A scheduled refresh can update only the widget it took.
@@ -151,7 +151,7 @@ Make the display once with `save_widget`. Supply the initial values in `data`.
 Read the current values in `bento`. Replace the entire object, up to 16 KiB of UTF-8 JSON,
 matching exactly the names and types in the display. Errors leave the previous values and time
 intact. Each successful update stamps the time, wakes the same devices as a save, costs zero
-and leaves the session’s recorded spending alone. No model runs.
+and leaves the widget’s recorded spending alone. No model runs.
 
 `bento` reports `refresh` as `data`, `ai` or `manual`, with `due_at` and `overdue`.
 For a feed on a timer, set `data_minutes` to the longest acceptable gap between updates.

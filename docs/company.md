@@ -71,7 +71,7 @@ GitHub environments.
 ## Use the standard app with your own server
 
 The standard app is the app of a publisher, in the App Store and in the web, with its `coconuts` command for the Mac. A company uses it as it is and runs
-the service on its own Macs: its sessions, bentos and agent stay there. It builds nothing.
+the service on its own Macs: its widgets, lists and agent stay there. It builds nothing.
 
 - **Install the `coconuts` command of the publisher** with its install script. Its source package carries the company file of the publisher, so the
   service of the Mac has the relay of the app with no file of your own. This is the path of the README.

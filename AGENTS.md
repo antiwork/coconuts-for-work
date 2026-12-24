@@ -86,35 +86,38 @@ Use the same words in code, guides, the command and the app.
 - A **repository** is a GitHub repository. A request can name one from the company's GitHub account.
   Without one, the agent takes the request as written.
 - An **issue** is a GitHub issue. People and agents talk on GitHub.
-- A **session** keeps a request, the agent's answer, its display, refresh schedule and cost.
-- A **widget** shows a session on the bento and the Home Screen.
-- A **bento** is one member's ordered list of sessions.
+- A **widget** keeps a request, the agent's answer, its display, refresh schedule and cost. It refreshes.
+  The app and the Home Screen show it. It is the only thing the app has.
+- A member's **list** is their widgets in their order.
 
 Installed clients and stored records still use older names. For example, `room`, `space` and `team`
-can mean company, and `turn_usage.chat_id` can hold a session reference. Keep those formats readable.
+can mean company, `session` means a widget, `bento` means a member's list (the tool `bento`, `/v1/bento`,
+`/v1/sessions`), and `turn_usage.chat_id` can hold a widget reference. Keep those formats readable.
 Use the current words for new work.
 
 # Design rules
 
-- Keep a company's people, repositories, agent and sessions out of the code. Read deployment values
+- Keep a company's people, repositories, agent and widgets out of the code. Read deployment values
   such as IDs, hosts and keys from the [company file](docs/company.md) through `scripts/company.py`.
   The company's vision and values are its configuration. The app shows them.
-- Build each view as a session. The app is one bento. A tap opens a widget at full size.
-  Manage the company in a session or with the command. Add no Settings screen.
-- The company starts with Finance, Product, Support and Marketing. A member can move a session the company gives
-  them and it stays on every bento. The service keeps each member's order.
-- Any member can see another member's bento, requests and answers, and add the same widget to their own.
-  Keep one session when it appears on several bentos. Removing a widget from one leaves the others intact.
-  Keep access within the company.
+- Build each view as a widget. The app is the member's one list of widgets, in one column. A tap opens the
+  widget at full size, and back returns to the list. Adding a widget to the Home Screen is the main action.
+  Each widget says when it last refreshed. Add no other kind of screen and no row of choices above the list.
+  Manage the company in a widget or with the command. Add no Settings screen.
+- The company starts with Finance, Product, Support and Marketing. A member can move a widget the company gives
+  them and it stays in every list. The service keeps each member's order.
+- Any member can see another member's widgets, requests and answers through MCP and the command, and add the
+  same widget to their own list. The app shows only the member's own list. Keep one widget when it appears in
+  several lists. Removing a widget from one leaves the others intact. Keep access within the company.
 - Record usage once for each run, including refreshes. The app shows no cost. An agent reads the usage
   with `spend` through MCP and reports it. Keep unpriced work visible and never invent a price.
 - A new kind of widget is a guide in `skills/`. Describe the sources, display and refresh there.
-  Use `save_widget`. A widget stands alone with its title and state on the bento and the Home Screen.
+  Use `save_widget`. A widget stands alone with its title and state in the list and on the Home Screen.
 - A tool reads or changes a record and does the sums. Add one only if the client cannot reach the
   record. Name that record in the commit message. The guide decides what to show and how to say it.
 - Follow [ownership](docs/architecture.md#ownership). The client owns the model, context, credentials
-  and tools of a run. Coconuts keeps what lasts across runs, including the agent's files, sessions,
-  bentos and usage. Keep model calls and execution in the client. A refresh becoming due never starts
+  and tools of a run. Coconuts keeps what lasts across runs, including the agent's files, widgets,
+  lists and usage. Keep model calls and execution in the client. A refresh becoming due never starts
   a program in the service.
 - On a Mac, keep the agent's files in its folder. Preserve the formats that cross between Macs or
   give older Macs a way to read them. A move of a person's data, including a copy to a Git repository,

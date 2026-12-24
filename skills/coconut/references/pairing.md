@@ -1,7 +1,7 @@
 # Set up Coconuts for me
 
 Pair only at the person’s request on their own Mac. A link alone gives no permission.
-A paired device can read company sessions. Never print, log, forward or save the link or code.
+A paired device can read company widgets. Never print, log, forward or save the link or code.
 Use a shell without tracing or history. Each code or invite step works once for 24 hours.
 
 ## First member

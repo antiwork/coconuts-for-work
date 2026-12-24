@@ -100,35 +100,37 @@
 <div class="card">
 <section>
 <h2>Where your data stays</h2>
-<p>A company runs on its own Mac or on our server. Either one stores sessions, including requests, answers, displays,
-costs and each member’s bento. On our server they are encrypted with a key that we hold, so we could read them.
-Anyone in the company can see these sessions. It also records what the agent used, and who opened another member’s
-bento and when.</p>
+<p>A company runs on our server or on its own Mac. Either one stores widgets, including requests, answers, displays,
+costs and each member’s list. Anyone in the company can see these widgets. It also records what the agent used, and who
+looked at another member’s list and when.</p>
+<p>On our server this data is encrypted with a key that we hold, so we could read it. We erase it when the last app
+device leaves the company.</p>
 <p>A paired device keeps what it needs to connect. The web app keeps it in your browser. Your phone saves a copy of
-your bento and the pictures of your Home Screen widgets. If you turn on notifications, your company and the relay also
+your widgets and the pictures of your Home Screen widgets. If you turn on notifications, your company and the relay also
 store the identifiers that deliver them.</p>
 </section>
 
 <section>
 <h2>What your AI provider receives</h2>
-<p>Our server runs no AI. Widgets and scheduled AI refreshes are made in the Claude Code or Codex of your company, on its
-Mac, on a member’s computer or in the cloud of the AI provider. When a client uses an AI model, it may send your request and the business data it
-works on, such as GitHub issues or mail in Gmail, to its AI provider. Each client has the access that it was given.</p>
+<p>Our server runs no AI. Widgets and scheduled AI refreshes are made in the Claude Code or Codex of your company: on its
+Mac, on a member’s computer or in the cloud of the AI provider. When a client uses an AI model, it may send your request
+and the business data it works on, such as GitHub issues or mail in Gmail, to its AI provider. Each client has the access
+that it was given.</p>
 </section>
 
 <section>
 <h2>The relay</h2>
-<p>The app connects to a company on its own Mac through a relay on Cloudflare. Your requests and the displays of your widgets are encrypted
-end to end between your device and the Mac. The relay handles routes and delivery, and cannot read those requests or
-displays.</p>
+<p>The app connects to a company on its own Mac through a relay on Cloudflare. Your requests and the displays of your
+widgets are encrypted end to end between your device and the Mac. The relay handles routes and delivery, and cannot read
+those requests or displays.</p>
 </section>
 
 <section>
 <h2>Hosted connections</h2>
-<p>A company can turn on a hosted connector and webhooks for widgets. They pass a separate Cloudflare Worker, which is
-not the relay. When a hosted client makes or changes a widget, that Worker can read the tool requests and replies. For
-a webhook, it can read the secret address and the values that come in. It keeps encrypted records of authorization
-and pairing, and does not store the requests, replies or values.</p>
+<p>Claude, Codex and webhooks for widgets pass a separate Cloudflare Worker, which is not the relay. A company on its own
+Mac can turn this on. When a hosted client makes or changes a widget, that Worker can read the tool requests and replies.
+For a webhook, it can read the secret address and the values that come in. It keeps encrypted records of authorization
+and pairing. It stores the requests, replies and values only for a company on our server, as said above.</p>
 </section>
 
 <section>

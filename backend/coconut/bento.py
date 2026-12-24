@@ -16,8 +16,8 @@ STARTERS = {
 }
 FIXED = ('sessions', 'top-priority', 'spend', *(title.lower() for title in STARTERS))
 MOST = 20
-FULL = f'This bento has {MOST} sessions that the member added. Remove one first.'
-PINNED = 'The company keeps this one on every bento. You can move it.'
+FULL = f'This list has {MOST} widgets that the member added. Remove one first.'
+PINNED = 'The company keeps this one in every list. You can move it.'
 
 
 def start_sessions(db, company: str) -> None:
@@ -54,7 +54,7 @@ class Bento(Sessions):
             return self._bento_write('PUT', company, member, [key], {'size': data['size']})
         if change == 'remove_widget':
             return self._bento_write('DELETE', company, member, [key], {})
-        raise ServiceError(400, 'Unknown bento change.')
+        raise ServiceError(400, 'Unknown change of the list.')
 
     def bento_of(self, company: str, member: str) -> list[str]:
         row = self.db.execute('SELECT sessions FROM bentos WHERE company=? AND member=?', (company, member)).fetchone()
@@ -114,13 +114,13 @@ class Bento(Sessions):
             elif (method, rest) == ('PUT', []) and set(data) == {'order'}:
                 order = data['order']
                 if not isinstance(order, list) or len(order) > len(ids) or any(value not in ids for value in order):
-                    raise ServiceError(400, 'Send the IDs of sessions on this bento in order.')
+                    raise ServiceError(400, 'Send the IDs of widgets in this list in order.')
                 ids = list(dict.fromkeys(order + ids))
                 result = {'order': list(dict.fromkeys(order))}
             elif method == 'PUT' and len(rest) == 1 and set(data) == {'size'}:
                 ident, size = unquote(rest[0]), data['size']
                 if ident not in ids:
-                    raise ServiceError(404, 'Add this widget to the bento before resizing it.')
+                    raise ServiceError(404, 'Add this widget to the list before resizing it.')
                 if not isinstance(size, str) or size not in SIZES:
                     raise ServiceError(400, 'Choose small, medium or large.')
                 self.db.execute('INSERT OR REPLACE INTO bento_sizes VALUES (?, ?, ?, ?)', (company, member, ident, size))
@@ -135,7 +135,7 @@ class Bento(Sessions):
                 self.db.execute('DELETE FROM bento_sizes WHERE company=? AND member=? AND session=?', (company, member, ident))
                 result = {'removed': ident}
             else:
-                raise ServiceError(400, 'Send a widget to add, resize or remove, or the order of the bento.')
+                raise ServiceError(400, 'Send a widget to add, resize or remove, or the order of the list.')
             self._keep_bento(company, member, ids)
         self._widgets_changed(company, member=member)
         return {'room': company, 'member': member, **result}
@@ -149,7 +149,7 @@ class Bento(Sessions):
                 or parts[2] != 'widgets':
             return super()._team_route(method, path, data)
         if not isinstance(data, dict) or 'member' not in data or 'text' in data:
-            raise ServiceError(400, 'Send member: the member whose bento changes. No tool asks a question for a member.')
+            raise ServiceError(400, 'Send member: the member whose list changes. No tool asks a question for a member.')
         data = dict(data)
         member = self._widget_member(parts[1], data.pop('member'))
         if method == 'POST' and len(parts) == 3 and set(data) == {'save'}:
@@ -197,5 +197,5 @@ class Bento(Sessions):
         else:
             return super().phone_request(method, path, data, place, repeat)
         if 'member' in data:
-            raise ServiceError(400, 'A phone changes only the bento of its own member.')
+            raise ServiceError(400, 'A phone changes only the list of its own member.')
         return self._bento_write(method, company, member, rest, data)

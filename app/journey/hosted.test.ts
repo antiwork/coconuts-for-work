@@ -15,6 +15,8 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await start.click();
   const finance = page.getByTestId('widget-finance');
   await finance.waitFor({ timeout: 60_000 });
+  await page.getByText('Globex is only on this device.', { exact: false }).waitFor();
+  await page.getByTestId('menu-Later').click();
   await page.reload();
   await finance.waitFor({ timeout: 60_000 });
 
@@ -32,9 +34,14 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     assert.equal(result.isError, false, result.content[0].text);
     return JSON.parse(result.content[0].text);
   };
-  const { key } = await call('save_widget', { title: 'Open orders', content: { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] }, data: { open: 37 } });
+  const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] };
+  const { key } = await call('save_widget', { title: 'Open orders', content, data: { open: 37 } });
   const widget = page.getByTestId(`widget-${key}`);
   await widget.getByText('37', { exact: true }).waitFor({ timeout: 10_000 });
+  await widget.getByTestId('updated').getByText('Updated just now').waitFor();
+  await page.getByTestId(`home-${key}`).click();
+  await page.getByTestId('home-steps').getByText(/Open orders/).first().waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
   await call('save_widget', { key: 'finance', content: { tiles: [{ kind: 'hero', label: 'Revenue', value: '$5' }] } });
   await finance.getByText('$5', { exact: true }).waitFor({ timeout: 10_000 });
 
@@ -63,8 +70,10 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   for (const content of [`<script src="${out}q"></script>`, `<link rel="preconnect" href="${out}">`, `<iframe src="${out}f"></iframe>`, `<object data="${out}h">`, `<embed src="${out}i">`])
     assert.match((await tool('save_widget', { title: 'Page', content })).content[0].text, /Scripts, links and frames do not work/);
   await page.getByTestId(`widget-${drawn.key}`).click();
-  await page.getByTestId(`picture-${drawn.key}`).last().frameLocator('iframe').getByText('<i>189</i>').waitFor();
-  await page.reload();
+  const full = page.getByTestId('full-widget');
+  await full.frameLocator('iframe').getByText('<i>189</i>').waitFor();
+  await page.goBack();
+  await full.waitFor({ state: 'detached' });
 
   const { url } = await call('webhook', { key });
   const posted = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ open: 41 }) });
@@ -80,10 +89,21 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   try {
     await other.goto(invite);
     await other.getByRole('button', { name: 'Pair this browser' }).click();
-    await other.getByTestId('connector').getByText(site + '/mcp', { exact: true }).waitFor({ timeout: 60_000 });
-    await other.goto(site);
-    await other.getByTestId('person-Hal').click();
-    await other.getByTestId(`widget-${key}`).getByText('41', { exact: true }).waitFor({ timeout: 60_000 });
+    await other.getByText('This browser is paired.').waitFor({ timeout: 60_000 });
+    await other.getByTestId('connector').getByText(site + '/mcp', { exact: true }).waitFor();
+    await other.getByRole('button', { name: 'Open my widgets' }).click();
+
+    // A second person opens what the agent works on, and adds it to the own list.
+    await call('save_widget', { key, working: true });
+    await other.getByTestId('widget-sessions').getByText('Open orders').waitFor({ timeout: 60_000 });
+    await other.getByTestId('widget-sessions').click();
+    await other.getByTestId(`active-${key}`).click();
+    await other.getByTestId('full-widget').getByText('41', { exact: true }).waitFor();
+    await other.getByRole('button', { name: 'Add to my widgets' }).click();
+    await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
+    await other.getByTestId('session-close').click();
+    await call('save_widget', { key, content, data: { open: 42 } });
+    await other.getByTestId(`widget-${key}`).getByText('42', { exact: true }).waitFor({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Back to people' }).click();
     await page.getByTestId('people-Ida').click();
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
@@ -93,7 +113,7 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.getByTestId('start-company').waitFor({ timeout: 60_000 });
   } finally { await other.context().close(); }
 
-  // What a run cost shows on the bento, and the company says what it is for.
+  // What a run cost shows in the list, and the company says what it is for.
   await call('save_widget', { key, line: 'Checked', usage: { model: 'claude-opus-5-5', cost_usd: 1.25 } });
   const now = Date.now() / 1000;
   await call('record_usage', { run: 'fix-1', client: 'Claude Code', model: 'claude-opus-5-5', started_at: now - 60, ended_at: now, cost_usd: 2 });
@@ -103,7 +123,7 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await page.getByTestId('widget-spend').getByText('$3.25').first().waitFor({ timeout: 60_000 });
   await finance.click();
   await page.getByText('Every shop sells online.').waitFor({ timeout: 10_000 });
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('session-close').click();
 
   // The schedule of a client takes the refresh when it is due.
   let due = await call('next_question');

@@ -1,13 +1,13 @@
 # Architecture
 
-A session is the thing a member asks the agent to watch. Its widget shows the answer.
+A widget is the thing a member asks the agent to watch. It shows the answer.
 The app, the Home Screen, the command and the MCP client all read the same display.
 
 ## Ownership
 
 | Part | What it keeps |
 | --- | --- |
-| Company’s Mac, or its [`Company` object](#a-company-with-no-mac) | Company, members, paired devices, agent folder, sessions, bento order, usage and relay keys |
+| Company’s Mac, or its [`Company` object](#a-company-with-no-mac) | Company, members, paired devices, agent folder, widgets, each member’s list, usage and relay keys |
 | Claude Code or Codex | The model, its context, credentials and the tools of a run |
 | GitHub | Code, issues, comments and decisions |
 | Google Workspace | Mail, support included, calendars, documents and spreadsheets |
@@ -28,10 +28,10 @@ widgets, even after adding someone else’s widget.
 ## From a request to a display
 
 1. A member asks Claude Code or Codex for a widget. Its MCP client calls `save_widget` with the title,
-   question and `working: true`. The service puts the new session first on that member’s bento.
+   question and `working: true`. The service puts the new widget first on that member’s list.
 2. The same client gathers the data and calls `save_widget` with the returned key, content and measured
    usage. It can also create a ready widget in one call or change just the fields it names.
-3. The service wakes the paired devices. The app reads the bento and opens a session with
+3. The service wakes the paired devices. The app reads the list and opens a widget with
    `GET /v1/sessions/<id>`. It accepts no words for the agent.
 4. Only a scheduled refresh can become due. The company’s MCP client claims one with
    `next_question` and receives the original request, previous display and any earlier history.
@@ -63,25 +63,25 @@ The app that is open sees each change at once.
 - **Notifications.** The company seals the message that refreshes a Home Screen and sends it through the relay
   (`app/connector/phones.ts`), as the Mac does. An alarm of the object holds the delay and the retries.
 
-The widget Top priority and the repository of a session need a Mac: the Mac reads GitHub for them with the login of a member. With no
+The widget Top priority and the repository of a widget need a Mac: the Mac reads GitHub for them with the login of a member. With no
 Mac, ask your agent for a widget about the issue.
 
 ## Data on the Mac
 
 `sessions.py` keeps `sessions`, `questions`, `bentos` and `bento_sizes` in the service’s SQLite database. A member’s
-bento is an ordered list of IDs with personal size choices. `bento.py` keeps the company’s sessions in the list and lets the member move them.
-Adding another member’s widget adds a reference. Removing it from a bento leaves the session intact.
+list is an ordered list of IDs with personal size choices. `bento.py` keeps the company’s widgets in the list and lets the member move them.
+Adding another member’s widget adds a reference. Removing it from a list leaves the widget intact.
 Earlier tables stay on disk. The service ignores separate records from previous versions.
 
 The display is tiles or self-contained HTML. The Mac draws HTML with the signed `coconuts widget draw`
 helper and caches PNGs by content, version, size, scale and appearance. The helper waits for the fonts
 and screen update. The service draws up to two frames at a time and shares the same frame across
-devices. A save wakes the company’s long polls on `/v1/updates`. Each phone reads the bento again
-and updates the open session. Text can reach the Home Screen while the Mac is drawing.
-Active sessions, top priority and AI spend get their values from the service when the bento loads.
+devices. A save wakes the company’s long polls on `/v1/updates`. Each phone reads the list again
+and updates the open widget. Text can reach the Home Screen while the Mac is drawing.
+Active sessions, top priority and AI spend get their values from the service when the list loads.
 
-`usage.py` records each run once in `turn_usage`. The existing `chat_id` column carries the session
-reference. `spend.py` groups the rows by session, agent, model and time. A client may supply a measured
+`usage.py` records each run once in `turn_usage`. The existing `chat_id` column carries the widget
+reference. `spend.py` groups the rows by widget, agent, model and time. A client may supply a measured
 cost, or token counts and a model that the Mac can price. Unpriced runs stay in the count.
 The optional `<data>/prices.json` overrides matching entries in the bundled price file.
 
@@ -89,7 +89,7 @@ For a completed run outside a widget, the company’s client calls `record_usage
 `coconuts usage record`. Both accept a measured `cost_usd` (`--cost-usd`) or token counts. Give the client, model, start
 and end in Unix seconds, and a run ID unique on this Mac. Reuse the ID and the same details to retry.
 New reports keep the company in the work reference. Earlier records stay in place.
-Report widget work only with `save_widget` or `answer`, so it counts once against the session.
+Report widget work only with `save_widget` or `answer`, so it counts once against the widget.
 
 ## Entry points
 

@@ -26,12 +26,46 @@ async function useBento(page: Page, member: string) {
   assert.equal(await save(39), id);
   await full.getByText('39', { exact: true }).waitFor();
   assert.equal(await full.getByText(/\$/).count(), 0);
+  const home = page.getByRole('button', { name: 'Add to Home Screen', exact: true });
+  await home.click();
+  await page.getByTestId('home-steps').getByText(/Open issues/).first().waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
   const close = page.getByTestId('session-close');
   await close.click();
+  await full.waitFor({ state: 'detached' });
   await widget.getByText('39', { exact: true }).waitFor();
+  await widget.getByTestId('updated').getByText(/^Updated (just now|\d+[mhd] ago)$/).waitFor();
+  assert.equal(await page.getByText(/bento|session/i).count(), 0);
+  // Each widget of the list has the main action.
+  await page.getByTestId(`home-${id}`).click();
+  await page.getByTestId('home-steps').waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+  // The browser's back returns to the list, and the list is where it was.
+  const screen = page.viewportSize()!;
+  await page.setViewportSize({ width: screen.width, height: 500 });
+  const last = page.getByTestId('widget-marketing');
+  await last.evaluate((node) => node.scrollIntoView({ block: 'end' }));
+  const place = (await last.boundingBox())!.y;
+  assert.ok((await widget.boundingBox())!.y < 0, 'The list did not scroll.');
+  await last.click();
+  await full.getByText('Marketing', { exact: true }).waitFor();
+  await page.goBack();
+  await full.waitFor({ state: 'detached' });
+  assert.equal((await last.boundingBox())!.y, place);
+  await page.setViewportSize(screen);
+  await widget.scrollIntoViewIfNeeded();
   await widget.click();
   await full.getByText('39', { exact: true }).waitFor();
   await close.click();
+  await full.waitFor({ state: 'detached' });
+}
+
+// The place of a widget once the list has stopped moving.
+async function settled(widget: Locator) {
+  for (let last = '', box = await widget.boundingBox(); ; last = JSON.stringify(box), box = await widget.boundingBox()) {
+    if (JSON.stringify(box) === last) return box!;
+    await widget.page().waitForTimeout(250);
+  }
 }
 
 async function painted(label: string, value: Locator, start: number) {
@@ -64,7 +98,7 @@ test('one invite pairs the app and a member MCP server, and another member can s
   const command = await copyCommand(page, 'sentence');
   assert.ok(!command.includes(invite.split('/').at(-2)!));
   assert.ok(command.endsWith('/setup#connect/' + invite.split('/').pop()));
-  await page.getByRole('button', { name: 'Open my bento' }).click();
+  await page.getByRole('button', { name: 'Open my widgets' }).click();
   await page.getByTestId('widget-finance').waitFor();
   const other = await newPage();
   try {
@@ -80,6 +114,8 @@ test('one invite pairs the app and a member MCP server, and another member can s
       await widget.getByTestId('juggle').waitFor();
       assert.equal(await other.getByTestId(id).count(), 0);
       await other.getByTestId('widget-sessions').click();
+      await full.getByText('Active sessions', { exact: true }).waitFor();
+      await other.getByTestId(`active-${key}`).click();
       await full.getByText('Working…').waitFor();
       start = performance.now();
       const saved = await call('save_widget', { key, line: 'Across all repositories.',
@@ -87,11 +123,15 @@ test('one invite pairs the app and a member MCP server, and another member can s
       assert.equal(saved.cost.cost_usd, 0.03);
       assert.match(saved.warning, /coconuts agent on/);
       assert.equal(saved.refresh, 'ai');
-      await Promise.all([painted('bento', widget.getByText('18', { exact: true }), start),
-        painted('active session', full.getByText('18', { exact: true }), start)]);
+      await Promise.all([painted('list', widget.getByText('18', { exact: true }), start),
+        painted('active widget', full.getByText('18', { exact: true }), start)]);
       await full.getByText(/^Asked by Ivy$/).waitFor();
       assert.equal(await other.getByRole('textbox').count(), 0);
-      await other.getByRole('button', { name: 'Add to my bento' }).click();
+      assert.equal(await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).count(), 0);
+      await other.getByRole('button', { name: 'Add to my widgets' }).click();
+      await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
+      await other.getByTestId('session-close').click();
+      await full.waitFor({ state: 'detached' });
       await other.getByTestId(id).getByText('18', { exact: true }).waitFor();
       assert.deepEqual(await serviceOrder('Jay'), [key]);
       assert.equal((await call('bento')).me.name, 'Ivy');
@@ -106,16 +146,22 @@ test('one invite pairs the app and a member MCP server, and another member can s
       const added = page.getByTestId(`widget-${shared}`);
       await added.getByText('Across all repositories.').waitFor({ timeout: 2000 });
       await added.scrollIntoViewIfNeeded({ timeout: 2000 });
-      const height = async () => (await added.boundingBox())!.height;
-      assert.ok(await height() >= 300);
+      // The app has no size control. A size set through MCP decides how much shows, never the width.
+      const large = await settled(added);
+      assert.equal(large.width, (await page.getByTestId('widget-finance').boundingBox())!.width);
+      assert.ok(large.width > 380);
+      await added.click({ delay: 750 });
+      await page.getByTestId('menu-Move to the top').waitFor();
+      assert.equal(await page.locator('[data-testid^="resize-"]').count(), 0);
+      await page.getByTestId('menu-close').click();
+      await page.getByTestId('menu-close').waitFor({ state: 'hidden' });
       for (const size of ['small', 'medium']) {
-        await added.click({ delay: 750 });
-        await page.getByTestId(`resize-${size}`).click();
-        await page.getByTestId('menu-close').waitFor({ state: 'hidden' });
-        await added.hover();
+        await call('resize_widget', { key: shared, size });
         assert.equal((await call('bento')).widgets[0].size, size);
-        assert.equal((await added.boundingBox())!.width < 215, size === 'small');
-        assert.ok(await height() < 300);
+        await added.getByText('Across all repositories.').waitFor({ state: 'detached', timeout: 2000 });
+        const box = await settled(added);
+        assert.equal(box.width, large.width);
+        assert.ok(box.height < large.height);
       }
       await assert.rejects(call('resize_widget', { key: shared, size: 'small', member: 'Jay' }));
       await assert.rejects(call('resize_widget', { key: shared, size: 'tiny' }));
@@ -134,16 +180,15 @@ test('one invite pairs the app and a member MCP server, and another member can s
       const changed = await call('save_widget', { key, content: { tiles: [{ kind: 'stat', label: 'Open', value: '17' }] },
         usage: { cost_usd: 0.01 } });
       assert.equal(changed.cost.cost_usd, 0.04);
-      await Promise.all([painted('open session', opened.getByText('17', { exact: true }), start),
-        painted('shared bento', other.getByTestId(id).getByText('17', { exact: true }), start)]);
+      await Promise.all([painted('open widget', opened.getByText('17', { exact: true }), start),
+        painted('shared list', other.getByTestId(id).getByText('17', { exact: true }), start)]);
       assert.ok((await call('spend', { range: 'day' })).total.cost_usd >= 0.04);
       await opened.getByText(/^Asked by Ivy$/).waitFor();
       {
-        const size = async () => (await call('bento', { member: 'Jay' })).widgets.find((s: { id: string }) => s.id === key).size;
+        // A size that the member set stays when the widget becomes a picture; without one, a picture is large.
+        const size = async () => (await call('bento')).widgets.find((s: { id: string }) => s.id === key).size;
+        await call('resize_widget', { key, size: 'small' });
         assert.equal(await size(), 'small');
-        await other.getByTestId(id).click({ delay: 750 });
-        await other.getByTestId('resize-small').click();
-        await other.getByTestId('menu-close').waitFor({ state: 'hidden' });
         start = performance.now();
         await call('save_widget', { key, content: '<body style="background:#128750;color:white;font:48px system-ui">17 open</body>' });
         const picture = async (label: string, parent: Locator, aspect: number) => {
@@ -158,10 +203,14 @@ test('one invite pairs the app and a member MCP server, and another member can s
           assert.ok(pixel[0] < 80 && pixel[1] > 100 && pixel[2] < 130 && pixel[3] === 255);
           await painted(label, view, start);
         };
-        await Promise.all([picture('HTML open session', opened, 364 / 382), picture('HTML shared bento', other.getByTestId(id), 1)]);
+        await Promise.all([picture('HTML open session', opened, 364 / 382), picture('HTML shared list', other.getByTestId(id), 364 / 382)]);
         assert.equal(await size(), 'small');
+        assert.equal((await call('bento', { member: 'Jay' })).widgets.find((s: { id: string }) => s.id === key).size, 'large');
+        await page.getByTestId('session-close').click();
+        await opened.waitFor({ state: 'detached' });
+        start = performance.now();
+        await picture('HTML own list', widget, 364 / 170);
       }
-      await page.getByTestId('session-close').click();
       await widget.click({ delay: 750 });
       await page.getByTestId('menu-Remove from my bento').click();
       await widget.waitFor({ state: 'hidden' });
@@ -201,7 +250,7 @@ test('a phone shares only the computer step and the invite can be read without s
     assert.equal(await phone.getByTestId('connect-command').count(), 0);
     assert.ok(await shared() === `Set up Coconuts for me: ${site}/setup#connect/${invite.split('/').pop()}`);
     await phone.getByText('Pair this browser').click();
-    await phone.getByText('Open my bento').click();
+    await phone.getByText('Open my widgets').click();
     await phone.getByTestId('space').click({ delay: 850 });
     await phone.getByTestId('menu-Connect Claude Code or Codex').click();
     assert.equal(await copyCommand(phone, 'address'), site + '/mcp');
@@ -325,12 +374,17 @@ test('a phone keeps its code and pairs hours after the command exits', { timeout
     await mac.close();
   }
   await useBento(page, 'Operator');
-  await page.getByTestId('person-Eve').click();
-  await page.getByText('Open issues', { exact: true }).click();
+  // The app shows the member's own list only. MCP reads the widgets of Eve and adds one, and the app shows it.
+  assert.equal(await page.locator('[data-testid^="person-"]').count(), 0);
+  const [theirs] = await serviceOrder('Eve');
+  assert.equal(await page.getByTestId(`widget-${theirs}`).count(), 0);
+  assert.equal(await control('/add?member=Operator&from=Eve'), theirs);
+  await page.getByTestId(`widget-${theirs}`).click();
   await page.getByTestId('full-widget').getByText(/Asked by Eve/).waitFor();
   assert.equal(await page.getByRole('textbox').count(), 0);
-  await page.getByRole('button', { name: 'Add to my bento' }).click();
-  await page.getByTestId('widget-finance').waitFor();
+  await page.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Add to my widgets' }).count(), 0);
+  await page.getByTestId('session-close').click();
   await page.getByText('Open issues', { exact: true }).nth(1).waitFor();
   assert.equal((await serviceOrder('Operator')).length, 2);
 }));
@@ -349,7 +403,7 @@ async function places(page: Page): Promise<Record<string, string>> {
   const all = page.locator('[data-testid^="widget-ask:"]');
   await all.first().waitFor({ timeout: 60_000 });
   await page.waitForTimeout(1000);
-  const top = (await page.locator('[data-testid^="person-"]').first().boundingBox())!;
+  const top = (await page.getByTestId('widget-finance').boundingBox())!;
   const out: Record<string, string> = {};
   for (const one of await all.all()) {
     const box = (await one.boundingBox())!;
@@ -358,7 +412,7 @@ async function places(page: Page): Promise<Record<string, string>> {
   return out;
 }
 
-test('drag a session to another place: the order stays after a restart and on a second device', { timeout: 240_000 }, () => journey('drag', async (page) => {
+test('drag a widget to another place: the order stays after a restart and on a second device', { timeout: 240_000 }, () => journey('drag', async (page) => {
   await page.getByPlaceholder('Or paste a pairing link').fill(await control('/link?member=Cy'));
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
   for (const value of [14, 15, 16]) {
@@ -366,8 +420,8 @@ test('drag a session to another place: the order stays after a restart and on a 
     await page.getByTestId(`widget-${id}`).getByText(String(value), { exact: true }).waitFor();
   }
   const before = await serviceOrder('Cy');
-  assert.equal(before.length, 3, `The bento of Cy: ${before}`);
-  // Hold the first session of the bento, then drag it onto the last one.
+  assert.equal(before.length, 3, `The list of Cy: ${before}`);
+  // Hold the first widget of the list, then drag it onto the last one.
   const [moving, onto] = [before[0], before[2]];
   const widget = (id: string) => page.getByTestId(`widget-${id}`);
   await page.waitForTimeout(500);
@@ -410,7 +464,7 @@ test('drag a session to another place: the order stays after a restart and on a 
   const steps = page.getByTestId('home-steps');
   await steps.getByText(/Edit Widget.*Review 15/).waitFor();
   await steps.getByText(/drag it into place.*Review 15/).waitFor();
-  await steps.getByText(/First on my bento/).waitFor();
+  await steps.getByText(/First on my list/).waitFor();
   await page.getByRole('button', { name: 'Done' }).click();
   assert.deepEqual(await serviceOrder('Cy'), want);
 }));
