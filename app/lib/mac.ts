@@ -261,7 +261,7 @@ export function computerLink(link: string) {
   return `${appAddress}/setup#connect/${link.slice('coconut://pair/'.length)}`;
 }
 
-const hostedPairing = (route: string, name: string, token: string): Pairing =>
+export const hostedPairing = (route: string, name: string, token: string): Pairing =>
   ({ route, macKey: toBase64Url(NO_MAC), macName: name, token, client: '', privateKey: '', publicKey: '' });
 
 export async function startCompany(name: string, member: string, device_name: string): Promise<Pairing> {

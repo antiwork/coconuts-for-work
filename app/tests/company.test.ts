@@ -12,12 +12,16 @@ const env = { MCP_KEY: '7'.repeat(64) };
 const route = 'a'.repeat(64);
 const DISPLAY = { accent: '', tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}' }] };
 
-async function company() {
+async function company(route = 'a'.repeat(64)) {
   const { Company } = await import('../connector/company');
   const stored = new Map<string, string>();
   const ctx = { id: { toString: () => 'object' }, storage: {
     list: async () => new Map(stored),
-    put: async (values: Record<string, string>) => { for (const [name, value] of Object.entries(values)) stored.set(name, value); },
+    put: async (values: Record<string, string>) => {
+      assert.ok(Object.keys(values).length <= 128);
+      for (const [name, value] of Object.entries(values)) stored.set(name, value);
+    },
+    delete: async (name: string) => stored.delete(name),
     deleteAll: async () => stored.clear(),
   } };
   let object: CompanyObject = new Company(ctx, env);
@@ -34,7 +38,7 @@ async function company() {
     const code = parseSetup(link)!.secret;
     return (await call('', 'POST', '/v1/pair', { code: Buffer.from(code).toString('base64url'), device_name: 'Device' }, status)).token as string;
   };
-  return { call, token: token as string, pair, stored, restart: () => { object = new Company(ctx, env); } };
+  return { call, token: token as string, pair, stored, fetch: (request: Request) => object.fetch(request), restart: () => { object = new Company(ctx, env); } };
 }
 
 test('the hosted company draws the tiles that the Mac draws', async () => {
@@ -131,6 +135,59 @@ test('a wait for changes ends at the next change', async () => {
   assert.ok((await waiting).cursor > cursor);
 });
 
+test('leaving warns of the erase when only agents and invites stay', async () => {
+  const { call, token, pair } = await company();
+  const last = async (one: string) => (await call(one, 'GET', '/v1/people')).last;
+  const { phone, link } = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  await pair(link);
+  assert.equal(await last(token), true);
+  const ben = await pair(phone);
+  assert.equal(await last(token), false);
+  await call(ben, 'DELETE', '/v1/device');
+  assert.equal(await last(token), true);
+});
+
+test('an agent of the first person cannot remove people', async () => {
+  const { call, token, pair } = await company();
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  const ben = (await call(token, 'GET', '/v1/people')).people[1].id;
+  await call(agent, 'DELETE', '/v1/people/' + ben, {}, 403);
+  await call(token, 'DELETE', '/v1/people/' + ben);
+});
+
+test('a refused request keeps an invite and does not wake the app', async () => {
+  const { call, token } = await company();
+  const { phone } = await call(token, 'POST', '/v1/device/invite', { phone: true });
+  const code = Buffer.from(parseSetup(phone)!.secret).toString('base64url');
+  const { cursor } = await call(token, 'GET', '/v1/updates?after=0');
+  await call('', 'POST', '/v1/pair', { code, device_name: '' }, 400);
+  await call('b'.repeat(64), 'POST', '/v1/widget-data', { open: 1 }, 404, 'Webhook');
+  assert.equal((await call(token, 'GET', '/v1/updates?after=0')).cursor, cursor);
+  await call('', 'POST', '/v1/pair', { code, device_name: 'Phone' });
+});
+
+test('a full company drops the oldest widget that is on no bento, also with many webhooks of a removed person', async () => {
+  const { call, token, pair, stored, restart } = await company();
+  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+  const make = (one: string, status = 200) => call(one, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } }, status);
+  const { key: kept } = await make(ben);
+  await call(token, 'POST', '/v1/bento', { add: kept });
+  const keys: string[] = [];
+  while (stored.size < 501) { // 500 widgets and the company
+    const { key } = await make(ben);
+    keys.push(key);
+    if (keys.length <= 130) await call(ben, 'POST', '/v1/sessions/webhook', { key });
+    await call(ben, 'DELETE', '/v1/bento/' + key);
+  }
+  await call(token, 'DELETE', '/v1/people/' + (await call(token, 'GET', '/v1/people')).people[1].id);
+  const { key } = await make(token);
+  assert.equal(stored.size, 501);
+  restart();
+  await call(token, 'GET', '/v1/sessions/' + keys[0], undefined, 404);
+  for (const one of [kept, keys[1], key]) await call(token, 'GET', '/v1/sessions/' + one);
+});
+
 test('the company is erased when the last app leaves, also when an agent stays', async () => {
   const { call, token, pair, stored } = await company();
   const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
@@ -146,4 +203,23 @@ test('a route that this Worker did not make is refused', async () => {
   assert.ok(ours(vault, made));
   assert.ok(!ours(vault, 'a'.repeat(64)));
   assert.ok(!ours(new Vault('8'.repeat(64)), made));
+});
+
+test('a connection that ends takes its device out of the company', async () => {
+  const { newRoute } = await import('../connector/company');
+  const { Vault } = await import('../connector/access');
+  Object.assign(globalThis, { MCP: { versions: [], hello: {}, tools: [] } }); // The build sets it.
+  const { ConnectorGrant } = await import('../connector/worker');
+  const { hostedPairing } = await import('../lib/mac');
+  const vault = new Vault(env.MCP_KEY), made = newRoute(vault);
+  const { call, token, pair, fetch } = await company(made);
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  let saved: string | undefined = await vault.lock('grant', { phase: 'session', until: Date.now() - 1, client: '', redirect: '', scope: '',
+    serial: 1, accessUntil: 0, pairing: hostedPairing(made, 'Acme', agent) });
+  const storage = { get: async () => saved, put: async () => undefined, setAlarm: async () => undefined, deleteAll: async () => { saved = undefined; } };
+  const COMPANIES = { idFromName: (name: string) => name, get: () => ({ fetch }) };
+  await new ConnectorGrant({ id: { toString: () => 'grant' }, storage }, { ...env, COMPANIES } as never).alarm();
+  assert.equal(saved, undefined);
+  await call(agent, 'GET', '/v1/bento', undefined, 401);
+  assert.equal((await call(token, 'GET', '/v1/people')).people[0].devices, 1);
 });

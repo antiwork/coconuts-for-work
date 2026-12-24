@@ -6,7 +6,7 @@ import { fill, prepared, type Display } from './tiles';
 // A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
 
 interface Storage {
-  list(): Promise<Map<string, string>>; put(values: Record<string, string>): Promise<void>; deleteAll(): Promise<void>;
+  list(): Promise<Map<string, string>>; put(values: Record<string, string>): Promise<void>; delete(name: string): Promise<unknown>; deleteAll(): Promise<void>;
 }
 interface Person { id: string; name: string }
 interface Device { member: string; name: string; token: string; agent: boolean }
@@ -91,7 +91,10 @@ export class Company {
     const values: Record<string, string> = {};
     for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget])] as [string, object][])
       values[name] = await this.vault.lock(this.ctx.id + '/' + name, value);
-    await this.ctx.storage.put(values);
+    // One put takes 128 names. The storage writes puts with no wait between them all together or not at all.
+    const all = Object.entries(values), puts: Promise<void>[] = [];
+    for (let i = 0; i < all.length; i += 100) puts.push(this.ctx.storage.put(Object.fromEntries(all.slice(i, i + 100))));
+    await Promise.all(puts);
     this.changed();
   }
 
@@ -107,7 +110,7 @@ export class Company {
       const body = request.method === 'GET' ? {} : await json(request, 65536);
       const answer = this.pending.then(() => this.answer(request, url, body));
       this.pending = answer.catch((error) => {
-        if (!(error instanceof Refused && error.status === 401)) this.state = undefined; // Read again what the storage has.
+        if (!(error instanceof Refused && error.status < 500)) this.state = undefined; // Read again what the storage has.
       });
       return await answer;
     } catch (error) { return failed(error); }
@@ -148,14 +151,14 @@ export class Company {
       case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
       case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
       case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
-      case 'GET /v1/people': return reply(this.people(state, me));
+      case 'GET /v1/people': return reply(this.people(state, device, me));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
     }
     if (method === 'GET' && parts.length === 2 && parts[0] === 'sessions') {
       const widget = this.view(state, this.widget(state, parts[1]));
       return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
     }
-    if (method === 'DELETE' && parts.length === 2 && parts[0] === 'people') return reply(await this.removePerson(state, me, parts[1]));
+    if (method === 'DELETE' && parts.length === 2 && parts[0] === 'people') return reply(await this.removePerson(state, device, me, parts[1]));
     if (method !== 'GET' && parts[0] === 'bento' && parts.length < 3)
       return reply({ room: route, member: me.id, ...await this.arrange(state, me, method, parts[1], body) });
     throw new Refused('A company with no Mac does not have this yet.', 404);
@@ -179,14 +182,14 @@ export class Company {
   }
 
   private async pair({ company, ...rest }: State, body: Fields) {
-    const code = digest(text(body, 'code', 100));
+    const code = digest(text(body, 'code', 100)), name = text(body, 'device_name', 80);
     company.invites = company.invites.filter((one) => one.until > Date.now());
     const found = company.invites.find((one) => one.code === code);
     if (!found) throw new Refused('This code no longer works.', 401);
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const token = toBase64Url(random(32));
     company.invites.splice(company.invites.indexOf(found), 1);
-    company.devices.push({ member: found.member, name: text(body, 'device_name', 80), token: digest(token), agent: found.agent });
+    company.devices.push({ member: found.member, name, token: digest(token), agent: found.agent });
     await this.save({ company, ...rest });
     return { token };
   }
@@ -194,9 +197,10 @@ export class Company {
   // The person who can invite and remove people: the first one who still has the app.
   private lead = ({ people, devices }: Records) => people.find((one) => devices.some((device) => !device.agent && device.member === one.id));
 
-  private people({ company }: State, me: Person) {
+  // `last`: the company is erased when this device leaves.
+  private people({ company }: State, device: Device, me: Person) {
     const lead = this.lead(company);
-    return { lead: lead?.id === me.id, people: company.people.map(({ id, name }) => ({
+    return { lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => ({
       id, name, me: id === me.id, lead: id === lead?.id, devices: company.devices.filter((one) => one.member === id).length })) };
   }
 
@@ -208,11 +212,13 @@ export class Company {
     if ('name' in body || 'member' in body) {
       if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to invite people.`, 403);
       if ('name' in body) {
+        const name = text(body, 'name', 80);
         // A person whose invite ran out unused leaves the list.
         company.people = company.people.filter((one) => [...company.devices, ...company.invites.filter((invite) => invite.until > Date.now())]
           .some((other) => other.member === one.id) || [...state.widgets.values()].some((widget) => widget.member === one.id));
+        company.bentos = Object.fromEntries(Object.entries(company.bentos).filter(([id]) => company.people.some((one) => one.id === id)));
         if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Remove one first.`, 409);
-        person = { id: key('person:'), name: text(body, 'name', 80) };
+        person = { id: key('person:'), name };
         company.people.push(person);
       } else person = company.people.find((one) => one.id === body.member);
       if (!person) throw new Refused('This company has no such person.', 404);
@@ -241,8 +247,9 @@ export class Company {
     return { left: true };
   }
 
-  private async removePerson(state: State, me: Person, id: string) {
+  private async removePerson(state: State, device: Device, me: Person, id: string) {
     const { company } = state;
+    if (device.agent) throw new Refused('Only the app can remove a person.', 403);
     if (this.lead(company) !== me || id === me.id) throw new Refused('Only the person who leads the company can remove another person.', 403);
     if (!company.people.some((one) => one.id === id)) throw new Refused('This company has no such person.', 404);
     company.devices = company.devices.filter((one) => one.member !== id);
@@ -341,6 +348,13 @@ export class Company {
     return widget;
   }
 
+  // The oldest widget that is on no bento. It makes room when the company is full.
+  private unused({ company, widgets }: State) {
+    const kept = new Set([...FIXED, ...Object.values(company.bentos).flatMap(({ ids }) => ids)]);
+    return [...widgets.values()].filter((one) => !kept.has(one.id) && !this.busy(one))
+      .sort((a, b) => (a.shown ?? a.asked).localeCompare(b.shown ?? b.asked))[0];
+  }
+
   private async saveWidget(state: State, me: Person, body: Fields) {
     only(body, SAVE);
     const { working = false } = body;
@@ -352,7 +366,7 @@ export class Company {
       if ('question' in body) throw new Refused('Give the original question only when making the widget.');
       widget = this.editable(state, me, body, SAVE);
     } else {
-      if (state.widgets.size >= WIDGETS) throw new Refused(`This company has ${WIDGETS} widgets. Save one with its key.`, 409);
+      if (state.widgets.size >= WIDGETS && !this.unused(state)) throw new Refused(`This company has ${WIDGETS} widgets. Save one with its key.`, 409);
       const title = text(body, 'title', 120);
       widget = { id: key('ask:'), title, question: 'question' in body ? text(body, 'question', 16000) : title, member: me.id, asked: now(), minutes: 0 };
     }
@@ -375,7 +389,14 @@ export class Company {
         throw new Refused('Give content for a new widget or the fields to change with a key.');
     }
     if (JSON.stringify(next).length > 48_000) throw new Refused('This widget is too large.', 413);
-    if (!('key' in body)) this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
+    if (!('key' in body)) {
+      const old = state.widgets.size >= WIDGETS && this.unused(state);
+      this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
+      if (old) {
+        state.widgets.delete(old.id);
+        await this.ctx.storage.delete(old.id);
+      }
+    }
     state.widgets.set(next.id, next);
     await this.save(state, next);
     const { id, state: status, shown_at, due_at, overdue } = this.view(state, next);

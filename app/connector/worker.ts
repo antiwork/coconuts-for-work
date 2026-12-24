@@ -230,7 +230,7 @@ export class ConnectorGrant {
     const value = await this.vault.unlock<RecordOfGrant>(this.ctx.id.toString(), encrypted);
     if (!value) throw new Refused('temporarily_unavailable', 503);
     if (value.until > Date.now()) return value;
-    await this.clear();
+    await this.clear(value);
     return null;
   }
 
@@ -240,9 +240,12 @@ export class ConnectorGrant {
     this.mac = undefined;
   }
 
-  private clear() {
+  // A company with no Mac also drops the device of a connection that ended, so its token stops too.
+  private async clear(ended?: RecordOfGrant) {
     this.close();
-    return this.ctx.storage.deleteAll();
+    await this.ctx.storage.deleteAll();
+    const mac = ended?.phase === 'session' ? new Mac(ended.pairing, socket(this.env), this.site) : null;
+    if (mac?.hosted) await mac.send('DELETE', '/v1/device', {}).catch(() => undefined);
   }
 
   async alarm() {
@@ -335,7 +338,7 @@ export class ConnectorGrant {
     } else {
       if (grant.phase !== 'session') throw grantError();
       if (action.serial !== grant.serial) {
-        if (action.serial < grant.serial) await this.clear();
+        if (action.serial < grant.serial) await this.clear(grant);
         throw grantError();
       }
       await this.connected(grant.pairing);

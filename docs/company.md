@@ -266,5 +266,6 @@ Each company is one `Company` SQLite Durable Object of the updates Worker, whose
 a token, and the server keeps only the hash of that token. Replacing `MCP_KEY` makes every such
 company unreadable, for good: there is no copy on a Mac.
 
-The data of a company is erased when its last app device leaves. Taking `companies` out again
+The data of a company is erased when its last app device leaves. A connection of Claude or Codex
+that nobody uses for 30 days ends and leaves the company. Nothing erases a company that nobody opens. Taking `companies` out again
 stops new companies. It does not touch the ones that exist.

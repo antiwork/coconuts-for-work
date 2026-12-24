@@ -59,6 +59,7 @@ Hold the empty space below the widgets for **People**, **Add another device** an
 The first person invites and removes people. Add a second device early: a person who loses
 their only device needs an invite from the first person, and the first person has no way back in.
 The data of the company is erased when its last app device leaves.
+A company holds 500 widgets. A new one then replaces the oldest widget that is on no bento.
 
 ## Pair
 

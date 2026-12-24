@@ -55,7 +55,7 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
 }
 
 interface Person { id: string; name: string; me: boolean; lead: boolean; devices: number }
-interface Listed { lead: boolean; people: Person[] }
+interface Listed { lead: boolean; last: boolean; people: Person[] }
 interface Made { phone: string; link: string; expires: number }
 
 const codeOf = (link: string) => link.slice('coconut://pair/'.length);
@@ -196,8 +196,8 @@ export function People({ mac, disconnect, loading }: Panel) {
   );
 }
 
-// What leaving costs. The count of devices includes agents, so the last app device is never certain from here.
+// What leaving costs. With no answer, warn of the worst.
 export const leaving = (mac: Mac): Promise<string> =>
-  mac.get<Listed>('/v1/people').then(({ people }) => people.some((person) => !person.me && person.devices > 0)).catch(() => false)
-    .then((others) => others ? `This device leaves ${mac.name}. If it is your last device, you need a new invite to come back.`
+  mac.get<Listed>('/v1/people').then(({ last }) => last).catch(() => true)
+    .then((last) => !last ? `This device leaves ${mac.name}. If it is your last device, you need a new invite to come back.`
       : `If this is the last device, ${mac.name} and all its data are erased for good.`);
