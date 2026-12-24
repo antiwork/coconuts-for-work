@@ -98,7 +98,8 @@ the list, the open widget and another member’s copy, including WebKit pictures
 The hosted journey signs in with OAuth, approves a connector on a paired device,
 saves a widget, renews access and checks that removing the device stops the next call.
 The journeys need Xcode, Chrome, Node 22 and
-`npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.
+`npm ci` in `relay/` and `app/`. The journey of a company with no Mac needs no Xcode and runs on Linux:
+`npx tsx --test journey/hosted.test.ts`. Use `JOURNEY_OUT` for failure screenshots and `JOURNEY_VIDEO` for video.
 
 ## Store media
 

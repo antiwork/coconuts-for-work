@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import { client } from './connector';
-import { journey, newPage, site } from './scratch';
+import { journey, newPage, site, useScratch } from './scratch';
+
+useScratch({ mac: false });
 
 // A company from the first tap to an agent, a second person and a webhook. Its browsers open no tunnel to a Mac.
 test('start a company, connect Claude, share it and update it by a webhook, with no Mac', { timeout: 300_000 }, () => journey('hosted', async (page) => {

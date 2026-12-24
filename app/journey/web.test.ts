@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import { computer, pairMac } from './computer';
-import { browser, control, CONTROL, folder, journey, newPage, site } from './scratch';
+import { browser, control, CONTROL, folder, journey, newPage, site, useScratch } from './scratch';
+
+useScratch({ mac: true });
 
 async function useBento(page: Page, member: string) {
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });

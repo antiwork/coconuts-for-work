@@ -19,18 +19,18 @@ export let folder: string;
 export let browser: Browser | undefined;
 export const site = `http://127.0.0.1:${RELAY_PORT}`;
 
-function startScratch(): Promise<ChildProcess> {
-  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT)], {
+function startScratch(mac: boolean): Promise<ChildProcess> {
+  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', ...(mac ? [] : ['--no-mac']), '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT)], {
     cwd: APP, stdio: ['ignore', 'pipe', 'inherit'], detached: true,
   });
   return new Promise((done, failed) => {
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
-      failed(new Error('The scratch Mac did not start in 240 seconds.'));
+      failed(new Error('The scratch company did not start in 240 seconds.'));
     }, 240_000);
     child.once('exit', (code) => {
       clearTimeout(timer);
-      failed(new Error(`The scratch Mac stopped with ${code}.`));
+      failed(new Error(`The scratch company stopped with ${code}.`));
     });
     createInterface({ input: child.stdout! }).once('line', (line) => {
       folder = JSON.parse(line).folder;
@@ -70,15 +70,18 @@ export async function journey(name: string, steps: (page: Page) => Promise<void>
   }
 }
 
-before(async () => {
-  scratch = await startScratch();
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
-}, { timeout: 420_000 });
+// Without a Mac, only the Workers and the web app run: no service, no tunnel and no Swift.
+export function useScratch({ mac }: { mac: boolean }): void {
+  before(async () => {
+    scratch = await startScratch(mac);
+    browser = await chromium.launch({ channel: 'chrome', headless: true });
+  }, { timeout: 420_000 });
 
-after(async () => {
-  await browser?.close();
-  if (scratch?.pid && scratch.exitCode === null) {
-    scratch.kill('SIGTERM');
-    await once(scratch, 'exit');
-  }
-});
+  after(async () => {
+    await browser?.close();
+    if (scratch?.pid && scratch.exitCode === null) {
+      scratch.kill('SIGTERM');
+      await once(scratch, 'exit');
+    }
+  });
+}

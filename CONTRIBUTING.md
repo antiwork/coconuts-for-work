@@ -105,7 +105,8 @@ pull request and each push to `main`:
 - `node --test test/*.test.mjs` in `links/` and in `relay/`: the tests of the two Workers.
 
 The tests of the app run with `npm test` and `npm run typecheck` in `app/` (the job `expo` of the check), and the
-journey of a new member with `npm run journey`.
+journey of a new member with `npm run journey`. `npx tsx --test journey/hosted.test.ts` is the journey of a company
+with no Mac: it needs no Mac.
 
 An end to end test starts the real service on a scratch folder (`scripts/tests/e2e_support.py`) and talks to it as its
 clients do: the operator and the agent on the routes of the `coconuts` command, or through the built command on a Mac
