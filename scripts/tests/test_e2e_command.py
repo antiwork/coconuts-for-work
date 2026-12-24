@@ -212,7 +212,7 @@ class Command(ScratchCase):
                             0, 'The company has no switch for the own bentos.')
         self.assertEqual(self.scratch.tool('member', 'widgets', 'ask', 'Ann', '--text', 'As Ann?', check=False).returncode, 64)
         for name in ('Ann', 'Ben'):
-            self.assertIn('Removed the session', self.scratch.tool('member', 'widgets', 'remove', name, asked['id']).stdout)
+            self.assertIn('Removed the widget', self.scratch.tool('member', 'widgets', 'remove', name, asked['id']).stdout)
         self.scratch.tool('member', 'widgets', 'order', 'Ben', 'sessions')
         self.assertNotIn(asked['id'], [w['id'] for w in self.scratch.tool_json('member', 'widgets', 'Ann')['widgets']])
         self.assertNotEqual(self.scratch.tool('member', 'widgets', 'remove', 'Ann', asked['id'], check=False).returncode, 0)
