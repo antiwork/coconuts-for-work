@@ -1,5 +1,5 @@
 // Notifications on an iPhone and on Android (docs/app.md, Notifications). The relay sends them through APNs and FCM;
-// the Mac seals the words for this phone, and the relay never sees them (lib/push.ts, lib/push-envelope.ts).
+// the Mac, or the company with no Mac, seals the words for this phone, and the relay never sees them (lib/push.ts, lib/push-envelope.ts).
 // - iPhone: a visible alert that the notification service (`notification-service/`) opens before iOS shows it.
 // - Android: a data message of high priority, opened here in a background task and shown as a local notification.
 // expo-notifications gives the permission, the token of the device (never Expo's push service) and the tap.
@@ -10,8 +10,7 @@ import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 import { attest, resetAttestation } from '../modules/coconut-attest';
 import { publicKeyOf, random, noPause } from './crypto';
-import type { Mac } from './mac';
-import { RELAY } from './mac';
+import { RELAY, Unpaired, type Mac } from './mac';
 import { forget } from './store';
 import { checkWidgetAccess, refreshWidgets } from './widget-refresh';
 import { openNotification } from './push-envelope';
@@ -86,7 +85,7 @@ if (native) {
   });
 }
 
-// Registers this phone with the relay and the Mac, once at each start of the bento and at each new token. A phone
+// Registers this phone with the relay and the company, once at each start of the bento and at each new token. A phone
 // that refuses notifications, or a Mac before `device_id`, gets none, and the app works as before.
 const subscriptions = new WeakMap<Mac, boolean>();
 export const register = async (mac: Mac, changed?: Notifications.DevicePushToken, resume = false): Promise<string> => {
@@ -153,6 +152,9 @@ export const onTap = (open: (id: string) => void): (() => void) => {
 
 // Clear the key before the pairing. If storage fails, keep the same connection and notification route.
 export const disconnectPhone = async (mac: Mac): Promise<void> => {
+  // A company with no Mac first hears that the device leaves: its last one takes the data along. A device that it
+  // already removed, or a company that is gone, answers Unpaired.
+  if (mac.hosted) await mac.send('DELETE', '/v1/device', {}).catch((error) => { if (!(error instanceof Unpaired)) throw error; });
   const key = native ? getItem() : null;
   revoked.add(mac);
   try {

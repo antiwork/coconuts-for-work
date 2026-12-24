@@ -1,0 +1,505 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import type { Company as CompanyObject } from '../connector/company';
+import { noPause, publicKeyOf, random } from '../lib/crypto';
+import { openNotification } from '../lib/push-envelope';
+import { fromBase64Url, parseSetup } from '../lib/tunnel';
+
+process.env.EXPO_PUBLIC_COCONUTS_WEB = 'https://app.example.com';
+process.env.EXPO_PUBLIC_COCONUTS_RELAY = 'https://relay.example.com';
+
+const env = { MCP_KEY: '7'.repeat(64), RELAY: { fetch: async (request: Request) => relay(request) } };
+let relay = (_request: Request): Response | Promise<Response> => { throw new Error('No message is due.'); };
+const route = 'a'.repeat(64);
+const DISPLAY = { accent: '', tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}' }] };
+
+async function company(route = 'a'.repeat(64)) {
+  const { Company } = await import('../connector/company');
+  const stored = new Map<string, string>();
+  let alarm: number | undefined;
+  const ctx = { id: { toString: () => 'object' }, storage: {
+    list: async ({ end }: { end: string }) => new Map([...stored].filter(([name]) => name < end)),
+    get: async (names: string[]) => {
+      assert.ok(names.length <= 128);
+      return new Map(names.flatMap((name) => stored.has(name) ? [[name, stored.get(name)!] as const] : []));
+    },
+    put: async (values: Record<string, string>) => {
+      assert.ok(Object.keys(values).length <= 128);
+      for (const [name, value] of Object.entries(values)) {
+        assert.ok(value.length < 2 ** 21);
+        stored.set(name, value);
+      }
+    },
+    delete: async (names: string[]) => {
+      assert.ok(names.length <= 128);
+      for (const name of names) stored.delete(name);
+    },
+    deleteAll: async () => stored.clear(),
+    setAlarm: async (at: number) => { alarm = at; },
+  } };
+  let object: CompanyObject = new Company(ctx, env);
+  const call = async (token: string, method: string, path: string, body?: object, status = 200, scheme = 'Bearer') => {
+    const response = await object.fetch(new Request('https://company' + path, { method,
+      headers: { ...(token ? { Authorization: `${scheme} ${token}` } : {}), ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }) },
+      ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) }) }));
+    const answer = await response.json();
+    assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  const { token } = await call('', 'POST', '/start', { route, name: 'Acme', member: 'Ann', device_name: 'Browser' });
+  const pair = async (link: string, status = 200) => {
+    const code = parseSetup(link)!.secret;
+    return (await call('', 'POST', '/v1/pair', { code: Buffer.from(code).toString('base64url'), device_name: 'Device' }, status)).token as string;
+  };
+  return { call, token: token as string, pair, stored, fetch: (request: Request) => object.fetch(request), restart: () => { object = new Company(ctx, env); },
+    // The Worker starts the alarm at its time.
+    alarm: async () => { const at = alarm; if (at === undefined || at > Date.now()) return false; alarm = undefined; await object.alarm(); return true; } };
+}
+
+test('the hosted company draws the tiles that the Mac draws', async () => {
+  const { prepared } = await import('../connector/tiles');
+  for (const { name, content, data, display } of JSON.parse(readFileSync(resolve(import.meta.dirname, 'tiles.json'), 'utf8'))) {
+    let got = null;
+    try { const { html, display } = prepared({ content, data }); got = display ?? { html }; } catch (error) { assert.ok('status' in (error as object), `${name}: ${error}`); }
+    assert.deepEqual(got, display, name);
+  }
+});
+
+test('the hosted company counts the spend that the Mac counts', async () => {
+  const { sessionCost, spend, spendTiles } = await import('../connector/spend');
+  const { answers, runs: given, now, ...names } = JSON.parse(readFileSync(resolve(import.meta.dirname, 'spend.json'), 'utf8'));
+  const runs = given.map((run: object) => ({ harness: 'mcp', model: '', provider: '', cost_usd: null, input_tokens: 0, output_tokens: 0,
+    cache_read_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0, ...run }));
+  const day = spend(runs, 'day', now, 0, names), week = spend(runs, 'week', now, -480, names), month = spend(runs, 'month', now, 330, names);
+  const got = { day, week, month: { ...month.total, start: month.start }, tiles: spendTiles(day, week).tiles, costs: Object.fromEntries(
+    Object.keys(names.titles).map((key) => [key, sessionCost(runs.filter((run: { chat_id: string }) => run.chat_id === key))])) };
+  assert.deepEqual(JSON.parse(JSON.stringify(got)), answers);
+});
+
+test('a company keeps its widgets, encrypted, when the Worker starts again', async () => {
+  const { call, token, stored, restart } = await company();
+  const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Secret plan', content: DISPLAY, data: { open: 3 } });
+  await call(token, 'POST', '/v1/bento', { add: key });
+  assert.doesNotMatch([...stored.values()].join(), /Secret|Acme|"Ann"/);
+  assert.ok(![...stored.values()].join().includes(token));
+  restart();
+  const bento = await call(token, 'GET', '/v1/bento');
+  assert.equal(bento.name, 'Acme');
+  assert.equal(bento.widgets[0].display.tiles[0].value, '3');
+  assert.deepEqual(bento.widgets.slice(1).map((one: { id: string }) => one.id), ['sessions', 'spend', 'finance', 'product', 'support', 'marketing']);
+  await call('', 'GET', '/v1/bento', undefined, 401);
+  await call('x'.repeat(43), 'GET', '/v1/bento', undefined, 401);
+  await call('', 'POST', '/start', { route, name: 'Other', member: 'Eve', device_name: 'Browser' }, 409);
+});
+
+test('an invite works once, and only the app of the first person invites and removes people', async () => {
+  const { call, token, pair } = await company();
+  const invited = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  const ben = await pair(invited.phone);
+  await pair(invited.phone, 401);
+  const agent = await pair(invited.link);
+  await call(agent, 'GET', '/v1/bento');
+  await call(agent, 'POST', '/v1/device/invite', {}, 403);
+  await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
+  await call(ben, 'POST', '/v1/device/invite', { phone: true });
+  const { people, lead } = await call(ben, 'GET', '/v1/people');
+  assert.equal(lead, false);
+  assert.deepEqual(people.map((one: { name: string; devices: number }) => [one.name, one.devices]), [['Ann', 1], ['Ben', 2]]);
+  await call(ben, 'DELETE', '/v1/people/' + people[0].id, {}, 403);
+  await call(token, 'DELETE', '/v1/people/' + people[1].id);
+  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  await call(agent, 'GET', '/v1/bento', undefined, 401);
+});
+
+test('an invite stops after a day', async (context) => {
+  const { call, token, pair } = await company();
+  const { phone } = await call(token, 'POST', '/v1/device/invite', { phone: true });
+  const later = Date.now() + 86400_000 + 1000;
+  const code = Buffer.from(parseSetup(phone)!.secret).toString('base64url');
+  context.mock.method(Date, 'now', () => later);
+  await call('', 'POST', '/v1/pair', { code, device_name: 'Device' }, 401);
+});
+
+test('a webhook sets the named values of its widget only', async () => {
+  const { call, token, pair } = await company();
+  const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } });
+  const { url } = await call(token, 'POST', '/v1/sessions/webhook', { key });
+  const [, path, macKey, secret] = /^https:\/\/app\.example\.com\/webhook\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(url)!;
+  assert.equal(path, route);
+  assert.deepEqual(fromBase64Url(macKey), new Uint8Array(32));
+  const send = (data: object, status = 200, value = secret) => call(value, 'POST', '/v1/widget-data', data, status, 'Webhook');
+  await send({ open: 9 });
+  assert.equal((await call(token, 'GET', '/v1/sessions/' + key)).display.tiles[0].value, '9');
+  await send({ other: 1 }, 400);
+  await send({ open: 1 }, 404, 'b'.repeat(64));
+  const { phone } = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  const ben = await pair(phone);
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 1 } }, 403);
+  await call(ben, 'POST', '/v1/sessions/webhook', { key }, 403);
+  const next = await call(token, 'POST', '/v1/sessions/webhook', { key, rotate: true });
+  await send({ open: 1 }, 404);
+  await send({ open: 2 }, 200, next.url.split('/').pop());
+  await call(token, 'POST', '/v1/sessions/webhook', { key, off: true });
+  await send({ open: 1 }, 404, next.url.split('/').pop());
+});
+
+test('each widget type of the skill works in a company with no Mac', async () => {
+  const { prepared } = await import('../connector/tiles');
+  const folder = resolve(import.meta.dirname, '../../skills/coconut/references');
+  const types = readFileSync(folder + '/widget-types.md', 'utf8').split('\n### ').slice(1);
+  assert.equal(types.length, 9);
+  for (const type of types) {
+    const content = readFileSync(`${folder}/widget-types/${type.split('\n')[0].toLowerCase()}.html`, 'utf8');
+    assert.doesNotMatch(prepared({ content, data: JSON.parse(/```json\n([^]*?)\n```/.exec(type)![1]) }).html!, /\{\{/);
+  }
+});
+
+test('a page of HTML takes new values, and its records leave with it', async () => {
+  const { call, token, stored, restart, fetch } = await company();
+  const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
+  const pages = () => [...stored.keys()].filter((name) => name.startsWith('~page')).length;
+  const long = `<p>${'é'.repeat(250_000)}</p><b>{{open}}</b>`;
+  const { key, refresh } = await save({ title: 'Page', content: long, data: { open: 3 } });
+  assert.equal(refresh, 'data');
+  assert.equal(pages(), 2);
+  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: '<4>' } });
+  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { other: 1 } }, 400);
+  restart();
+  const { display, picture, size, state } = await call(token, 'GET', `/v1/sessions/${key}`);
+  assert.deepEqual([display, picture, size, state], [null, true, 'large', 'ready']);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, long.replace('{{open}}', '&lt;4&gt;'));
+  await save({ key, content: '<b>1</b><script>1</script>' }, 400);
+  await save({ key, content: '<b>1</b><IFrame src="https://example.com">' }, 400);
+  await save({ key, content: '<b>1</b><META HTTP-EQUIV="refresh" content="0;url=https://example.com">' }, 400);
+  await save({ key, content: 'x'.repeat(1024 * 1024 + 1) }, 400);
+  await save({ key, title: 'Orders' });
+  assert.equal(pages(), 2);
+  await save({ key, content: '<b>1</b>' });
+  assert.equal(pages(), 1);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<b>1</b>');
+  await save({ key, content: { tiles: [{ label: 'A' }] } });
+  assert.equal(pages(), 0);
+  await call(token, 'GET', `/v1/sessions/${key}/html`, undefined, 404);
+  const refused = new Request('https://company/v1/sessions/display', { method: 'POST', headers: { Authorization: 'Bearer ' + 'x'.repeat(43) }, body: '{}' });
+  assert.equal((await fetch(refused)).status, 401);
+  assert.ok(refused.bodyUsed); // An unread body can break the next request on the connection.
+});
+
+test('the agent of a member takes a due refresh once, and its save shows with the answer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { call, token, pair, stored, restart } = await company();
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).link);
+  const save = (body: object, status = 200, by = agent) => call(by, 'POST', '/v1/sessions/display', body, status);
+  const next = (by = agent) => call(by, 'POST', '/v1/sessions/next');
+  const finish = (body: object, status = 200, by = agent) => call(by, 'POST', '/v1/sessions/answer', body, status);
+  await save({ title: 'A', content: DISPLAY, data: { open: 1 }, refresh_minutes: 60, data_minutes: 5 }, 400);
+  await save({ title: 'A', content: DISPLAY, data: { open: 1 }, refresh_minutes: 525601 }, 400);
+  const made = await save({ title: 'Risks', question: 'What can go wrong?', content: '<p>One</p>', refresh_minutes: 60 }), { key } = made;
+  assert.equal(made.refresh, 'ai');
+  assert.match(made.warning, /starts no AI/);
+  assert.equal(Date.parse(made.due_at), Date.now() + 3600_000);
+  assert.deepEqual(await next(), { question: null });
+  t.mock.timers.tick(3600_000);
+  assert.deepEqual(await next(ben), { question: null });
+  const one = await next();
+  assert.deepEqual({ ...one, id: '', rules: '' }, { id: '', key, session: 'Risks', question: 'What can go wrong?', repository: null, asked_by: 'Ann',
+    original: 'What can go wrong?', refresh: true, refresh_minutes: 60, history: [], display: { html: '<p>One</p>' }, rules: '' });
+  assert.deepEqual(await next(), { question: null });
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}`)).state, 'working');
+
+  await finish({ id: one.id, text: 'Done' }, 409); // It saved nothing.
+  await save({ key, content: '<p>Two</p>' }, 409, token);
+  await save({ key, content: '<p>Two</p>', line: 'No' }, 400);
+  await finish({ id: one.id, text: 'Done' }, 409, token);
+  assert.equal((await save({ key, content: '<p>Two</p>' })).state, 'working');
+  await save({ key, content: '<p>Three</p>' });
+  restart();
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<p>One</p>');
+  assert.deepEqual(await finish({ id: one.id, text: 'Nothing new' }), { answered: true,
+    cost: { cost_usd: 0, cost_known: false, cost_estimated: false, turns: 1, no_price_turns: 1, tokens: 0 } });
+  await finish({ id: one.id, text: 'Again' }, 409);
+  const shown = await call(token, 'GET', `/v1/sessions/${key}`);
+  assert.deepEqual([shown.state, shown.line, shown.overdue, Date.parse(shown.due_at) - Date.now()], ['ready', 'Nothing new', false, 3600_000]);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<p>Three</p>');
+  assert.equal([...stored.keys()].filter((name) => name.startsWith('~page')).length, 1);
+
+  t.mock.timers.tick(3600_000);
+  await finish({ id: (await next()).id, text: 'No access', failed: true });
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}`)).reason, 'No access');
+  t.mock.timers.tick(3600_000);
+  await next();
+  await save({ key, content: '<p>Lost</p>' });
+  t.mock.timers.tick(45 * 60_000); // The agent never came back. The next one is due an hour after it stopped counting.
+  const lost = await call(token, 'GET', `/v1/sessions/${key}`);
+  assert.match(lost.reason, /could not finish/);
+  assert.equal(Date.parse(lost.due_at) - Date.now(), 45 * 60_000);
+  assert.equal([...stored.keys()].filter((name) => name.startsWith('~page')).length, 1);
+  assert.equal((await save({ key, refresh_minutes: 0 })).refresh, 'manual');
+  t.mock.timers.tick(48 * 3600_000);
+  assert.deepEqual(await next(), { question: null });
+
+  await save({ key: 'finance', refresh_minutes: 1440 }, 200, ben); // Any member can fill a starter.
+  t.mock.timers.tick(24 * 3600_000);
+  assert.equal((await next()).key, 'finance');
+});
+
+test('a refused change leaves what was there', async () => {
+  const { call, token } = await company();
+  await call(token, 'POST', '/v1/sessions/display', { key: 'finance', title: 'Money', content: { tiles: [] } }, 400);
+  assert.equal((await call(token, 'GET', '/v1/sessions/finance')).title, 'Finance');
+  await call(token, 'DELETE', '/v1/bento/finance', {}, 403);
+  await call(token, 'GET', '/v1/other', undefined, 404);
+});
+
+test('a wait for changes ends at the next change', async () => {
+  const { call, token } = await company();
+  const { cursor } = await call(token, 'GET', '/v1/updates?after=0');
+  const waiting = call(token, 'GET', `/v1/updates?after=${cursor}&wait=20`);
+  await call(token, 'POST', '/v1/sessions/display', { title: 'Report', working: true });
+  assert.ok((await waiting).cursor > cursor);
+});
+
+test('leaving warns of the erase when only agents and invites stay', async () => {
+  const { call, token, pair } = await company();
+  const last = async (one: string) => (await call(one, 'GET', '/v1/people')).last;
+  const { phone, link } = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  await pair(link);
+  assert.equal(await last(token), true);
+  const ben = await pair(phone);
+  assert.equal(await last(token), false);
+  await call(ben, 'DELETE', '/v1/device');
+  assert.equal(await last(token), true);
+});
+
+test('an agent of the first person cannot remove people', async () => {
+  const { call, token, pair } = await company();
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  const ben = (await call(token, 'GET', '/v1/people')).people[1].id;
+  await call(agent, 'DELETE', '/v1/people/' + ben, {}, 403);
+  await call(token, 'DELETE', '/v1/people/' + ben);
+});
+
+test('a refused request keeps an invite and does not wake the app', async () => {
+  const { call, token } = await company();
+  const { phone } = await call(token, 'POST', '/v1/device/invite', { phone: true });
+  const code = Buffer.from(parseSetup(phone)!.secret).toString('base64url');
+  const { cursor } = await call(token, 'GET', '/v1/updates?after=0');
+  await call('', 'POST', '/v1/pair', { code, device_name: '' }, 400);
+  await call('b'.repeat(64), 'POST', '/v1/widget-data', { open: 1 }, 404, 'Webhook');
+  assert.equal((await call(token, 'GET', '/v1/updates?after=0')).cursor, cursor);
+  await call('', 'POST', '/v1/pair', { code, device_name: 'Phone' });
+});
+
+test('a full company drops the oldest widget that is on no bento, also with many webhooks of a removed person', async () => {
+  const { call, token, pair, stored, restart } = await company();
+  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+  const make = (one: string, status = 200) => call(one, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } }, status);
+  const { key: kept } = await make(ben);
+  await call(token, 'POST', '/v1/bento', { add: kept });
+  const keys: string[] = [], records = () => [...stored.keys()].filter((name) => !name.startsWith('~')).length;
+  while (records() < 501) { // 500 widgets and the company
+    const { key } = await make(ben);
+    keys.push(key);
+    if (keys.length <= 130) await call(ben, 'POST', '/v1/sessions/webhook', { key });
+    await call(ben, 'DELETE', '/v1/bento/' + key);
+  }
+  await call(token, 'DELETE', '/v1/people/' + (await call(token, 'GET', '/v1/people')).people[1].id);
+  const { key } = await make(token);
+  assert.equal(records(), 501);
+  restart();
+  await call(token, 'GET', '/v1/sessions/' + keys[0], undefined, 404);
+  for (const one of [kept, keys[1], key]) await call(token, 'GET', '/v1/sessions/' + one);
+});
+
+test('the company is erased when the last app leaves, also when an agent stays', async () => {
+  const { call, token, pair, stored } = await company();
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  await call(token, 'DELETE', '/v1/device');
+  assert.equal(stored.size, 0);
+  await call(agent, 'GET', '/v1/bento', undefined, 401);
+});
+
+test('a route that this Worker did not make is refused', async () => {
+  const { newRoute, ours } = await import('../connector/company');
+  const { Vault } = await import('../connector/access');
+  const vault = new Vault(env.MCP_KEY), made = newRoute(vault);
+  assert.ok(ours(vault, made));
+  assert.ok(!ours(vault, 'a'.repeat(64)));
+  assert.ok(!ours(new Vault('8'.repeat(64)), made));
+});
+
+test('a connection that ends takes its device out of the company', async () => {
+  const { newRoute } = await import('../connector/company');
+  const { Vault } = await import('../connector/access');
+  Object.assign(globalThis, { MCP: { versions: [], hosted: { hello: {}, tools: [] } } }); // The build sets it.
+  const { ConnectorGrant } = await import('../connector/worker');
+  const { hostedPairing } = await import('../lib/mac');
+  const vault = new Vault(env.MCP_KEY), made = newRoute(vault);
+  const { call, token, pair, fetch } = await company(made);
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  let saved: string | undefined = await vault.lock('grant', { phase: 'session', until: Date.now() - 1, client: '', redirect: '', scope: '',
+    serial: 1, accessUntil: 0, pairing: hostedPairing(made, 'Acme', agent) });
+  const storage = { get: async () => saved, put: async () => undefined, setAlarm: async () => undefined, deleteAll: async () => { saved = undefined; } };
+  const COMPANIES = { idFromName: (name: string) => name, get: () => ({ fetch }) };
+  await new ConnectorGrant({ id: { toString: () => 'grant' }, storage }, { ...env, COMPANIES } as never).alarm();
+  assert.equal(saved, undefined);
+  await call(agent, 'GET', '/v1/bento', undefined, 401);
+  assert.equal((await call(token, 'GET', '/v1/people')).people[0].devices, 1);
+});
+
+test('a company counts each run once, and only its lead writes the vision', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const { call, token, pair, stored, restart } = await company();
+  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+  const save = (body: object, status = 200) => call(ben, 'POST', '/v1/sessions/display', body, status);
+  const spend = (query = '', status = 200) => call(token, 'GET', `/v1/team/rooms/${route}/spend?range=day${query}`, undefined, status);
+  const made = await save({ title: 'Orders', content: DISPLAY, data: { open: 1 }, refresh_minutes: 60, usage: { model: 'claude-opus-5-5', output_tokens: 1000 } });
+  assert.deepEqual([made.cost.cost_usd, made.cost.cost_estimated, made.cost.turns], [0.02, true, 1]);
+  await save({ key: made.key, title: 'Orders today' }); // This is no run.
+  await save({ key: made.key, line: 'x', usage: { output_tokens: -1 } }, 400);
+  t.mock.timers.tick(3600_000);
+  const { id } = await call(ben, 'POST', '/v1/sessions/next');
+  await save({ key: made.key, content: DISPLAY, data: { open: 2 } });
+  const { cost } = await call(ben, 'POST', '/v1/sessions/answer', { id, text: 'Two', usage: { cost_usd: 0.5 } });
+  assert.deepEqual([cost.cost_usd, cost.turns], [0.5, 1]);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${made.key}`)).cost.cost_usd, 0.52);
+
+  const at = Date.now() / 1000, run = { run: 'r1', client: 'Codex', model: 'm', started_at: at - 60, ended_at: at, cost_usd: 1 };
+  assert.deepEqual(await call(token, 'POST', '/v1/usage', run), { recorded: true, run: 'r1' });
+  assert.deepEqual(await call(token, 'POST', '/v1/usage', run), { recorded: false, run: 'r1' });
+  await call(token, 'POST', '/v1/usage', { ...run, cost_usd: 2 }, 409);
+  await call(token, 'POST', '/v1/usage', { ...run, run: 'r2', started_at: at * 1000 }, 400);
+  await spend('&tz=2000', 400);
+  await call(token, 'GET', '/v1/team/rooms/other/spend?range=day', undefined, 404);
+  restart();
+  const day = await spend('&tz=0');
+  assert.deepEqual([day.total.cost_usd, day.total.turns, day.sessions.map((one: { title: string }) => one.title)], [1.52, 3, [undefined, 'Orders today']]);
+  const tile = async () => (await call(token, 'GET', '/v1/bento')).widgets.find((one: { id: string }) => one.id === 'spend').display.tiles[0];
+  assert.deepEqual([(await tile()).value, (await tile()).note], ['≈$1.52', '3 turns']);
+
+  // 200 runs are one record.
+  for (let i = 3; i < 201; i++) await call(token, 'POST', '/v1/usage', { ...run, run: 'more' + i, cost_usd: 0 });
+  assert.deepEqual([...stored.keys()].filter((name) => name.startsWith('~run')), ['~run/0', '~run/1']);
+  restart();
+  assert.equal((await spend()).total.turns, 201);
+  assert.equal((await call(token, 'POST', '/v1/usage', run)).recorded, false);
+
+  const words = (body: object, by = token, status = 200) => call(by, 'PUT', `/v1/team/rooms/${route}/settings`, body, status);
+  await words({ vision: 'Every shop sells online.', values: 'Ship.\r\nListen.' });
+  assert.match((await words({ vision: 'Mine' }, ben, 403)).error, /Ask Ann/);
+  await words({ vision: 'x'.repeat(1001) }, token, 400);
+  const { vision, values } = await call(ben, 'GET', '/v1/bento');
+  assert.deepEqual([vision, values], ['Every shop sells online.', 'Ship.\nListen.']);
+  await words({ vision: '' });
+  assert.deepEqual((await call(ben, 'GET', `/v1/team/rooms/${route}/settings`)).settings, { values: 'Ship.\nListen.' });
+  assert.doesNotMatch([...stored.values()].join(), /Listen|Codex/);
+});
+
+test('a phone hears once of a change of its bento, and the relay cannot read it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const { call, token, pair, stored, restart, alarm } = await company();
+  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+  const b64 = (data: Uint8Array) => Buffer.from(data).toString('base64'), secret = random(32), hex = (one: string) => one.repeat(64);
+  const config = await call(token, 'GET', '/v1/push/config');
+  assert.deepEqual([config.configured, config.fcm, config.relay_url], [true, true, 'https://relay.example.com']);
+  const route = { route_id: hex('b'), send_token: hex('c'), public_key: b64(await publicKeyOf(secret)) };
+  const phone = { token: 'F'.repeat(40), environment: 'fcm', enabled: true, relay: route, widgets: true };
+  for (const wrong of [{ token: 'short' }, { environment: 'other' }, { relay: undefined }, { relay: { ...route, route_id: '../x' } }, { widgets: 1 }])
+    await call(token, 'PUT', '/v1/device/push', { ...phone, ...wrong }, 400);
+  assert.deepEqual(await call(token, 'PUT', '/v1/device/push', phone), { registered: true, configured: true });
+
+  let answer: object = { status: 200, reason: 'OK' };
+  const sent: { url: string; auth: string | null; body: { envelope: object; id: string; expires: number; collapse_id: string; widgets: boolean } }[] = [];
+  relay = async (request) => {
+    sent.push({ url: request.url, auth: request.headers.get('authorization'), body: await request.json() });
+    return Response.json(answer);
+  };
+  const save = (by = token, content: object = DISPLAY, status = 200) => call(by, 'POST', '/v1/sessions/display', { title: 'Secret plan', content, data: { open: 3 } }, status);
+  const { key } = await save(ben);
+  t.mock.timers.tick(1000);
+  assert.equal(await alarm(), false); // It is on the bento of Ben, who has no phone here.
+  await call(ben, 'POST', '/v1/sessions/display', { key: 'finance', content: { tiles: [{ label: 'Revenue', value: '1' }] } });
+  assert.equal(await alarm(), false);
+  t.mock.timers.tick(1000);
+  restart();
+  assert.equal(await alarm(), true);
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].url, sent[0].auth], [`https://relay.example.com/v1/routes/${hex('b')}/send`, 'Bearer ' + hex('c')]);
+  assert.deepEqual(Object.keys(sent[0].body).sort(), ['collapse_id', 'envelope', 'expires', 'id', 'widgets']);
+  const kept = JSON.stringify({ deviceId: config.device_id, sender: config.sender_public_key, privateKey: b64(secret), publicKey: route.public_key, keyId: 'routing' });
+  const data = JSON.stringify({ coconut_encrypted: JSON.stringify(sent[0].body.envelope) });
+  assert.equal(await openNotification(data, kept, config.device_id, Date.now(), noPause), 'widgets');
+  assert.equal(await openNotification(data, kept.replace(config.sender_public_key, route.public_key), config.device_id, Date.now(), noPause), null);
+
+  await call(token, 'POST', '/v1/bento', { add: key }); // Changes wait 15 seconds and go as one.
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 4 } });
+  t.mock.timers.tick(14_000);
+  assert.equal(await alarm(), false);
+  t.mock.timers.tick(1000);
+  answer = { status: 503, reason: 'Unavailable' };
+  await alarm();
+  for (const wait of [30_000, 60_000]) { // It tries two more times.
+    t.mock.timers.tick(wait - 1);
+    assert.equal(await alarm(), false);
+    t.mock.timers.tick(1);
+    assert.equal(await alarm(), true);
+  }
+  t.mock.timers.tick(3600_000);
+  assert.deepEqual([await alarm(), sent.length], [false, 4]);
+
+  answer = { status: 200, reason: 'OK' };
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 5 } });
+  await call(token, 'GET', '/v1/bento'); // The app is open and has the news.
+  t.mock.timers.tick(1000);
+  await alarm();
+  assert.equal(sent.length, 4);
+
+  answer = { status: 410, reason: 'Unregistered' };
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 6 } });
+  t.mock.timers.tick(1000);
+  await alarm();
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 7 } });
+  t.mock.timers.tick(1000);
+  assert.deepEqual([await alarm(), sent.length], [false, 5]);
+  assert.doesNotMatch([...stored.values()].join(), new RegExp(`${hex('c')}|F{40}`));
+});
+
+test('a refused save changes no page, also when a phone message saves the company', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const { call, token, stored, restart, alarm } = await company(), hex = (one: string) => one.repeat(64);
+  relay = () => Response.json({ status: 200, reason: 'OK' });
+  await call(token, 'PUT', '/v1/device/push', { token: 'F'.repeat(40), environment: 'fcm', enabled: true, widgets: true,
+    relay: { route_id: hex('b'), send_token: hex('c'), public_key: Buffer.from(await publicKeyOf(random(32))).toString('base64') } });
+  const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
+  const { key } = await save({ title: 'Page', question: '"'.repeat(16000), content: '<b>1</b>' });
+  for (let i = 1; i < 20; i++) await save({ title: 'Open', content: DISPLAY, data: { open: i } });
+  const pages = () => [...stored.keys()].filter((name) => name.startsWith('~page')), before = pages();
+  await save({ title: 'One more', content: '<b>2</b>' }, 409);
+  await save({ key, content: '<b>{{long}}</b>', data: { long: '"'.repeat(8000) } }, 413);
+  t.mock.timers.tick(60_000);
+  assert.equal(await alarm(), true);
+  assert.deepEqual(pages(), before);
+  restart();
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<b>1</b>');
+});
+
+test('the HTML of a company has a limit, and widgets in no list make room', async () => {
+  const { call, token, stored } = await company();
+  const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
+  const pages = () => [...stored.keys()].filter((name) => name.startsWith('~page')).length;
+  const content = 'x'.repeat(1_000_001); // 6 parts
+  const { key: plain } = await save({ title: 'Plain', content: DISPLAY, data: { open: 1 } });
+  await call(token, 'DELETE', '/v1/bento/' + plain);
+  const keys: string[] = [];
+  for (let i = 0; i < 84; i++) {
+    keys.push((await save({ title: 'Page', content })).key);
+    await call(token, 'DELETE', '/v1/bento/' + keys[i]);
+  }
+  assert.equal(pages(), 83 * 6);
+  await call(token, 'GET', '/v1/sessions/' + keys[0], undefined, 404);
+  for (const key of [plain, keys[1], keys[83]]) await call(token, 'GET', '/v1/sessions/' + key);
+});

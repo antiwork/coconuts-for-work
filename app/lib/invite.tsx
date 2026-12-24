@@ -4,7 +4,7 @@ import { Image, Linking, Platform, Pressable, ScrollView, Share, Text, View } fr
 import { toQR } from 'toqr';
 import { appAddress, computerLink, RELAY, Unpaired, inviteOf, pairLink, setupOfLink, type Mac } from './mac';
 import { pair } from './store';
-import { boxOf, fromBase32 } from './tunnel';
+import { boxOf, fromBase32, hosted } from './tunnel';
 import { useTheme } from './theme';
 
 export const CONNECT = 'Connect Claude Code or Codex';
@@ -46,14 +46,14 @@ export function Brand() {
   </View>;
 }
 
-export function Button({ text, onPress, secondary, disabled }: { text: string; onPress: () => void; secondary?: boolean; disabled?: boolean }) {
+export function Button({ text, onPress, secondary, disabled, bad }: { text: string; onPress: () => void; secondary?: boolean; disabled?: boolean; bad?: boolean }) {
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
       borderRadius: 16, paddingVertical: 13, paddingHorizontal: 12, alignItems: 'center',
       backgroundColor: secondary ? t.ground : t.mine, opacity: pressed || disabled ? 0.65 : 1,
     })}>
-      <Text style={{ color: secondary ? t.ink : t.onMine, fontWeight: '600', fontSize: secondary ? 15 : 16 }}>{text}</Text>
+      <Text style={{ color: bad ? t.bad : secondary ? t.ink : t.onMine, fontWeight: '600', fontSize: secondary ? 15 : 16, textAlign: 'center' }}>{text}</Text>
     </Pressable>
   );
 }
@@ -92,7 +92,7 @@ export function Copy({ value, what, expires, secondary }: { value: string; what:
     <Pressable accessibilityRole="button" accessibilityLabel={expanded ? `Collapse ${what}` : `Show full ${what}`}
       style={{ backgroundColor: t.ground, borderRadius: 12, padding: 12 }} onPress={() => expand(!expanded)}>
       <Text testID={`connect-${what}`} numberOfLines={expanded ? undefined : 2} selectable style={{
-        color: t.ink, fontFamily: what === 'command' ? 'monospace' : undefined, fontSize: 14, lineHeight: 20,
+        color: t.ink, fontFamily: what.endsWith('command') ? 'monospace' : undefined, fontSize: 14, lineHeight: 20,
         ...(web && { wordBreak: 'break-all' }),
       }}>{value}</Text>
     </Pressable>
@@ -164,6 +164,22 @@ function Command({ link, expires: given, renew }: { link: string; expires?: numb
   </View>;
 }
 
+// A company with no Mac: the agent connects to the address of the app. Nothing to download.
+export function Connector() {
+  const t = useTheme();
+  const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
+  if (!appAddress) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
+  const address = appAddress + '/mcp';
+  return <View testID="connector" style={{ gap: 12 }}>
+    <Text style={soft}>In Claude, open Settings, Connectors, Add custom connector. Paste this address.</Text>
+    <Copy what="address" value={address} />
+    <Text style={soft}>Or run one command on your computer.</Text>
+    <Copy what="Claude Code command" value={`claude mcp add --transport http coconuts ${address}`} secondary />
+    <Copy what="Codex command" value={`codex mcp add coconuts --url ${address}`} secondary />
+    <Text style={{ ...soft, fontSize: 14, textAlign: 'center' }}>Coconuts asks you to approve the agent.</Text>
+  </View>;
+}
+
 export function Connect({ mac, disconnect, loading }: { mac: Mac; disconnect: () => void; loading: React.ReactNode }) {
   const t = useTheme();
   const [device, show] = useState<{ link: string; expires: number }>();
@@ -230,6 +246,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
   const store = android ? process.env.EXPO_PUBLIC_COCONUTS_ANDROID : process.env.EXPO_PUBLIC_COCONUTS_IPHONE;
   const link = invite?.link || `coconut://pair/${url.split('#connect/')[1]}`;
   const setup = computerLink(link) === url ? setupOfLink(link) : null;
+  const noMac = hosted((invite?.setup ?? setup)?.macKey ?? '');
   useEffect(() => {
     if (mobile && invite && !expired && !invite.link && !mac) location.assign(invite.phone);
   }, [url]);
@@ -239,7 +256,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
     try {
       onMac(await pair(invite.setup, 'Coconuts on the web'));
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'The Mac is not reachable.');
+      setError(error instanceof Error && !(noMac && error instanceof TypeError) ? error.message : noMac ? 'Coconuts is not reachable.' : 'The Mac is not reachable.');
     } finally {
       setBusy(false);
     }
@@ -252,7 +269,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 24, fontWeight: '700' }}>Pair your phone</Text>
           <Command key={url} link={url} />
         </View> : invite || setup ? <>
-          {invite?.link && <Text style={{ color: t.soft, fontSize: 16, textAlign: 'center' }}>Each step works once for 24 hours.</Text>}
+          {invite?.link && <Text style={{ color: t.soft, fontSize: 16, textAlign: 'center' }}>{noMac ? 'The invite works once, for 24 hours.' : 'Each step works once for 24 hours.'}</Text>}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
             {invite && <Step number={1} title="Get the app">
               {mac ? <>
@@ -274,7 +291,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
               </>}
             </Step>}
             {(invite?.link || setup) && <Step number={2} title={CONNECT}>
-              <Command link={link} expires={invite?.expires ?? setup!.expires} />
+              {noMac ? <Connector /> : <Command link={link} expires={invite?.expires ?? setup!.expires} />}
             </Step>}
           </View>
           <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22, textAlign: 'center' }}>Widgets you make show up on your phone by themselves.</Text>

@@ -2,7 +2,7 @@
 
 Make widgets in [Claude Code or Codex](mcp.md). They appear in your list as the agent works.
 The app is that list. Tap a widget to see it at full size, and go back to the list. Put a widget on your Home Screen with **Add to Home Screen**.
-The app never calls a model. A scheduled refresh runs on the company’s Mac.
+The app never calls a model. A scheduled refresh runs in the Claude Code or Codex of the company.
 Everyone who added the widget gets the same update.
 
 `app/` is the Expo app for iPhone, Android and the web.
@@ -13,12 +13,14 @@ Everyone who added the widget gets the same update.
 | `lib/invite.tsx` | The two steps in an invite and the command to pair a computer |
 | `lib/approval.tsx` | Approving a connector on a paired phone or browser |
 | `mcp.ts`, `lib/member.ts`, `../scripts/connect.py` | The member’s MCP server and installer |
-| `connector/` | The hosted MCP endpoint, OAuth and encrypted connector pairings on the updates Worker |
+| `connector/` | The hosted MCP endpoint, OAuth, encrypted connector pairings and the companies with no Mac on the updates Worker |
 | `lib/data.ts` | Widget data and requests to the service |
-| `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
+| `lib/hosted.tsx` | Starting a company with no Mac, its people and devices |
+| `lib/mac.ts` | The pairing and the connection to the Mac through the relay, or to a company with no Mac |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
-| `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the Mac; opening sealed alerts and Home Screen refreshes |
+| `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the company; sealing and opening alerts and Home Screen refreshes |
+| `lib/page.tsx`, `lib/page-html.ts` | A widget of HTML in a company with no Mac: what a page can hold, and the closed frame that draws it |
 | `modules/coconut-attest/` | App Attest (iOS) and Play Integrity (Android), the proof the relay asks for a route |
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
 | `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each widget of the list shows, kept where the widgets read it; the Android widget |
@@ -40,7 +42,8 @@ Everyone who added the widget gets the same update.
   ([Home Screen widgets](#home-screen-widgets)).
 - Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
   list has only the company’s widgets, or hold the empty space at the bottom at any time.
-- Tiles render directly. For HTML, the Mac sends a PNG from `GET /v1/sessions/<id>/picture`.
+- Tiles render directly. For HTML, a Mac sends a PNG from `GET /v1/sessions/<id>/picture`. With no Mac, the app
+  reads the page from `GET /v1/sessions/<id>/html` and draws it itself.
   A failed refresh keeps the last good display and its time. Ask the connected client to try again.
 - The app shows your own list. An MCP client or the command shows another member’s widgets and adds one to
   your list (`bento` with `member`, `add_widget`). A widget of Active sessions that is not in your list opens with
@@ -57,8 +60,20 @@ The same app runs in a browser at the address of the updates (`app_updates.url`)
 there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address. On the site of the
 company, "Log in" goes to `/app`, a redirect to that address ([company.md](company.md), "The store links of the site").
 
+## Start a company
+
+Where the operator [turned it on](company.md#companies-with-no-mac), the first screen starts a company
+from its name and yours. This needs no Mac. Then **Connect Claude Code or Codex** shows the address for your agent.
+The name of the company below the widgets opens **People**, **Add another device** and **Remove this device**.
+The first person invites and removes people. Add a second device early: a person who loses
+their only device needs an invite from the first person, and the first person has no way back in.
+The data of the company is erased when its last app device leaves.
+A company holds 500 widgets. A new one then replaces the oldest widget that is in no list.
+It holds 100 million characters of HTML, and makes room for more in the same way.
+
 ## Pair
 
+Where people can start a company, choose **Pair with a Mac** first.
 Choose **Send to my computer** or **Copy**. Paste this message into a coding agent on your Mac.
 
 `Set up Coconuts for me: https://<host>/setup#pair/<code>`
@@ -84,7 +99,9 @@ the list, the open widget and another member’s copy, including WebKit pictures
 The hosted journey signs in with OAuth, approves a connector on a paired device,
 saves a widget, renews access and checks that removing the device stops the next call.
 The journeys need Xcode, Chrome, Node 22 and
-`npm ci` in `relay/` and `app/`. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and `JOURNEY_VIDEO` for video.
+`npm ci` in `relay/` and `app/`. The journey of a company with no Mac needs no Xcode and runs on Linux:
+`npx tsx --test journey/hosted.test.ts`. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and
+`JOURNEY_VIDEO` for video.
 
 ## Store media
 
@@ -187,7 +204,8 @@ not the upload key, is the relay's `ANDROID_CERT_SHA256`. Keystores, service acc
 `.aab` files stay out of git (`.gitignore`).
 
 When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
-For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5.
+For example, `expo-glass-effect` needs iOS runtime 6. `react-native-webview` is the exception: the app looks for it
+first, and an older build shows “Update Coconuts to see this widget.” in place of HTML.
 
 ## Notifications
 
@@ -213,7 +231,7 @@ first second cancels its pending signal. The Mac checks the pairing again before
    Widget updates make no sound and show no banner. GitHub alerts still use the iPhone notification
    service extension or the Android notification channel.
 
-The Mac groups bursts and waits at least 20 minutes between accepted background pushes on iPhone
+The company groups bursts and waits at least 20 minutes between accepted background pushes on iPhone
 and 15 seconds on Android. Delivery can be delayed or skipped. [WidgetKit](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date)
 controls when the new timeline appears. Apple describes a typical daily budget of 40–70 refreshes
 for a frequently viewed widget. Android may wait until the phone leaves Doze. The foreground
@@ -249,7 +267,7 @@ frame size and final placement. Tap a Home Screen widget to open it in the app
 
 The app owns the tunnel and pairing keys. Whenever the app reads your list, `lib/home-screen.ts` passes a
 snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the last successful update and
-the pictures the Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
+the pictures a Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a widget prompts the member to choose another. Unpairing clears the snapshot and images.
 
@@ -259,8 +277,8 @@ itself. A release build needs both on developer.apple.com (Identifiers): App Gro
 app ID, and an app ID for `<bundle id>.widgets` with the same group and a profile.
 
 The app registers a background task when a phone pairs. The system decides when to run it.
-The task requests a minimum interval of 15 minutes. It skips the Mac when the phone has no widgets.
-If the Mac is offline or the phone cannot read its key, widgets keep the last snapshot.
+The task requests a minimum interval of 15 minutes. It asks nothing when the phone has no widgets.
+If the company is out of reach or the phone cannot read its key, widgets keep the last snapshot.
 On iPhone the app checks the widget selection when it opens or resumes. With a widget, the app can read the
 pairing key after the first unlock on this device. Without a widget, the app requires an unlocked phone.
 The next refresh loads the pictures for a new size or selection. Until then, the widget shows text.

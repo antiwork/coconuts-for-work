@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Locator, Page } from 'playwright-core';
 import { computer, pairMac } from './computer';
-import { browser, control, CONTROL, folder, journey, newPage, site } from './scratch';
+import { browser, control, CONTROL, folder, journey, newPage, site, useScratch } from './scratch';
+
+useScratch({ mac: true });
 
 async function useBento(page: Page, member: string) {
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
@@ -325,6 +327,8 @@ test('a phone keeps its code and pairs hours after the command exits', { timeout
     await page.getByRole('button', { name: 'Send to my computer' }).click({ timeout: 5000 });
     return page.evaluate<string>('window.sent');
   };
+  await page.getByTestId('pair-mac').click();
+  await page.waitForFunction(() => localStorage.getItem('coconuts.code') !== null);
   const old = await share();
   await page.getByRole('button', { name: 'Scan the QR code' }).waitFor();
   assert.equal(await page.getByText(/your name|coconuts member|Tap to copy|New code/).count(), 0);

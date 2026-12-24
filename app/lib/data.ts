@@ -46,7 +46,8 @@ const pathOf = (id: string) => `/v1/sessions/${enc(id)}`;
 
 // The member's own list. Another member's is for Claude Code or Codex, through MCP.
 export const loadBento = async (mac: Mac): Promise<Bento> => {
-  const found = await mac.get<Snapshot>('/v1/bento');
+  // A day of the spend starts at midnight. A Mac has a clock of its own for it.
+  const found = await mac.get<Snapshot>('/v1/bento' + (mac.hosted ? `?tz=${-new Date().getTimezoneOffset()}` : ''));
   const { me, agent, widgets } = found;
   const idle = widgets.find((s) => s.active?.length === 0);
   return {
@@ -93,6 +94,8 @@ export const updated = (s: Session): string => {
 };
 
 const drawing = new WeakMap<Mac, Map<string, Promise<string>>>();
+
+export const pageOf = async (mac: Mac, id: string): Promise<string> => (await mac.get<{ html: string }>(pathOf(id) + '/html')).html;
 
 export const pictureOf = (mac: Mac, session: Session, size: Size, dark: boolean, scale = 2): Promise<string> => {
   const path = `${pathOf(session.id)}/picture?size=${size}&appearance=${dark ? 'dark' : 'light'}&scale=${scale}`;

@@ -12,8 +12,8 @@ There are two kinds of settings, and they are apart:
 
 ## Vision and values
 
-On the company’s Mac, call `company_settings` over MCP with `vision`, `values` or both. Call it without
-those fields to read the settings. The same change through the command looks like this.
+Call `company_settings` over MCP with `vision`, `values` or both. Call it without those fields to read the
+settings. In a [company with no Mac](#companies-with-no-mac) its first person changes them. On a company’s Mac the command does the same.
 
 ```sh
 coconuts company settings set vision "Deliver orders in a day." values "Keep promises. Show the work."
@@ -22,7 +22,7 @@ coconuts company settings
 
 Use plain text, up to 1,000 characters per field. An empty string clears that field. An omitted field
 stays as it is. For text that looks like an option, use `coconuts company settings set vision -- "--example"`.
-The service keeps both in the company’s `settings.json` on the Mac. Everyone in the
+A Mac keeps both in the company’s `settings.json`, and a company with no Mac in its own record. Everyone in the
 company can read them. Open a company widget such as Product to see them under the company’s name.
 A company with neither set sees no extra text.
 
@@ -34,7 +34,7 @@ each part knows the example company: it builds and runs its tests, and it instal
 
 The file describes two things, and a company fills in one or both.
 
-**A server.** The Coconuts service on the Macs of a company. Only `relay.url` is required.
+**A server.** The Coconuts service on the Macs of a company that chooses to run its own. Only `relay.url` is required.
 
 | Key | What it is |
 |---|---|
@@ -55,7 +55,7 @@ The file describes two things, and a company fills in one or both.
 | `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, and where `/iphone` sends a person for the iPhone app. |
-| `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. See [the connector](#hosted-connector). |
+| `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company with no Mac](#companies-with-no-mac). See [the connector](#hosted-connector). |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
 | `cloudflare_account_id` | The account of the Workers. |
@@ -158,7 +158,8 @@ A plain
 
 The page of `site/` claims no store. As it is committed, and for a company file without `stores`, it names no store,
 has no link to `/iphone` and says nothing of a review or a test: a missing link does not say where an app stands. Its
-first button is "Set up your Mac". `/iphone` stays as a redirect to `site.iphone_url`, for links that are out already.
+first button is "Start a company" where people can start one with no Mac (`app_updates.connector.companies`, the parts
+`start` and `no-start`), and "Set up your Mac" elsewhere. `/iphone` stays as a redirect to `site.iphone_url`, for links that are out already.
 
 Add a link on the day that its store shows the app to everyone. Then build and deploy the site again.
 
@@ -188,11 +189,15 @@ and asks for no password: a browser that is not paired shows the pairing screen,
 pairs it, as it pairs a phone. The page says so beside the button. The example company has `app_updates`, so the
 committed page has these links.
 
+"Start a company" goes to `/start`, a redirect to the same address, where `app_updates.connector.companies` is set.
+Elsewhere the page starts with a Mac.
+
 In `site/index.html`, a part is the lines between two marks, and each mark stands on a line of its own. A part that
 the committed page does not show is inside one comment (`<!--app-store:` to `:app-store-->`). A part that it shows
 stands between two comments (`<!--web-app-->` to `<!--/web-app-->`). A part with `no-` before its name
-(`no-app-store`, `no-web-app`) is for a company without the value. The committed page is the page of the example
-company: it has a web app and no store link. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
+(`no-app-store`, `no-web-app`, `no-start`) is for a company without the value. The committed page is the page of the example
+company: it has a web app and no store link. `site/privacy.html` has the parts `start` and `no-start` too, so only a
+site where people can start a company says what our server keeps. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
 page line by line. It fails when a mark is missing, not on its own line, inside another part or crossed with one, and
 when the page that comes out links to a store or to the web app that the company does not have.
 
@@ -253,3 +258,19 @@ The updates Worker needs the relay service binding, its `ConnectorGrant` SQLite 
 Object migration and the rate limit binding generated by `scripts/app.py`. Without
 connector settings or the secret, sign-in and `/mcp` are unavailable. Read
 [what the Worker can see](mcp.md#what-the-hosted-connector-can-see) before enabling it.
+
+## Companies with no Mac
+
+`app_updates.connector.companies` is off until you set it. With it, the app at
+`app_updates.url` shows "Start a company", and anyone who opens the app can start one.
+The value is a second Cloudflare rate limit namespace: one address can start 5 companies a minute.
+
+Each company is one `Company` SQLite Durable Object of the updates Worker, whose migration
+`scripts/app.py` writes. Its names, widgets and values are encrypted with a key derived from
+`MCP_KEY`. Whoever holds that key and the Cloudflare account can read them. A device keeps
+a token, and the server keeps only the hash of that token. Replacing `MCP_KEY` makes every such
+company unreadable, for good: there is no copy on a Mac.
+
+The data of a company is erased when its last app device leaves. A connection of Claude or Codex
+that nobody uses for 30 days ends and leaves the company. Nothing erases a company that nobody opens. Taking `companies` out again
+stops new companies. It does not touch the ones that exist.

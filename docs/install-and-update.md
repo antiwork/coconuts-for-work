@@ -1,5 +1,7 @@
 # Install and update Coconuts
 
+A company needs no Mac: [start it in the app](app.md#start-a-company). This page is for a company that runs its own.
+
 ## The company’s Mac
 
 On macOS 15 or later, choose **Send to my computer** or **Copy** on your phone.

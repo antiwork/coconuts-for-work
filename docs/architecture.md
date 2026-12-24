@@ -7,7 +7,7 @@ The app, the Home Screen, the command and the MCP client all read the same displ
 
 | Part | What it keeps |
 | --- | --- |
-| Company’s Mac | Company, members, paired devices, agent folder, widgets, each member’s list, usage and relay keys |
+| Company’s Mac, or its [`Company` object](#a-company-with-no-mac) | Company, members, paired devices, agent folder, widgets, each member’s list, usage and relay keys |
 | Claude Code or Codex | The model, its context, credentials and the tools of a run |
 | GitHub | Code, issues, comments and decisions |
 | Google Workspace | Mail, support included, calendars, documents and spreadsheets |
@@ -17,7 +17,7 @@ The app, the Home Screen, the command and the MCP client all read the same displ
 Claude Code or Codex reads GitHub and Google Workspace with the access that the company gave it.
 
 The service runs on loopback. A paired device reaches it through the [tunnel](relay-transport.md).
-On the company’s Mac, the command and [MCP server](mcp.md) use the local address and bearer token in
+On a company’s Mac, the command and [MCP server](mcp.md) use the local address and bearer token in
 `<data>/gateway/bridge.json`. The file is private to the Mac account. The service looks up the
 agent by its real home folder and requires one matching company. Keep the data folder private.
 
@@ -40,6 +40,31 @@ widgets, even after adding someone else’s widget.
 
 A pending display expires after 30 minutes or on a service restart. An interrupted run fails visibly.
 A signed update stops new claims and waits for current work to finish before stopping the service.
+
+## A company with no Mac
+
+A company that starts in the app lives in one `Company` Durable Object of the updates Worker
+(`app/connector/company.ts`). It answers the `/v1/` routes that the app and the MCP tools already
+call on the Mac service, so both use one app and one set of tools. The app calls
+`/company/<route>/v1/...` over HTTPS with the token of its device. There is no relay and no tunnel.
+A pairing with a Mac key of zeros marks such a company.
+
+Claude and Codex are its agents: they connect at `/mcp`. `app/connector/tiles.ts` cuts the tiles as
+`widgets.py` and `widget_data.py` do, and `app/tests/tiles.json` holds both to one answer.
+The app that is open sees each change at once.
+
+- **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
+  access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such
+  a widget, because a picture of HTML needs a browser on a server.
+- **A refresh by AI.** `next_question`, `save_widget` and `answer` work as on the Mac. The client starts itself on a
+  schedule. A refresh that is due starts nothing.
+- **Spend.** `app/connector/spend.ts` groups the runs as `spend.py` does, with the same `prices.json`, and
+  `app/tests/spend.json` holds both to one answer. The company keeps the last 20,000 runs.
+- **Notifications.** The company seals the message that refreshes a Home Screen and sends it through the relay
+  (`app/connector/phones.ts`), as the Mac does. An alarm of the object holds the delay and the retries.
+
+The widget Top priority and the repository of a widget need a Mac: the Mac reads GitHub for them with the login of a member. With no
+Mac, ask your agent for a widget about the issue.
 
 ## Data on the Mac
 

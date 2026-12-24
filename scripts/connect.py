@@ -11,13 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
 sys.path.insert(0, str(ROOT / 'backend'))
 from coconut.company import URL
-from coconut.mcp import VERSIONS, hello, widget_tools
+from coconut.mcp import VERSIONS, hello, hosted, widget_tools
 
 
 def bundle(destination: Path, web: str, relay: str, *, callbacks=None) -> None:
     if not URL.fullmatch(web) or not URL.fullmatch(relay):
         raise ValueError('Give the addresses of the web app and relay.')
-    spec = json.dumps({'versions': VERSIONS, 'hello': hello(), 'tools': widget_tools(paired=True)})
+    spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 'hosted': hosted()})
     entry = ['mcp.ts', '--platform=node', '--target=node22'] if callbacks is None else [
         'connector/worker.ts', '--platform=browser', '--target=es2022', '--format=esm',
         f'--define:CALLBACKS={json.dumps(callbacks)}']
@@ -66,7 +66,7 @@ If MCP is not connected yet, pass this line on standard input to coconuts mcp.
 {{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"bento"}}}}
 Use the same PATH. Once paired say “Restart your agent, then ask it for a widget.” Stop here.
 
-#connect/ or #invite/ — Connect a member's computer to an existing Mac.
+#connect/ or #invite/ — Connect a member's computer to an existing company.
 
 Use Node.js 22+ and Claude Code or Codex. This replaces ~/.coconuts/mcp.cjs and ~/.coconuts/pairing.json
 (0600 in a 0700 folder) and registers MCP for this user without a background job.

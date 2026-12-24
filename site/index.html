@@ -277,9 +277,11 @@
              background: var(--sun-card); font-size: 15.5px; }
   .bill b { font-weight: 650; white-space: nowrap; }
 
-  /* Get it: the Mac first, then the app. */
+  /* Get it: the company first, then the app. */
   .card { padding: clamp(22px, 2.8vw, 40px); border-radius: 32px; background: var(--card); box-shadow: var(--shadow); }
   .last { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: clamp(28px, 5vw, 64px); }
+  .last .intro { margin-block: 18px; }
+  .own { margin-top: 48px; }
   .how { margin-top: 30px; counter-reset: step; }
   .how li { position: relative; padding-left: 46px; counter-increment: step; }
   .how li + li { margin-top: 26px; }
@@ -392,7 +394,12 @@
     <h1>Run your business on GitHub and Google Workspace, <em>with an agent built in.</em></h1>
     <p class="intro">See sales, support in Gmail and open GitHub issues together on your phone. Ask Claude Code or Codex to make a widget, then connect your data to keep it current with no AI run.</p>
     <div class="get">
+<!--start-->
+      <a class="button" href="/start">Start a company</a>
+<!--/start-->
+<!--no-start:
       <a class="button" href="#get">Set up your Mac</a>
+:no-start-->
 <!--app-store:
       <a class="button quiet" href="/iphone">Download on the App Store</a>
 :app-store-->
@@ -403,7 +410,12 @@
       <a class="button quiet" href="#how">See how it works</a>
 <!--/no-app-store-->
     </div>
+<!--start-->
+    <p class="today">For a business on GitHub, Google Workspace or both. Start in the app on your phone or in your browser. You need no Mac. Bring your own Claude Code or Codex. Your AI provider may charge for its work.</p>
+<!--/start-->
+<!--no-start:
     <p class="today">For a business on GitHub, Google Workspace or both. Run Coconuts free on a company Mac with macOS 15 or later, and keep it awake and online for live updates. Bring your own Claude Code or Codex. Your AI provider may charge for its work.</p>
+:no-start-->
   </div>
 
   <div class="col c">
@@ -435,7 +447,7 @@
     </div>
     <div class="k husk o8">
       <h2 class="k-t">On your Home Screen.</h2>
-      <p>Add a widget to the Home Screen of your phone and choose what it shows. Your phone decides when it refreshes. When your Mac is offline, it keeps the last update.</p>
+      <p>Add a widget to the Home Screen of your phone and choose what it shows. Your phone decides when it refreshes. When your phone is offline, it keeps the last update.</p>
       <div class="home">
         <div class="spot" aria-hidden="true">
           <p class="mini"><b>39</b>Sales<span class="when">1m ago</span></p>
@@ -547,7 +559,7 @@
       </li>
     </ol>
     <div class="aside">
-      <p><b>When an update needs judgment every time,</b> your agent can do it on a schedule. That is the exception. It runs on your company’s Mac only after you turn it on, and it can cost money. The AI spend widget shows the recorded totals of your company for today and the last seven days. Some are estimates. Ask your agent for a breakdown.</p>
+      <p><b>When an update needs judgment every time,</b> your agent can do it on a schedule. That is the exception. It runs only after you turn it on, and it can cost money. The AI spend widget shows the recorded totals of your company for today and the last seven days. Some are estimates. Ask your agent for a breakdown.</p>
       <a class="button quiet" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/mcp.md">Read the MCP guide</a>
     </div>
   </div>
@@ -601,8 +613,14 @@
       <h3>Three things that you may have already.</h3>
       <ul class="checks">
         <li>A business on GitHub, Google Workspace or both</li>
+<!--start-->
+        <li>A phone or a browser <span>A Mac is optional.</span></li>
+        <li>Your own Claude or Codex <span>It connects to your company at one address.</span></li>
+<!--/start-->
+<!--no-start:
         <li>A Mac with macOS 15 or later <span>Keep it awake, and the app shows your widgets live.</span></li>
         <li>Your own Claude Code or Codex <span>Signed in on that Mac.</span></li>
+:no-start-->
       </ul>
     </div>
     <div class="k sun">
@@ -614,6 +632,36 @@
         <li>An AI refresh on a schedule <b>Can cost money</b></li>
       </ul>
     </div>
+<!--start-->
+    <div class="k palm run">
+      <div class="said">
+        <div>
+          <p class="label">How it runs</p>
+          <h3>On our server, with your agent’s access.</h3>
+        </div>
+        <p>Our server keeps your widgets and each member’s list. Your Claude or Codex reads your sources with the access that you gave it, and runs each AI refresh. It may send your request and the business data it works on to its AI provider. A company can also run Coconuts on its own Mac.</p>
+      </div>
+      <ol class="path">
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.8"/><path d="M10.5 18.4h3"/></svg>
+          <b>Your phone</b>
+          <span>Shows your widgets, in the app and on your Home Screen.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h15m-3.2-3.2 3.2 3.2-3.2 3.2M20 15.5H5m3.2-3.2L5 15.5l3.2 3.2"/></svg>
+          <b>Our server</b>
+          <span>Keeps your company, encrypted with a key of ours. It runs no AI.</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="11" rx="2"/><path d="M2.5 19.5h19"/></svg>
+          <b>Your Claude or Codex</b>
+          <span>Reads GitHub and Google Workspace, and saves each widget.</span>
+        </li>
+      </ol>
+      <p class="sealed">Our server handles your widgets in the clear while it works, so whoever runs it could read them. On your own Mac, they are encrypted end to end between your phone and that Mac. Coconuts has no advertising and no analytics of another company. Read the <a href="/privacy">privacy page</a>.</p>
+    </div>
+<!--/start-->
+<!--no-start:
     <div class="k palm run">
       <div class="said">
         <div>
@@ -641,6 +689,7 @@
       </ol>
       <p class="sealed">What your phone asks for and what your widgets show is encrypted end to end between your phone and your Mac. A webhook or a hosted connection, if you turn one on, passes a Worker that can read it. Coconuts has no advertising and no analytics of another company. Read the <a href="/privacy">privacy page</a>.</p>
     </div>
+:no-start-->
   </div>
 </section>
 
@@ -648,7 +697,15 @@
   <div class="card last">
     <div>
       <p class="label">Get started</p>
+<!--start-->
+      <h2 id="get-title">Start in the app.</h2>
+      <p class="intro">Choose <b>Start</b>, give the names of your company and yourself, and connect Claude or Codex at the address that the app shows. Then ask it for a widget. You need no Mac.</p>
+      <a class="button" href="/start">Start a company</a>
+      <h2 class="own">Or run it on your own Mac.</h2>
+<!--/start-->
+<!--no-start:
       <h2 id="get-title">Start with a Mac.</h2>
+:no-start-->
       <ol class="how">
         <li>
           <h3>Install Coconuts on a Mac</h3>

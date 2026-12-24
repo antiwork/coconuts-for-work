@@ -13,12 +13,11 @@ the most recently updated match, and links to GitHub. When the read fails, the l
 time. Viewing another member’s widgets never uses that member’s GitHub credentials.
 
 The device route for GitHub access remains for paired clients that have it. The Expo app has no GitHub
-sign-in screen. To watch an issue from a new device, use a widget with a client that can read GitHub
-on the company’s Mac. Give the client the repository and the issue or query to follow.
+sign-in screen. To watch an issue from a new device, use a widget with a client that can read GitHub. Give the client the repository and the issue or query to follow.
 
 ## The work of an agent
 
-The agent opens the issue with `gh` of its Mac:
+The agent opens the issue with `gh`, or with the GitHub tools of its client:
 
 ```sh
 gh issue create --repo <owner/repo> --title "Merge the fee fix?" --body-file /tmp/body.md --assignee <login>

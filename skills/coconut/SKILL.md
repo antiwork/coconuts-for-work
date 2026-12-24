@@ -1,9 +1,8 @@
 ---
 name: coconut
-description: Make and refresh business widgets about work in GitHub and Google Workspace from Claude Code or Codex. Read a company’s widgets and spend, pair devices, and check the Mac.
+description: Make and refresh business widgets about work in GitHub and Google Workspace from Claude Code or Codex. Read a company’s widgets and spend, pair devices, and check a company’s Mac.
 version: 1.18.0
 author: Coconuts
-platforms: [macos]
 metadata:
   tags: [coconut, widgets, bento, mcp, github, google-workspace, pairing, company, spend]
 ---
@@ -13,7 +12,7 @@ metadata:
 Coconuts is the app to run your business on GitHub and Google Workspace, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.
 
 A member asks you for a widget in an MCP client. The app and Home Screen show the result.
-The company’s Mac hosts the widget. Each member can see the request, answer and display, and add the
+The company hosts the widget, on a server or on its own Mac. Each member can see the request, answer and display, and add the
 same widget. Keep credentials and private material out of all three.
 
 ## Save a widget
@@ -50,7 +49,7 @@ A support system can send the current total whenever the queue changes. Finish `
 Offer the private address. Only if requested, call `webhook` with the key. Configure the source to POST
 `{"open":11}` as JSON when the count drops to eleven. Send the total, never customer details.
 Keep the URL in the source’s secret settings. Its Worker sees the payload in transit and stores nothing.
-Retry the newest total if the Mac is asleep.
+Retry the newest total if the POST fails.
 
 ### A list from GitHub
 
@@ -60,7 +59,9 @@ For the latest open issues, finish `save_widget` with the first real result and 
 {"content":{"tiles":[{"kind":"list","label":"Open issues","rows":"{{issues}}","empty":"All clear"}]},"data":{"issues":[{"title":"Fix receipts","detail":"#18"}]},"data_minutes":30}
 ```
 
-Give the company’s existing scheduler this script to run every 15 minutes on its Mac.
+On a company’s Mac, give its existing scheduler this script to run every 15 minutes. With no Mac, call `webhook`
+with the key and run the first command where the company already runs jobs, such as GitHub Actions. End it with
+`curl --fail-with-body --json @- "$url"`, and keep the address in a secret.
 Set `key` to the widget key and use the approved repository and GitHub login.
 
 ```sh
@@ -102,12 +103,14 @@ Only after agreement, finish `save_widget` with the actual assessment and `refre
 {"content":{"tiles":[{"label":"Release risk","value":"High"}]},"line":"A duplicate charge is still reproducible in #18.","refresh_minutes":60}
 ```
 
-If the save warns that the job is off, tell the operator to run `coconuts agent on` on the company’s Mac.
+With no Mac, offer to make a scheduled task in this client that refreshes the widget. If a save on a company’s Mac warns
+that the job is off, tell the operator to run `coconuts agent on` there.
 Zero minutes stops a widget’s AI schedule. Use the AI spend widget or `spend` to check costs.
 
-## Refresh a scheduled widget on the company’s Mac
+## Refresh a scheduled widget
 
-Only the company’s agent takes scheduled refreshes. Leave this job to the company’s Mac.
+With no Mac, a scheduled task of your client does this for the widgets that your member can edit. Where the company runs on a Mac,
+leave this job to that Mac: only its agent has `next_question`.
 
 1. Call `next_question`. Stop if `question` is null. The request ID identifies this run. The key identifies
    the widget. Use the original request, recent changes and current display as context. If the request
@@ -121,8 +124,8 @@ Only the company’s agent takes scheduled refreshes. Leave this job to the comp
 
 ## Make the display
 
-Use tiles or self-contained HTML. The Mac draws HTML into pictures. Avoid external assets, scripts and
-interactions. Keep the most important information visible at the top in both light and dark appearances.
+Use tiles or self-contained HTML. Avoid external assets, scripts and interactions: with no
+Mac the server refuses them. Keep the most important information visible at the top in both light and dark appearances.
 For an HTML display, start from one of the [widget types](references/widget-types.md): nine ready pages whose
 numbers, bars, states and rows are all named values.
 
@@ -136,7 +139,7 @@ Use short labels. The phone can show up to four rows per list.
 When a person needs to act, use a GitHub issue assigned to them. Put the detail, choices and replies
 there. Identify the issue on the widget.
 
-## Operate the Mac
+## Operate a company’s Mac
 
 - [Command reference](references/cli.md)
 - [Set up Coconuts for me](references/pairing.md) pairs the first phone from its private link. Never print or keep the code.

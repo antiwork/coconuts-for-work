@@ -3,27 +3,33 @@ import { Unpaired, type Mac } from './mac';
 import { text } from './tunnel';
 
 interface Tool { name: string; description: string; inputSchema: { required: string[]; properties: Record<string, { type?: string }> } }
-declare const MCP: { versions: string[]; hello: { protocolVersion: string; serverInfo: object; capabilities: object; instructions: string }; tools: Tool[] };
+interface Spec { hello: { protocolVersion: string; serverInfo: object; capabilities: object; instructions: string }; tools: Tool[] }
+declare const MCP: { versions: string[]; mac: Spec; hosted: Spec };
 
-const hello = MCP.hello;
+const spec = (mac: Mac) => mac.hosted ? MCP.hosted : MCP.mac;
 
 async function tools(mac: Mac) {
   const { member_name } = await mac.member();
-  return MCP.tools.map((item) => ({ ...item, description: `For ${member_name}. ${item.description}` }));
+  return spec(mac).tools.map((item) => ({ ...item, description: `For ${member_name}. ${item.description}` }));
 }
 
-const known = (name: unknown) => MCP.tools.some((item) => item.name === name);
-
 export async function call(mac: Mac, name: string, args: Record<string, unknown>) {
-  const spec = MCP.tools.find((item) => item.name === name)?.inputSchema;
-  if (!spec || !args || typeof args !== 'object' || Array.isArray(args)
-      || Object.keys(args).some((key) => !Object.hasOwn(spec.properties, key)
-        || (spec.properties[key].type === 'string' && typeof args[key] !== 'string'))
-      || spec.required.some((key) => !Object.hasOwn(args, key))) throw new Error('The arguments do not fit this tool.');
+  const shape = spec(mac).tools.find((item) => item.name === name)?.inputSchema;
+  if (!shape || !args || typeof args !== 'object' || Array.isArray(args)
+      || Object.keys(args).some((key) => !Object.hasOwn(shape.properties, key)
+        || (shape.properties[key].type === 'string' && typeof args[key] !== 'string'))
+      || shape.required.some((key) => !Object.hasOwn(args, key))) throw new Error('The arguments do not fit this tool.');
   switch (name) {
     case 'save_widget': return mac.send('POST', '/v1/sessions/display', args);
     case 'set_data': return mac.send('POST', '/v1/sessions/set_data', args);
     case 'webhook': return mac.send('POST', '/v1/sessions/webhook', args);
+    case 'record_usage': return mac.send('POST', '/v1/usage', args);
+    case 'company_settings': {
+      const path = `/v1/team/rooms/${encodeURIComponent((await mac.member()).room)}/settings`;
+      return Object.keys(args).length ? mac.send('PUT', path, args) : mac.get(path);
+    }
+    case 'next_question': return mac.send('POST', '/v1/sessions/next', args);
+    case 'answer': return mac.send('POST', '/v1/sessions/answer', args);
     case 'bento': return mac.get('/v1/bento' + (args.member ? `?member=${encodeURIComponent(String(args.member))}` : ''));
     case 'add_widget': return add(mac, String(args.key));
     case 'remove_widget': return remove(mac, String(args.key));
@@ -53,7 +59,7 @@ function headerName(value: string | null) {
 }
 
 export async function respond(mac: Mac, request: unknown, headers?: Headers) {
-  const { id, method, params = {} } = record(request) ? request : {};
+  const { id, method, params = {} } = record(request) ? request : {}, { hello, tools: offered } = spec(mac);
   const valid = typeof id === 'string' || Number.isSafeInteger(id);
   const reply = { jsonrpc: '2.0', ...(valid && { id }) };
   const fail = (code: number, message: string, status = 400, data?: object) =>
@@ -85,12 +91,12 @@ export async function respond(mac: Mac, request: unknown, headers?: Headers) {
   try {
     if (method === 'tools/list') return ok({ tools: await tools(mac) });
     if (method !== 'tools/call') return fail(-32601, 'No such method.', modern ? 404 : 200);
-    if (!known(params.name) || (params.arguments !== undefined && !record(params.arguments))) return fail(-32602, 'No such tool or invalid arguments.', modern ? 400 : 200);
+    if (!offered.some((item) => item.name === params.name) || (params.arguments !== undefined && !record(params.arguments))) return fail(-32602, 'No such tool or invalid arguments.', modern ? 400 : 200);
     const data = await call(mac, String(params.name), params.arguments ?? {});
     return ok({ content: [{ type: 'text', text: JSON.stringify(data) }], isError: false });
   } catch (error) {
     if (headers && error instanceof Unpaired) throw error;
-    const message = error instanceof Error ? error.message : 'Could not reach the company Mac.';
+    const message = error instanceof Error ? error.message : 'Could not reach the company.';
     return method === 'tools/list' ? fail(-32603, message, 200) : ok({ content: [{ type: 'text', text: message }], isError: true });
   }
 }

@@ -10,8 +10,10 @@
 #            tests again with both, so the tests of the command run (test_e2e_command.py).
 #
 #   expo     The types and the tests of the app (app/).
-#   journey  On a Mac: the web build of the Expo app (app/) pairs with a scratch Mac by a link and by a code, shows
-#            the bento, asks the agent and opens the session (app/journey/web.test.ts).
+#   journey  On a Mac: the web build of the Expo app (app/) pairs with a scratch Mac by a link and by a code, and
+#            shows the widgets that a client makes (app/journey/).
+#   hosted   On Linux: a person starts a company in the app, connects Claude and invites a second person, with no
+#            Mac, no service and no Swift (app/journey/hosted.test.ts).
 name: tests
 
 on:
@@ -115,7 +117,7 @@ jobs:
           set -euo pipefail
           (cd relay && npm ci --ignore-scripts)
           (cd app && npm ci)
-      - name: Pair by a link and by a code, see the bento, ask and open the session
+      - name: Pair by a link and by a code, and make, open and order widgets
         working-directory: app
         env:
           JOURNEY_OUT: ${{ runner.temp }}/journey
@@ -125,5 +127,34 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: journey
+          path: ${{ runner.temp }}/journey
+          if-no-files-found: ignore
+
+  hosted:
+    # The relay Worker, the app and its connector run in wrangler dev. The Chrome of the image drives the page.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install the relay Worker and the app
+        run: |
+          set -euo pipefail
+          (cd relay && npm ci --ignore-scripts)
+          (cd app && npm ci)
+      - name: Start a company, connect Claude, share it and update it by a webhook
+        working-directory: app
+        env:
+          JOURNEY_OUT: ${{ runner.temp }}/journey
+        run: npx tsx --test journey/hosted.test.ts
+      - name: Keep the screens of a failed journey
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hosted
           path: ${{ runner.temp }}/journey
           if-no-files-found: ignore

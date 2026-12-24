@@ -11,21 +11,25 @@ import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScroll
   useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, loadBento, loadSession, moved, pictureOf, putOrder, remove, toTop, updated, type Bento, type Session, type Size, type Tile } from './lib/data';
+import { add, loadBento, loadSession, moved, pageOf, pictureOf, putOrder, remove, toTop, updated, type Bento, type Session, type Size, type Tile } from './lib/data';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
-import { Brand, Button, CONNECT, Connect, Invite, Send, deadline, useInvite } from './lib/invite';
-import { SAVED, forgetCode, pair, savedMac, waitForMac, type Message } from './lib/store';
+import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, deadline, useInvite } from './lib/invite';
+import { DEVICE, Device, LEAVE, PEOPLE, People, START, Start, hostedFailure, leaving } from './lib/hosted';
+import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message } from './lib/store';
 import { clearWidgets, idOfLink, publish, widgetSessions } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
+import { Page } from './lib/page';
 import { useTheme, type Theme } from './lib/theme';
 import { BOX, MARK, holes } from './lib/juggle';
-import type { Setup } from './lib/tunnel';
+import { hosted, type Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
 
-const failureOf = (error: unknown): string => (error instanceof TypeError ? 'Your Mac is not reachable.' : (error instanceof Error ? error.message : String(error)));
+// A company with no Mac never reads the word.
+const failureOf = (error: unknown, noMac = false): string => noMac ? hostedFailure(error) : (error instanceof TypeError ? 'Your Mac is not reachable.' : (error instanceof Error ? error.message : String(error)));
+const THIS = 'Coconuts on ' + (Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android' : 'the web');
 
 function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) {
   const t = useTheme();
@@ -50,7 +54,7 @@ function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) 
   return fill ? <View style={{ height: Dimensions.get('window').height * 0.7, alignItems: 'center', justifyContent: 'center' }}>{juggler}</View> : juggler;
 }
 
-function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
+function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [message, show] = useState<Message>();
@@ -59,22 +63,28 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
   const [scanning, setScanning] = useState(false);
   const [permission, request] = useCameraPermissions();
   const taken = useRef(false);
+  // Where a company can start, the Mac stays closed, with no code and no polling, until the person opens it
+  // or a code from an earlier visit still waits for its Mac.
+  const [withMac, openMac] = useState(!START);
+  useEffect(() => {
+    if (START) kept('coconuts.code').then((saved) => { if (JSON.parse(saved ?? 'null')?.expires * 1000 > Date.now()) openMac(true); }).catch(() => undefined);
+  }, []);
 
   const finish = useCallback(async (setup: Setup, fromCode = false) => {
     taken.current = true;
     setScanning(false);
     setNote('Pairing with ' + setup.name + '…');
     try {
-      onMac(await pair(setup, 'Coconuts on ' + (Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android' : 'the web')));
+      onMac(await pair(setup, THIS));
     } catch (error) {
       taken.current = false;
       if (fromCode && error instanceof InvalidCode) await forgetCode();
-      setNote(failureOf(error) + (fromCode && !(error instanceof InvalidCode) ? ' Retrying automatically.' : ''));
+      setNote(failureOf(error, hosted(setup.macKey)) + (fromCode && !(error instanceof InvalidCode) ? ' Retrying automatically.' : ''));
     }
   }, [onMac]);
 
   useEffect(() => {
-    if (!appAddress) return;
+    if (!appAddress || !withMac) return;
     let controller: AbortController, retry: ReturnType<typeof setTimeout>;
     const listen = async (delay = 5000) => {
       controller?.abort();
@@ -98,7 +108,7 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
     listen();
     const active = AppState.addEventListener('change', state => { if (state === 'active' && !taken.current) listen(); });
     return () => { controller.abort(); clearTimeout(retry); active.remove(); };
-  }, [finish]);
+  }, [finish, withMac]);
 
   const take = useCallback((value: string): boolean => {
     const setup = inviteOf(value)?.setup ?? setupOfLink(value);
@@ -124,24 +134,28 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
     else setNote('Allow camera access in Settings or paste your invite.');
   };
 
+  const said = note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>{note}</Text>;
+  const macCard = (
+    <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Pair with your Mac</Text>
+      {message && <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>}
+      {message ? <Send key={message.url} {...message} copy /> : !appAddress ?
+        <Text style={{ color: t.bad }}>Check the company’s app address.</Text> :
+        !note && <View style={{ alignItems: 'center' }}><Juggle size={10} /></View>}
+      {message && <Text style={{ color: t.soft, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>
+        {message.legacy && 'Older relay · 10 minutes only\n'}
+        One use · Expires {deadline(message.expires)}
+        {'\n'}Reopen Coconuts by then to finish pairing.
+      </Text>}
+      {said}
+    </View>
+  );
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.ground }} keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}>
       <View style={{ width: '100%', maxWidth: 438, alignSelf: 'center', gap: 16 }}>
         <Brand />
-        <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
-          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Pair with your Mac</Text>
-          {message && <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>}
-          {message ? <Send key={message.url} {...message} copy /> : !appAddress ?
-            <Text style={{ color: t.bad }}>Check the company’s app address.</Text> :
-            !note && <View style={{ alignItems: 'center' }}><Juggle size={10} /></View>}
-          {message && <Text style={{ color: t.soft, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>
-            {message.legacy && 'Older relay · 10 minutes only\n'}
-            One use · Expires {deadline(message.expires)}
-            {'\n'}Reopen Coconuts by then to finish pairing.
-          </Text>}
-          {note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>{note}</Text>}
-        </View>
+        {START ? <Start device={THIS} onMac={onStart} /> : macCard}
         <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>Have an invite?</Text>
           {scanning ? <>
@@ -154,7 +168,13 @@ function Pair({ onMac }: { onMac: (mac: Mac) => void }) {
             value={link} onChangeText={pasted} placeholder="Or paste a pairing link" placeholderTextColor={t.soft} autoCapitalize="none" autoCorrect={false}
             style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }}
           />
+          {!withMac && said}
         </View>
+        {START && (withMac ? macCard : (
+          <Pressable testID="pair-mac" accessibilityRole="button" onPress={() => openMac(true)} style={({ pressed }) => ({ alignSelf: 'center', padding: 10, opacity: pressed ? 0.65 : 1 })}>
+            <Text style={{ color: t.soft, fontSize: 15 }}>Pair with a Mac</Text>
+          </Pressable>
+        ))}
       </View>
     </ScrollView>
   );
@@ -291,26 +311,29 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
 
 const Connection = React.createContext<Mac | null>(null);
 
+// The Mac draws a picture of a page. With no Mac, this device draws the page itself, at the same height on each screen.
 function Picture({ session, whole }: { session: Session; whole: boolean }) {
   const size = whole || session.size === 'large' ? 'large' : 'medium';
   const t = useTheme();
   const dark = useColorScheme() === 'dark';
   const mac = React.useContext(Connection)!;
+  const height = size === 'large' ? 382 : 170;
   const frame = `${session.id}/${size}/${dark}`;
-  const [picture, setPicture] = useState<{ frame: string; uri: string } | null>(null);
+  const [picture, setPicture] = useState<{ frame: string; found: string } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let going = true;
     setFailed(false);
-    pictureOf(mac, session, size, dark, Math.max(2, widgetScale())).then((uri) => {
-      if (going) setPicture({ frame, uri });
+    (mac.hosted ? pageOf(mac, session.id) : pictureOf(mac, session, size, dark, Math.max(2, widgetScale()))).then((found) => {
+      if (going) setPicture({ frame, found });
     }).catch(() => { if (going) setFailed(true); });
     return () => { going = false; };
   }, [mac, frame, session.as_of]);
   if (failed) return <Text style={{ color: t.soft, fontSize: 15 }}>{(!whole && session.line) || 'Picture unavailable'}</Text>;
   return (
-    <View testID={`picture-${session.id}`} style={{ aspectRatio: size === 'large' ? 364 / 382 : 364 / 170, borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
-      {picture?.frame === frame && <Image source={{ uri: picture.uri }} fadeDuration={0} resizeMode="cover" style={{ width: '100%', height: '100%' }} />}
+    <View testID={`picture-${session.id}`} style={{ ...(mac.hosted ? { height } : { aspectRatio: 364 / height }), borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
+      {picture?.frame === frame && (mac.hosted ? <Page html={picture.found} dark={dark} title={session.title} />
+        : <Image source={{ uri: picture.found }} fadeDuration={0} resizeMode="cover" style={{ width: '100%', height: '100%' }} />)}
     </View>
   );
 }
@@ -413,7 +436,7 @@ function Display({ session, whole }: { session: Session; whole: boolean }) {
 }
 
 interface Choice { text: string; testID?: string; bad?: boolean; onPress: () => void }
-interface MenuOf { title: string; note?: string; choices: Choice[]; body?: React.ReactNode }
+interface MenuOf { title: string; note?: string; strong?: boolean; choices: Choice[]; body?: React.ReactNode }
 const MAKE = 'Make widgets in Claude Code or Codex';
 const noSelect = Platform.OS === 'web' ? { userSelect: 'none', WebkitTouchCallout: 'none' } as const : {};
 
@@ -471,7 +494,7 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
             width: '100%', maxWidth: 488, maxHeight: height - insets.top, alignSelf: 'center' }}>
             <View style={{ padding: 10, gap: 4 }}>
               <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{menu.title}</Text>
-              {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={{ color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
+              {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={menu.strong ? { color: t.ink, fontSize: 15, lineHeight: 21, textAlign: 'center', paddingTop: 4 } : { color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
             </View>
             {menu.body && <ScrollView style={{ maxHeight: Math.max(120, height - insets.top - insets.bottom - 144), backgroundColor: t.card, borderRadius: 18 }} contentContainerStyle={{ padding: 18 }}>{menu.body}</ScrollView>}
             {menu.body && <Pressable accessibilityRole="button" onPress={onClose} style={{ alignItems: 'center', padding: 12 }}>
@@ -593,7 +616,7 @@ function Expanded({ mac, bento, session: opened, onActive, onAdd, onHome, onClos
   return Platform.OS === 'ios' ? <GestureDetector gesture={swipe}>{screen}</GestureDetector> : screen;
 }
 
-function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
+function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; onUnpaired: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [bento, setBento] = useState<Bento | null>(null);
@@ -607,7 +630,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     setMenu(null);
     setOpen(session);
   }, []);
-  const openActive = (id: string) => { loadSession(mac, id).then(openSession).catch((error) => setFailure(failureOf(error))); };
+  const openActive = (id: string) => { loadSession(mac, id).then(openSession).catch((error) => setFailure(failureOf(error, mac.hosted))); };
   const close = useCallback(() => setOpen(null), []);
 
   // The browser's back button returns from the expanded widget to the list.
@@ -642,7 +665,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
       await disconnectPhone(mac);
     } catch (error) {
       request.current = 0;
-      setFailure(failureOf(error));
+      setFailure(failureOf(error, mac.hosted));
       return;
     }
     onUnpaired();
@@ -667,7 +690,7 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
     } catch (error) {
       if (current !== request.current) return;
       if (error instanceof Unpaired) disconnect();
-      else setFailure(failureOf(error));
+      else setFailure(failureOf(error, mac.hosted));
     } finally {
       if (current === request.current) {
         needsRead.current = false;
@@ -727,14 +750,29 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
   }, [mac, changed]);
 
   const connect = () => setMenu({ title: CONNECT, choices: [],
-    body: <Connect mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
+    body: mac.hosted ? <Connector /> : <Connect mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
   const held = useRef(false);
-  const deviceMenu = () => setMenu({ title: MAKE, note: [mac.name, build()].filter(Boolean).join(' · '), choices: [
+  const addDevice = () => setMenu({ title: DEVICE, choices: [], body: <Device mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
+  const leave = () => void leaving(mac).then((note) => setMenu({ title: LEAVE + '?', note, strong: true, choices: [
+    { text: LEAVE, bad: true, onPress: disconnect }, { text: 'Cancel', onPress: () => undefined },
+  ] }));
+  const deviceMenu = () => setMenu(mac.hosted ? { title: mac.name, note: build(), choices: [
+    { text: CONNECT, onPress: connect },
+    { text: PEOPLE, onPress: () => setMenu({ title: PEOPLE, choices: [], body: <People mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> }) },
+    { text: DEVICE, onPress: addDevice }, { text: LEAVE, bad: true, onPress: leave },
+  ] } : { title: MAKE, note: [mac.name, build()].filter(Boolean).join(' · '), choices: [
     { text: CONNECT, onPress: connect }, { text: 'Unpair this phone', bad: true, onPress: disconnect },
   ] });
 
+  // Said after the start. The company would be lost with this device.
+  const only = fresh && bento !== null;
+  useEffect(() => {
+    if (only) setMenu({ title: mac.name, strong: true, note: `${mac.name} is only on this device. Add a second one, so you cannot lose it.`,
+      choices: [{ text: DEVICE, onPress: addDevice }, { text: 'Later', onPress: () => undefined }] });
+  }, [only]);
+
   const act = (work: Promise<unknown>): void => {
-    work.then(changed).catch((error) => setMenu({ title: 'Not done', note: failureOf(error), choices: [] }));
+    work.then(changed).catch((error) => setMenu({ title: 'Not done', note: failureOf(error, mac.hosted), choices: [] }));
   };
   const [saving, setSaving] = useState(false);
   const home = (session: Session) => setMenu({ title: HOME, choices: [],
@@ -793,6 +831,15 @@ function Home({ mac, onUnpaired }: { mac: Mac; onUnpaired: () => void }) {
         {bento?.sessions.map((session) => (
           <Widget key={session.id} session={session} onOpen={() => openSession(session)} onHome={() => home(session)} drag={drag} />
         ))}
+        {mac.hosted && bento !== null && (
+          <Pressable testID="company-menu" accessibilityRole="button" accessibilityLabel={`${mac.name}: people and devices`} onPress={deviceMenu}
+            style={({ pressed }) => ({ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16, opacity: pressed ? 0.65 : 1 })}>
+            <Text numberOfLines={1} style={{ flexShrink: 1, color: t.soft, fontSize: 15, fontWeight: '600' }}>{mac.name}</Text>
+            <View style={{ flexDirection: 'row', gap: 3 }}>
+              {[0, 1, 2].map((dot) => <View key={dot} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: t.soft }} />)}
+            </View>
+          </Pressable>
+        )}
         <Pressable testID="space" accessibilityLabel="This phone" style={{ flexGrow: 1, minHeight: 96 + insets.bottom, ...noSelect }}
           onLongPress={() => { if (Platform.OS === 'web') held.current = true; else deviceMenu(); }}
           onPressOut={() => { if (held.current) deviceMenu(); held.current = false; }} />
@@ -819,6 +866,8 @@ function Root() {
   const t = useTheme();
   const invite = useInvite();
   const [mac, setMac] = useState<Mac | null | undefined>(undefined);
+  const [fresh, setFresh] = useState(false);
+  const started = useCallback((made: Mac) => { setFresh(true); setMac(made); }, []);
   useEffect(() => {
     const restore = () => savedMac().then(setMac);
     restore();
@@ -836,14 +885,14 @@ function Root() {
   }, [mac]);
   if (mac === undefined) return <View style={{ flex: 1, backgroundColor: t.ground }} />;
   if (invite.approval) return <Approval key={invite.approval} request={invite.approval} mac={mac} close={invite.close}
-    pair={<Pair onMac={setMac} />} loading={<Juggle size={12} />} />;
+    pair={<Pair onMac={setMac} onStart={started} />} loading={<Juggle size={12} />} />;
   if (invite.url) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={invite.close} />;
   if (mac === null) {
     return RELAY === ''
-      ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>This build has no company, so it reaches no Mac.</Text></View>
-      : <Pair onMac={setMac} />;
+      ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>{START ? 'This build has no server, so it reaches no company.' : 'This build has no company, so it reaches no Mac.'}</Text></View>
+      : <Pair onMac={setMac} onStart={started} />;
   }
-  return <Home mac={mac} onUnpaired={() => setMac(null)} />;
+  return <Home mac={mac} fresh={fresh} onUnpaired={() => { setFresh(false); setMac(null); }} />;
 }
 
 export default function App() {

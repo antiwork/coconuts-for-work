@@ -1,15 +1,20 @@
-import { Mac, pairDevice, RELAY, setupOfLink, socketLink, Unpaired, type Pairing, type Socket } from '../lib/mac';
+import { Mac, pairDevice, RELAY, setupOfLink, socketLink, Unpaired, type Pairing, type Site, type Socket } from '../lib/mac';
 import { respond } from '../lib/member';
-import { connect, fromBase64Url, newKeys, text, utf8 } from '../lib/tunnel';
-import { authenticate, client, clientName, cookie, digest, fields, id, issuer, json, matches, metadata,
+import { connect, fromBase64Url, hosted, newKeys, text, utf8 } from '../lib/tunnel';
+import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
+import { failed, newRoute, ours } from './company';
+
+export { Company } from './company';
 
 interface Env {
   MCP_KEY: string;
   MCP_LIMIT: { limit(input: { key: string }): Promise<{ success: boolean }> };
   RELAY: { fetch(request: Request): Promise<Response & { webSocket?: WebSocket & { accept(): void } }> };
   WIDGETS: Env['RELAY'];
+  START_LIMIT?: Env['MCP_LIMIT'];
   GRANTS: { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
+  COMPANIES: Env['GRANTS'];
 }
 interface Context {
   id: { toString(): string };
@@ -115,6 +120,8 @@ async function webhook(request: Request, env: Env, url: URL) {
     const values = JSON.parse(body);
     if (!values || Array.isArray(values) || typeof values !== 'object') throw new Refused('invalid_request');
   } catch { return reply({ error: 'Send a JSON object with the named values.' }, 400); }
+  if (hosted(key)) return company(env, new Request(`${issuer}/company/${route}/v1/widget-data`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Webhook ' + secret }, body }));
   const result = await env.WIDGETS.fetch(new Request(RELAY + '/' + route, { headers: { Upgrade: 'websocket' } }));
   if (result.status === 429) return reply({ error: 'slow_down' }, 429, { 'Retry-After': '60' });
   const ws = result.webSocket;
@@ -129,9 +136,34 @@ async function webhook(request: Request, env: Env, url: URL) {
   } finally { close(); }
 }
 
+// Passes a request to the company with no Mac that its path names.
+const company = async (env: Env, request: Request): Promise<Response> => {
+  const url = new URL(request.url), [, route, path] = /^\/company\/([^/]+)(\/v1\/.+)$/.exec(url.pathname) ?? [];
+  if (!route || !ours(new Vault(env.MCP_KEY), route)) return reply({ error: 'There is no such company.' }, 404);
+  return env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(url.origin + path + url.search, request));
+};
+
+async function companies(request: Request, env: Env, url: URL) {
+  const origin = request.headers.get('origin'), ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  if (url.origin !== issuer || (origin !== null && origin !== issuer)) throw new Refused('access_denied', 403);
+  const slow = () => reply({ error: 'Too many requests. Try again in a minute.' }, 429, { 'Retry-After': '60' });
+  if (url.pathname !== '/company') {
+    if (!(await env.MCP_LIMIT.limit({ key: 'company:' + ip })).success) return slow();
+    return company(env, request);
+  }
+  if (!env.START_LIMIT) return reply({ error: 'This server starts no companies.' }, 404);
+  if (request.method !== 'POST') return reply(null, 405, { Allow: 'POST' });
+  if (!(await env.START_LIMIT.limit({ key: ip })).success) return slow();
+  const { name, member, device_name } = await json(request), route = newRoute(new Vault(env.MCP_KEY));
+  const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/start', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, member, device_name, route }) }));
+  return made.ok ? reply({ ...await made.json() as object, route, name: String(name).trim() }) : made;
+}
+
 export async function connector(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url), path = url.pathname;
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
+  if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);
   if (path !== '/mcp' && !path.startsWith('/.well-known/oauth-') && !path.startsWith('/oauth/')) return null;
   try {
     const origin = request.headers.get('origin');
@@ -180,6 +212,7 @@ export class ConnectorGrant {
   private pending = Promise.resolve();
   private mac?: Mac;
   private timer?: ReturnType<typeof setTimeout>;
+  private site: Site = (request) => company(this.env, request);
 
   constructor(private ctx: Context, private env: Env) {
     this.vault = new Vault(env.MCP_KEY);
@@ -197,7 +230,7 @@ export class ConnectorGrant {
     const value = await this.vault.unlock<RecordOfGrant>(this.ctx.id.toString(), encrypted);
     if (!value) throw new Refused('temporarily_unavailable', 503);
     if (value.until > Date.now()) return value;
-    await this.clear();
+    await this.clear(value);
     return null;
   }
 
@@ -207,9 +240,12 @@ export class ConnectorGrant {
     this.mac = undefined;
   }
 
-  private clear() {
+  // A company with no Mac also drops the device of a connection that ended, so its token stops too.
+  private async clear(ended?: RecordOfGrant) {
     this.close();
-    return this.ctx.storage.deleteAll();
+    await this.ctx.storage.deleteAll();
+    const mac = ended?.phase === 'session' ? new Mac(ended.pairing, socket(this.env), this.site) : null;
+    if (mac?.hosted) await mac.send('DELETE', '/v1/device', {}).catch(() => undefined);
   }
 
   async alarm() {
@@ -226,11 +262,7 @@ export class ConnectorGrant {
         if (new URL(request.url).pathname === '/mcp') {
           try {
             return await this.rpc(request, saved);
-          } finally {
-            // An answer before the body is read can break the connection, and the next request on it gets a 500.
-            // Cancelling the body does the same, so read it to its end.
-            if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
-          }
+          } finally { await drain(request); }
         }
         const { key, action } = await request.json() as { key: string; action: Action };
         if (action.op === 'begin' && !saved) {
@@ -289,7 +321,7 @@ export class ConnectorGrant {
   }
 
   private async connected(pairing: Pairing) {
-    const mac = this.mac ??= new Mac(pairing, socket(this.env));
+    const mac = this.mac ??= new Mac(pairing, socket(this.env), this.site);
     await mac.get('/v1/state');
     return mac;
   }
@@ -305,12 +337,12 @@ export class ConnectorGrant {
       const setup = setupOfLink(grant.link);
       if (!setup || setup.expires * 1000 <= Date.now()) throw grantError();
       await this.clear();
-      pairing = await pairDevice(setup, name === 'a local app' ? 'Local MCP connector' : name + ' connector', socket(this.env));
+      pairing = await pairDevice(setup, name === 'a local app' ? 'Local MCP connector' : name + ' connector', socket(this.env), this.site);
       serial = 1;
     } else {
       if (grant.phase !== 'session') throw grantError();
       if (action.serial !== grant.serial) {
-        if (action.serial < grant.serial) await this.clear();
+        if (action.serial < grant.serial) await this.clear(grant);
         throw grantError();
       }
       await this.connected(grant.pairing);

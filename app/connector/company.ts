@@ -1,0 +1,677 @@
+import { random } from '../lib/crypto';
+import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
+import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
+import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
+import { measured, outside, sessionCost, spend, spendTiles, type Run } from './spend';
+import { fill, prepared, type Display } from './tiles';
+
+// A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
+
+interface Storage {
+  list(options: { end: string }): Promise<Map<string, string>>; get(names: string[]): Promise<Map<string, string>>;
+  put(values: Record<string, string>): Promise<void>; delete(names: string[]): Promise<unknown>; deleteAll(): Promise<void>;
+  setAlarm(at: number): Promise<void>;
+}
+interface Person { id: string; name: string }
+interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
+interface Invite { member: string; code: string; until: number; agent: boolean }
+interface Bento { ids: string[]; sizes: Record<string, Size> }
+interface Records { route: string; name: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
+  runs?: number; vision?: string; values?: string }
+interface Page { at: string; parts: number }
+// What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
+interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; data?: Fields; minutes: number; refresh?: number }
+interface Widget extends Content {
+  question: string; member?: string; asked: string; shown?: string; line?: string; webhook?: string; working?: number; reason?: string;
+  next?: number; ask?: { id: string; by: string; started: number; saved?: Content };
+}
+type Fields = Record<string, unknown>;
+type Size = 'small' | 'medium' | 'large';
+interface State { company: Records; widgets: Map<string, Widget> }
+
+const minute = 60_000, day = 24 * 60 * minute;
+const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
+const PAGES = 500; // Parts of HTML in one company, 100 million characters.
+const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
+const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
+const NO_WIDGET = 'This company has no such widget.';
+const TEMPLATE = 'Save a display with {{name}} and initial data first.';
+const NO_QUESTION = 'This widget has no matching refresh in progress.';
+const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null. Each refresh can cost money.';
+const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
+const STARTERS = {
+  Finance: ['GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'],
+  Product: ['Waiting on a person', 'To-dos', 'Releases'],
+  Support: ['Incoming · 7 days', 'Open', 'Unassigned', 'Closed · 24 hours'],
+  Marketing: ['Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'],
+};
+const FIXED = ['sessions', 'spend', ...Object.keys(STARTERS).map((title) => title.toLowerCase())];
+const SAVE = ['key', 'data', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
+
+const now = () => new Date().toISOString();
+const key = (kind: string) => kind + toHex(random(16));
+
+export function text(data: Fields, name: string, limit: number) {
+  const value = data[name];
+  if (typeof value !== 'string' || !value.trim() || value.length > limit || !value.isWellFormed())
+    throw new Refused(`${name} must contain between 1 and ${limit} characters.`);
+  return value.trim();
+}
+
+function only(data: Fields, names: string[]) {
+  if (Object.keys(data).some((name) => !names.includes(name))) throw new Refused('Give only the fields of this request.');
+}
+
+// The second half of a route proves that this Worker made it, so an address that somebody made up starts no object.
+const proof = (vault: Vault, id: string) => toHex(fromBase64Url(vault.proof('company', id))!.slice(0, 16));
+export const newRoute = (vault: Vault) => {
+  const id = toHex(random(16));
+  return id + proof(vault, id);
+};
+export const ours = (vault: Vault, route: string) => /^[a-f0-9]{64}$/.test(route) && matches(proof(vault, route.slice(0, 32)), route.slice(32));
+
+// Without the sign-in window that a browser opens for `WWW-Authenticate: Basic`.
+export const failed = (error: unknown) => error instanceof Refused ? reply({ error: error.error }, error.status)
+  : reply({ error: 'Coconuts could not do this now. Try again.' }, 503);
+
+export class Company {
+  private vault: Vault;
+  private state?: Promise<State | null>;
+  private pending: Promise<unknown> = Promise.resolve();
+  private cursor = 0;
+  private waiting = new Set<() => void>();
+  private runs?: Promise<Run[]>;
+  private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
+
+  constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: { MCP_KEY: string; RELAY: Relay }) {
+    this.vault = new Vault(env.MCP_KEY);
+  }
+
+  private load() {
+    return this.state ??= (async () => {
+      const found = new Map<string, unknown>();
+      for (const [name, value] of await this.ctx.storage.list({ end: '~' })) found.set(name, await this.clear(name, value));
+      this.cursor = Math.max(this.cursor + 1, Date.now());
+      const company = found.get('company') as Records | undefined;
+      found.delete('company');
+      return company ? { company, widgets: found as Map<string, Widget> } : null;
+    })();
+  }
+
+  private async clear<T>(name: string, value = '') {
+    const clear = await this.vault.unlock<T>(this.ctx.id + '/' + name, value);
+    if (!clear) throw new Refused('temporarily_unavailable', 503);
+    return clear;
+  }
+
+  // The records of a name that starts with `~`. A company reads them only when it needs them.
+  private async read<T>(names: string[]) {
+    const found = names.length ? await this.ctx.storage.get(names) : new Map<string, string>();
+    return Promise.all(names.map((name) => this.clear<T>(name, found.get(name))));
+  }
+
+  // What the company knows of its past runs, oldest first.
+  private history({ company }: State) {
+    const last = Math.ceil((company.runs ?? 0) / RUNS), first = Math.max(0, last - PARTS);
+    return this.runs ??= this.read<{ runs: Run[] }>(Array.from({ length: last - first }, (_, i) => `~run/${first + i}`)).then((parts) => parts.flatMap(({ runs }) => runs));
+  }
+
+  // The next save writes the run. Call it when nothing can refuse the request any more.
+  private async record(state: State, run: Run) {
+    const runs = await this.history(state), total = state.company.runs ?? 0, part = Math.floor(total / RUNS);
+    runs.push(run);
+    this.staged.set(`~run/${part}`, { runs: runs.slice(-(total % RUNS) - 1) });
+    if (total % RUNS === 0 && part >= PARTS) {
+      this.staged.set(`~run/${part - PARTS}`, null);
+      runs.splice(0, RUNS);
+    }
+    state.company.runs = total + 1;
+  }
+
+  private async write(state: State, ...widgets: Widget[]) {
+    const values: [string, string][] = [], gone: string[] = [];
+    for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget]), ...this.staged] as [string, object | null][])
+      if (value) values.push([name, await this.vault.lock(this.ctx.id + '/' + name, value)]); else gone.push(name);
+    // One call takes 128 names. The storage writes calls with no wait between them all together or not at all.
+    const { storage } = this.ctx, writes: Promise<unknown>[] = [];
+    for (let i = 0; i < values.length; i += 100) writes.push(storage.put(Object.fromEntries(values.slice(i, i + 100))));
+    for (let i = 0; i < gone.length; i += 100) writes.push(storage.delete(gone.slice(i, i + 100)));
+    const due = Math.min(...state.company.devices.map((one) => one.phone?.due ?? Infinity));
+    if (due < Infinity) writes.push(storage.setAlarm(due));
+    await Promise.all(writes);
+  }
+
+  private async save(state: State, ...widgets: Widget[]) {
+    await this.write(state, ...widgets);
+    this.changed();
+  }
+
+  private changed() {
+    this.cursor = Math.max(this.cursor + 1, Date.now());
+    for (const wake of this.waiting) wake();
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    try {
+      if (request.method === 'GET' && url.pathname === '/v1/updates') return await this.updates(request, url);
+      const page = url.pathname === '/v1/sessions/display';
+      if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
+      const body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
+      return await this.next(() => this.answer(request, url, body));
+    } catch (error) {
+      await drain(request);
+      return failed(error);
+    }
+  }
+
+  // One change at a time.
+  private next<T>(work: () => Promise<T>) {
+    const answer = this.pending.then(() => { this.staged.clear(); return work(); }); // A refused change leaves no records.
+    this.pending = answer.catch((error) => {
+      if (!(error instanceof Refused && error.status < 500)) this.state = this.runs = undefined; // Read again what the storage has.
+    });
+    return answer;
+  }
+
+  private device(state: State | null, request: Request) {
+    const token = /^Bearer ([\w-]{43})$/.exec(request.headers.get('authorization') ?? '')?.[1];
+    const found = token && state?.company.devices.find((one) => one.token === digest(token));
+    if (!found) throw new Refused('This device is no longer paired.', 401);
+    return found;
+  }
+
+  private async updates(request: Request, url: URL) {
+    this.device(await this.load(), request);
+    const after = Number(url.searchParams.get('after')), wait = Math.min(Number(url.searchParams.get('wait')) || 0, 20);
+    if (after === this.cursor && wait > 0) await new Promise<void>((resolve) => {
+      const done = () => { clearTimeout(timer); this.waiting.delete(done); resolve(); };
+      const timer = setTimeout(done, wait * 1000);
+      this.waiting.add(done);
+    });
+    this.device(await this.load(), request); // The device can leave during the wait.
+    return reply({ cursor: this.cursor });
+  }
+
+  private async answer(request: Request, url: URL, body: Fields): Promise<Response> {
+    const { method } = request, path = url.pathname, state = await this.load();
+    if (path === '/start') return reply(await this.start(state, body));
+    if (!state) throw new Refused('This device is no longer paired.', 401);
+    if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
+    if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
+    const device = this.device(state, request), me = state.company.people.find((one) => one.id === device.member)!;
+    const late = [...state.widgets.values()].filter(({ ask }) => ask && ask.started <= Date.now() - 30 * minute);
+    for (const widget of late) this.fail(widget, NO_ANSWER, widget.ask!.started + 30 * minute);
+    if (late.length) {
+      this.tell(state, ...late);
+      await this.save(state, ...late);
+    }
+    const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
+    switch (method + ' ' + path) {
+      case 'GET /v1/state': return reply({ name });
+      case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
+      case 'GET /v1/push/config': return reply(await setup(device.id, state.company.sender));
+      case 'PUT /v1/device/push': case 'DELETE /v1/device/push': return reply(await this.push(state, device, method === 'PUT' ? phone(body) : undefined));
+      case 'GET /v1/bento':
+        if (device.phone?.due && (url.searchParams.get('member') || me.id) === me.id) { // The phone has the news now.
+          device.phone.due = undefined;
+          await this.write(state);
+        }
+        return reply(await this.bento(state, me, url.searchParams.get('member') || me.id, url.searchParams.get('tz')));
+      case 'POST /v1/sessions/display': return reply(await this.saveWidget(state, device, me, body));
+      case 'POST /v1/sessions/next': return reply(await this.nextQuestion(state, device, me, body));
+      case 'POST /v1/sessions/answer': return reply(await this.finish(state, device, body));
+      case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
+      case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
+      case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
+      case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
+      case 'GET /v1/people': return reply(this.people(state, device, me));
+      case 'DELETE /v1/device': return reply(await this.leave(state, device));
+    }
+    if (path === `/v1/team/rooms/${route}/spend` && method === 'GET')
+      return reply({ room: route, ...await this.spent(state, url.searchParams.get('range') || 'day', url.searchParams.get('tz')) });
+    if (path === `/v1/team/rooms/${route}/settings` && ['GET', 'PUT'].includes(method)) return reply({ settings: await this.words(state, me, body) });
+    if (method === 'GET' && parts.length === 2 && parts[0] === 'sessions') {
+      const widget = this.view(state, this.widget(state, parts[1]), await this.history(state));
+      return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
+    }
+    if (method === 'GET' && parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'html') return reply({ html: await this.html(this.widget(state, parts[1])) });
+    if (method === 'DELETE' && parts.length === 2 && parts[0] === 'people') return reply(await this.removePerson(state, device, me, parts[1]));
+    if (method !== 'GET' && parts[0] === 'bento' && parts.length < 3)
+      return reply({ room: route, member: me.id, ...await this.arrange(state, me, method, parts[1], body) });
+    throw new Refused('A company with no Mac does not have this yet.', 404);
+  }
+
+  // People and devices
+
+  private async start(state: State | null, body: Fields) {
+    if (state) throw new Refused('This company exists.', 409);
+    const me = { id: key('person:'), name: text(body, 'member', 80) }, token = toBase64Url(random(32)), at = now();
+    const made: State = { widgets: new Map(), company: { route: String(body.route), name: text(body, 'name', 80), people: [me], invites: [], bentos: {},
+      sender: toBase64Url(random(32)),
+      devices: [{ id: toHex(random(16)), member: me.id, name: text(body, 'device_name', 80), token: digest(token), agent: false }] } };
+    for (const [title, labels] of Object.entries(STARTERS)) {
+      const id = title.toLowerCase();
+      made.widgets.set(id, { id, title, question: '', asked: at, shown: at, minutes: 0, display: { accent: '',
+        tiles: labels.map((label, i) => ({ id: String(i + 1), kind: i ? 'stat' : 'hero', label, value: '—' })) } });
+    }
+    await this.save(made, ...made.widgets.values());
+    this.state = Promise.resolve(made);
+    return { token };
+  }
+
+  private async pair({ company, ...rest }: State, body: Fields) {
+    const code = digest(text(body, 'code', 100)), name = text(body, 'device_name', 80);
+    company.invites = company.invites.filter((one) => one.until > Date.now());
+    const found = company.invites.find((one) => one.code === code);
+    if (!found) throw new Refused('This code no longer works.', 401);
+    if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
+    const token = toBase64Url(random(32));
+    company.invites.splice(company.invites.indexOf(found), 1);
+    company.devices.push({ id: toHex(random(16)), member: found.member, name, token: digest(token), agent: found.agent });
+    await this.save({ company, ...rest });
+    return { token };
+  }
+
+  // Notifications
+
+  private async push(state: State, device: Device, given?: Phone) {
+    for (const one of state.company.devices) if (given && one.phone?.token === given.token && one !== device) one.phone = undefined;
+    device.phone = given && { after: device.phone?.after, ...given };
+    await this.write(state);
+    return { registered: !!given, configured: true };
+  }
+
+  // The next save sets the time of the message to each phone that has one of these widgets in its list.
+  private tell({ company }: State, ...changed: { id: string }[]) {
+    for (const { phone, member } of company.devices)
+      if (phone?.widgets && changed.some(({ id }) => id === member || this.ids(company, member).includes(id))) phone.due = soon(phone);
+  }
+
+  async alarm() {
+    const sent = await this.next(async () => {
+      const state = await this.load(), due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
+      const messages = due.map(({ id, phone }) => ({ id, phone: phone!, tries: phone!.tries, sender: state!.company.sender }));
+      for (const { phone } of due) Object.assign(phone!, { due: undefined, tries: undefined });
+      if (state) await this.write(state);
+      return messages;
+    });
+    // The company answers its people during a slow message.
+    const results = await Promise.all(sent.map(async (one) => ({ ...one, pending: await notify(this.env.RELAY, one.phone, one.id, one.sender, one.tries) })));
+    if (results.length) await this.next(async () => {
+      const state = await this.load();
+      for (const { phone, id, pending } of results) {
+        const device = state?.company.devices.find((one) => one.id === id && one.phone?.relay.send_token === phone.relay.send_token);
+        if (!device) continue;
+        if (!pending) device.phone = undefined;
+        else Object.assign(device.phone!, pending, device.phone!.due && { due: Math.max(device.phone!.due, pending.after ?? 0) });
+      }
+      if (state) await this.write(state);
+    });
+  }
+
+  // The person who can invite and remove people: the first one who still has the app.
+  private lead = ({ people, devices }: Records) => people.find((one) => devices.some((device) => !device.agent && device.member === one.id));
+
+  // `last`: the company is erased when this device leaves.
+  private people({ company }: State, device: Device, me: Person) {
+    const lead = this.lead(company);
+    return { lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => ({
+      id, name, me: id === me.id, lead: id === lead?.id, devices: company.devices.filter((one) => one.member === id).length })) };
+  }
+
+  private async invite(state: State, device: Device, me: Person, body: Fields) {
+    const { company } = state, until = Math.floor(Date.now() / 1000) + 86400;
+    if (device.agent) throw new Refused('Only the app can invite a person or a device.', 403);
+    only(body, ['phone', 'name', 'member']);
+    let person: Person | undefined = me;
+    if ('name' in body || 'member' in body) {
+      if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to invite people.`, 403);
+      if ('name' in body) {
+        const name = text(body, 'name', 80);
+        // A person whose invite ran out unused leaves the list.
+        company.people = company.people.filter((one) => [...company.devices, ...company.invites.filter((invite) => invite.until > Date.now())]
+          .some((other) => other.member === one.id) || [...state.widgets.values()].some((widget) => widget.member === one.id));
+        company.bentos = Object.fromEntries(Object.entries(company.bentos).filter(([id]) => company.people.some((one) => one.id === id)));
+        if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Remove one first.`, 409);
+        person = { id: key('person:'), name };
+        company.people.push(person);
+      } else person = company.people.find((one) => one.id === body.member);
+      if (!person) throw new Refused('This company has no such person.', 404);
+    }
+    company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
+    const make = (agent: boolean) => {
+      const secret = random(32);
+      company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent });
+      return setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name });
+    };
+    const phone = person !== me || body.phone === true ? { phone: make(false) } : {};
+    const answer = { ...phone, link: make(true), expires: until };
+    await this.save(state);
+    return answer;
+  }
+
+  private async leave(state: State, device: Device) {
+    const { company } = state;
+    company.devices = company.devices.filter((one) => one !== device);
+    if (this.lead(company)) await this.save(state);
+    else {
+      await this.ctx.storage.deleteAll(); // Nobody can open the company any more.
+      this.state = this.runs = undefined;
+      this.changed();
+    }
+    return { left: true };
+  }
+
+  private async removePerson(state: State, device: Device, me: Person, id: string) {
+    const { company } = state;
+    if (device.agent) throw new Refused('Only the app can remove a person.', 403);
+    if (this.lead(company) !== me || id === me.id) throw new Refused('Only the person who leads the company can remove another person.', 403);
+    if (!company.people.some((one) => one.id === id)) throw new Refused('This company has no such person.', 404);
+    company.devices = company.devices.filter((one) => one.member !== id);
+    company.invites = company.invites.filter((one) => one.member !== id);
+    company.people = company.people.filter((one) => one.id !== id);
+    delete company.bentos[id];
+    const hooks = [...state.widgets.values()].filter((widget) => (widget.member ?? id) === id && widget.webhook); // Everyone could read those of the starters.
+    for (const widget of hooks) widget.webhook = undefined;
+    await this.save(state, ...hooks);
+    return { removed: id };
+  }
+
+  // The vision and the values that everyone sees. An empty text clears one.
+  private async words(state: State, me: Person, body: Fields) {
+    const { company } = state, names = ['vision', 'values'] as const;
+    if (Object.keys(body).some((name) => !names.includes(name as 'vision'))) throw new Refused('Send only vision and values.');
+    if (Object.keys(body).length) {
+      if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to change the vision or the values.`, 403);
+      const given = names.filter((name) => name in body).map((name) => {
+        const value = body[name];
+        if (typeof value !== 'string' || !value.isWellFormed() || [...value].length > 1000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(value))
+          throw new Refused(`${name} must be plain text of at most 1,000 characters.`);
+        return [name, value.replace(/\r\n?/g, '\n').trim() || undefined];
+      });
+      Object.assign(company, Object.fromEntries(given));
+      await this.save(state);
+    }
+    return { vision: company.vision, values: company.values };
+  }
+
+  // Usage
+
+  private async spent(state: State, range: string, tz: string | null) {
+    const people = Object.fromEntries(state.company.people.map(({ id, name }) => [id, name]));
+    const titles = Object.fromEntries([...state.widgets.values()].map(({ id, title }) => [id, title]));
+    return spend(await this.history(state), range, Date.now() / 1000, Number(tz || 0), { people, titles });
+  }
+
+  private async outsideRun(state: State, me: Person, body: Fields) {
+    const run = outside(body, me.id), old = (await this.history(state)).find(({ turn_id }) => turn_id === run.turn_id);
+    if (old && (Object.keys(run) as (keyof Run)[]).some((name) => old[name] !== run[name]))
+      throw new Refused(`The run ${body.run} is recorded already with other details. Give each run its own ID.`, 409);
+    if (!old) {
+      await this.record(state, run);
+      await this.save(state);
+    }
+    return { recorded: !old, run: body.run };
+  }
+
+  // Widgets
+
+  private widget({ widgets }: State, id: string) {
+    const found = widgets.get(id);
+    if (!found) throw new Refused(NO_WIDGET, 404);
+    return found;
+  }
+
+  private pageNames = ({ id, page }: Content) => Array.from({ length: page?.parts ?? 0 }, (_, i) => `~page/${id}/${page!.at}/${i}`);
+
+  private setPage(widget: Content, html?: string) {
+    for (const name of this.pageNames(widget)) this.staged.set(name, null);
+    widget.page = html ? { at: toHex(random(8)), parts: Math.ceil(html.length / PART) } : undefined;
+    this.pageNames(widget).forEach((name, i) => this.staged.set(name, { text: html!.slice(i * PART, (i + 1) * PART) }));
+  }
+
+  private async template(widget: Widget) {
+    return widget.page ? (await this.read<{ text: string }>(this.pageNames(widget))).map(({ text }) => text).join('') : widget.template;
+  }
+
+  private async html(widget: Widget) {
+    if (!widget.page) throw new Refused('This widget has no page.', 404);
+    const page = await this.template(widget);
+    return widget.data ? fill(page, widget.data).html : page;
+  }
+
+  private stopped = (widget: Widget) => widget.working !== undefined && widget.working < Date.now() - 30 * minute;
+  private busy = (widget: Widget) => !!widget.ask || (widget.working !== undefined && !this.stopped(widget));
+
+  private view({ company }: State, widget: Widget, runs: Run[]) {
+    const { id, title, question, line, display, page, member, minutes, data, refresh } = widget, first = display?.tiles[0];
+    const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || page || line ? undefined : NO_ANSWER);
+    const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
+    const size: Size = page || first?.kind === 'list' ? 'large' : first?.kind === 'hero' || first?.bars ? 'medium' : 'small';
+    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
+      ...(this.busy(widget) ? { state: 'working' } : reason ? { state: 'failed', reason } : { state: 'ready' }),
+      as_of: widget.shown ?? widget.asked, shown_at: widget.shown ?? null, asked_at: widget.asked,
+      ...(member && { by: { member, name: company.people.find((one) => one.id === member)?.name ?? 'Former member' } }), ...(data && { data }),
+      ...this.freshness(widget), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
+  }
+
+  private freshness = ({ data, minutes, refresh = 0 }: Widget) => ({ refresh: refresh ? 'ai' : data ? 'data' : 'manual',
+    refresh_minutes: refresh, data_minutes: minutes, ...(data && !refresh ? { update_cost_usd: 0 } : {}) });
+
+  private async bento(state: State, me: Person, id: string, tz: string | null) {
+    const { company } = state, at = now(), of = company.people.find((one) => one.id === id);
+    if (!of) throw new Refused('This company has no such person.', 404);
+    const active = [...state.widgets.values()].filter(this.busy).map(({ id, title }) => ({ id, title }));
+    const sizes = company.bentos[id]?.sizes ?? {}, runs = await this.history(state), fixed = { pinned: true, state: 'ready', as_of: at, refresh: 'data', overdue: false, update_cost_usd: 0 };
+    const display = spendTiles(await this.spent(state, 'day', tz), await this.spent(state, 'week', tz));
+    const widgets = this.ids(company, id).map((one) => one === 'sessions' ? { id: one, title: 'Active sessions', active, size: 'medium',
+      line: active.map(({ title }) => title).join('\n') || 'No active sessions', ...fixed }
+      : one === 'spend' ? { id: one, kind: 'spend', title: 'AI spend', size: 'medium', display, ...fixed } : this.view(state, this.widget(state, one), runs)).map((one) => ({ ...one, size: sizes[one.id] ?? one.size }));
+    return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: at, view_seconds: 60, vision: company.vision, values: company.values, widgets,
+      sessions: { count: active.length, items: active }, me, agent: null,
+      people: company.people.filter((one) => one !== me && company.devices.some((device) => device.member === one.id)) };
+  }
+
+  private ids = ({ bentos }: Records, member: string) => [...new Set([...bentos[member]?.ids ?? [], ...FIXED])];
+
+  private keep(company: Records, member: string, ids: string[]) {
+    if (ids.length > MOST + FIXED.length) throw new Refused(`This list has ${MOST} widgets that the member added. Remove one first.`, 409);
+    company.bentos[member] = { sizes: company.bentos[member]?.sizes ?? {}, ids };
+  }
+
+  private async arrange(state: State, me: Person, method: string, id: string | undefined, body: Fields) {
+    const { company } = state, ids = this.ids(company, me.id), sizes = { ...company.bentos[me.id]?.sizes };
+    const given = Object.keys(body).join();
+    let result: object;
+    if (method === 'POST' && !id && given === 'add') {
+      const added = text(body, 'add', 100);
+      if (!ids.includes(added)) ids.push(this.widget(state, added).id);
+      result = { added };
+    } else if (method === 'PUT' && !id && given === 'order') {
+      const order = body.order;
+      if (!Array.isArray(order) || !order.every((one) => ids.includes(one)) || new Set(order).size !== order.length)
+        throw new Refused('Send the IDs of widgets in this list in order.');
+      ids.splice(0, ids.length, ...order, ...ids.filter((one) => !order.includes(one)));
+      result = { order: ids };
+    } else if (method === 'PUT' && id && given === 'size') {
+      if (!['small', 'medium', 'large'].includes(String(body.size))) throw new Refused('Choose small, medium or large.');
+      if (!ids.includes(id)) throw new Refused('Add this widget to the list before resizing it.', 404);
+      sizes[id] = body.size as Size;
+      result = { key: id, size: body.size };
+    } else if (method === 'DELETE' && id && !given) {
+      if (FIXED.includes(id)) throw new Refused('The company keeps this one in every list. You can move it.', 403);
+      if (!ids.includes(id)) throw new Refused(NO_WIDGET, 404);
+      ids.splice(ids.indexOf(id), 1);
+      delete sizes[id];
+      result = { removed: id };
+    } else throw new Refused('Send a widget to add, resize or remove, or the order of the list.');
+    this.keep(company, me.id, ids);
+    company.bentos[me.id].sizes = sizes;
+    this.tell(state, me);
+    await this.save(state);
+    return result;
+  }
+
+  // No agent of the company fills the starters here, so each member can.
+  private editable(state: State, me: Person, body: Fields, names: string[]) {
+    only(body, ['key', ...names]);
+    const widget = this.widget(state, text(body, 'key', 100));
+    if (widget.member && widget.member !== me.id) throw new Refused('Only the member who made this widget can refresh it.', 403);
+    return widget;
+  }
+
+  // The oldest widgets that are in no list make room for this one when the company is full.
+  private room({ company, widgets }: State, next: Widget) {
+    const listed = new Set([next.id, ...FIXED, ...Object.values(company.bentos).flatMap(({ ids }) => ids)]);
+    const parts = ({ page, ask }: Widget) => (page?.parts ?? 0) + (ask?.saved?.page?.parts ?? 0);
+    const unused = [...widgets.values()].filter((one) => !listed.has(one.id) && !this.busy(one))
+      .sort((a, b) => (a.shown ?? a.asked).localeCompare(b.shown ?? b.asked));
+    const all = new Map(widgets).set(next.id, next), gone: Widget[] = [];
+    let pages = [...all.values()].reduce((sum, one) => sum + parts(one), 0);
+    while (pages > PAGES || all.size > WIDGETS) {
+      const at = unused.findIndex((one) => pages <= PAGES || parts(one)), [old] = at < 0 ? [] : unused.splice(at, 1);
+      if (!old) throw new Refused(pages > PAGES ? 'The widgets of this company hold too much HTML. Send a smaller page, or tiles.'
+        : `This company has ${WIDGETS} widgets. Save one with its key.`, 409);
+      pages -= parts(old);
+      all.delete(old.id);
+      gone.push(old);
+    }
+    return gone;
+  }
+
+  // One save of an agent is in the list from now on.
+  private show(widget: Widget, content: Content) {
+    const { data, refresh } = content;
+    Object.assign(widget, content, { shown: now(), next: refresh ? Date.now() + refresh * minute : undefined, working: undefined, reason: undefined, ask: undefined });
+    if (!data) widget.webhook = undefined;
+  }
+
+  private fail(widget: Widget, reason: string, at: number) {
+    if (widget.ask?.saved) this.setPage(widget.ask.saved);
+    Object.assign(widget, { reason, ask: undefined, next: widget.refresh ? at + widget.refresh * minute : undefined });
+  }
+
+  // A member's agent takes the refreshes of the widgets that this member can edit. The company starts no agent itself.
+  private async nextQuestion(state: State, device: Device, me: Person, body: Fields) {
+    only(body, []);
+    const kept = new Set([...FIXED, ...Object.values(state.company.bentos).flatMap(({ ids }) => ids)]);
+    const widget = [...state.widgets.values()].filter((one) => one.refresh && one.next! <= Date.now() && !this.busy(one) && kept.has(one.id)
+      && (one.member ?? me.id) === me.id).sort((a, b) => a.next! - b.next!)[0];
+    if (!widget) return { question: null };
+    widget.ask = { id: toHex(random(16)), by: device.token, started: Date.now() };
+    await this.save(state, widget);
+    const { id, title, question, refresh, page, display } = widget;
+    return { id: widget.ask.id, key: id, session: title, question: question || title, repository: null, asked_by: widget.member ? me.name : null,
+      original: question, refresh: true, refresh_minutes: refresh, history: [], display: page ? { html: await this.html(widget) } : display ?? null,
+      rules: `Update this widget with save_widget using the key \`${id}\`. Then call answer with the question id and a short line. On failure call answer with failed true and the reason.` };
+  }
+
+  private async finish(state: State, device: Device, body: Fields) {
+    only(body, ['id', 'text', 'failed', 'usage']);
+    const id = text(body, 'id', 100), line = text(body, 'text', 500), { failed = false } = body;
+    if (typeof failed !== 'boolean') throw new Refused('Give failed as true or false.');
+    const widget = [...state.widgets.values()].find(({ ask }) => ask?.id === id && ask.by === device.token), saved = widget?.ask?.saved;
+    if (!widget) throw new Refused(NO_QUESTION, 409);
+    const run = this.run(id, widget, device, widget.ask!.started, body.usage);
+    if (failed) this.fail(widget, line, Date.now());
+    else {
+      if (!saved) throw new Refused('Save the widget before answering.', 409);
+      this.setPage(widget);
+      this.show(widget, saved);
+      widget.line = line;
+    }
+    await this.record(state, run);
+    this.tell(state, widget);
+    await this.save(state, widget);
+    return { answered: true, cost: sessionCost([run]) };
+  }
+
+  private run = (id: string, widget: Widget, device: Device, started: number, usage: unknown): Run =>
+    ({ ...measured(usage, ['harness']), turn_id: id, chat_id: widget.id, starter: device.member, started_at: started / 1000, ended_at: Date.now() / 1000 });
+
+  private async saveWidget(state: State, device: Device, me: Person, body: Fields) {
+    only(body, SAVE);
+    const { working = false } = body;
+    if (typeof working !== 'boolean') throw new Refused('Give working as true or false.');
+    if ('data' in body && !('content' in body)) throw new Refused('Use set_data to update values without changing the display.');
+    let widget: Widget;
+    if ('key' in body) {
+      if ('question' in body) throw new Refused('Give the original question only when making the widget.');
+      widget = this.editable(state, me, body, SAVE);
+    } else {
+      const title = text(body, 'title', 120);
+      widget = { id: key('ask:'), title, question: 'question' in body ? text(body, 'question', 16000) : title, member: me.id, asked: now(), minutes: 0 };
+    }
+    const run = this.run(toHex(random(16)), widget, device, Date.now(), body.usage);
+    const next = { ...widget }, content = 'content' in body, bound = content ? 'data' in body : !!widget.data;
+    if ('title' in body) next.title = text(body, 'title', 120);
+    if (working) {
+      if (this.busy(widget) || ['content', 'line', 'usage', 'refresh_minutes', 'data_minutes'].some((name) => name in body))
+        throw new Refused('Start once with a title or key. Send content when ready.', 409);
+      next.working = Date.now();
+    } else {
+      const whole = (name: string, given: unknown) => {
+        if (!Number.isInteger(given) || Number(given) < 0 || Number(given) > 525600) throw new Refused(`Give ${name} from 1 to 525600, or 0 to stop.`);
+        return Number(given);
+      };
+      const { ask } = widget, refresh = whole('refresh_minutes', body.refresh_minutes ?? (bound && !widget.data ? 0 : widget.refresh ?? 0));
+      const minutes = whole('data_minutes', body.data_minutes ?? (bound && !refresh ? widget.minutes : 0));
+      if (minutes && (!bound || refresh)) throw new Refused('Use data_minutes with named values and no AI schedule.');
+      if (ask && ask.by !== device.token) throw new Refused(NO_QUESTION, 409);
+      if (ask && ('line' in body || 'usage' in body)) throw new Refused('Give the line and usage to answer for this refresh.');
+      if ('line' in body) next.line = body.line === '' ? '' : text(body, 'line', 500);
+      if (content) {
+        const { html, display, template, data } = prepared(body);
+        const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, data, page: ask ? ask.saved?.page : widget.page };
+        this.setPage(made, html && (data ? body.content as string : html));
+        if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The list shows it with the answer.
+        else this.show(next, made);
+      } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'usage', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
+        throw new Refused('Give content for a new widget or the fields to change with a key.');
+      else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * minute : undefined });
+    }
+    if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
+    const gone = this.room(state, next);
+    if (!('key' in body)) this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
+    for (const old of gone) {
+      this.setPage(old);
+      this.staged.set(old.id, null);
+      state.widgets.delete(old.id);
+    }
+    state.widgets.set(next.id, next);
+    if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
+    if (!this.busy(next)) this.tell(state, next);
+    await this.save(state, next);
+    const { id, state: status, shown_at, due_at, overdue, cost } = this.view(state, next, await this.history(state));
+    return { id, key: id, member: next.member ?? null, shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
+  }
+
+  private async setData(state: State, widget: Widget, data: unknown) {
+    if (!widget.data) throw new Refused(TEMPLATE);
+    if (this.busy(widget)) throw new Refused('This widget is being edited. Try again when it is ready.', 409);
+    const { display } = fill(await this.template(widget), data), shown = now();
+    Object.assign(widget, { display, data, shown, reason: undefined, working: undefined });
+    this.tell(state, widget);
+    await this.save(state, widget);
+    return { key: widget.id, shown_at: shown, cost_usd: 0, message: 'Data updated for free. No AI used.' };
+  }
+
+  private async webhook(state: State, me: Person, body: Fields) {
+    const { rotate = false, off = false } = body;
+    if (typeof rotate !== 'boolean' || typeof off !== 'boolean' || (rotate && off)) throw new Refused('Choose rotate or off, each true or false.');
+    const widget = this.editable(state, me, body, ['rotate', 'off']);
+    if (!off && !widget.data) throw new Refused(TEMPLATE);
+    widget.webhook = off ? undefined : rotate || !widget.webhook ? toHex(random(32)) : widget.webhook;
+    await this.save(state, widget);
+    return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${state.company.route}/${toBase64Url(NO_MAC)}/${widget.webhook}` : null };
+  }
+
+  private async webhookData(state: State, request: Request, body: Fields) {
+    const secret = /^Webhook ([a-f0-9]{64})$/.exec(request.headers.get('authorization') ?? '')?.[1];
+    const widget = secret && [...state.widgets.values()].find((one) => one.webhook && matches(one.webhook, secret));
+    if (!widget) throw new Refused('This webhook is not active.', 404);
+    const { shown_at, message } = await this.setData(state, widget, body);
+    return { shown_at, message };
+  }
+}

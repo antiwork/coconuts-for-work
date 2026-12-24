@@ -1,0 +1,25 @@
+"""The MCP tools of a company with no Mac are those of a paired device, in words that fit."""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'backend'))
+
+from coconut import mcp  # noqa: E402
+
+
+class HostedTools(unittest.TestCase):
+    def test_a_company_with_no_mac_gets_tools_that_name_no_mac(self):
+        spec = mcp.hosted()
+        paired = [tool['name'] for tool in mcp.widget_tools(paired=True)]
+        self.assertEqual([tool['name'] for tool in spec['tools']], ['record_usage', 'company_settings', 'next_question', 'answer', *paired])
+        for word in 'Mac', '`coconuts', 'command':
+            self.assertNotIn(word, json.dumps(spec))
+        for tool in spec['tools']:
+            self.assertFalse({'company', 'wait'} & set(tool['inputSchema']['properties']), tool['name'])
+
+
+if __name__ == '__main__':
+    unittest.main()

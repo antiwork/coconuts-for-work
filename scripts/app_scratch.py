@@ -12,6 +12,9 @@ It starts, in one temporary folder and on this machine only:
 So the app pairs through the same relay code, the same Noise handshake and the same service as a person's phone
 does. Nothing here reads or writes outside the temporary folder, and nothing reaches a relay of a deployment.
 
+With `--no-mac` only the relay Worker and the web app with its connector run: a company starts in the app, and no
+service, sidecar or Swift is there. That runs on Linux too.
+
     python3 scripts/app_scratch.py                 # runs until Ctrl-C
     curl 'http://127.0.0.1:8798/link?member=Ann'   # a pairing link, as `coconuts member invite` gives
 """
@@ -75,17 +78,19 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
 
 
 class Stack:
-    def __init__(self, relay_port: int, web=False):
+    def __init__(self, relay_port: int, web=False, mac=True):
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
-        self.web = web
-        if web and tool_path() is None:
+        self.web, self.mac = web, mac
+        if web and mac and tool_path() is None:
             subprocess.run(['swift', 'build', '--product', 'CoconutTool'], cwd=ROOT / 'mac', check=True, stdout=sys.stderr)
         self.company = json.loads((ROOT / 'company.example.json').read_text())
         self.company['app_updates']['url'] = self.company['relay']['url'] = self.relay_url
-        self.scratch = Scratch(self.company).start(pictures=True)
+        self.scratch = Scratch(self.company)
         try:
+            if mac:
+                self.scratch.start(pictures=True)
             self.start()
         except BaseException:
             self.stop()
@@ -98,16 +103,17 @@ class Stack:
         folder = self.scratch.base / 'worker'
         public = folder / 'public'
         folder.mkdir(mode=0o700)
-        self.scratch.clients()
+        if self.mac:
+            self.scratch.clients()
         self.company['updates']['url'] = self.relay_url
         subprocess.run(['npx', '--no-install', 'expo', 'export', '--platform', 'web', '--output-dir', str(public)],
                        cwd=ROOT / 'app', check=True, stdout=sys.stderr, env=dict(os.environ, CI='1', EXPO_NO_DOTENV='1',
                            EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
-                           EXPO_PUBLIC_COCONUTS_DIRECT=''))
+                           EXPO_PUBLIC_COCONUTS_DIRECT='', EXPO_PUBLIC_COCONUTS_START='1'))
         connect.build(public, self.relay_url, self.relay_url, self.company)
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
-export { ConnectorGrant } from './worker.js';
+export { ConnectorGrant, Company } from './worker.js';
 export default {fetch(request, env) {
   const path = new URL(request.url).pathname;
   if (path === '/health' || path.startsWith('/v1/')) return env.RELAY.fetch(request);
@@ -127,6 +133,8 @@ export default {fetch(request, env) {
                     '--persist-to', str(scratch.base / 'relay')], cwd=ROOT / 'relay', log='relay.log',
                    env=dict(os.environ, WRANGLER_SEND_METRICS='false', CI='1'))
         wait_for_health(self.relay_url + '/health')
+        if not self.mac:
+            return
         binary = sidecar_binary()
         subprocess.run([str(binary), 'setup', '--data-dir', str(scratch.data), '--relay', self.relay_url],
                        check=True, env=scratch.environment, capture_output=True)
@@ -237,11 +245,14 @@ def main() -> None:
     parser.add_argument('--relay-port', type=int, default=8797)
     parser.add_argument('--control-port', type=int, default=8798)
     parser.add_argument('--web', action='store_true')
+    parser.add_argument('--no-mac', dest='mac', action='store_false', help='with --web: no service and no Swift')
     args = parser.parse_args()
-    if shutil.which('swiftc') is None or shutil.which('npx') is None:
+    if not args.mac and not args.web:
+        parser.error('--no-mac needs --web.')
+    if shutil.which('npx') is None or args.mac and shutil.which('swiftc') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    stack = Stack(args.relay_port, args.web)
+    stack = Stack(args.relay_port, args.web, args.mac)
     try:
         with serve(stack, args.control_port) as server:
             print(json.dumps({'relay': stack.relay_url, 'control': f'http://127.0.0.1:{args.control_port}',

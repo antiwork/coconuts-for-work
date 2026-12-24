@@ -1,5 +1,26 @@
 # Make widgets with your agent
 
+## With no Mac
+
+Open the app on the web, an iPhone or an Android phone and choose **Start**. Then connect your agent
+to the address that the app shows:
+
+```sh
+claude mcp add --transport http coconuts https://<host>/mcp
+codex mcp add coconuts --url https://<host>/mcp
+```
+
+In Claude on the web, add the same address as a custom connector. Allow the connection in the app.
+The operator of the address must [turn this on](company.md#companies-with-no-mac).
+
+- Send tiles or HTML. HTML is a static page here: CSS and SVG, with no script, link, frame or `http-equiv`.
+- For new numbers on a schedule, use [named values](#named-values) with a [webhook](#a-webhook-for-one-widget).
+- For a widget with `refresh_minutes`, make a scheduled task in Claude or Codex that says “Refresh my Coconuts
+  widgets”. It calls `next_question`, reads the sources, calls `save_widget` and then `answer`. The company starts
+  no AI. A client takes the widgets that its member can edit, when they are in a list.
+- `spend` and `record_usage` count the cost, and `company_settings` holds the company’s vision and values. The first
+  person of the company changes those two.
+
 ## On the company’s Mac
 
 On your phone choose **Send to my computer** or **Copy**. Paste the message into Rex, Claude Code,
@@ -47,8 +68,8 @@ check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a l
 Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository”
 or “Make a Coconuts widget showing the support mail in Gmail that needs a reply.”
 Your client reads GitHub and Google Workspace with its own access, so give it read access to each one first. You sign
-in to neither in the Coconuts app. For a scheduled refresh by AI, connect the same sources to the client on the
-company’s Mac. In Claude Code, also allow their read tools in its settings, because the job cannot ask.
+in to neither in the Coconuts app. For a scheduled refresh by AI, connect the same sources to the client
+that runs it. In Claude Code, also allow their read tools in its settings, because the job cannot ask.
 Everyone in the company can see it. Use the app to arrange your widgets. Ask your agent to add someone else’s widget.
 
 ## In Claude or ChatGPT
@@ -159,7 +180,7 @@ The address stays the same until you replace it. Anyone with it can replace that
 widget’s named values. It grants no read, display, pairing or scheduling access.
 Keep it in the source’s secret settings. Keep URLs and bodies out of logs and chats.
 Send a POST with `Content-Type: application/json` and just the values, up to 16 KiB.
-The Mac checks the secret and display together. A 200 receipt includes `shown_at` and zero cost.
+The company checks the secret and display together. A 200 receipt includes `shown_at` and zero cost.
 
 To replace a leaked address, use `coconuts widget webhook "$key" --rotate` or add
 `"rotate":true` to the tool call. To disable it, use `coconuts widget webhook "$key" --off`
@@ -167,7 +188,7 @@ or `"off":true`. The old URL stops working immediately. Saving a static display 
 
 The hosted connector Worker sees the secret URL and this widget’s data in passing.
 It stores and logs neither. It encrypts the request to the Mac through the relay.
-Only the Mac keeps the secret and the latest values. The Worker limits requests by
+Only the Mac, or the `Company` object of a [company with no Mac](company.md#companies-with-no-mac), keeps the secret and the latest values. The Worker limits requests by
 IP and address, and the relay limits connections to the Mac. On 429 wait a minute.
 If the Mac is disconnected, the POST gets 503. There is no queue. Retry the latest
 values after reconnecting. A lost reply can mean the write already succeeded.
@@ -202,7 +223,8 @@ the state of sign-in and then the device pairing, client, callback, token genera
 expiry. It encrypts each record with ChaCha20-Poly1305 under a key derived from the
 Worker secret `MCP_KEY`, bound to this deployment and the individual record. Anyone
 with that secret and access to the store could act as a connected member. Keep Worker
-logs, traces and request capture off. The Mac keeps its usual records.
+logs, traces and request capture off. The Mac keeps its usual records. For a company with no Mac
+the same Worker also keeps the names, widgets and values, encrypted under the same secret.
 
 Sign-in expires in ten minutes. A code lasts one minute and requires the registering
 client and S256 PKCE. The authorization server advertises `offline_access` for clients
@@ -211,4 +233,4 @@ A refresh rotates both tokens and renews the 30-day lifetime.
 Reusing a spent refresh token invalidates the grant. The Worker
 checks the device with the Mac on each call, including on an open tunnel. Run
 `coconuts member` to find the connector device and `coconuts member remove <device-ID>`
-to revoke it. The next call fails. The Worker deletes the grant on that refusal or at expiry.
+to revoke it. In a company with no Mac, its first person removes a person with all their devices in **People**. The next call fails. The Worker deletes the grant on that refusal or at expiry.

@@ -1,0 +1,148 @@
+{
+  "people": {"ann": "Ann", "ben": "Ben"},
+  "titles": {"ask:1": "Open orders", "ask:2": "Risks", "ask:3": "Sign-ups"},
+  "now": 1899990120,
+  "runs": [
+    {"turn_id": "a", "chat_id": "ask:1", "starter": "ann", "started_at": 1899982920, "ended_at": 1899982960, "model": "claude-opus-5", "input_tokens": 1200, "output_tokens": 800, "cache_read_tokens": 90000, "reasoning_tokens": 50},
+    {"turn_id": "b", "chat_id": "ask:1", "starter": "ann", "started_at": 1899986520, "ended_at": 1899986532.5, "output_tokens": 30},
+    {"turn_id": "c", "chat_id": "ask:2", "starter": "ben", "started_at": 1899979320, "ended_at": 1899979385, "cost_usd": 0.125, "model": "gpt-6.2-sol", "provider": "openai", "input_tokens": 5000, "output_tokens": 100},
+    {"turn_id": "d", "chat_id": "work:ben", "starter": "ben", "started_at": 1899957720, "ended_at": 1899958320, "cost_usd": 1.5, "model": "juno-1", "harness": "codex"},
+    {"turn_id": "e", "chat_id": "ask:3", "starter": "ann", "started_at": 1899975720, "ended_at": 1899975723, "model": "juno-1", "input_tokens": 700},
+    {"turn_id": "f", "chat_id": "ask:2", "starter": "ben", "started_at": 1899900120, "ended_at": 1899900185, "cost_usd": 0.75, "model": "gpt-6.2-sol"},
+    {"turn_id": "g", "chat_id": "ask:1", "starter": "ann", "started_at": 1899910920, "ended_at": 1899910985, "cost_usd": 0.5, "model": "claude-opus-5"},
+    {"turn_id": "h", "chat_id": "work:ann", "starter": "ann", "started_at": 1899730920, "ended_at": 1899730985, "cost_usd": 1200.004, "model": "claude-fable-5-2", "harness": "codex", "cache_write_tokens": 100},
+    {"turn_id": "i", "chat_id": "ask:2", "starter": "ben", "started_at": 1899212520, "ended_at": 1899212585, "cost_usd": 2, "model": "gpt-6.2-sol"},
+    {"turn_id": "j", "chat_id": "ask:4", "starter": "ben", "started_at": 1899126120, "ended_at": 1899126185, "cost_usd": 0.001},
+    {"turn_id": "k", "chat_id": "ask:1", "starter": "ann", "started_at": 1896102120, "ended_at": 1896102185, "cost_usd": 3, "model": "claude-opus-5"},
+    {"turn_id": "l", "chat_id": "ask:1", "starter": "ann", "started_at": 1900062120, "ended_at": 1900062185, "cost_usd": 3, "model": "claude-opus-5"}
+  ],
+  "answers": {
+    "day": {
+      "range": "day",
+      "bucket": "hour",
+      "utc_offset_minutes": 0,
+      "start": 1899936000,
+      "end": 1900022400,
+      "now": 1899990120,
+      "total": {"cost_usd": 1.69675, "known_usd": 1.625, "estimated_usd": 0.07175, "turns": 5, "tokens": 97830, "no_price_turns": 1, "no_price_tokens": 700, "before_usd": 1.25, "before_to_now_usd": 0.75, "change": null, "pace": null},
+      "buckets": [
+        {"start": 1899936000, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899939600, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899943200, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899946800, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899950400, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899954000, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899957600, "cost_usd": 1.5, "before_usd": 0.0, "turns": 1, "no_price_turns": 0},
+        {"start": 1899961200, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899964800, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899968400, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899972000, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899975600, "cost_usd": 0.0, "before_usd": 0.0, "turns": 1, "no_price_turns": 1},
+        {"start": 1899979200, "cost_usd": 0.125, "before_usd": 0.0, "turns": 1, "no_price_turns": 0},
+        {"start": 1899982800, "cost_usd": 0.071, "before_usd": 0.0, "turns": 1, "no_price_turns": 0},
+        {"start": 1899986400, "cost_usd": 0.00075, "before_usd": 0.75, "turns": 1, "no_price_turns": 0},
+        {"start": 1899990000, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899993600, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899997200, "cost_usd": 0.0, "before_usd": 0.5, "turns": 0, "no_price_turns": 0},
+        {"start": 1900000800, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1900004400, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1900008000, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1900011600, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1900015200, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1900018800, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0}
+      ],
+      "agents": [
+        {"cost_usd": 1.625, "before_usd": 0.75, "turns": 2, "tokens": 5100, "no_price_turns": 0, "estimated": false, "id": "ben", "name": "Ben", "share": 96},
+        {"cost_usd": 0.07175, "before_usd": 0.5, "turns": 3, "tokens": 92730, "no_price_turns": 1, "estimated": true, "id": "ann", "name": "Ann", "share": 4}
+      ],
+      "sessions": [
+        {"cost_usd": 1.5, "before_usd": 0.0, "turns": 1, "tokens": 0, "no_price_turns": 0, "estimated": false, "key": "work:ben", "kind": "work", "agent": "Ben", "split": null, "share": 88},
+        {"cost_usd": 0.125, "before_usd": 0.75, "turns": 1, "tokens": 5100, "no_price_turns": 0, "estimated": false, "key": "ask:2", "kind": "session", "member": "ben", "member_name": "Ben", "title": "Risks", "agent": "Ben", "split": {"input_tokens": 0.11363636, "output_tokens": 0.01136364, "cache_read_tokens": 0.0, "cache_write_tokens": 0.0}, "share": 7},
+        {"cost_usd": 0.07175, "before_usd": 0.5, "turns": 2, "tokens": 92030, "no_price_turns": 0, "estimated": true, "key": "ask:1", "kind": "session", "member": "ann", "member_name": "Ann", "title": "Open orders", "agent": "Ann", "split": {"input_tokens": 0.006, "output_tokens": 0.02075, "cache_read_tokens": 0.045, "cache_write_tokens": 0.0}, "share": 4},
+        {"cost_usd": 0.0, "before_usd": 0.0, "turns": 1, "tokens": 700, "no_price_turns": 1, "estimated": false, "key": "ask:3", "kind": "session", "member": "ann", "member_name": "Ann", "title": "Sign-ups", "agent": "Ann", "split": null, "share": null}
+      ],
+      "session_count": 4,
+      "models": [
+        {"cost_usd": 1.5, "before_usd": 0.0, "turns": 2, "tokens": 700, "no_price_turns": 1, "estimated": false, "model": "juno-1", "output_tokens": 0, "share": 88},
+        {"cost_usd": 0.125, "before_usd": 0.75, "turns": 1, "tokens": 5100, "no_price_turns": 0, "estimated": false, "model": "gpt-6.2-sol", "output_tokens": 100, "share": 7},
+        {"cost_usd": 0.07175, "before_usd": 0.5, "turns": 2, "tokens": 92030, "no_price_turns": 0, "estimated": true, "model": "claude-opus-5", "output_tokens": 830, "share": 4}
+      ],
+      "kinds": [
+        {"kind": "input", "tokens": 6900, "cost_usd": 0.11963636, "share": 7},
+        {"kind": "output", "tokens": 930, "cost_usd": 0.03211364, "share": 2},
+        {"kind": "cache_read", "tokens": 90000, "cost_usd": 0.045, "share": 3},
+        {"kind": "cache_write", "tokens": 0, "cost_usd": 0.0, "share": 0}
+      ],
+      "work": [
+        {"cost_usd": 1.5, "before_usd": 0.0, "turns": 1, "tokens": 0, "no_price_turns": 0, "estimated": false, "kind": "work", "share": 88},
+        {"cost_usd": 0.19675, "before_usd": 1.25, "turns": 4, "tokens": 97830, "no_price_turns": 1, "estimated": true, "kind": "session", "share": 12}
+      ],
+      "turns": [
+        {"session": "work:ben", "kind": "work", "agent": "Ben", "cost_usd": 1.5, "estimated": false, "model": "juno-1", "seconds": 600, "started_at": 1899957720, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "split": null},
+        {"session": "ask:2", "kind": "session", "agent": "Ben", "title": "Risks", "member": "ben", "member_name": "Ben", "cost_usd": 0.125, "estimated": false, "model": "gpt-6.2-sol", "seconds": 65, "started_at": 1899979320, "input_tokens": 5000, "output_tokens": 100, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "split": {"input_tokens": 0.11363636, "output_tokens": 0.01136364, "cache_read_tokens": 0.0, "cache_write_tokens": 0.0}},
+        {"session": "ask:1", "kind": "session", "agent": "Ann", "title": "Open orders", "member": "ann", "member_name": "Ann", "cost_usd": 0.071, "estimated": true, "model": "claude-opus-5", "seconds": 40, "started_at": 1899982920, "input_tokens": 1200, "output_tokens": 800, "cache_read_tokens": 90000, "cache_write_tokens": 0, "reasoning_tokens": 50, "split": {"input_tokens": 0.006, "output_tokens": 0.02, "cache_read_tokens": 0.045, "cache_write_tokens": 0.0}},
+        {"session": "ask:1", "kind": "session", "agent": "Ann", "title": "Open orders", "member": "ann", "member_name": "Ann", "cost_usd": 0.00075, "estimated": true, "model": "claude-opus-5", "seconds": 12, "started_at": 1899986520, "input_tokens": 0, "output_tokens": 30, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "split": {"input_tokens": 0.0, "output_tokens": 0.00075, "cache_read_tokens": 0.0, "cache_write_tokens": 0.0}}
+      ]
+    },
+    "week": {
+      "range": "week",
+      "bucket": "day",
+      "utc_offset_minutes": -480,
+      "start": 1899446400,
+      "end": 1900051200,
+      "now": 1899990120,
+      "total": {"cost_usd": 1202.95075, "known_usd": 1202.879, "estimated_usd": 0.07175, "turns": 8, "tokens": 97930, "no_price_turns": 1, "no_price_tokens": 700, "before_usd": 2.001, "before_to_now_usd": 2.001, "change": null, "pace": null},
+      "buckets": [
+        {"start": 1899446400, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899532800, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899619200, "cost_usd": 0.0, "before_usd": 0.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899705600, "cost_usd": 1200.004, "before_usd": 0.001, "turns": 1, "no_price_turns": 0},
+        {"start": 1899792000, "cost_usd": 0.0, "before_usd": 2.0, "turns": 0, "no_price_turns": 0},
+        {"start": 1899878400, "cost_usd": 2.75, "before_usd": 0.0, "turns": 3, "no_price_turns": 0},
+        {"start": 1899964800, "cost_usd": 0.19675, "before_usd": 0.0, "turns": 4, "no_price_turns": 1}
+      ],
+      "agents": [
+        {"cost_usd": 1200.57575, "before_usd": 0.0, "turns": 5, "tokens": 92830, "no_price_turns": 1, "estimated": true, "id": "ann", "name": "Ann", "share": 100},
+        {"cost_usd": 2.375, "before_usd": 2.001, "turns": 3, "tokens": 5100, "no_price_turns": 0, "estimated": false, "id": "ben", "name": "Ben", "share": 0}
+      ],
+      "sessions": [
+        {"cost_usd": 1200.004, "before_usd": 0.0, "turns": 1, "tokens": 100, "no_price_turns": 0, "estimated": false, "key": "work:ann", "kind": "work", "agent": "Ann", "split": {"input_tokens": 0.0, "output_tokens": 0.0, "cache_read_tokens": 0.0, "cache_write_tokens": 1200.004}, "share": 100},
+        {"cost_usd": 1.5, "before_usd": 0.0, "turns": 1, "tokens": 0, "no_price_turns": 0, "estimated": false, "key": "work:ben", "kind": "work", "agent": "Ben", "split": null, "share": 0},
+        {"cost_usd": 0.875, "before_usd": 2.0, "turns": 2, "tokens": 5100, "no_price_turns": 0, "estimated": false, "key": "ask:2", "kind": "session", "member": "ben", "member_name": "Ben", "title": "Risks", "agent": "Ben", "split": null, "share": 0},
+        {"cost_usd": 0.57175, "before_usd": 0.0, "turns": 3, "tokens": 92030, "no_price_turns": 0, "estimated": true, "key": "ask:1", "kind": "session", "member": "ann", "member_name": "Ann", "title": "Open orders", "agent": "Ann", "split": null, "share": 0},
+        {"cost_usd": 0.0, "before_usd": 0.0, "turns": 1, "tokens": 700, "no_price_turns": 1, "estimated": false, "key": "ask:3", "kind": "session", "member": "ann", "member_name": "Ann", "title": "Sign-ups", "agent": "Ann", "split": null, "share": null},
+        {"cost_usd": 0.0, "before_usd": 0.001, "turns": 0, "tokens": 0, "no_price_turns": 0, "estimated": false, "key": "ask:4", "kind": "session", "member": "ben", "member_name": "Ben", "title": null, "agent": "Ben", "split": {"input_tokens": 0.0, "output_tokens": 0.0, "cache_read_tokens": 0.0, "cache_write_tokens": 0.0}, "share": null}
+      ],
+      "session_count": 6,
+      "models": [
+        {"cost_usd": 1200.004, "before_usd": 0.0, "turns": 1, "tokens": 100, "no_price_turns": 0, "estimated": false, "model": "claude-fable-5-2", "output_tokens": 0, "share": 100},
+        {"cost_usd": 1.5, "before_usd": 0.0, "turns": 2, "tokens": 700, "no_price_turns": 1, "estimated": false, "model": "juno-1", "output_tokens": 0, "share": 0},
+        {"cost_usd": 0.875, "before_usd": 2.0, "turns": 2, "tokens": 5100, "no_price_turns": 0, "estimated": false, "model": "gpt-6.2-sol", "output_tokens": 100, "share": 0},
+        {"cost_usd": 0.57175, "before_usd": 0.0, "turns": 3, "tokens": 92030, "no_price_turns": 0, "estimated": true, "model": "claude-opus-5", "output_tokens": 830, "share": 0},
+        {"cost_usd": 0.0, "before_usd": 0.001, "turns": 0, "tokens": 0, "no_price_turns": 0, "estimated": false, "model": "", "output_tokens": 0, "share": null}
+      ],
+      "kinds": [
+        {"kind": "input", "tokens": 6900, "cost_usd": 0.11963636, "share": 0},
+        {"kind": "output", "tokens": 930, "cost_usd": 0.03211364, "share": 0},
+        {"kind": "cache_read", "tokens": 90000, "cost_usd": 0.045, "share": 0},
+        {"kind": "cache_write", "tokens": 100, "cost_usd": 1200.004, "share": 100}
+      ],
+      "work": [
+        {"cost_usd": 1201.504, "before_usd": 0.0, "turns": 2, "tokens": 100, "no_price_turns": 0, "estimated": false, "kind": "work", "share": 100},
+        {"cost_usd": 1.44675, "before_usd": 2.001, "turns": 6, "tokens": 97830, "no_price_turns": 1, "estimated": true, "kind": "session", "share": 0}
+      ],
+      "turns": [
+        {"session": "work:ann", "kind": "work", "agent": "Ann", "cost_usd": 1200.004, "estimated": false, "model": "claude-fable-5-2", "seconds": 65, "started_at": 1899730920, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 100, "reasoning_tokens": 0, "split": {"input_tokens": 0.0, "output_tokens": 0.0, "cache_read_tokens": 0.0, "cache_write_tokens": 1200.004}},
+        {"session": "work:ben", "kind": "work", "agent": "Ben", "cost_usd": 1.5, "estimated": false, "model": "juno-1", "seconds": 600, "started_at": 1899957720, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "split": null},
+        {"session": "ask:2", "kind": "session", "agent": "Ben", "title": "Risks", "member": "ben", "member_name": "Ben", "cost_usd": 0.75, "estimated": false, "model": "gpt-6.2-sol", "seconds": 65, "started_at": 1899900120, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "split": null},
+        {"session": "ask:1", "kind": "session", "agent": "Ann", "title": "Open orders", "member": "ann", "member_name": "Ann", "cost_usd": 0.5, "estimated": false, "model": "claude-opus-5", "seconds": 65, "started_at": 1899910920, "input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "split": null},
+        {"session": "ask:2", "kind": "session", "agent": "Ben", "title": "Risks", "member": "ben", "member_name": "Ben", "cost_usd": 0.125, "estimated": false, "model": "gpt-6.2-sol", "seconds": 65, "started_at": 1899979320, "input_tokens": 5000, "output_tokens": 100, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "split": {"input_tokens": 0.11363636, "output_tokens": 0.01136364, "cache_read_tokens": 0.0, "cache_write_tokens": 0.0}},
+        {"session": "ask:1", "kind": "session", "agent": "Ann", "title": "Open orders", "member": "ann", "member_name": "Ann", "cost_usd": 0.071, "estimated": true, "model": "claude-opus-5", "seconds": 40, "started_at": 1899982920, "input_tokens": 1200, "output_tokens": 800, "cache_read_tokens": 90000, "cache_write_tokens": 0, "reasoning_tokens": 50, "split": {"input_tokens": 0.006, "output_tokens": 0.02, "cache_read_tokens": 0.045, "cache_write_tokens": 0.0}},
+        {"session": "ask:1", "kind": "session", "agent": "Ann", "title": "Open orders", "member": "ann", "member_name": "Ann", "cost_usd": 0.00075, "estimated": true, "model": "claude-opus-5", "seconds": 12, "started_at": 1899986520, "input_tokens": 0, "output_tokens": 30, "cache_read_tokens": 0, "cache_write_tokens": 0, "reasoning_tokens": 0, "split": {"input_tokens": 0.0, "output_tokens": 0.00075, "cache_read_tokens": 0.0, "cache_write_tokens": 0.0}}
+      ]
+    },
+    "month": {"cost_usd": 1204.95175, "known_usd": 1204.88, "estimated_usd": 0.07175, "turns": 10, "tokens": 97930, "no_price_turns": 1, "no_price_tokens": 700, "before_usd": 3.0, "before_to_now_usd": 3.0, "change": null, "pace": null, "start": 1897410600},
+    "tiles": [{"id": "today", "kind": "hero", "label": "AI spend today", "value": "≈$1.70", "note": "5 turns, 1 with no price", "bars": [0.0, 0.0, 0.0, 1200.004, 0.0, 2.75, 0.19675]}, {"id": "week", "kind": "stat", "label": "Last 7 days", "value": "≈$1,203", "note": "8 turns, 1 with no price"}, {"id": "sessions", "kind": "list", "label": "Where it went, 7 days", "count": 5, "rows": [{"title": "Ann: work outside a session", "detail": "$1,200 · 1 turn", "urgent": false}, {"title": "Ben: work outside a session", "detail": "$1.50 · 1 turn", "urgent": false}, {"title": "Risks", "detail": "$0.88 · 2 turns", "urgent": false}, {"title": "Open orders", "detail": "≈$0.57 · 3 turns", "urgent": false}], "empty": "No turn yet"}],
+    "costs": {"ask:1": {"cost_usd": 6.57175, "cost_known": true, "cost_estimated": true, "turns": 5, "no_price_turns": 0, "tokens": 92030}, "ask:2": {"cost_usd": 2.875, "cost_known": true, "cost_estimated": false, "turns": 3, "no_price_turns": 0, "tokens": 5100}, "ask:3": {"cost_usd": 0, "cost_known": false, "cost_estimated": false, "turns": 1, "no_price_turns": 1, "tokens": 700}}
+  }
+}
