@@ -7,7 +7,7 @@ For the owner. The numbers come from Coconuts itself.
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "AI spend", "content": {"tiles": [{"kind": "hero", "label": "Last 7 days", "value": "{{week}}"}, {"kind": "stat", "label": "Runs with no price", "value": "{{unpriced}}"}]}, "data": {"week": "$18.4", "unpriced": 0}, "data_minutes": 1440}
+{"title": "AI spend", "content": {"tiles": [{"kind": "hero", "label": "Last 7 days", "value": "{{week}}"}, {"kind": "stat", "label": "Runs with no price", "value": "{{unpriced}}"}]}, "data": {"week": "$18.4", "unpriced": 0}, "data_minutes": 2880}
 ```
 
 ## Script

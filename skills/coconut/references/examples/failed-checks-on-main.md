@@ -19,7 +19,7 @@ On a company’s Mac, `coconuts widget data <key> --json -` as the last step doe
 ```sh
 gh run list --repo acme/shop --branch main --limit 20 --json conclusion,workflowName,displayTitle \
   --jq '{failed: (map(select(.conclusion == "failure")) | length),
-         last: (map(select(.conclusion == "failure")) | map({title: .displayTitle[:60], detail: .workflowName, urgent: true}) | .[:4])}' |
+         last: (map(select(.conclusion == "failure")) | map({title: .displayTitle[:60], detail: .workflowName, urgent: true}) | .[:25])}' |
   curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 

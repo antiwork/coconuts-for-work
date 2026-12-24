@@ -19,7 +19,7 @@ On a company’s Mac, `coconuts widget data <key> --json -` as the last step doe
 ```sh
 gh search prs --repo acme/shop --repo acme/site --review-requested @me --state open \
   --sort created --order asc --limit 100 --json repository,number,title \
-  --jq '{waiting: length, reviews: (map({title: .title[:60], detail: (.repository.name + " #" + (.number|tostring))}) | .[:4])}' |
+  --jq '{waiting: length, reviews: (map({title: .title[:60], detail: (.repository.name + " #" + (.number|tostring))}) | .[:25])}' |
   curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 

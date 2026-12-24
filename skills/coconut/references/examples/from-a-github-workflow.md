@@ -1,7 +1,8 @@
 # From a GitHub workflow
 
 Send the data from GitHub Actions when something happens, or on a schedule. Nothing runs on a Mac.
-Use it with any example here: the script is the same, and only the last step changes.
+Use it with any example here. The file below is whole for [Failed checks on main](failed-checks-on-main.md): for another
+example, put its script in the place of the `gh run list` lines.
 
 Only if the person asks, call `webhook` with the widget key. They save the URL as the repository secret
 `COCONUTS_WEBHOOK`. Then add this file as `.github/workflows/widget.yml`:
@@ -20,8 +21,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WEBHOOK: ${{ secrets.COCONUTS_WEBHOOK }}
         run: |
-          gh run list --repo "$GITHUB_REPOSITORY" --branch main --limit 20 --json conclusion \
-            --jq '{failed: (map(select(.conclusion == "failure")) | length)}' |
+          gh run list --repo "$GITHUB_REPOSITORY" --branch main --limit 20 --json conclusion,workflowName,displayTitle \
+            --jq '{failed: (map(select(.conclusion == "failure")) | length),
+                   last: (map(select(.conclusion == "failure")) | map({title: .displayTitle[:60], detail: .workflowName, urgent: true}) | .[:25])}' |
             curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 

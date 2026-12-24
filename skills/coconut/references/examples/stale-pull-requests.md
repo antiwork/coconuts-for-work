@@ -18,8 +18,8 @@ On a company’s Mac, `coconuts widget data <key> --json -` as the last step doe
 
 ```sh
 before=$(date -u -v-7d +%F 2>/dev/null || date -u -d '7 days ago' +%F)
-gh search prs --owner acme --state open --updated "<$before" --limit 100 --json repository,number,title,updatedAt \
-  --jq '{stale: length, oldest: (sort_by(.updatedAt) | map({title: .title[:60], detail: (.repository.name + " #" + (.number|tostring))}) | .[:4])}' |
+gh search prs --owner acme --state open --updated "<$before" --sort updated --order asc --limit 100 --json repository,number,title,updatedAt \
+  --jq '{stale: length, oldest: (sort_by(.updatedAt) | map({title: .title[:60], detail: (.repository.name + " #" + (.number|tostring))}) | .[:25])}' |
   curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 
@@ -34,3 +34,4 @@ gh search prs --owner acme --state open --updated "<$before" --limit 100 --json 
 - Leave drafts out: add `--draft=false`.
 - Issues with no answer: `gh search issues --owner acme --state open --comments 0`.
 - Once or twice a day is enough for this one.
+- It reads the 100 oldest. Above that the number stays 100.

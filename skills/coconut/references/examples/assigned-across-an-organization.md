@@ -18,8 +18,8 @@ On a company’s Mac, `coconuts widget data <key> --json -` as the last step doe
 
 ```sh
 gh search prs --owner acme --assignee @me --state open --limit 200 --json repository \
-  --jq '{open: length, repos: (group_by(.repository.name) | map({title: .[0].repository.name, detail: (length|tostring)})
-         | sort_by(-(.detail|tonumber)) | .[:4])}' |
+  --jq '{open: length, repos: (group_by(.repository.nameWithOwner) | map({title: .[0].repository.name, detail: (length|tostring)})
+         | sort_by(-(.detail|tonumber)) | .[:25])}' |
   curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 
@@ -34,4 +34,4 @@ gh search prs --owner acme --assignee @me --state open --limit 200 --json reposi
 - Several organizations: repeat `--owner`, as in `--owner acme --owner juno`.
 - Only some repositories: use `--repo acme/shop --repo acme/site` in place of `--owner`.
 - Another person: `--assignee <login>`. Issues too: `gh search issues` with the same flags.
-- A list counts every row and shows the first four. Raise `--limit` for an organization with more than 200.
+- The script sends up to 25 rows. The list counts them and shows the first few. Raise `--limit` for more than 200 pull requests.

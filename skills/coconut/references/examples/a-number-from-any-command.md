@@ -7,7 +7,7 @@ For anything that a command or an address can answer: sales today from the datab
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Sales today", "content": {"tiles": [{"kind": "hero", "label": "Sales today", "value": "{{sales}}"}, {"kind": "stat", "label": "Orders", "value": "{{orders}}"}]}, "data": {"sales": "$1,240", "orders": 31}, "data_minutes": 60}
+{"title": "Sales today", "content": {"tiles": [{"kind": "hero", "label": "Sales today", "value": "{{sales}}"}, {"kind": "stat", "label": "Orders", "value": "{{orders}}"}]}, "data": {"sales": "$1240", "orders": 31}, "data_minutes": 60}
 ```
 
 ## Script
@@ -25,7 +25,7 @@ curl -fsS -H "Authorization: Bearer $REPORT_TOKEN" https://reports.example.com/t
 ## Prints
 
 ```json
-{"sales": "$1,240", "orders": 31}
+{"sales": "$1240", "orders": 31}
 ```
 
 ## Change it
