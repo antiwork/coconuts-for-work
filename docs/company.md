@@ -301,8 +301,10 @@ account. A person who signs in again, on any browser, is the same person. The sa
 account and a Google account is two people. The sign-in ends with a link that pairs the browser once,
 in five minutes. The buttons are in the web app only. A phone joins with "Add another device".
 
-The lead can remove a person, and that person can sign in again while the account is in the
-organization or the domain. To keep someone out, remove the account there.
+The server checks the account when the person signs in, not after. To keep someone out, do both: remove the
+account from the organization or the domain, and let the lead remove the person in **People**, which unpairs
+their devices. A person whom only the lead removes can sign in again. One person has at most 10 browsers
+from sign-ins: the oldest leaves when an eleventh comes.
 
 Claude and ChatGPT are not accounts to sign in with here. They connect to a company as its agent
 ([Hosted connector](#hosted-connector)).

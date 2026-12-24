@@ -19,7 +19,9 @@ const answer = async (reply: Response): Promise<Record<string, unknown>> => {
   if (!reply.ok) throw new Error(`${new URL(reply.url).host} answered ${reply.status}`);
   return await reply.json() as Record<string, unknown>;
 };
-const short = (value: unknown, fallback: string) => (typeof value === 'string' && value.trim() ? value.trim() : fallback).slice(0, 80);
+// At most 80 characters, and never half of a pair.
+const short = (value: unknown, fallback: string) =>
+  (typeof value === 'string' && value.trim() ? value.trim() : fallback).slice(0, 80).replace(/[\uD800-\uDBFF]$/, '').toWellFormed();
 
 const github = ({ client_id, organization, server }: GitHub): Provider => {
   const web = server ?? 'https://github.com', api = server ? server + '/api/v3' : 'https://api.github.com';

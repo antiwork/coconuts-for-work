@@ -109,5 +109,5 @@ test('an account outside the organization does not come in, and a made-up answer
     assert.equal(answer.status, 400);
     assert.equal(answer.headers.get('location'), null);
   }
-  assert.equal((await fetch(site + '/signin/google', { redirect: 'manual' })).status, 404);
+  for (const name of ['google', 'constructor', '__proto__']) assert.equal((await fetch(`${site}/signin/${name}`, { redirect: 'manual' })).status, 404, name);
 });

@@ -12,6 +12,8 @@ test('Google: an account of the domain comes in as itself', async () => {
   const { googleMember } = await import('../connector/signin');
   assert.deepEqual(googleMember(claims, 'client-1', 'globex.test', now), { identity: 'google:1234567890', name: 'Hal Jordan' });
   assert.equal(googleMember({ ...claims, name: undefined }, 'client-1', 'globex.test', now).name, 'Hal');
+  const long = googleMember({ ...claims, name: 'a'.repeat(79) + '😀' }, 'client-1', 'globex.test', now).name;
+  assert.deepEqual([long.length, long.isWellFormed()], [79, true]);
 });
 
 test('Google: another domain, an address that is not verified, or a private account does not come in', async () => {

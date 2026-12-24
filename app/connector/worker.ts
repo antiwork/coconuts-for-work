@@ -166,7 +166,7 @@ async function companies(request: Request, env: Env, url: URL) {
 // Sign-in with an account of the company: `/signin/<provider>` goes to the provider, and `/signin/<provider>/callback`
 // checks the account and passes this browser a link that pairs it, once.
 async function signin(request: Request, env: Env, url: URL): Promise<Response> {
-  const [, , name, step, more] = url.pathname.split('/'), provider = enters.providers()[name];
+  const [, , name, step, more] = url.pathname.split('/'), list = enters.providers(), provider = Object.hasOwn(list, name) ? list[name] : undefined;
   if (!provider || more !== undefined || (step !== undefined && step !== 'callback')) return reply({ error: 'This server has no such sign-in.' }, 404);
   if (request.method !== 'GET') return reply(null, 405, { Allow: 'GET' });
   if (url.origin !== issuer) throw new Refused('access_denied', 403);
@@ -175,8 +175,9 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const vault = new Vault(env.MCP_KEY), redirect = `${issuer}/signin/${name}/callback`;
   const secret = name === 'github' ? env.GITHUB_CLIENT_SECRET : env.GOOGLE_CLIENT_SECRET;
   if (!secret) return enters.page('This sign-in is not set up yet.', 503);
-  const jar = `coconut-signin-${name}`, kept = (value: string, age: number) =>
-    `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/signin; Max-Age=${age}${issuer.startsWith('https:') ? '; Secure' : ''}`;
+  // `__Host-`: no other address of the same domain can set this cookie for us.
+  const safe = issuer.startsWith('https:'), jar = `${safe ? '__Host-' : ''}coconut-signin-${name}`, kept = (value: string, age: number) =>
+    `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${safe ? '; Secure' : ''}`;
   if (!step) {
     const nonce = id();
     return reply(null, 302, { Location: provider.authorize(vault.proof('signin:' + name, nonce), redirect), 'Set-Cookie': kept(nonce, 600) });

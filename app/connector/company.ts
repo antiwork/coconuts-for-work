@@ -32,6 +32,7 @@ interface State { company: Records; widgets: Map<string, Widget> }
 
 const minute = 60_000, day = 24 * 60 * minute;
 const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
+const SIGNED = 10; // Browsers of one person who signs in with an account.
 const PAGES = 500; // Parts of HTML in one company, 100 million characters.
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
@@ -278,12 +279,15 @@ export class Company {
   private async enter(found: State | null, body: Fields) {
     const identity = text(body, 'identity', 120), name = text(body, 'member', 80), until = Math.floor(Date.now() / 1000) + 300;
     const state = found ?? this.fresh(body, { id: key('person:'), name, identity }), { company } = state;
-    let person = company.people.find((one) => one.identity === identity);
-    if (!person) {
-      if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Its lead removes one first.`, 409);
-      company.people.push(person = { id: key('person:'), name, identity });
-    }
+    const known = company.people.find((one) => one.identity === identity);
+    // Both limits first: a refusal changes nothing.
+    if (!known && company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Its lead removes one first.`, 409);
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
+    const person = known ?? { id: key('person:'), name, identity };
+    if (!known) company.people.push(person);
+    // One account cannot fill the company with browsers: its oldest ones leave.
+    const mine = company.devices.filter((one) => one.member === person.id && !one.agent);
+    if (mine.length >= SIGNED) company.devices = company.devices.filter((one) => !mine.slice(0, mine.length - SIGNED + 1).includes(one));
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false });
@@ -361,8 +365,8 @@ export class Company {
       if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to invite people.`, 403);
       if ('name' in body) {
         const name = text(body, 'name', 80);
-        // A person whose invite ran out unused leaves the list.
-        company.people = company.people.filter((one) => [...company.devices, ...company.invites.filter((invite) => invite.until > Date.now())]
+        // A person whose invite ran out unused leaves the list. One who signed in with an account stays the same person.
+        company.people = company.people.filter((one) => one.identity !== undefined || [...company.devices, ...company.invites.filter((invite) => invite.until > Date.now())]
           .some((other) => other.member === one.id) || [...state.widgets.values()].some((widget) => widget.member === one.id));
         company.bentos = Object.fromEntries(Object.entries(company.bentos).filter(([id]) => company.people.some((one) => one.id === id)));
         if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Remove one first.`, 409);
