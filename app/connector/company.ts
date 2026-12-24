@@ -12,7 +12,8 @@ interface Storage {
   put(values: Record<string, string>): Promise<void>; delete(names: string[]): Promise<unknown>; deleteAll(): Promise<void>;
   setAlarm(at: number): Promise<void>;
 }
-interface Person { id: string; name: string }
+// `identity`: the account that the person signed in with at the server, for example `github:1234`.
+interface Person { id: string; name: string; identity?: string }
 interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
 interface Invite { member: string; code: string; until: number; agent: boolean }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
@@ -31,6 +32,7 @@ interface State { company: Records; widgets: Map<string, Widget> }
 
 const minute = 60_000, day = 24 * 60 * minute;
 const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
+const SIGNED = 10; // Browsers of one person who signs in with an account.
 const PAGES = 500; // Parts of HTML in one company, 100 million characters.
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
@@ -66,6 +68,11 @@ function only(data: Fields, names: string[]) {
 const proof = (vault: Vault, id: string) => toHex(fromBase64Url(vault.proof('company', id))!.slice(0, 16));
 export const newRoute = (vault: Vault) => {
   const id = toHex(random(16));
+  return id + proof(vault, id);
+};
+// The one company of the people who sign in at this server with an account of the company.
+export const homeRoute = (vault: Vault) => {
+  const id = toHex(fromBase64Url(vault.proof('company', 'sign-in'))!.slice(0, 16));
   return id + proof(vault, id);
 };
 export const ours = (vault: Vault, route: string) => /^[a-f0-9]{64}$/.test(route) && matches(proof(vault, route.slice(0, 32)), route.slice(32));
@@ -196,6 +203,7 @@ export class Company {
   private async answer(request: Request, url: URL, body: Fields): Promise<Response> {
     const { method } = request, path = url.pathname, state = await this.load();
     if (path === '/start') return reply(await this.start(state, body));
+    if (path === '/enter') return reply(await this.enter(state, body));
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
@@ -246,18 +254,46 @@ export class Company {
 
   private async start(state: State | null, body: Fields) {
     if (state) throw new Refused('This company exists.', 409);
-    const me = { id: key('person:'), name: text(body, 'member', 80) }, token = toBase64Url(random(32)), at = now();
-    const made: State = { widgets: new Map(), company: { route: String(body.route), name: text(body, 'name', 80), people: [me], invites: [], bentos: {},
-      sender: toBase64Url(random(32)),
-      devices: [{ id: toHex(random(16)), member: me.id, name: text(body, 'device_name', 80), token: digest(token), agent: false }] } };
+    const me = { id: key('person:'), name: text(body, 'member', 80) }, token = toBase64Url(random(32));
+    const made = this.fresh(body, me);
+    made.company.devices.push({ id: toHex(random(16)), member: me.id, name: text(body, 'device_name', 80), token: digest(token), agent: false });
+    await this.save(made, ...made.widgets.values());
+    this.state = Promise.resolve(made);
+    return { token };
+  }
+
+  // A new company with its first person and the starter widgets. Not saved yet.
+  private fresh(body: Fields, me: Person): State {
+    const at = now(), made: State = { widgets: new Map(), company: { route: String(body.route), name: text(body, 'name', 80), people: [me], invites: [],
+      bentos: {}, sender: toBase64Url(random(32)), devices: [] } };
     for (const [title, labels] of Object.entries(STARTERS)) {
       const id = title.toLowerCase();
       made.widgets.set(id, { id, title, question: '', asked: at, shown: at, minutes: 0, display: { accent: '',
         tiles: labels.map((label, i) => ({ id: String(i + 1), kind: i ? 'stat' : 'hero', label, value: '—' })) } });
     }
-    await this.save(made, ...made.widgets.values());
-    this.state = Promise.resolve(made);
-    return { token };
+    return made;
+  }
+
+  // A person who signed in at the server with an account of the company. The Worker checked the account. The first
+  // one starts the company. The answer is a link that pairs one device of that person, once, in the next five minutes.
+  private async enter(found: State | null, body: Fields) {
+    const identity = text(body, 'identity', 120), name = text(body, 'member', 80), until = Math.floor(Date.now() / 1000) + 300;
+    const state = found ?? this.fresh(body, { id: key('person:'), name, identity }), { company } = state;
+    const known = company.people.find((one) => one.identity === identity);
+    // Both limits first: a refusal changes nothing.
+    if (!known && company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Its lead removes one first.`, 409);
+    if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
+    const person = known ?? { id: key('person:'), name, identity };
+    if (!known) company.people.push(person);
+    // One account cannot fill the company with browsers: its oldest ones leave.
+    const mine = company.devices.filter((one) => one.member === person.id && !one.agent);
+    if (mine.length >= SIGNED) company.devices = company.devices.filter((one) => !mine.slice(0, mine.length - SIGNED + 1).includes(one));
+    const secret = random(32);
+    company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
+    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false });
+    await this.save(state, ...(found ? [] : state.widgets.values()));
+    this.state = Promise.resolve(state);
+    return { link: setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name }) };
   }
 
   private async pair({ company, ...rest }: State, body: Fields) {
@@ -329,8 +365,8 @@ export class Company {
       if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to invite people.`, 403);
       if ('name' in body) {
         const name = text(body, 'name', 80);
-        // A person whose invite ran out unused leaves the list.
-        company.people = company.people.filter((one) => [...company.devices, ...company.invites.filter((invite) => invite.until > Date.now())]
+        // A person whose invite ran out unused leaves the list. One who signed in with an account stays the same person.
+        company.people = company.people.filter((one) => one.identity !== undefined || [...company.devices, ...company.invites.filter((invite) => invite.until > Date.now())]
           .some((other) => other.member === one.id) || [...state.widgets.values()].some((widget) => widget.member === one.id));
         company.bentos = Object.fromEntries(Object.entries(company.bentos).filter(([id]) => company.people.some((one) => one.id === id)));
         if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Remove one first.`, 409);

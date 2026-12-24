@@ -7,6 +7,19 @@ import { start } from './store';
 import { useTheme } from './theme';
 
 export const START = process.env.EXPO_PUBLIC_COCONUTS_START === '1';
+// The accounts that a person can sign in with at the server. In a browser only: the sign-in pairs the browser that did it.
+const ACCOUNTS = { github: 'GitHub', google: 'Google' } as const;
+type Account = keyof typeof ACCOUNTS;
+export const SIGNIN: Account[] = Platform.OS !== 'web' ? []
+  : (process.env.EXPO_PUBLIC_COCONUTS_SIGNIN ?? '').split(',').filter((name: string): name is Account => name in ACCOUNTS);
+export const HOSTED = START || SIGNIN.length > 0;
+// The server ends a sign-in at `/#signed/<code>`: a link that pairs this browser, once. It leaves the address at once.
+export const signedIn = (() => {
+  if (Platform.OS !== 'web' || typeof location === 'undefined') return '';
+  const code = /^#signed\/([a-z2-7]+)$/.exec(location.hash)?.[1];
+  if (code) history.replaceState(history.state, '', '/');
+  return code ? `coconut://pair/${code}` : '';
+})();
 export const PEOPLE = 'People';
 export const DEVICE = 'Add another device';
 export const LEAVE = 'Remove this device';
@@ -16,6 +29,19 @@ const web = Platform.OS === 'web';
 export const hostedFailure = (error: unknown): string =>
   error instanceof TypeError || (error as Error | null)?.name === 'AbortError' ? 'Coconuts is not reachable.'
     : error instanceof Error ? error.message : String(error);
+
+export function SignIn() {
+  const t = useTheme();
+  const [going, go] = useState<Account>();
+  return (
+    <View testID="sign-in" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Sign in</Text>
+      <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>With your account of the company. You see its widgets at once.</Text>
+      {SIGNIN.map((name, index) => <Button key={name} text={going === name ? 'Opening…' : `Continue with ${ACCOUNTS[name]}`} secondary={index > 0}
+        disabled={going !== undefined} onPress={() => { go(name); location.assign(`${appAddress}/signin/${name}`); }} />)}
+    </View>
+  );
+}
 
 export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => void }) {
   const t = useTheme();

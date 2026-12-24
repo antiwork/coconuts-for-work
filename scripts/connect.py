@@ -14,13 +14,13 @@ from coconut.company import URL
 from coconut.mcp import VERSIONS, hello, hosted, widget_tools
 
 
-def bundle(destination: Path, web: str, relay: str, *, callbacks=None) -> None:
+def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=None) -> None:
     if not URL.fullmatch(web) or not URL.fullmatch(relay):
         raise ValueError('Give the addresses of the web app and relay.')
     spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 'hosted': hosted()})
     entry = ['mcp.ts', '--platform=node', '--target=node22'] if callbacks is None else [
         'connector/worker.ts', '--platform=browser', '--target=es2022', '--format=esm',
-        f'--define:CALLBACKS={json.dumps(callbacks)}']
+        f'--define:CALLBACKS={json.dumps(callbacks)}', f'--define:SIGNIN={json.dumps(sign_in)}']
     subprocess.run(['node_modules/.bin/esbuild', *entry, '--bundle', '--minify',
                     f'--outfile={destination.resolve()}', f'--define:MCP={spec}',
                     f'--define:process.env.EXPO_PUBLIC_COCONUTS_RELAY={json.dumps(relay)}',

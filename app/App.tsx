@@ -15,7 +15,7 @@ import { add, loadBento, loadSession, moved, pageOf, pictureOf, putOrder, remove
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, deadline, useInvite } from './lib/invite';
-import { DEVICE, Device, LEAVE, PEOPLE, People, START, Start, hostedFailure, leaving } from './lib/hosted';
+import { DEVICE, Device, HOSTED, LEAVE, PEOPLE, People, SIGNIN, START, SignIn, Start, hostedFailure, leaving, signedIn } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message } from './lib/store';
 import { clearWidgets, idOfLink, publish } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -65,9 +65,9 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
   const taken = useRef(false);
   // Where a company can start, the Mac stays closed, with no code and no polling, until the person opens it
   // or a code from an earlier visit still waits for its Mac.
-  const [withMac, openMac] = useState(!START);
+  const [withMac, openMac] = useState(!HOSTED);
   useEffect(() => {
-    if (START) kept('coconuts.code').then((saved) => { if (JSON.parse(saved ?? 'null')?.expires * 1000 > Date.now()) openMac(true); }).catch(() => undefined);
+    if (HOSTED) kept('coconuts.code').then((saved) => { if (JSON.parse(saved ?? 'null')?.expires * 1000 > Date.now()) openMac(true); }).catch(() => undefined);
   }, []);
 
   const finish = useCallback(async (setup: Setup, fromCode = false) => {
@@ -118,7 +118,7 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
   }, [finish]);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return;
+    if (Platform.OS === 'web') return void (signedIn && take(signedIn));
     Linking.getInitialURL().then((url) => url && take(url)).catch(() => undefined);
     const heard = Linking.addEventListener('url', ({ url }) => take(url));
     return () => heard.remove();
@@ -155,7 +155,8 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
       contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}>
       <View style={{ width: '100%', maxWidth: 438, alignSelf: 'center', gap: 16 }}>
         <Brand />
-        {START ? <Start device={THIS} onMac={onStart} /> : macCard}
+        {SIGNIN.length > 0 && <SignIn />}
+        {START ? <Start device={THIS} onMac={onStart} /> : !HOSTED && macCard}
         <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>Have an invite?</Text>
           {scanning ? <>
@@ -170,7 +171,7 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
           />
           {!withMac && said}
         </View>
-        {START && (withMac ? macCard : (
+        {HOSTED && (withMac ? macCard : (
           <Pressable testID="pair-mac" accessibilityRole="button" onPress={() => openMac(true)} style={({ pressed }) => ({ alignSelf: 'center', padding: 10, opacity: pressed ? 0.65 : 1 })}>
             <Text style={{ color: t.soft, fontSize: 15 }}>Pair with a Mac</Text>
           </Pressable>
@@ -892,7 +893,7 @@ function Root() {
   if (invite.url) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={invite.close} />;
   if (mac === null) {
     return RELAY === ''
-      ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>{START ? 'This build has no server, so it reaches no company.' : 'This build has no company, so it reaches no Mac.'}</Text></View>
+      ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>{HOSTED ? 'This build has no server, so it reaches no company.' : 'This build has no company, so it reaches no Mac.'}</Text></View>
       : <Pair onMac={setMac} onStart={started} />;
   }
   return <Home mac={mac} fresh={fresh} onUnpaired={() => { setFresh(false); setMac(null); }} />;

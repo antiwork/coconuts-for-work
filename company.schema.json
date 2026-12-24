@@ -79,7 +79,35 @@
             "chatgpt": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
             "codex": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
             "rate_limit": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" },
-            "companies": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$", "description": "With it anyone can start a company with no Mac in the app at `url`. A second Cloudflare rate limit namespace, for how many one address starts." }
+            "companies": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$", "description": "With it anyone can start a company with no Mac in the app at `url`. A second Cloudflare rate limit namespace, for how many one address starts." },
+            "sign_in": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name"],
+              "description": "With it people sign in at `url` with an account of the company, and all of them are in one company with no Mac. The secrets of the OAuth apps are Worker secrets: GITHUB_CLIENT_SECRET and GOOGLE_CLIENT_SECRET.",
+              "properties": {
+                "name": { "type": "string", "pattern": "^\\S(.{0,78}\\S)?$", "description": "The name of that company." },
+                "github": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["client_id", "organization"],
+                  "properties": {
+                    "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$", "description": "The client ID of a GitHub OAuth app whose callback is `url`/signin/github/callback." },
+                    "organization": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "description": "Only the members of this GitHub organization come in." },
+                    "server": { "type": "string", "pattern": "^(https://[a-z0-9.-]+|http://127\\.0\\.0\\.1:[0-9]{1,5})$", "description": "The address of a GitHub Enterprise Server, in place of github.com." }
+                  }
+                },
+                "google": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["client_id", "domain"],
+                  "properties": {
+                    "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$", "description": "The client ID of a Google OAuth client whose redirect address is `url`/signin/google/callback." },
+                    "domain": { "type": "string", "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$", "description": "Only the accounts of this Google Workspace domain come in." }
+                  }
+                }
+              }
+            }
           }
         },
         "certificate": { "type": "string", "description": "The PEM certificate of the key that signs each update. An app takes no update that the key did not sign." }

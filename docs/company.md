@@ -55,7 +55,7 @@ The file describes two things, and a company fills in one or both.
 | `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, and where `/iphone` sends a person for the iPhone app. |
-| `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company with no Mac](#companies-with-no-mac). See [the connector](#hosted-connector). |
+| `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company with no Mac](#companies-with-no-mac). See [the connector](#hosted-connector). `sign_in` lets people [sign in with an account of the company](#sign-in-with-an-account-of-the-company). |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
 | `cloudflare_account_id` | The account of the Workers. |
@@ -274,6 +274,40 @@ company unreadable, for good: there is no copy on a Mac.
 The data of a company is erased when its last app device leaves. A connection of Claude or Codex
 that nobody uses for 30 days ends and leaves the company. Nothing erases a company that nobody opens. Taking `companies` out again
 stops new companies. It does not touch the ones that exist.
+
+## Sign in with an account of the company
+
+`app_updates.connector.sign_in` lets people sign in at `app_updates.url` with GitHub, Google or both.
+Everyone who signs in is in one company with no Mac, with the name `sign_in.name`. The first person
+starts it. It works with or without `companies`.
+
+```json
+"sign_in": {
+  "name": "Acme",
+  "github": { "client_id": "<of the OAuth app>", "organization": "acme" },
+  "google": { "client_id": "<of the OAuth client>", "domain": "acme.example" }
+}
+```
+
+- **GitHub**: make an OAuth app in the organization, with the callback `<url>/signin/github/callback`.
+  Only an active member of `organization` comes in. The server asks GitHub for `read:org`, reads who the
+  person is and whether they are a member, and keeps no token. `server` names a GitHub Enterprise Server.
+- **Google**: make an OAuth client of the type "Web application", with the redirect address
+  `<url>/signin/google/callback`. Only a verified account of the Workspace `domain` comes in.
+- The secrets are secrets of the Worker: `GITHUB_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. A deploy keeps them.
+
+The server keeps the account as `github:<id>` or `google:<id>` with the person, and the name of the
+account. A person who signs in again, on any browser, is the same person. The same human with a GitHub
+account and a Google account is two people. The sign-in ends with a link that pairs the browser once,
+in five minutes. The buttons are in the web app only. A phone joins with "Add another device".
+
+The server checks the account when the person signs in, not after. To keep someone out, do both: remove the
+account from the organization or the domain, and let the lead remove the person in **People**, which unpairs
+their devices. A person whom only the lead removes can sign in again. One person has at most 10 browsers
+from sign-ins: the oldest leaves when an eleventh comes.
+
+Claude and ChatGPT are not accounts to sign in with here. They connect to a company as its agent
+([Hosted connector](#hosted-connector)).
 
 ## A company on your own computer
 

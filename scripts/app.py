@@ -119,6 +119,12 @@ def company() -> dict:
     return found
 
 
+def sign_ins(found: dict) -> list[str]:
+    """The accounts that a person can sign in with at the server, in the order of the buttons."""
+    given = found.get('app_updates', {}).get('connector', {}).get('sign_in', {})
+    return [name for name in ('github', 'google') if name in given]
+
+
 def env(found: dict) -> None:
     direct = os.environ.get('COCONUTS_APP_DIRECT')
     updates = found.get('app_updates', {})
@@ -127,6 +133,7 @@ def env(found: dict) -> None:
     (APP / '.env.local').write_text(f'EXPO_PUBLIC_COCONUTS_RELAY={found["relay"]["url"]}\n'
                                     f'EXPO_PUBLIC_COCONUTS_WEB={updates.get("url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_START={1 if updates.get("connector", {}).get("companies") else ""}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_SIGNIN={",".join(sign_ins(found))}\n'
                                     f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ANDROID={found.get("android_url", "")}\n'
                                     f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'
@@ -165,7 +172,7 @@ def settings(found: dict) -> str:
         '[[durable_objects.bindings]]\nname = "COMPANIES"\nclass_name = "Company"\n\n'
         '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["ConnectorGrant"]\n\n'
         '[[migrations]]\ntag = "v2"\nnew_sqlite_classes = ["Company"]\n\n'
-        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/company", "/company/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/company", "/company/*", "/signin/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
         f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
         f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits
         + (f'\n[[routes]]\npattern = "{host}"\ncustom_domain = true\n' if own else ''))
@@ -177,7 +184,7 @@ def worker(folder: Path, found: dict, manifests: dict) -> None:
     (folder / 'manifests.json').write_text(json.dumps(manifests))
     config = updates.get('connector', {})
     callbacks = {name: config[name.lower()] for name in ('Claude', 'ChatGPT', 'Codex') if config.get(name.lower())}
-    bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks)
+    bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks, sign_in=config.get('sign_in'))
     (folder / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
     (folder / 'wrangler.toml').write_text(settings(found))
 
