@@ -1,10 +1,10 @@
 # Vision
 
-**Coconuts is the app to run your business on GitHub, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.**
+**Coconuts is the app to run your business on GitHub and Google Workspace, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.**
 
 Make a widget in Claude Code or Codex. It stays on your bento and your Home Screen and updates by itself. It runs on the company’s Mac with the company’s access.
 
-- **Now** the work of a business is in GitHub. Watch it from a phone or a Mac. The agent is Claude Code or Codex, through MCP.
+- **Now** the work of a business is in GitHub and Google Workspace, from pull requests to support in Gmail. Watch it from a phone or a Mac. The agent is Claude Code or Codex, through MCP.
 - **Next, in 2027,** a GitHub alternative for businesses. Code, accounting and support in one place.
 - **Never** a general assistant or one more place to talk to a model. People and agents talk on GitHub.
 
@@ -31,7 +31,7 @@ What this list does not answer is open. Ask the owner.
 
 ## Before each change
 
-- Does this help a business run on GitHub?
+- Does this help a business run on GitHub, Google Workspace or both?
 - Does it bring code, accounting or support closer to one place?
 - Would a consumer tool do this as well or better? Then it is off track. Stop and say so.
 

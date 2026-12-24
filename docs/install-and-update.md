@@ -16,7 +16,8 @@ coconuts setup company --you Ann --company Acme --agent Juno
 coconuts setup
 ```
 
-Keep the Mac awake. Check `coconuts status`. Free data updates work with scheduled AI off.
+Sign in to Claude Code or Codex on the Mac, and give it read access to the sources that you want to watch, such as
+GitHub and Google Workspace. Keep the Mac awake. Check `coconuts status`. Free data updates work with scheduled AI off.
 
 ## One invite per member
 

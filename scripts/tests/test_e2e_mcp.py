@@ -35,8 +35,8 @@ class Mcp(ScratchCase):
             self.assertEqual((hero['value'], items['empty'], items['rows']), ('0', 'Nothing waiting', []))
             self.assertEqual((updated['cost']['cost_usd'], updated['refresh_minutes']), (0.02, 0))
 
-        examples = (guide / 'SKILL.md').read_text().split('```json\n')[1:4]
-        for example, mode in zip(examples, ['data', 'data', 'ai'], strict=True):
+        examples = (guide / 'SKILL.md').read_text().split('```json\n')[1:5]
+        for example, mode in zip(examples, ['data', 'data', 'data', 'ai'], strict=True):
             fields = json.loads(example.split('```')[0])
             saved = json.loads(self.tool('save_widget', title='Example', **fields)[1])
             self.addCleanup(self.ann.send, 'DELETE', '/v1/bento/' + saved['key'])
