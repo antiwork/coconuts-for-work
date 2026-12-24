@@ -13,7 +13,8 @@ So the app pairs through the same relay code, the same Noise handshake and the s
 does. Nothing here reads or writes outside the temporary folder, and nothing reaches a relay of a deployment.
 
 With `--no-mac` only the relay Worker and the web app with its connector run: a company starts in the app, and no
-service, sidecar or Swift is there. That runs on Linux too.
+service, sidecar or Swift is there. That runs on Linux too. With `--data <folder>` as well, the companies stay in
+that folder of this computer and are there at the next start (docs/company.md, "A company on your own computer").
 
     python3 scripts/app_scratch.py                 # runs until Ctrl-C
     curl 'http://127.0.0.1:8798/link?member=Ann'   # a pairing link, as `coconuts member invite` gives
@@ -30,6 +31,7 @@ from pathlib import Path
 import shutil
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -78,16 +80,26 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
 
 
 class Stack:
-    def __init__(self, relay_port: int, web=False, mac=True):
+    def __init__(self, relay_port: int, web=False, mac=True, data: Path | None = None):
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
         self.web, self.mac = web, mac
+        # A second run on the port would take the answers of the first for its own.
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(('127.0.0.1', relay_port))
+            except OSError:
+                raise SystemExit(f'Port {relay_port} is in use. Stop what runs there or give another --relay-port.')
         if web and mac and tool_path() is None:
             subprocess.run(['swift', 'build', '--product', 'CoconutTool'], cwd=ROOT / 'mac', check=True, stdout=sys.stderr)
         self.company = json.loads((ROOT / 'company.example.json').read_text())
         self.company['app_updates']['url'] = self.company['relay']['url'] = self.relay_url
         self.scratch = Scratch(self.company)
+        # A folder that a person named stays when this stops. The folder of a scratch run goes.
+        self.base = data or self.scratch.base
+        self.base.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
             if mac:
                 self.scratch.start(pictures=True)
@@ -100,8 +112,9 @@ class Stack:
         import app
         import connect
 
-        folder = self.scratch.base / 'worker'
+        folder = self.base / 'worker'
         public = folder / 'public'
+        shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir(mode=0o700)
         if self.mac:
             self.scratch.clients()
@@ -122,15 +135,20 @@ export default {fetch(request, env) {
 """)
         config = folder / 'wrangler.toml'
         config.write_text(config.read_text().replace('"worker.js"', '"local.js"'))
-        (folder / '.dev.vars').write_text('MCP_KEY=' + secrets.token_hex(32) + '\n')
+        # The key that locks the records of a company. Without the key of the last run, nothing reads them.
+        key = self.base / 'key'
+        if not key.is_file():
+            key.touch(mode=0o600)
+            key.write_text(secrets.token_hex(32) + '\n')
+        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text())
         return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
 
     def start(self) -> None:
         scratch = self.scratch
-        # The relay keeps its Durable Objects inside the scratch folder.
+        # The Workers keep their Durable Objects inside the folder.
         configs = self.build() if self.web else []
         self.spawn(['npx', '--no-install', 'wrangler', 'dev', '--local', *configs, '--ip', '127.0.0.1', '--port', str(self.relay_port),
-                    '--persist-to', str(scratch.base / 'relay')], cwd=ROOT / 'relay', log='relay.log',
+                    '--persist-to', str(self.base / 'relay')], cwd=ROOT / 'relay', log='relay.log',
                    env=dict(os.environ, WRANGLER_SEND_METRICS='false', CI='1'))
         wait_for_health(self.relay_url + '/health')
         if not self.mac:
@@ -148,7 +166,7 @@ export default {fetch(request, env) {
         scratch.mac('POST', f'/v1/team/rooms/{self.room}/bots', {'bot_id': agent})
 
     def spawn(self, command: list[str], cwd: Path, log: str, env: dict) -> None:
-        output = open(self.scratch.base / log, 'wb')
+        output = open(self.base / log, 'wb')
         self.children.append(subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=output,
                                               stderr=subprocess.STDOUT, start_new_session=True))
 
@@ -246,17 +264,24 @@ def main() -> None:
     parser.add_argument('--control-port', type=int, default=8798)
     parser.add_argument('--web', action='store_true')
     parser.add_argument('--no-mac', dest='mac', action='store_false', help='with --web: no service and no Swift')
+    parser.add_argument('--data', type=Path, help='with --no-mac: keep the companies in this folder')
     args = parser.parse_args()
     if not args.mac and not args.web:
         parser.error('--no-mac needs --web.')
+    if args.data and args.mac:
+        parser.error('--data needs --no-mac.')
     if shutil.which('npx') is None or args.mac and shutil.which('swiftc') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    stack = Stack(args.relay_port, args.web, args.mac)
+    stack = Stack(args.relay_port, args.web, args.mac, args.data and args.data.expanduser().resolve())
     try:
+        if not args.mac:
+            # The control server speaks to the service of a Mac. Here it runs until the Workers stop.
+            print(json.dumps({'relay': stack.relay_url, 'folder': str(stack.base)}), flush=True)
+            raise SystemExit(stack.children[0].wait())
         with serve(stack, args.control_port) as server:
             print(json.dumps({'relay': stack.relay_url, 'control': f'http://127.0.0.1:{args.control_port}',
-                              'company': COMPANY, 'folder': str(stack.scratch.base)}), flush=True)
+                              'company': COMPANY, 'folder': str(stack.base)}), flush=True)
             server.serve_forever(poll_interval=.2)
     except KeyboardInterrupt:
         pass
