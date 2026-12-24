@@ -145,6 +145,32 @@ def asset(export: Path, path: str, kind: str, extension: str | None) -> dict:
     return out
 
 
+def settings(found: dict) -> str:
+    """The wrangler.toml of the Worker of the updates. An address of the company's own (not *.workers.dev, not this
+    computer) becomes a custom domain of the Worker, and then the Worker has no workers.dev address beside it."""
+    updates = found['app_updates']
+    config = updates.get('connector', {})
+    host = urlsplit(updates['url']).hostname or ''
+    own = host != '127.0.0.1' and not host.endswith('.workers.dev')
+    limits = (f'\n[[ratelimits]]\nname = "MCP_LIMIT"\nnamespace_id = "{config["rate_limit"]}"\n'
+              'simple = { limit = 120, period = 60 }\n') if config else ''
+    if config.get('companies'):
+        limits += (f'\n[[ratelimits]]\nname = "START_LIMIT"\nnamespace_id = "{config["companies"]}"\n'
+                   'simple = { limit = 5, period = 60 }\n')
+    return (
+        f'name = "{updates["worker"]}"\naccount_id = "{found["cloudflare_account_id"]}"\nmain = "worker.js"\n'
+        f'compatibility_date = "2026-09-10"\nworkers_dev = {"false" if own else "true"}\npreview_urls = false\n\n'
+        '[observability]\nenabled = false\n\n'
+        '[[durable_objects.bindings]]\nname = "GRANTS"\nclass_name = "ConnectorGrant"\n\n'
+        '[[durable_objects.bindings]]\nname = "COMPANIES"\nclass_name = "Company"\n\n'
+        '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["ConnectorGrant"]\n\n'
+        '[[migrations]]\ntag = "v2"\nnew_sqlite_classes = ["Company"]\n\n'
+        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/company", "/company/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
+        f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits
+        + (f'\n[[routes]]\npattern = "{host}"\ncustom_domain = true\n' if own else ''))
+
+
 def worker(folder: Path, found: dict, manifests: dict) -> None:
     from connect import bundle
     updates = found['app_updates']
@@ -153,22 +179,7 @@ def worker(folder: Path, found: dict, manifests: dict) -> None:
     callbacks = {name: config[name.lower()] for name in ('Claude', 'ChatGPT', 'Codex') if config.get(name.lower())}
     bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks)
     (folder / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
-    limits = (f'\n[[ratelimits]]\nname = "MCP_LIMIT"\nnamespace_id = "{config["rate_limit"]}"\n'
-              'simple = { limit = 120, period = 60 }\n') if config else ''
-    if config.get('companies'):
-        limits += (f'\n[[ratelimits]]\nname = "START_LIMIT"\nnamespace_id = "{config["companies"]}"\n'
-                   'simple = { limit = 5, period = 60 }\n')
-    (folder / 'wrangler.toml').write_text(
-        f'name = "{updates["worker"]}"\naccount_id = "{found["cloudflare_account_id"]}"\nmain = "worker.js"\n'
-        'compatibility_date = "2026-09-10"\nworkers_dev = true\npreview_urls = false\n\n'
-        '[observability]\nenabled = false\n\n'
-        '[[durable_objects.bindings]]\nname = "GRANTS"\nclass_name = "ConnectorGrant"\n\n'
-        '[[durable_objects.bindings]]\nname = "COMPANIES"\nclass_name = "Company"\n\n'
-        '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["ConnectorGrant"]\n\n'
-        '[[migrations]]\ntag = "v2"\nnew_sqlite_classes = ["Company"]\n\n'
-        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/company", "/company/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
-        f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
-        f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits)
+    (folder / 'wrangler.toml').write_text(settings(found))
 
 
 def update(found: dict) -> None:

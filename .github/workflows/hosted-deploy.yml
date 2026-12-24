@@ -1,0 +1,71 @@
+name: Hosted deploy
+
+# Each push to main puts the app for a browser and the server of the companies with no Mac online: the Worker
+# `app_updates.worker` of the company file, at `app_updates.url` (scripts/app.py update, docs/company.md).
+#
+# It is off until the repository variable COCONUTS_HOSTED_DEPLOY is `true`. The environment `hosted` holds:
+#   COCONUTS_COMPANY_JSON     the company file of this deployment. It may differ from the one of the releases, so a
+#                             push to main need not change the address that the apps of the stores take updates from.
+#   COCONUTS_APP_UPDATES_KEY  the private key (PEM) of `app_updates.certificate` in that file.
+#   CLOUDFLARE_API_TOKEN      a token that may deploy Workers in `cloudflare_account_id`.
+# The Worker keeps its secret MCP_KEY across deploys. This workflow never sets or reads it.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.COCONUTS_HOSTED_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: hosted
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/company
+        with:
+          json: ${{ secrets.COCONUTS_COMPANY_JSON }}
+      - name: Install the app
+        working-directory: app
+        run: npm ci
+      - name: Build the app and deploy its Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          UPDATES_KEY: ${{ secrets.COCONUTS_APP_UPDATES_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$UPDATES_KEY" ]; then
+            echo "::error::The environment hosted needs CLOUDFLARE_API_TOKEN and COCONUTS_APP_UPDATES_KEY."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/app-updates-key.pem"
+          (umask 077 && printf '%s\n' "$UPDATES_KEY" > "$key")
+          COCONUTS_APP_UPDATES_KEY="$key" python3 scripts/app.py update
+          rm -f "$key"
+      - name: Check that the address answers with this build
+        run: |
+          set -euo pipefail
+          url="$(python3 -c 'import json, os; print(json.load(open(os.environ["COCONUTS_COMPANY"]))["app_updates"]["url"])')"
+          page="$(grep -o '_expo/static/js/web/[^"]*' app/dist/updates/public/index.html | head -1)"
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS "$url/" | grep -qF "$page"; then echo "The address serves this build." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::The address does not serve the build of this commit."
+          exit 1

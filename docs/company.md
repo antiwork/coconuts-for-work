@@ -274,3 +274,16 @@ company unreadable, for good: there is no copy on a Mac.
 The data of a company is erased when its last app device leaves. A connection of Claude or Codex
 that nobody uses for 30 days ends and leaves the company. Nothing erases a company that nobody opens. Taking `companies` out again
 stops new companies. It does not touch the ones that exist.
+
+## An address of your own, deployed from main
+
+`app_updates.url` can be an address in a zone of the company’s Cloudflare account, for example
+`https://work.acme.example`. `scripts/app.py update` then makes it a custom domain of the Worker,
+and the Worker has no `workers.dev` address beside it. Cloudflare writes the DNS record.
+
+The workflow `Hosted deploy` runs `scripts/app.py update` on each push to main. It is off until the
+repository variable `COCONUTS_HOSTED_DEPLOY` is `true`. Its environment `hosted` holds
+`COCONUTS_COMPANY_JSON`, `COCONUTS_APP_UPDATES_KEY` (the private key of `app_updates.certificate`) and
+`CLOUDFLARE_API_TOKEN`. The company file of that environment can name another Worker and another
+address than the file of the releases. Then a push to main changes a server for tests, and the apps
+of the stores keep their updates. Set `MCP_KEY` on that Worker once, by hand. A deploy keeps it.
