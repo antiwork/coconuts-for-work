@@ -211,6 +211,7 @@ def iphone(found: dict) -> None:
     devices = json.loads(run('xcrun', 'devicectl', 'list', 'devices', '--json-output', '/dev/stdout', '--quiet',
                              capture_output=True, text=True).stdout)['result']['devices']
     ready = [d for d in devices if d['hardwareProperties'].get('platform') == 'iOS'
+             and d['hardwareProperties'].get('reality') != 'simulated'
              and d['connectionProperties'].get('tunnelState') != 'unavailable']
     if not ready:
         sys.exit('No iPhone is connected. Connect it with a cable, unlock it, and run this again.')
