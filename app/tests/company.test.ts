@@ -54,6 +54,7 @@ async function company(route = 'a'.repeat(64)) {
     return (await call('', 'POST', '/v1/pair', { code: Buffer.from(code).toString('base64url'), device_name: 'Device' }, status)).token as string;
   };
   return { call, token: token as string, pair, stored, fetch: (request: Request) => object.fetch(request), restart: () => { object = new Company(ctx, env); },
+    wake: () => object.alarm(), // An alarm that starts at any time.
     // The Worker starts the alarm at its time.
     alarm: async () => { const at = alarm; if (at === undefined || at > Date.now()) return false; alarm = undefined; await object.alarm(); return true; } };
 }
@@ -335,6 +336,50 @@ test('the company is erased when the last app leaves, also when an agent stays',
   await call(token, 'DELETE', '/v1/device');
   assert.equal(stored.size, 0);
   await call(agent, 'GET', '/v1/bento', undefined, 401);
+});
+
+// A new address. The company of the helper leaves first, so nothing is stored there.
+async function address() {
+  const made = await company();
+  await made.call(made.token, 'DELETE', '/v1/device');
+  assert.equal(made.stored.size, 0);
+  const enter = async (home: string, status = 200) => (await made.call('', 'POST', '/enter',
+    { route, name: 'Acme', home, identity: `${home}:1`, member: 'Ann' }, status)).link as string;
+  return { ...made, enter, home: async () => (await made.call('', 'POST', '/home')).home as string | null };
+}
+
+test('an address that nobody pairs a device with is free again after six minutes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const { enter, home, pair, stored, restart, alarm } = await address();
+  const link = await enter('github:1');
+  await enter('github:2', 403);
+  restart(); // The Worker sleeps until the alarm.
+  t.mock.timers.tick(6 * 60_000 - 1);
+  assert.deepEqual([await alarm(), await home()], [false, 'github:1']);
+  t.mock.timers.tick(1);
+  assert.deepEqual([await alarm(), await home(), stored.size], [true, null, 0]);
+  await pair(link, 401);
+  await pair(await enter('github:2'));
+  assert.equal(await home(), 'github:2');
+});
+
+test('the alarm of an address keeps a company with a device or a live invite', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const paired = await address();
+  const device = await paired.pair(await paired.enter('github:1'));
+  t.mock.timers.tick(6 * 60_000);
+  assert.deepEqual([await paired.alarm(), await paired.home()], [true, 'github:1']);
+  assert.equal((await paired.call(device, 'GET', '/v1/bento')).widgets.length, 4);
+
+  const invited = await address();
+  await invited.enter('github:1');
+  t.mock.timers.tick(4 * 60_000);
+  const link = await invited.enter('github:1'); // A second sign-in moves the alarm.
+  t.mock.timers.tick(2 * 60_000);
+  assert.deepEqual([await invited.alarm(), await invited.home()], [false, 'github:1']);
+  await invited.wake(); // Also when the first alarm still comes.
+  assert.equal(await invited.home(), 'github:1');
+  await invited.call(await invited.pair(link), 'GET', '/v1/bento');
 });
 
 test('a route that this Worker did not make is refused', async () => {
