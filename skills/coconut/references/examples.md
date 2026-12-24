@@ -1,0 +1,46 @@
+# Examples
+
+Each example is a whole widget: the display, the script that reads the source, and the JSON that the script
+prints. The script feeds the display, so an update is free and runs no model.
+
+Use them as a start, not as a list to choose from. Every company is different: read what this company runs on,
+then change an example or make a new widget in the same three parts.
+
+| Example | Shows | Source |
+|---|---|---|
+| [Assigned across an organization](examples/assigned-across-an-organization.md) | Pull requests assigned to one person, by repository | GitHub, a whole organization |
+| [Review queue](examples/review-queue.md) | Reviews that wait for one person | GitHub, the repositories you name |
+| [Issues by label](examples/issues-by-label.md) | Open issues for finance, support and product | GitHub, one repository or all |
+| [Failed checks on main](examples/failed-checks-on-main.md) | How many of the last runs failed, and which | GitHub Actions |
+| [Merged this week](examples/merged-this-week.md) | What the team shipped in seven days | GitHub, a whole organization |
+| [Stale pull requests](examples/stale-pull-requests.md) | Open work that nobody touched for a week | GitHub, a whole organization |
+| [Unread support mail](examples/unread-support-mail.md) | The count of an inbox | Gmail, with Apps Script |
+| [A number from any command](examples/a-number-from-any-command.md) | Sales, sign-ups, a balance | Any command or address |
+| [Agent spend](examples/agent-spend.md) | What the agents cost in seven days | Coconuts, on the company's Mac |
+
+[From a GitHub workflow](examples/from-a-github-workflow.md) sends the data of any of them with no Mac.
+For a richer display, take one of the nine [widget types](widget-types.md) in place of the tiles.
+
+## Make your own
+
+1. **The display.** Tiles, or one HTML file of [widget-types/](widget-types/). Write `{{name}}` where a value changes.
+2. **The script.** Anything that prints one JSON object with those names: `gh`, `curl`, `psql`, Apps Script, a workflow.
+   What the widget covers is in the script: one repository, several, an organization, or a source outside GitHub.
+3. **The delivery.** POST it to the widget's webhook, which works with no Mac. On a company's Mac,
+   `coconuts widget data <key> --json -` does the same.
+
+Run the script once and check the widget with `bento` before you give it to a scheduler.
+Ask for `refresh_minutes` only when each update needs reading and judgment: that runs a model and costs money.
+
+## The first widgets of a company
+
+When a company starts, or a person asks what to put on their list, do this before you make anything:
+
+1. Read what is there: `bento`, and what the company runs on. Which organization and repositories on GitHub?
+   Is support in Gmail? Where are sales and money?
+2. Propose four to six widgets, one line each, with the source of each. Start from the examples and change them
+   to this company. Propose your own where no example fits. Cover what the company starts with: Finance, Product,
+   Support and Marketing.
+3. Make the ones the person accepts. For each, save the display, run the script once with real data, and give the
+   person the script and where to schedule it.
+4. Say what you could not read and what access would be needed.

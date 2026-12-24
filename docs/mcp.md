@@ -133,6 +133,7 @@ coconuts member widgets Ann
 ## Named values
 
 Make the display once with `save_widget`. Supply the initial values in `data`.
+[Examples](../skills/coconut/references/examples.md) has whole widgets to start from, each with its script.
 
 ```json
 {"title":"Open issues","content":{"tiles":[{"kind":"stat","label":"Open","value":"{{open}}"}]},"data":{"open":17}}
