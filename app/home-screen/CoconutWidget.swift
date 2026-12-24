@@ -18,7 +18,7 @@ struct Provider: AppIntentTimelineProvider {
   }
 
   func timeline(for configuration: Choose, in context: Context) async -> Timeline<Entry> {
-    // The app asks for a new timeline each time it reads the bento; nothing here changes on its own.
+    // The app asks for a new timeline each time it reads the list; nothing here changes on its own.
     Timeline(entries: [entry(configuration)], policy: .never)
   }
 
@@ -28,9 +28,9 @@ struct Provider: AppIntentTimelineProvider {
     let id = configuration.thing?.session
     let chosen = stock.items.first { $0.id == id }
     if id != nil && chosen == nil {
-      return Entry(date: .now, item: nil, empty: "This is no longer on your bento. Edit the widget to choose another.")
+      return Entry(date: .now, item: nil, empty: "This is no longer in your widgets. Edit the widget to choose another.")
     }
-    guard let item = chosen ?? stock.items.first else { return Entry(date: .now, item: nil, empty: "Your bento is empty.") }
+    guard let item = chosen ?? stock.items.first else { return Entry(date: .now, item: nil, empty: "You have no widgets yet.") }
     return Entry(date: .now, item: item, empty: "")
   }
 }
@@ -70,6 +70,7 @@ struct WidgetView: View {
       }
       if let at = Shelf.date(item.at) {
         Text("Updated \(at, style: .relative) ago").foregroundStyle(.secondary)
+          .lineLimit(1).minimumScaleFactor(0.7)
       }
     }
     .font(.caption2)
@@ -85,7 +86,7 @@ struct CoconutWidget: Widget {
         .widgetURL(URL(string: entry.item?.url ?? "coconut://"))
     }
     .configurationDisplayName("Coconuts")
-    .description("Keep a widget from your bento on your Home Screen.")
+    .description("Keep one of your widgets on your Home Screen.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     .contentMarginsDisabled()
   }

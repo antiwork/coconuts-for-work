@@ -196,7 +196,7 @@ class Command(ScratchCase):
         self.assertIn(f'What sold this week? ({asked["id"]}), asked by Ann, ready', text)
         # The operator adds the session of Ann to the bento of Ben and moves it to the front. Sessions is pinned:
         # the command removes it from no bento.
-        self.assertIn('is on the bento of Ben', self.scratch.tool('member', 'widgets', 'add', 'Ben', asked['id']).stdout)
+        self.assertIn('is in the list of Ben', self.scratch.tool('member', 'widgets', 'add', 'Ben', asked['id']).stdout)
         self.scratch.tool('member', 'widgets', 'order', 'Ben', f'{asked["id"]},top-priority')
         changed = self.scratch.tool_json('member', 'widgets', 'resize', 'Ben', asked['id'], '--size', 'large')
         self.assertEqual((changed['member'], changed['size']), (self.ben.member, 'large'))
@@ -204,7 +204,7 @@ class Command(ScratchCase):
         self.assertNotEqual(self.ann.get('/v1/bento')['widgets'][0]['size'], 'large')
         pinned = self.scratch.tool('member', 'widgets', 'remove', 'Ben', 'sessions', check=False)
         self.assertNotEqual(pinned.returncode, 0)
-        self.assertIn('The company keeps this one on every bento. You can move it.', pinned.stdout + pinned.stderr)
+        self.assertIn('The company keeps this one in every list. You can move it.', pinned.stdout + pinned.stderr)
         on = [item['id'] for item in self.ben.get(f'{self.base}/widgets')['widgets']]
         self.assertEqual((on[:2], 'sessions' in on), ([asked['id'], 'top-priority'], True))
         self.assertIn('Active sessions', self.scratch.tool('member', 'widgets', 'Ben').stdout)

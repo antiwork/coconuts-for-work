@@ -73,7 +73,7 @@ enum Shelf {
 struct Thing: AppEntity {
   static var typeDisplayRepresentation: TypeDisplayRepresentation = "Widget"
   static var defaultQuery = Things()
-  static let first = Thing(id: "first-on-bento", title: "First on my bento")
+  static let first = Thing(id: "first-on-bento", title: "First on my list")
   var session: String? { id == Self.first.id ? nil : id }
   let id: String
   let title: String
@@ -100,6 +100,6 @@ struct Things: EntityQuery {
 @available(iOS 17.0, *)
 struct Choose: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Choose what it shows"
-  static var description = IntentDescription("Choose a widget from your bento.")
+  static var description = IntentDescription("Choose one of your widgets.")
   @Parameter(title: "Shows") var thing: Thing?
 }

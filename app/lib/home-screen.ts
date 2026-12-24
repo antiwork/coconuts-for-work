@@ -125,7 +125,7 @@ export const itemsOf = (bento: Bento): Item[] => widgetSessions(bento).map((s) =
   pictures: !s.picture ? {} : Object.fromEntries(SIZES.flatMap((size) => APPEARANCES.map((appearance) => [`${size}-${appearance}`, pictureName(s, size, appearance)]))),
 }));
 
-// Gives the native widgets the own bento. Only the own bento: a widget shows what the member chose for themself.
+// Gives the native widgets the member's list: a widget shows what the member chose for themself.
 // A picture that the Mac cannot draw leaves that widget with its line of text. `shelf` is the native side
 // (modules/coconut-widgets), null on the web; `scale` the pixels of a point of the screen (1 to 3).
 // A refresh can finish after the next one, or after an unpair. Only the latest can write.
@@ -147,7 +147,7 @@ export const clearWidgets = async (shelf: Shelf | null): Promise<void> => {
   if (shelf) await write(shelf, JSON.stringify({ company: '', as_of: '', items: [] }), {});
 };
 export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale: number, choices?: Choice[]): Promise<void> => {
-  if (shelf === null || bento.of.id !== bento.me.id) return;
+  if (shelf === null) return;
   const current = ++revision;
   await writing; // A pending clear can remove a cached picture.
   if (current !== revision) return;

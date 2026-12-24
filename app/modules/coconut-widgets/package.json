@@ -2,6 +2,6 @@
   "name": "coconut-widgets",
   "version": "1.0.0",
   "private": true,
-  "description": "Home Screen widgets: what each thing of the bento shows, kept where the widgets of iPhone and Android read it",
+  "description": "Home Screen widgets: what each widget of the list shows, kept where the widgets of iPhone and Android read it",
   "main": "index.ts"
 }

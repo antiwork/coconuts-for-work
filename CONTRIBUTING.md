@@ -8,9 +8,9 @@ Coconuts is the app to run your business on GitHub, in a natural way, with an ag
 
 VISION.md also lists what is decided: questions that were open and that the owner settled. A pull request builds to that list. It does not argue one of them again, and it does not settle a question that the list leaves open.
 
-## A session with an agent
+## A widget from an agent
 
-The widget shows the session. Keep the display, history, refresh and usage in the service.
+The widget shows the answer. Keep the display, history, refresh and usage in the service.
 Use Claude Code or Codex through [MCP](docs/mcp.md) for model calls and tools. Prefer deleting code.
 See [ownership](docs/architecture.md#ownership).
 

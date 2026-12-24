@@ -109,7 +109,7 @@ export function Approval({ request, mac, pair, loading, close }: {
           <Text accessibilityRole="header" style={title}>{member ?
             `Let ${prompt.name} make widgets for you in ${member.name}?` : `Connect ${prompt.name} to Coconuts`}</Text>
           {member ? <>
-            <Text style={detail}>You’re connecting as {member.member_name}. {prompt.name} can read company bentos and spending, edit your widgets and arrange your bento.</Text>
+            <Text style={detail}>You’re connecting as {member.member_name}. {prompt.name} can read company widgets and spending, and edit and arrange your widgets.</Text>
             <Text style={detail}>The hosted connector can read tool calls and replies. It saves an encrypted device pairing.</Text>
             <Text style={detail}>Only approve a connection you started. Sign-in returns to {prompt.host}.</Text>
           </> : <>
