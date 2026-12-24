@@ -7,7 +7,6 @@ import threading
 import time
 from secrets import token_hex
 
-from . import org_repos
 from .service_base import ServiceError, instant, now, require_text, uid
 from .team_store import unicode_text
 from .widgets import display_of
@@ -89,7 +88,7 @@ class Sessions:
         columns = {row[1] for row in self.db.execute('PRAGMA table_info(sessions)')}
         for field, kind in [('reason', 'TEXT'), ('refresh_minutes', 'INTEGER NOT NULL DEFAULT 0'),
                             ('data_minutes', 'INTEGER NOT NULL DEFAULT 0'),
-                            ('next_refresh', 'REAL'), ('repo', 'TEXT'), ('template', 'TEXT'), ('data', 'TEXT'), ('webhook', 'TEXT')]:
+                            ('next_refresh', 'REAL'), ('template', 'TEXT'), ('data', 'TEXT'), ('webhook', 'TEXT')]:
             if field not in columns:
                 self.db.execute(f'ALTER TABLE sessions ADD COLUMN {field} {kind}')
         self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS one_webhook ON sessions(webhook) WHERE webhook IS NOT NULL')
@@ -168,12 +167,8 @@ class Sessions:
                                          VALUES (?,?,?,?,1,?)''', (request, company, ident, question, time.time()))
                         item = self._session(company, ident)
                         view = self._bento_session(company, ident)
-                        repo = item['repo']
-                        if repo and not org_repos.of_owner(repo, self.github_owner(company)):
-                            repo = None
                         self._phones_tell(room=company)
                         return {'id': request, 'key': ident, 'session': item['title'], 'question': question,
-                                'repository': repo,
                                 'asked_by': view.get('by', {}).get('name'), 'original': item['question'],
                                 'refresh': True, 'refresh_minutes': item['refresh_minutes'],
                                 'history': self._history(company, ident),

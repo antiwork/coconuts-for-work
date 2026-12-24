@@ -120,19 +120,16 @@ class Mcp(ScratchCase):
         self.assertEqual([tool['name'] for tool in self.rpc('tools/list')['result']['tools']],
                          ['record_usage', 'company_settings', 'next_question', 'answer', 'save_widget', 'set_data', 'webhook', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend'])
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
-        config = Path(self.home) / 'github.json'
-        config.write_text(json.dumps({'repository': 'acme/site'}))
-        self.addCleanup(config.unlink)
         _, widget = self.save(self.ann, 'What grew this week?', 'Growth last week.', refresh_minutes=30)
         self.assertEqual(self.tool('next_question', wait=0), (False, '{"question": null}'))
-        self.due(widget['id'], 'acme/shop')
+        self.due(widget['id'])
         subprocess.run([*self.server.args, '--wait'], env=self.scratch.environment, cwd=BACKEND, check=True, timeout=5)
         failed, text = self.tool('next_question', wait=20)
         self.assertFalse(failed, text)
         question = json.loads(text)
         self.assertEqual((question['question'], question['asked_by']), ('What grew this week?', 'Ann'))
         self.assertTrue(question['refresh'])
-        self.assertEqual(question['repository'], 'acme/shop')
+        self.assertNotIn('repository', question)
         key = question['key']
         self.assertIn(key, question['rules'])
         self.assertTrue(self.tool('answer', id=question['id'], text='No display yet.')[0])
@@ -203,7 +200,6 @@ class Mcp(ScratchCase):
         self.due(key)
         self.assertTrue(self.ben.get(path)['overdue'])
         request = json.loads(self.tool('next_question', wait=0)[1])
-        self.assertIsNone(request['repository'])
         self.assertEqual((request['key'], request['original'], request['display']['html']),
                          (key, 'Track open issues', '<h1>11</h1>'))
         self.assertFalse(self.tool('save_widget', key=key, content=content)[0])

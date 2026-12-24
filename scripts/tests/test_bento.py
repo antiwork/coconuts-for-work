@@ -209,7 +209,7 @@ class Member(unittest.TestCase):
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'An add needs no look first.')
         self.assertEqual(self.phone('POST', BASE + '/widgets', add)['added'], 'ask:' + ONE, 'A second add changes nothing.')
         mine = [widget for widget in self.phone('GET', BASE + '/widgets')['widgets'] if widget['kind'] == 'asked']
-        self.assertEqual([(w['id'], w['by'], w['repo']) for w in mine], [('ask:' + ONE, {'member': BEN, 'name': 'Ben'}, None)])
+        self.assertEqual([(w['id'], w['by'], 'repo' in w) for w in mine], [('ask:' + ONE, {'member': BEN, 'name': 'Ben'}, False)])
         self.assertEqual((mine[0]['line'], mine[0]['state']), ('', 'failed'), 'Each reader has the line and the reason.')
         self.assertEqual(mine[0]['reason'], bento.NO_ANSWER)
         self.assertEqual(self.on(BEN, reader=ANN)[0], 'ask:' + ONE)

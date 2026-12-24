@@ -15,7 +15,6 @@ export interface Session {
   id: string;
   title: string;
   question?: string;
-  repo?: string | null;
   line?: string;
   display?: { tiles: Tile[] } | null;
   picture?: boolean;
