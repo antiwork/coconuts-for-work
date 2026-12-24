@@ -274,3 +274,44 @@ company unreadable, for good: there is no copy on a Mac.
 The data of a company is erased when its last app device leaves. A connection of Claude or Codex
 that nobody uses for 30 days ends and leaves the company. Nothing erases a company that nobody opens. Taking `companies` out again
 stops new companies. It does not touch the ones that exist.
+
+## A company on your own computer
+
+This is a preview. It is not yet a replacement for the service of a company’s Mac.
+
+```
+cd relay && npm ci --ignore-scripts
+cd ../app && npm ci
+npm run company
+```
+
+The command builds the web app and runs the same Workers and the same `Company` object on this computer, with
+`wrangler dev`. It needs Node 22 and Python 3, and no Mac: Linux runs it too. It prints its address and its folder
+when it is ready, and runs until Ctrl-C:
+
+```
+{"relay": "http://127.0.0.1:8790", "folder": "<checkout>/.runtime/company"}
+```
+
+Open the address in a browser of this computer and choose **Start**. The address serves the web app, the `/v1/`
+routes under `/company/<route>` and `/mcp`, as the server of a company with no Mac does. People can start a company
+here whatever the company file says, because this run reads only the example company.
+
+The companies stay in the folder: the records in `relay/`, and in `key` the key that locks them. Stop the command
+and start it again, and they are there. Whoever has the folder can read them, so keep it private. Without `key`
+nothing reads the records again. Back up the folder while the command is stopped. Choose another folder or port with
+`npm run company -- --data <folder> --relay-port <port>`. Keep one port for a folder: a browser keeps its device for
+one address, and the address of a webhook names it. Run one command for a folder at a time.
+
+What the service of a Mac has and this does not have yet:
+
+- **One command to install it.** This runs from a checkout with its packages.
+- **A start with the computer.** It runs while its terminal is open.
+- **Updates.** It runs the code of the checkout. Pull, then start it again.
+- **Phones.** It listens on `127.0.0.1` only, and no relay or tunnel leads to it. The apps of a store and a browser
+  on another computer do not reach it.
+- **The `coconuts` command** ([mac/README.md](../mac/README.md)). Manage the company in the app and through `/mcp`.
+- **A refresh that starts by itself.** On a Mac, `coconuts agent on` starts Claude Code or Codex when a widget is
+  due. Here a scheduled task of the client asks with `next_question`.
+- What every [company with no Mac](architecture.md#a-company-with-no-mac) lacks: a picture of an HTML widget for the
+  Home Screen, and the widget Top priority.
