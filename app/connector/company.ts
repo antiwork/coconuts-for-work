@@ -20,7 +20,8 @@ interface Device { id: string; member: string; name: string; token: string; agen
 interface Invite { member: string; code: string; until: number; agent: boolean; challenge?: string; token?: string }
 // `token` asks the provider whether the person still belongs. `checked`: the last time that they did. The answers of the
 // company show whole people, so this is never a part of a Person.
-interface Account { token: string; checked: number }
+// `failed`: the first check with no clear answer since the last good one.
+interface Account { token: string; checked: number; failed?: number }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
 // `home`: the GitHub organization or the Google Workspace domain whose people sign in to this company (connector/signin.ts).
 interface Records { route: string; name: string; home?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
@@ -104,7 +105,8 @@ export class Company {
   }
 
   private load() {
-    return this.state ??= (async () => {
+    if (this.state) return this.state;
+    const state = this.state = (async () => {
       const found = new Map<string, unknown>();
       for (const [name, value] of await this.ctx.storage.list({ end: '~' })) found.set(name, await this.clear(name, value));
       this.cursor = Math.max(this.cursor + 1, Date.now());
@@ -112,6 +114,8 @@ export class Company {
       found.delete('company');
       return company ? { company, widgets: found as Map<string, Widget> } : null;
     })();
+    state.catch(() => { if (this.state === state) this.state = undefined; }); // The next request reads again.
+    return state;
   }
 
   private async clear<T>(name: string, value = '') {
@@ -145,8 +149,9 @@ export class Company {
   }
 
   private async write(state: State, ...widgets: Widget[]) {
-    const values: [string, string][] = [], gone: string[] = [], { accounts = {}, devices } = state.company;
-    for (const id of Object.keys(accounts)) if (!devices.some((one) => one.member === id)) delete accounts[id]; // Nothing to unpair.
+    const values: [string, string][] = [], gone: string[] = [], { accounts = {}, devices, invites } = state.company;
+    const live = [...devices, ...invites.filter((one) => one.until > Date.now())];
+    for (const id of Object.keys(accounts)) if (!live.some((one) => one.member === id)) delete accounts[id]; // Nothing to unpair.
     for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget]), ...this.staged] as [string, object | null][])
       if (value) values.push([name, await this.vault.lock(this.ctx.id + '/' + name, value)]); else gone.push(name);
     // One call takes 128 names. The storage writes calls with no wait between them all together or not at all.
@@ -171,7 +176,7 @@ export class Company {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
-      if (url.pathname.startsWith('/v1/')) await this.belongs(request);
+      if (url.pathname.startsWith('/v1/')) await this.belongs(request, request.method === 'DELETE' && url.pathname === '/v1/device');
       if (request.method === 'GET' && url.pathname === '/v1/updates') return await this.updates(request, url);
       const page = url.pathname === '/v1/sessions/display';
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
@@ -201,18 +206,17 @@ export class Company {
 
   // A person who left the organization loses the company. Each request checks at most one account, one hour after its
   // last check: the account of the person who asks, or the one that waits longest, whose person may never open the app.
-  private async belongs(request: Request) {
+  // Only the first makes the request wait. A device that leaves checks nobody else: it can erase the company.
+  private async belongs(request: Request, leaving: boolean) {
     const state = await this.load(), { accounts = {}, devices = [] } = state?.company ?? {};
     const token = /^Bearer ([\w-]{43})$/.exec(request.headers.get('authorization') ?? '')?.[1];
     const me = token && devices.find((one) => one.token === digest(token))?.member;
     if (!me) return;
     const due = Object.keys(accounts).filter((id) => accounts[id].checked <= Date.now() - hour).sort((a, b) => accounts[a].checked - accounts[b].checked);
-    const running = due.includes(me) && this.checks.get(me);
-    const id = [me, ...due].find((one) => due.includes(one) && (this.checks.get(one)?.at ?? 0) <= Date.now() - 5 * minute);
+    const id = [me, ...(leaving ? [] : due)].find((one) => due.includes(one) && (this.checks.get(one)?.at ?? 0) <= Date.now() - 5 * minute);
     // The storage can refuse to save the answer. Then a later request asks again.
-    const done = id && this.check(id, accounts[id].token).catch(() => undefined);
-    if (done) this.checks.set(id, { at: Date.now(), done });
-    await Promise.all([running && running.done, done]);
+    if (id) this.checks.set(id, { at: Date.now(), done: this.check(id, accounts[id].token).catch(() => undefined) });
+    if (due.includes(me)) await this.checks.get(me)?.done;
   }
 
   private async check(id: string, token: string) {
@@ -224,12 +228,16 @@ export class Company {
       const state = await this.load(), account = state?.company.accounts?.[id];
       if (!state || account?.token !== token) return; // The person signed in again or left.
       if (still) {
-        account.checked = Date.now();
+        Object.assign(account, { checked: Date.now(), failed: undefined });
         await this.write(state);
-      } else if (still === false || account.checked <= Date.now() - day) { // No clear answer for a day is a no.
+      } else if (still === undefined && !account.failed) {
+        account.failed = Date.now();
+        await this.write(state);
+      } else if (still === false || account.failed! <= Date.now() - day) { // No clear answer for a day is a no.
         const { company } = state;
+        delete company.accounts![id];
         company.devices = company.devices.filter((one) => one.member !== id);
-        company.invites = company.invites.filter((one) => one.member !== id);
+        company.invites = company.invites.filter((one) => one.member !== id || (one.token && one.token !== token)); // A new sign-in counts.
         company.kept = !this.lead(company);
         await this.save(state); // The person and their list stay, for the day that they come back.
       }
@@ -355,7 +363,7 @@ export class Company {
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     const challenge = 'challenge' in body ? text(body, 'challenge', 43) : undefined;
-    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, token: text(body, 'token', 4096) });
+    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, token: text(body, 'token', 1024) });
     await this.save(state, ...(found ? [] : state.widgets.values()));
     // A company that nobody pairs with leaves, and its address is free again.
     if (!company.devices.length) await this.ctx.storage.setAlarm(until * 1000 + minute);
@@ -373,7 +381,7 @@ export class Company {
     const token = toBase64Url(random(32));
     company.invites.splice(company.invites.indexOf(found), 1);
     if (found.token) (company.accounts ??= {})[found.member] = { token: found.token, checked: Date.now() };
-    company.kept = undefined;
+    if (!found.agent) company.kept = undefined;
     company.devices.push({ id: toHex(random(16)), member: found.member, name, token: digest(token), agent: found.agent });
     await this.save({ company, ...rest });
     return { token };

@@ -56,11 +56,12 @@ test('Google: an account belongs while its token gives the same account in the s
   const says = (change: object) => () => Response.json({ id_token: `a.${Buffer.from(JSON.stringify({ ...claims, ...change })).toString('base64url')}.b` });
   reply = says({});
   assert.equal(await still(), true);
-  for (const hd of ['other.test', undefined]) { reply = says({ hd }); assert.equal(await still(), false); }
+  reply = says({ hd: 'other.test' });
+  assert.equal(await still(), false);
   reply = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
   assert.equal(await still(), false);
   // A fault of the server or of Google is no answer.
-  for (const fault of [says({ sub: '7' }), says({ aud: 'client-2' }), () => Response.json({ error: 'invalid_client' }, { status: 401 }), () => new Response('', { status: 503 })]) {
+  for (const fault of [says({ sub: '7' }), says({ hd: undefined }), says({ aud: 'client-2' }), () => Response.json({ error: 'invalid_client' }, { status: 401 }), () => new Response('', { status: 503 })]) {
     reply = fault;
     await assert.rejects(still());
   }

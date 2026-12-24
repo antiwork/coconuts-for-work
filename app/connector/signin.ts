@@ -141,6 +141,7 @@ const google = ({ client_id, domain }: Google): Provider => ({
     if (reply.status === 400 && (await reply.clone().json().catch(() => null) as { error?: string } | null)?.error === 'invalid_grant') return false;
     const { iss, aud, sub, hd } = (await token(reply)).claims;
     if ((iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') || aud !== client_id || 'google:' + sub !== identity) throw new Error('Google named another account');
+    if (typeof hd !== 'string') throw new Error('Google named no domain');
     return 'google:' + hd === home;
   },
 });

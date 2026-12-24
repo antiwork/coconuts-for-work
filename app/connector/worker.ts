@@ -194,8 +194,11 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   }
   const [nonce, address = '', app = ''] = (request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '').split('.');
   const companyOf = (key: string) => env.COMPANIES.get(env.COMPANIES.idFromName(homeRoute(vault, key)));
-  const ask = async <T>(key: string, path: string, body: object = {}) => await (await companyOf(key).fetch(new Request(issuer + path,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))).json() as T;
+  const ask = async <T>(key: string, path: string, body: object = {}) => {
+    const answer = await companyOf(key).fetch(new Request(issuer + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    if (!answer.ok) throw new Error(`The company answered ${answer.status}`);
+    return await answer.json() as T;
+  };
   const state = url.searchParams.get('state') ?? '', code = url.searchParams.get('code') ?? '', gone = { 'Set-Cookie': kept('', 0) };
   const over = enters.page('This sign-in ran out. Start again.', 400, gone);
   if (!valid(nonce) || (address !== '' && address !== FIND && !enters.named(address)) || (app !== '' && !valid(app))) return over;
@@ -223,19 +226,27 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
       return enters.choice(some, (index) => `/signin/${name}/choose?company=${index}&ticket=${ticket}`, title, help);
     };
     if (address === FIND) {
-      // The companies that people of these organizations signed in to, and the one with the name of the organization.
-      const known = await Promise.all(homes.slice(0, enters.HOMES).map(async (one) => {
-        const own = one.name.toLowerCase().split('.')[0], { addresses } = await ask<{ addresses: string[] }>(one.key, '/addresses');
-        return [...new Set([...addresses, ...(enters.named(own) ? [own] : [])])].map((address) => ({ ...one, address }));
-      }));
-      // An address can be free again, or be of another organization now.
-      const real = await Promise.all(known.flat().slice(0, 2 * enters.HOMES).map(async (one) => (await ask<{ home: string | null }>('address:' + one.address, '/home')).home === one.key));
-      const found = known.flat().filter((_, index) => real[index]);
+      // The company with the name of the organization, and those that its people signed in to. Each organization gets its part of 60.
+      const some = homes.slice(0, enters.HOMES), part = Math.max(2, Math.floor(2 * enters.HOMES / some.length));
+      let found: enters.Home[];
+      try {
+        const known = (await Promise.all(some.map(async (one) => {
+          const own = one.name.toLowerCase().split('.')[0], { addresses } = await ask<{ addresses: string[] }>(one.key, '/addresses');
+          return [...new Set([...(enters.named(own) ? [own] : []), ...addresses])].slice(0, part).map((address) => ({ ...one, address }));
+        }))).flat();
+        // An address can be free again, or be of another organization now.
+        const real = await Promise.all(known.map(async (one) => (await ask<{ home: string | null }>('address:' + one.address, '/home')).home === one.key));
+        found = known.filter((_, index) => real[index]).slice(0, enters.HOMES);
+      } catch {
+        return enters.page('The companies did not answer.', 502, gone, { again });
+      }
       return found.length ? choose(found, 'Your companies') : enters.page('Your organizations have no company here yet. Go back and take an address to start one.', 404, gone, help);
     }
     // An address that has its company takes only the people of its organization. A new one goes to the first person
     // who asks, with one of their organizations, unless its name is the name of an organization of other people.
-    const { home: bound } = address ? await ask<{ home: string | null }>('address:' + address, '/home') : { home: null };
+    const taken = address ? await ask<{ home: string | null }>('address:' + address, '/home').catch(() => undefined) : { home: null };
+    if (!taken) return enters.page('The company did not answer.', 502, gone, { again });
+    const bound = taken.home;
     home = bound ? me.homes.find((one) => one.key === bound) : me.homes.find((one) => one.name.toLowerCase() === address) ?? (me.homes.length === 1 ? me.homes[0] : undefined);
     if (bound && !home) return enters.page(`${me.name} is not in the organization of ${address}.`, 403, gone, help);
     if (!bound && me.kept) return enters.page(me.kept, 403, gone, help);

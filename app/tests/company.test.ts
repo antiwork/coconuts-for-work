@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import type { Company as CompanyObject } from '../connector/company';
 import { noPause, publicKeyOf, random } from '../lib/crypto';
 import { openNotification } from '../lib/push-envelope';
@@ -343,8 +344,8 @@ async function address() {
   const made = await company();
   await made.call(made.token, 'DELETE', '/v1/device');
   assert.equal(made.stored.size, 0);
-  const enter = async (home: string, status = 200, who = 'Ann') => (await made.call('', 'POST', '/enter',
-    { route, name: 'Acme', home, identity: `${home}:${who}`, member: who, token: 'token-of-' + who }, status)).link as string;
+  const enter = async (home: string, status = 200, who = 'Ann', token = 'token-of-' + who) => (await made.call('', 'POST', '/enter',
+    { route, name: 'Acme', home, identity: `${home}:${who}`, member: who, token }, status)).link as string;
   return { ...made, enter, home: async () => (await made.call('', 'POST', '/home')).home as string | null };
 }
 
@@ -409,7 +410,10 @@ test('a person who left the organization loses their devices at the first reques
   assert.deepEqual(asked, []);
   t.mock.timers.tick(60_000);
   restart();
-  const [bento, people] = [await call(ann, 'GET', '/v1/bento'), await names(ann)]; // Ann is still in. Her second request checks Ben.
+  const bento = await call(ann, 'GET', '/v1/bento'); // Ann is still in. Her second request checks Ben, and does not wait for it.
+  await call(ann, 'GET', '/v1/state');
+  await setImmediate();
+  const people = await names(ann);
   assert.deepEqual([asked, people], [['Ann', 'Ben'], [['Ann', 1], ['Ben', 0]]]);
   assert.ok(![JSON.stringify([bento, people]), ...stored.values()].join().includes('token-of-'));
   for (const token of [ben, agent]) await call(token, 'GET', '/v1/bento', undefined, 401);
@@ -431,12 +435,56 @@ test('a device that waits for news of the company is checked too, and an account
 test('no clear answer for a day is a no, and one check in five minutes asks', async (t) => {
   const { call, said, asked, ann, ben } = await membership(t);
   said.Ben = 503;
-  t.mock.timers.tick(23 * 60 * 60_000);
+  t.mock.timers.tick(72 * 60 * 60_000); // Nobody opened the app for a weekend.
   for (let i = 0; i < 3; i++) await call(ben, 'GET', '/v1/bento');
   assert.deepEqual(asked, ['Ben', 'Ann']);
-  t.mock.timers.tick(60 * 60_000);
-  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  t.mock.timers.tick(23 * 60 * 60_000);
+  said.Ben = [1]; // A good answer begins the day again.
+  await call(ben, 'GET', '/v1/bento');
+  said.Ben = 503;
+  for (const [hours, status] of [[2, 200], [23, 200], [1, 401]]) {
+    t.mock.timers.tick(hours * 60 * 60_000);
+    await call(ben, 'GET', '/v1/bento', undefined, status);
+  }
   await call(ann, 'GET', '/v1/bento');
+});
+
+test('the invites of a person count: an old one is still checked, and a new sign-in outlives the check of the old token', async (t) => {
+  const { call, said, asked, ann, ben, names, enter, pair } = await membership(t);
+  const { link } = await call(ben, 'POST', '/v1/device/invite', {});
+  await call(ben, 'DELETE', '/v1/device');
+  const agent = await pair(link);
+  said.Ben = [];
+  t.mock.timers.tick(60 * 60_000);
+  const fresh = await enter('github:1', 200, 'Ben', 'token-of-Ben2');
+  await call(agent, 'GET', '/v1/bento', undefined, 401);
+  assert.deepEqual(asked, ['Ben']);
+  said.Ben2 = [1];
+  await pair(fresh);
+  assert.deepEqual(await names(ann), [['Ann', 1], ['Ben', 1]]);
+});
+
+test('a device that leaves checks nobody else, and an agent does not end the wait of a company for its people', async (t) => {
+  const { call, said, asked, ann, ben, pair, stored } = await membership(t);
+  const { link } = await call(ann, 'POST', '/v1/device/invite', {});
+  t.mock.timers.tick(60 * 60_000);
+  await call(ann, 'DELETE', '/v1/device');
+  await setImmediate();
+  assert.deepEqual(asked, ['Ann']);
+  said.Ben = [];
+  await call(ben, 'GET', '/v1/state', undefined, 401); // The last app. The company waits.
+  await call(await pair(link), 'DELETE', '/v1/device');
+  assert.ok(stored.has('company'));
+});
+
+test('a company opens again after its storage failed once', async () => {
+  const { call, token, stored, restart } = await company();
+  const value = stored.get('company')!;
+  restart();
+  stored.set('company', 'broken');
+  await call(token, 'GET', '/v1/state', undefined, 503);
+  stored.set('company', value);
+  await call(token, 'GET', '/v1/state');
 });
 
 test('a company that a check leaves with no device keeps its data, and a person still erases it', async (t) => {
