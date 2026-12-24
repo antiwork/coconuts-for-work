@@ -7,7 +7,8 @@ name: Hosted deploy
 #   COCONUTS_COMPANY_JSON     the company file of this deployment. It may differ from the one of the releases, so a
 #                             push to main need not change the address that the apps of the stores take updates from.
 #   COCONUTS_APP_UPDATES_KEY  the private key (PEM) of `app_updates.certificate` in that file.
-#   CLOUDFLARE_API_TOKEN      a token that may deploy Workers in `cloudflare_account_id`.
+#   CLOUDFLARE_API_TOKEN      a token that may deploy Workers in `cloudflare_account_id` and, for an address of the
+#                             company's own, add a custom domain in its zone.
 # The Worker keeps its secret MCP_KEY across deploys. This workflow never sets or reads it.
 
 on:
@@ -54,6 +55,8 @@ jobs:
             echo "::error::The environment hosted needs CLOUDFLARE_API_TOKEN and COCONUTS_APP_UPDATES_KEY."
             exit 1
           fi
+          # The company action hides each whole value. Wrangler and curl also print the host alone.
+          echo "::add-mask::$(python3 -c 'import json, os; from urllib.parse import urlsplit; print(urlsplit(json.load(open(os.environ["COCONUTS_COMPANY"]))["app_updates"]["url"]).hostname)')"
           key="$RUNNER_TEMP/app-updates-key.pem"
           (umask 077 && printf '%s\n' "$UPDATES_KEY" > "$key")
           COCONUTS_APP_UPDATES_KEY="$key" python3 scripts/app.py update
@@ -63,8 +66,9 @@ jobs:
           set -euo pipefail
           url="$(python3 -c 'import json, os; print(json.load(open(os.environ["COCONUTS_COMPANY"]))["app_updates"]["url"])')"
           page="$(grep -o '_expo/static/js/web/[^"]*' app/dist/updates/public/index.html | head -1)"
-          for attempt in 1 2 3 4 5 6; do
-            if curl -fsS "$url/" | grep -qF "$page"; then echo "The address serves this build." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          # A new custom domain can take a few minutes to get its DNS record and its certificate.
+          for attempt in $(seq 1 30); do
+            if curl -fsS "$url/" 2>/dev/null | grep -qF "$page"; then echo "The address serves this build." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
             sleep 10
           done
           echo "::error::The address does not serve the build of this commit."
