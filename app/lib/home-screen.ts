@@ -72,7 +72,7 @@ const breakdownLine = (total: Tile, list?: Tile): string | undefined => {
   const value = countOf(total.value);
   const sum = rows.reduce((n, row) => n + countOf(row.detail), 0);
   if (!rows.length || !Number.isSafeInteger(value) || !Number.isSafeInteger(sum)) return;
-  // The service sends up to four rows and counts all of them.
+  // The service sends up to 25 rows and counts all of them.
   const partial = (list.count ?? rows.length) > rows.length;
   if (sum > value || (!partial && sum !== value)) return;
 

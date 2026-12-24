@@ -95,6 +95,28 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   assert.equal(posted.status, 200);
   await widget.getByText('41', { exact: true }).waitFor({ timeout: 10_000 });
 
+  // A list: the expanded widget shows each row with its note, and a tap on a row opens its address.
+  const issue = 'https://github.com/acme/shop/issues/18';
+  const issues = [{ title: 'Checkout fails for some cards', detail: 'shop #18 · 3 days', note: 'Ann: I can reproduce it with a test card.', url: issue, urgent: true },
+    { title: 'Receipts show no tax', detail: 'shop #21 · 2 days', note: 'Ben: Waiting for the tax table.', url: 'javascript:alert(1)' }];
+  const waiting = await call('save_widget', { title: 'Open over a day', data: { open: 2, issues },
+    content: { tiles: [{ kind: 'hero', label: 'Open over 24 hours', value: '{{open}}' }, { kind: 'list', label: 'Oldest first', rows: '{{issues}}' }] } });
+  await page.getByTestId(`widget-${waiting.key}`).click();
+  const list = page.getByTestId('full-widget');
+  await list.getByText('Ann: I can reproduce it with a test card.').waitFor({ timeout: 10_000 });
+  await list.getByText('Ben: Waiting for the tax table.').waitFor();
+  assert.equal(await list.getByRole('link').count(), 1, 'only the row with an https address is a link');
+  await page.evaluate(() => { const w = window as unknown as { opened: string[]; open: (url: string) => null }; w.opened = []; w.open = (url) => { w.opened.push(url); return null; }; });
+  await list.getByRole('link', { name: /Checkout fails for some cards/ }).click();
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { opened: string[] }).opened), [issue]);
+  if (process.env.JOURNEY_SHOTS) for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/rows-after-${colorScheme}.png` });
+  }
+  await page.getByTestId('session-close').click();
+  await list.waitFor({ state: 'detached' });
+
   await page.getByTestId('company-menu').click();
   await page.getByTestId('menu-People').click();
   await page.getByTestId('people-name').fill('Ida');

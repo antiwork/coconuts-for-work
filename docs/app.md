@@ -100,7 +100,8 @@ The hosted journey signs in with OAuth, approves a connector on a paired device,
 saves a widget, renews access and checks that removing the device stops the next call.
 The journeys need Xcode, Chrome, Node 22 and
 `npm ci` in `relay/` and `app/`. The journey of a company with no Mac needs no Xcode and runs on Linux:
-`npx tsx --test journey/hosted.test.ts`. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and
+`npx tsx --test journey/hosted.test.ts`. `journey/local.test.ts` starts a [company on this computer](company.md#a-company-on-your-own-computer),
+stops the service and reads the widget again, with no browser. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and
 `JOURNEY_VIDEO` for video.
 
 ## Store media

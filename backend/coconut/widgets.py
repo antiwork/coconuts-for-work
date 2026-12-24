@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -17,7 +18,7 @@ from .space_settings import NO_SPACE
 # wide, so a display lays itself out for the widget, and cut to this height.
 SIZES = {'small': (170, 170), 'medium': (364, 170), 'large': (364, 382)}
 APPEARANCES = ('light', 'dark')
-TILES, BARS, ROWS, TEXT = 12, 30, 4, 80
+TILES, BARS, ROWS, TEXT, NOTE, LINK = 12, 30, 25, 80, 240, 500
 PICTURES = 200
 FOLDER = 'widget-pictures'
 DRAW_SECONDS = 20
@@ -50,6 +51,20 @@ def _numbers(tile: dict) -> list[float]:
     return [v for v in values if type(v) in (int, float) and -1e308 <= v <= 1e308][-BARS:]
 
 
+def _row(row: dict) -> dict:
+    """One row of a list. `note` is a longer text, such as the last comment, and `url` is where a tap on the row
+    goes. Both show in the expanded widget only. Only an https address in printable ASCII is kept: the same rule as
+    app/connector/tiles.ts, with no class that the two languages read differently."""
+    out = {'title': _text(row.get('title')), 'detail': _text(row.get('detail')),
+           'urgent': bool(row.get('urgent') or row.get('late'))}
+    if note := _text(row.get('note'), NOTE):
+        out['note'] = note
+    url = row.get('url')
+    if isinstance(url, str) and len(url) <= LINK and re.fullmatch(r'https://[A-Za-z0-9.:\[\]-]+(?:[/?#][\x21-\x7e]*)?', url):
+        out['url'] = url
+    return out
+
+
 def _tile(ident: str, tile: dict) -> dict:
     out = {'id': ident, 'kind': tile.get('kind') if tile.get('kind') in ('hero', 'stat', 'list') else 'stat',
            'label': _text(tile.get('label'))}
@@ -69,8 +84,7 @@ def _tile(ident: str, tile: dict) -> dict:
     if out['kind'] == 'list':
         rows = [row for row in tile.get('rows') or [] if isinstance(row, dict)] if isinstance(tile.get('rows'), list) else []
         out['count'] = len(rows)
-        out['rows'] = [{'title': _text(row.get('title')), 'detail': _text(row.get('detail')),
-                        'urgent': bool(row.get('urgent') or row.get('late'))} for row in rows[:ROWS]]
+        out['rows'] = [_row(row) for row in rows[:ROWS]]
         empty = tile.get('empty')
         if message := _text(empty.get('title') if isinstance(empty, dict) else empty):
             out['empty'] = message

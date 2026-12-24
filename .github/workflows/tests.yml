@@ -13,7 +13,8 @@
 #   journey  On a Mac: the web build of the Expo app (app/) pairs with a scratch Mac by a link and by a code, and
 #            shows the widgets that a client makes (app/journey/).
 #   hosted   On Linux: a person starts a company in the app, connects Claude and invites a second person, with no
-#            Mac, no service and no Swift (app/journey/hosted.test.ts).
+#            Mac, no service and no Swift (app/journey/hosted.test.ts). Then a company on this computer keeps its
+#            widgets when its service starts again (app/journey/local.test.ts).
 name: tests
 
 on:
@@ -151,6 +152,9 @@ jobs:
         env:
           JOURNEY_OUT: ${{ runner.temp }}/journey
         run: npx tsx --test journey/hosted.test.ts
+      - name: A company on this computer keeps its widgets when its service starts again
+        working-directory: app
+        run: npx tsx --test journey/local.test.ts
       - name: Keep the screens of a failed journey
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
