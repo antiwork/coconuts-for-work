@@ -311,12 +311,13 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
 
 const Connection = React.createContext<Mac | null>(null);
 
-// The Mac draws a picture of a page. With no Mac, this device draws the page itself.
+// The Mac draws a picture of a page. With no Mac, this device draws the page itself, at the same height on each screen.
 function Picture({ session, whole }: { session: Session; whole: boolean }) {
   const size = whole || session.size === 'large' ? 'large' : 'medium';
   const t = useTheme();
   const dark = useColorScheme() === 'dark';
   const mac = React.useContext(Connection)!;
+  const height = size === 'large' ? 382 : 170;
   const frame = `${session.id}/${size}/${dark}`;
   const [picture, setPicture] = useState<{ frame: string; found: string } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -330,7 +331,7 @@ function Picture({ session, whole }: { session: Session; whole: boolean }) {
   }, [mac, frame, session.as_of]);
   if (failed) return <Text style={{ color: t.soft, fontSize: 15 }}>{(!whole && session.line) || 'Picture unavailable'}</Text>;
   return (
-    <View testID={`picture-${session.id}`} style={{ aspectRatio: size === 'large' ? 364 / 382 : 364 / 170, borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
+    <View testID={`picture-${session.id}`} style={{ ...(mac.hosted ? { height } : { aspectRatio: 364 / height }), borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
       {picture?.frame === frame && (mac.hosted ? <Page html={picture.found} dark={dark} title={session.title} />
         : <Image source={{ uri: picture.found }} fadeDuration={0} resizeMode="cover" style={{ width: '100%', height: '100%' }} />)}
     </View>

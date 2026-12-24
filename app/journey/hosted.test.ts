@@ -75,6 +75,11 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await page.getByTestId(`widget-${drawn.key}`).click();
   const full = page.getByTestId('full-widget');
   await full.frameLocator('iframe').getByText('<i>189</i>').waitFor();
+  // A narrow screen does not cut the end of a page, and a wide one leaves no empty space under it.
+  for (const width of [390, 1200]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(Math.round((await full.locator('iframe').boundingBox())!.height), 382);
+  }
   await page.goBack();
   await full.waitFor({ state: 'detached' });
 
