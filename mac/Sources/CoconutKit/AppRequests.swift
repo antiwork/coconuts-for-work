@@ -1,13 +1,6 @@
 import Foundation
 import SQLite3
 
-/// The environment of the service that an older backend needs for one release. Before 2026-12-07 the backend started
-/// the full service without `COCONUT_MODE=team` (server.py). A new command runs the old backend until its install of the
-/// new source ends, and after a failed update. The backend of today ignores the variable. Remove it one release later.
-public enum OlderBackend {
-    public static let environment = ["COCONUT_MODE": "team"]
-}
-
 /// `coconuts uninstall`: the command removes its LaunchAgents, runs the uninstaller of its install folder, moves that
 /// folder to the Trash, and removes its preferences. The command folder itself stays: install.sh says how to delete it.
 public enum UninstallRequest {
@@ -18,7 +11,7 @@ public enum UninstallRequest {
     /// The end of the line of a removal that stopped after the LaunchAgents went: they come back, and the service runs.
     public static let restored = " Coconuts loaded its LaunchAgents again, so the service runs as before."
 
-    /// The line of a removal on the data folder of an old full install, which the previous app refused too.
+    /// The line of a removal on the data folder of an old full install.
     public static let fullInstall = "This data folder belongs to an old full Coconuts install, so coconuts uninstall "
         + "removed nothing. To remove this install, open Uninstall Coconut.command."
 
@@ -120,10 +113,10 @@ public enum UninstallRequest {
     }
 
     /// The preferences that Coconuts writes for an install, which a removal deletes, so a later set-up starts clean:
-    /// the update state of `coconuts status` and `coconuts update`, the automatic update setting of `coconuts settings`,
-    /// and `startAtLogin` and `InstallMode`, which an older app wrote. `InstallDirectory` stays: it names a checkout.
+    /// the update state of `coconuts status` and `coconuts update`, and the automatic update setting of `coconuts settings`.
+    /// `InstallDirectory` stays: it names a checkout.
     public static let preferenceKeys = [
-        "InstallMode", "startAtLogin", UpdatePreferences.resultKey, UpdatePreferences.pendingInstallKey,
+        UpdatePreferences.resultKey, UpdatePreferences.pendingInstallKey,
         UpdatePreferences.requestKey, UpdatePreferences.automaticChecksKey, UpdatePreferences.automaticInstallKey,
         UpdatePreferences.lastCheckKey,
     ]

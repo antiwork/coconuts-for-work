@@ -340,11 +340,6 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Run Coconuts on this Mac.')
     parser.add_argument('--data-dir', type=Path, required=True)
     parser.add_argument('--port', type=int, default=8960, help='The port of the main listener on 127.0.0.1.')
-    # The service of the spaces (service.py) is the one service. An installed Mac and an older app still give
-    # --team-only, COCONUT_MODE=team and --provider: they change nothing.
-    parser.add_argument('--provider', choices=('fixture', 'hermes', 'agent-sdk', 'mote'), default='fixture',
-                        help='It has no effect. An older app gives it.')
-    parser.add_argument('--team-only', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--tunnel-port', type=int, default=0,
                         help='Also listen with plain HTTP on 127.0.0.1 at this port for the tunnel sidecar. 0 turns it off.')
     parser.add_argument('--pair', action='store_true')
