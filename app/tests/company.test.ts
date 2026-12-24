@@ -155,9 +155,66 @@ test('a page of HTML takes new values, and its records leave with it', async () 
   await call('x'.repeat(43), 'POST', '/v1/sessions/display', { title: 'Page', content: '<b>1</b>' }, 401);
 });
 
-test('a company refuses an AI schedule, and a refused change leaves what was there', async () => {
+test('the agent of a member takes a due refresh once, and its save shows with the answer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { call, token, pair, stored, restart } = await company();
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).link);
+  const save = (body: object, status = 200, by = agent) => call(by, 'POST', '/v1/sessions/display', body, status);
+  const next = (by = agent) => call(by, 'POST', '/v1/sessions/next');
+  const finish = (body: object, status = 200, by = agent) => call(by, 'POST', '/v1/sessions/answer', body, status);
+  await save({ title: 'A', content: DISPLAY, data: { open: 1 }, refresh_minutes: 60, data_minutes: 5 }, 400);
+  await save({ title: 'A', content: DISPLAY, data: { open: 1 }, refresh_minutes: 525601 }, 400);
+  const made = await save({ title: 'Risks', question: 'What can go wrong?', content: '<p>One</p>', refresh_minutes: 60 }), { key } = made;
+  assert.equal(made.refresh, 'ai');
+  assert.match(made.warning, /starts no AI/);
+  assert.equal(Date.parse(made.due_at), Date.now() + 3600_000);
+  assert.deepEqual(await next(), { question: null });
+  t.mock.timers.tick(3600_000);
+  assert.deepEqual(await next(ben), { question: null });
+  const one = await next();
+  assert.deepEqual({ ...one, id: '', rules: '' }, { id: '', key, session: 'Risks', question: 'What can go wrong?', repository: null, asked_by: 'Ann',
+    original: 'What can go wrong?', refresh: true, refresh_minutes: 60, history: [], display: { html: '<p>One</p>' }, rules: '' });
+  assert.deepEqual(await next(), { question: null });
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}`)).state, 'working');
+
+  await finish({ id: one.id, text: 'Done' }, 409); // It saved nothing.
+  await save({ key, content: '<p>Two</p>' }, 409, token);
+  await save({ key, content: '<p>Two</p>', line: 'No' }, 400);
+  await finish({ id: one.id, text: 'Done' }, 409, token);
+  assert.equal((await save({ key, content: '<p>Two</p>' })).state, 'working');
+  await save({ key, content: '<p>Three</p>' });
+  restart();
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<p>One</p>');
+  assert.deepEqual(await finish({ id: one.id, text: 'Nothing new' }), { answered: true, cost: null });
+  await finish({ id: one.id, text: 'Again' }, 409);
+  const shown = await call(token, 'GET', `/v1/sessions/${key}`);
+  assert.deepEqual([shown.state, shown.line, shown.overdue, Date.parse(shown.due_at) - Date.now()], ['ready', 'Nothing new', false, 3600_000]);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<p>Three</p>');
+  assert.equal([...stored.keys()].filter((name) => name.startsWith('~page')).length, 1);
+
+  t.mock.timers.tick(3600_000);
+  await finish({ id: (await next()).id, text: 'No access', failed: true });
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}`)).reason, 'No access');
+  t.mock.timers.tick(3600_000);
+  await next();
+  await save({ key, content: '<p>Lost</p>' });
+  t.mock.timers.tick(45 * 60_000); // The agent never came back. The next one is due an hour after it stopped counting.
+  const lost = await call(token, 'GET', `/v1/sessions/${key}`);
+  assert.match(lost.reason, /could not finish/);
+  assert.equal(Date.parse(lost.due_at) - Date.now(), 45 * 60_000);
+  assert.equal([...stored.keys()].filter((name) => name.startsWith('~page')).length, 1);
+  assert.equal((await save({ key, refresh_minutes: 0 })).refresh, 'manual');
+  t.mock.timers.tick(48 * 3600_000);
+  assert.deepEqual(await next(), { question: null });
+
+  await save({ key: 'finance', refresh_minutes: 1440 }, 200, ben); // Any member can fill a starter.
+  t.mock.timers.tick(24 * 3600_000);
+  assert.equal((await next()).key, 'finance');
+});
+
+test('a refused change leaves what was there', async () => {
   const { call, token } = await company();
-  await call(token, 'POST', '/v1/sessions/display', { title: 'A', content: { tiles: [{ label: 'A' }] }, refresh_minutes: 60 }, 400);
   await call(token, 'POST', '/v1/sessions/display', { key: 'finance', title: 'Money', content: { tiles: [] } }, 400);
   assert.equal((await call(token, 'GET', '/v1/sessions/finance')).title, 'Finance');
   await call(token, 'DELETE', '/v1/bento/finance', {}, 403);
@@ -245,7 +302,7 @@ test('a route that this Worker did not make is refused', async () => {
 test('a connection that ends takes its device out of the company', async () => {
   const { newRoute } = await import('../connector/company');
   const { Vault } = await import('../connector/access');
-  Object.assign(globalThis, { MCP: { versions: [], hello: {}, tools: [] } }); // The build sets it.
+  Object.assign(globalThis, { MCP: { versions: [], hosted: { hello: {}, tools: [] } } }); // The build sets it.
   const { ConnectorGrant } = await import('../connector/worker');
   const { hostedPairing } = await import('../lib/mac');
   const vault = new Vault(env.MCP_KEY), made = newRoute(vault);

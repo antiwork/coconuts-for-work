@@ -101,6 +101,27 @@ TOOLS = [
     *widget_tools(paired=False),
 ]
 
+# A company with no Mac has the same tools. These parts of the text are different there.
+NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
+          'Use self-contained HTML up to 1 MB or tiles': 'Use HTML up to 1 MB with CSS and SVG and no script, link or frame, or tiles',
+          'Report only measured usage.': 'Report only measured usage. For next_question give line and usage to answer.',
+          'Zero stops scheduled AI refreshes.': 'The company starts no AI. Schedule a task in this client that calls next_question. Zero stops it.',
+          'The hosted Worker sees the data in transit and keeps none.': 'The company keeps the data encrypted.',
+          'Without it, the clock of the Mac.': 'Without it, UTC.'}
+
+
+def hosted():
+    """The introduction and the tools of a company with no Mac."""
+    tools = [tool(name, item['description'], {key: value for key, value in schema['properties'].items() if key not in ('company', 'wait')},
+                  schema['required'], company=False)
+             for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])] if name in ('next_question', 'answer')]
+    text = json.dumps({'hello': hello(), 'tools': tools + widget_tools(paired=True)}, ensure_ascii=False)
+    for old, new in NO_MAC.items():
+        if old not in text:
+            raise ValueError(f'No tool says: {old}')
+        text = text.replace(old, new)
+    return json.loads(text)
+
 
 class Refused(Exception):
     pass

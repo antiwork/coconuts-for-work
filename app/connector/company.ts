@@ -15,9 +15,11 @@ interface Invite { member: string; code: string; until: number; agent: boolean }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento> }
 interface Page { at: string; parts: number }
-interface Widget {
-  id: string; title: string; question: string; member?: string; asked: string; shown?: string; line?: string; display?: Display; page?: Page;
-  template?: unknown; data?: Fields; minutes: number; webhook?: string; working?: number; reason?: string;
+// What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
+interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; data?: Fields; minutes: number; refresh?: number }
+interface Widget extends Content {
+  question: string; member?: string; asked: string; shown?: string; line?: string; webhook?: string; working?: number; reason?: string;
+  next?: number; ask?: { id: string; by: string; started: number; saved?: Content };
 }
 type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
@@ -28,6 +30,8 @@ const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
 const NO_WIDGET = 'This company has no such session.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
+const NO_QUESTION = 'This widget has no matching refresh in progress.';
+const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null. Each refresh can cost money.';
 const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
 const STARTERS = {
   Finance: ['GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'],
@@ -158,12 +162,17 @@ export class Company {
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
     const device = this.device(state, request), me = state.company.people.find((one) => one.id === device.member)!;
+    const late = [...state.widgets.values()].filter(({ ask }) => ask && ask.started <= Date.now() - 30 * minute);
+    for (const widget of late) this.fail(widget, NO_ANSWER, widget.ask!.started + 30 * minute);
+    if (late.length) await this.save(state, ...late);
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     switch (method + ' ' + path) {
       case 'GET /v1/state': return reply({ name });
       case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
       case 'GET /v1/bento': return reply(this.bento(state, me, url.searchParams.get('member') || me.id));
-      case 'POST /v1/sessions/display': return reply(await this.saveWidget(state, me, body));
+      case 'POST /v1/sessions/display': return reply(await this.saveWidget(state, device, me, body));
+      case 'POST /v1/sessions/next': return reply(await this.nextQuestion(state, device, me, body));
+      case 'POST /v1/sessions/answer': return reply(await this.finish(state, device, body));
       case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
       case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
       case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
@@ -287,9 +296,9 @@ export class Company {
     return found;
   }
 
-  private pageNames = ({ id, page }: Widget) => Array.from({ length: page?.parts ?? 0 }, (_, i) => `~page/${id}/${page!.at}/${i}`);
+  private pageNames = ({ id, page }: Content) => Array.from({ length: page?.parts ?? 0 }, (_, i) => `~page/${id}/${page!.at}/${i}`);
 
-  private setPage(widget: Widget, html?: string) {
+  private setPage(widget: Content, html?: string) {
     for (const name of this.pageNames(widget)) this.staged.set(name, null);
     widget.page = html ? { at: toHex(random(8)), parts: Math.ceil(html.length / PART) } : undefined;
     this.pageNames(widget).forEach((name, i) => this.staged.set(name, { text: html!.slice(i * PART, (i + 1) * PART) }));
@@ -306,12 +315,12 @@ export class Company {
   }
 
   private stopped = (widget: Widget) => widget.working !== undefined && widget.working < Date.now() - 30 * minute;
-  private busy = (widget: Widget) => widget.working !== undefined && !this.stopped(widget);
+  private busy = (widget: Widget) => !!widget.ask || (widget.working !== undefined && !this.stopped(widget));
 
   private view({ company }: State, widget: Widget) {
-    const { id, title, question, line, display, page, member, minutes, data } = widget, first = display?.tiles[0];
+    const { id, title, question, line, display, page, member, minutes, data, refresh } = widget, first = display?.tiles[0];
     const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || page || line ? undefined : NO_ANSWER);
-    const due = minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
+    const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
     const size: Size = page || first?.kind === 'list' ? 'large' : first?.kind === 'hero' || first?.bars ? 'medium' : 'small';
     return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, picture: !!page, cost: null,
       ...(this.busy(widget) ? { state: 'working' } : reason ? { state: 'failed', reason } : { state: 'ready' }),
@@ -320,8 +329,8 @@ export class Company {
       ...this.freshness(widget), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
   }
 
-  private freshness = ({ data, minutes }: Widget) => ({
-    refresh: data ? 'data' : 'manual', refresh_minutes: 0, data_minutes: minutes, ...(data ? { update_cost_usd: 0 } : {}) });
+  private freshness = ({ data, minutes, refresh = 0 }: Widget) => ({ refresh: refresh ? 'ai' : data ? 'data' : 'manual',
+    refresh_minutes: refresh, data_minutes: minutes, ...(data && !refresh ? { update_cost_usd: 0 } : {}) });
 
   private bento(state: State, me: Person, id: string) {
     const { company } = state, at = now(), of = company.people.find((one) => one.id === id);
@@ -390,12 +399,55 @@ export class Company {
       .sort((a, b) => (a.shown ?? a.asked).localeCompare(b.shown ?? b.asked))[0];
   }
 
-  private async saveWidget(state: State, me: Person, body: Fields) {
+  // One save of an agent is on the bento from now on.
+  private show(widget: Widget, content: Content) {
+    const { data, refresh } = content;
+    Object.assign(widget, content, { shown: now(), next: refresh ? Date.now() + refresh * minute : undefined, working: undefined, reason: undefined, ask: undefined });
+    if (!data) widget.webhook = undefined;
+  }
+
+  private fail(widget: Widget, reason: string, at: number) {
+    if (widget.ask?.saved) this.setPage(widget.ask.saved);
+    Object.assign(widget, { reason, ask: undefined, next: widget.refresh ? at + widget.refresh * minute : undefined });
+  }
+
+  // A member's agent takes the refreshes of the widgets that this member can edit. The company starts no agent itself.
+  private async nextQuestion(state: State, device: Device, me: Person, body: Fields) {
+    only(body, []);
+    const kept = new Set([...FIXED, ...Object.values(state.company.bentos).flatMap(({ ids }) => ids)]);
+    const widget = [...state.widgets.values()].filter((one) => one.refresh && one.next! <= Date.now() && !this.busy(one) && kept.has(one.id)
+      && (one.member ?? me.id) === me.id).sort((a, b) => a.next! - b.next!)[0];
+    if (!widget) return { question: null };
+    widget.ask = { id: toHex(random(16)), by: device.token, started: Date.now() };
+    await this.save(state, widget);
+    const { id, title, question, refresh, page, display } = widget;
+    return { id: widget.ask.id, key: id, session: title, question: question || title, repository: null, asked_by: widget.member ? me.name : null,
+      original: question, refresh: true, refresh_minutes: refresh, history: [], display: page ? { html: await this.html(widget) } : display ?? null,
+      rules: `Update this widget with save_widget using the key \`${id}\`. Then call answer with the question id and a short line. On failure call answer with failed true and the reason.` };
+  }
+
+  private async finish(state: State, device: Device, body: Fields) {
+    only(body, ['id', 'text', 'failed', 'usage']);
+    const id = text(body, 'id', 100), line = text(body, 'text', 500), { failed = false } = body;
+    if (typeof failed !== 'boolean') throw new Refused('Give failed as true or false.');
+    const widget = [...state.widgets.values()].find(({ ask }) => ask?.id === id && ask.by === device.token), saved = widget?.ask?.saved;
+    if (!widget) throw new Refused(NO_QUESTION, 409);
+    if (failed) this.fail(widget, line, Date.now());
+    else {
+      if (!saved) throw new Refused('Save the widget before answering.', 409);
+      this.setPage(widget);
+      this.show(widget, saved);
+      widget.line = line;
+    }
+    await this.save(state, widget);
+    return { answered: true, cost: null };
+  }
+
+  private async saveWidget(state: State, device: Device, me: Person, body: Fields) {
     only(body, SAVE);
     const { working = false } = body;
     if (typeof working !== 'boolean') throw new Refused('Give working as true or false.');
     if ('data' in body && !('content' in body)) throw new Refused('Use set_data to update values without changing the display.');
-    if (body.refresh_minutes) throw new Refused('A company with no Mac has no AI schedule. Schedule this work in Claude or Codex, or use data_minutes.');
     let widget: Widget;
     if ('key' in body) {
       if ('question' in body) throw new Refused('Give the original question only when making the widget.');
@@ -412,20 +464,27 @@ export class Company {
         throw new Refused('Start once with a title or key. Send content when ready.', 409);
       next.working = Date.now();
     } else {
-      const minutes = body.data_minutes ?? (bound ? widget.minutes : 0);
-      if (!Number.isInteger(minutes) || Number(minutes) < 0 || Number(minutes) > 525600) throw new Refused('Give data_minutes from 1 to 525600, or 0 to stop.');
-      if (minutes && !bound) throw new Refused('Use data_minutes with named values.');
-      next.minutes = Number(minutes);
+      const whole = (name: string, given: unknown) => {
+        if (!Number.isInteger(given) || Number(given) < 0 || Number(given) > 525600) throw new Refused(`Give ${name} from 1 to 525600, or 0 to stop.`);
+        return Number(given);
+      };
+      const { ask } = widget, refresh = whole('refresh_minutes', body.refresh_minutes ?? (bound && !widget.data ? 0 : widget.refresh ?? 0));
+      const minutes = whole('data_minutes', body.data_minutes ?? (bound && !refresh ? widget.minutes : 0));
+      if (minutes && (!bound || refresh)) throw new Refused('Use data_minutes with named values and no AI schedule.');
+      if (ask && ask.by !== device.token) throw new Refused(NO_QUESTION, 409);
+      if (ask && ('line' in body || 'usage' in body)) throw new Refused('Give the line and usage to answer for this refresh.');
       if ('line' in body) next.line = body.line === '' ? '' : text(body, 'line', 500);
       if (content) {
         const { html, display, template, data } = prepared(body);
-        Object.assign(next, { display, template: display && template, data, shown: now(), working: undefined, reason: undefined });
-        this.setPage(next, html && (data ? body.content as string : html));
-        if (!data) next.webhook = undefined;
+        const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, data, page: ask ? ask.saved?.page : widget.page };
+        this.setPage(made, html && (data ? body.content as string : html));
+        if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The bento shows it with the answer.
+        else this.show(next, made);
       } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
         throw new Refused('Give content for a new widget or the fields to change with a key.');
+      else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * minute : undefined });
     }
-    if (JSON.stringify(next).length > 48_000) throw new Refused('This widget is too large.', 413);
+    if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
     if (!('key' in body)) {
       const old = state.widgets.size >= WIDGETS && this.unused(state);
       this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
@@ -438,7 +497,7 @@ export class Company {
     state.widgets.set(next.id, next);
     await this.save(state, next);
     const { id, state: status, shown_at, due_at, overdue } = this.view(state, next);
-    return { id, key: id, member: next.member ?? null, shown_at, state: status, cost: null, ...this.freshness(next), due_at, overdue };
+    return { id, key: id, member: next.member ?? null, shown_at, state: status, cost: null, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
   }
 
   private async setData(state: State, widget: Widget, data: unknown) {

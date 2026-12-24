@@ -38,6 +38,9 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await call('save_widget', { key: 'finance', content: { tiles: [{ kind: 'hero', label: 'Revenue', value: '$5' }] } });
   await finance.getByText('$5', { exact: true }).waitFor({ timeout: 10_000 });
 
+  const risks = await call('save_widget', { title: 'Risks', question: 'What can go wrong?', content: '<p>Not read yet</p>', refresh_minutes: 1 });
+  assert.match(risks.warning, /next_question/);
+
   // A page of HTML shows its values. Nothing in it runs, reaches a server or touches the app.
   let reached = 0;
   const server = createServer((socket) => { reached++; socket.destroy(); }).listen(0, '127.0.0.1').unref();
@@ -89,6 +92,17 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.reload();
     await other.getByTestId('start-company').waitFor({ timeout: 60_000 });
   } finally { await other.context().close(); }
+
+  // The schedule of a client takes the refresh when it is due.
+  let due = await call('next_question');
+  for (let i = 0; i < 80 && !due.id; i++) {
+    await page.waitForTimeout(1000);
+    due = await call('next_question');
+  }
+  assert.deepEqual([due.key, due.question], [risks.key, 'What can go wrong?']);
+  await call('save_widget', { key: due.key, content: '<p>One supplier</p>' });
+  await call('answer', { id: due.id, text: 'Read the contracts' });
+  await page.getByTestId(`picture-${risks.key}`).frameLocator('iframe').getByText('One supplier').waitFor({ timeout: 10_000 });
 
   await page.reload();
   await page.getByTestId('company-menu').click();
