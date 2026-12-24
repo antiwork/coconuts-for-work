@@ -163,4 +163,6 @@ test('a made-up answer, an unknown account kind and a sign-in with no address ar
   for (const path of ['/signin/github', '/signin/github?company=www', '/signin/github?company=A_b']) assert.equal((await fetch(site + path, { redirect: 'manual' })).status, 400, path);
   assert.equal((await fetch(site + '/signin/github?company=acme', { redirect: 'manual', headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
   assert.equal((await fetch(site + '/signin/github?company=acme&app=1', { redirect: 'manual' })).status, 400);
+  // Chrome on Android says `cross-site` for the address that the phone app opens.
+  assert.equal((await fetch(`${site}/signin/github?company=acme&app=${'a'.repeat(43)}`, { redirect: 'manual', headers: { 'sec-fetch-site': 'cross-site' } })).status, 302);
 });
