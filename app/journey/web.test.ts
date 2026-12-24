@@ -276,6 +276,8 @@ test('a phone keeps its code and pairs hours after the command exits', { timeout
     await page.getByRole('button', { name: 'Send to my computer' }).click({ timeout: 5000 });
     return page.evaluate<string>('window.sent');
   };
+  await page.getByTestId('pair-mac').click();
+  await page.waitForFunction(() => localStorage.getItem('coconuts.code') !== null);
   const old = await share();
   await page.getByRole('button', { name: 'Scan the QR code' }).waitFor();
   assert.equal(await page.getByText(/your name|coconuts member|Tap to copy|New code/).count(), 0);

@@ -1,5 +1,19 @@
 # Make widgets with your agent
 
+## With no Mac
+
+Open the app on the web, an iPhone or an Android phone and choose **Start**. Then connect your agent
+to the address that the app shows:
+
+```sh
+claude mcp add --transport http coconuts https://<host>/mcp
+codex mcp add coconuts --url https://<host>/mcp
+```
+
+In Claude on the web, add the same address as a custom connector. Allow the connection in the app.
+The operator of the address must [turn this on](company.md#companies-with-no-mac). Send tiles, not HTML.
+For new numbers on a schedule, use a [webhook](#a-webhook-for-one-widget) or a scheduled task of Claude or Codex.
+
 ## On the company’s Mac
 
 On your phone choose **Send to my computer** or **Copy**. Paste the message into Rex, Claude Code,
@@ -162,7 +176,7 @@ or `"off":true`. The old URL stops working immediately. Saving a static display 
 
 The hosted connector Worker sees the secret URL and this widget’s data in passing.
 It stores and logs neither. It encrypts the request to the Mac through the relay.
-Only the Mac keeps the secret and the latest values. The Worker limits requests by
+Only the Mac, or the `Company` object of a [company with no Mac](company.md#companies-with-no-mac), keeps the secret and the latest values. The Worker limits requests by
 IP and address, and the relay limits connections to the Mac. On 429 wait a minute.
 If the Mac is disconnected, the POST gets 503. There is no queue. Retry the latest
 values after reconnecting. A lost reply can mean the write already succeeded.
@@ -197,7 +211,8 @@ the state of sign-in and then the device pairing, client, callback, token genera
 expiry. It encrypts each record with ChaCha20-Poly1305 under a key derived from the
 Worker secret `MCP_KEY`, bound to this deployment and the individual record. Anyone
 with that secret and access to the store could act as a connected member. Keep Worker
-logs, traces and request capture off. The Mac keeps its usual records.
+logs, traces and request capture off. The Mac keeps its usual records. For a company with no Mac
+the same Worker also keeps the names, widgets and values, encrypted under the same secret.
 
 Sign-in expires in ten minutes. A code lasts one minute and requires the registering
 client and S256 PKCE. The authorization server advertises `offline_access` for clients
@@ -206,4 +221,4 @@ A refresh rotates both tokens and renews the 30-day lifetime.
 Reusing a spent refresh token invalidates the grant. The Worker
 checks the device with the Mac on each call, including on an open tunnel. Run
 `coconuts member` to find the connector device and `coconuts member remove <device-ID>`
-to revoke it. The next call fails. The Worker deletes the grant on that refusal or at expiry.
+to revoke it. In a company with no Mac, its first person removes a person with all their devices in **People**. The next call fails. The Worker deletes the grant on that refusal or at expiry.

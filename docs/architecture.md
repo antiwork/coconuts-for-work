@@ -7,7 +7,7 @@ The app, the Home Screen, the command and the MCP client all read the same displ
 
 | Part | What it keeps |
 | --- | --- |
-| Company’s Mac | Company, members, paired devices, agent folder, sessions, bento order, usage and relay keys |
+| Company’s Mac, or its [`Company` object](#a-company-with-no-mac) | Company, members, paired devices, agent folder, sessions, bento order, usage and relay keys |
 | Claude Code or Codex | The model, its context, credentials and the tools of a run |
 | GitHub | Code, issues, comments and decisions |
 | App | Pairing credentials, the current view and a snapshot for Home Screen widgets |
@@ -37,6 +37,19 @@ widgets, even after adding someone else’s widget.
 
 A pending display expires after 30 minutes or on a service restart. An interrupted run fails visibly.
 A signed update stops new claims and waits for current work to finish before stopping the service.
+
+## A company with no Mac
+
+A company that starts in the app lives in one `Company` Durable Object of the updates Worker
+(`app/connector/company.ts`). It answers the `/v1/` routes that the app and the MCP tools already
+call on the Mac service, so both use one app and one set of tools. The app calls
+`/company/<route>/v1/...` over HTTPS with the token of its device. There is no relay and no tunnel.
+A pairing with a Mac key of zeros marks such a company.
+
+Claude and Codex are its agents: they connect at `/mcp`. `app/connector/tiles.ts` cuts the tiles as
+`widgets.py` and `widget_data.py` do, and `app/tests/tiles.json` holds both to one answer.
+It does not draw HTML, run an AI schedule, count spend or send notifications yet.
+The app that is open sees each change at once.
 
 ## Data on the Mac
 

@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import type { Company as CompanyObject } from '../connector/company';
+import { fromBase64Url, parseSetup } from '../lib/tunnel';
+
+process.env.EXPO_PUBLIC_COCONUTS_WEB = 'https://app.example.com';
+process.env.EXPO_PUBLIC_COCONUTS_RELAY = 'https://relay.example.com';
+
+const env = { MCP_KEY: '7'.repeat(64) };
+const route = 'a'.repeat(64);
+const DISPLAY = { accent: '', tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}' }] };
+
+async function company() {
+  const { Company } = await import('../connector/company');
+  const stored = new Map<string, string>();
+  const ctx = { id: { toString: () => 'object' }, storage: {
+    list: async () => new Map(stored),
+    put: async (values: Record<string, string>) => { for (const [name, value] of Object.entries(values)) stored.set(name, value); },
+    deleteAll: async () => stored.clear(),
+  } };
+  let object: CompanyObject = new Company(ctx, env);
+  const call = async (token: string, method: string, path: string, body?: object, status = 200, scheme = 'Bearer') => {
+    const response = await object.fetch(new Request('https://company' + path, { method,
+      headers: { ...(token ? { Authorization: `${scheme} ${token}` } : {}), ...(method === 'GET' ? {} : { 'Content-Type': 'application/json' }) },
+      ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) }) }));
+    const answer = await response.json();
+    assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  const { token } = await call('', 'POST', '/start', { route, name: 'Acme', member: 'Ann', device_name: 'Browser' });
+  const pair = async (link: string, status = 200) => {
+    const code = parseSetup(link)!.secret;
+    return (await call('', 'POST', '/v1/pair', { code: Buffer.from(code).toString('base64url'), device_name: 'Device' }, status)).token as string;
+  };
+  return { call, token: token as string, pair, stored, restart: () => { object = new Company(ctx, env); } };
+}
+
+test('the hosted company draws the tiles that the Mac draws', async () => {
+  const { prepared } = await import('../connector/tiles');
+  for (const { name, content, data, display } of JSON.parse(readFileSync(resolve(import.meta.dirname, 'tiles.json'), 'utf8'))) {
+    let got = null;
+    try { got = prepared({ content, data }).display; } catch (error) { assert.ok('status' in (error as object), `${name}: ${error}`); }
+    assert.deepEqual(got, display, name);
+  }
+});
+
+test('a company keeps its widgets, encrypted, when the Worker starts again', async () => {
+  const { call, token, stored, restart } = await company();
+  const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Secret plan', content: DISPLAY, data: { open: 3 } });
+  await call(token, 'POST', '/v1/bento', { add: key });
+  assert.doesNotMatch([...stored.values()].join(), /Secret|Acme|Ann/);
+  assert.ok(![...stored.values()].join().includes(token));
+  restart();
+  const bento = await call(token, 'GET', '/v1/bento');
+  assert.equal(bento.name, 'Acme');
+  assert.equal(bento.widgets[0].display.tiles[0].value, '3');
+  assert.deepEqual(bento.widgets.slice(1).map((one: { id: string }) => one.id), ['sessions', 'finance', 'product', 'support', 'marketing']);
+  await call('', 'GET', '/v1/bento', undefined, 401);
+  await call('x'.repeat(43), 'GET', '/v1/bento', undefined, 401);
+  await call('', 'POST', '/start', { route, name: 'Other', member: 'Eve', device_name: 'Browser' }, 409);
+});
+
+test('an invite works once, and only the app of the first person invites and removes people', async () => {
+  const { call, token, pair } = await company();
+  const invited = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  const ben = await pair(invited.phone);
+  await pair(invited.phone, 401);
+  const agent = await pair(invited.link);
+  await call(agent, 'GET', '/v1/bento');
+  await call(agent, 'POST', '/v1/device/invite', {}, 403);
+  await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
+  await call(ben, 'POST', '/v1/device/invite', { phone: true });
+  const { people, lead } = await call(ben, 'GET', '/v1/people');
+  assert.equal(lead, false);
+  assert.deepEqual(people.map((one: { name: string; devices: number }) => [one.name, one.devices]), [['Ann', 1], ['Ben', 2]]);
+  await call(ben, 'DELETE', '/v1/people/' + people[0].id, {}, 403);
+  await call(token, 'DELETE', '/v1/people/' + people[1].id);
+  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  await call(agent, 'GET', '/v1/bento', undefined, 401);
+});
+
+test('an invite stops after a day', async (context) => {
+  const { call, token, pair } = await company();
+  const { phone } = await call(token, 'POST', '/v1/device/invite', { phone: true });
+  const later = Date.now() + 86400_000 + 1000;
+  const code = Buffer.from(parseSetup(phone)!.secret).toString('base64url');
+  context.mock.method(Date, 'now', () => later);
+  await call('', 'POST', '/v1/pair', { code, device_name: 'Device' }, 401);
+});
+
+test('a webhook sets the named values of its widget only', async () => {
+  const { call, token, pair } = await company();
+  const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } });
+  const { url } = await call(token, 'POST', '/v1/sessions/webhook', { key });
+  const [, path, macKey, secret] = /^https:\/\/app\.example\.com\/webhook\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(url)!;
+  assert.equal(path, route);
+  assert.deepEqual(fromBase64Url(macKey), new Uint8Array(32));
+  const send = (data: object, status = 200, value = secret) => call(value, 'POST', '/v1/widget-data', data, status, 'Webhook');
+  await send({ open: 9 });
+  assert.equal((await call(token, 'GET', '/v1/sessions/' + key)).display.tiles[0].value, '9');
+  await send({ other: 1 }, 400);
+  await send({ open: 1 }, 404, 'b'.repeat(64));
+  const { phone } = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  const ben = await pair(phone);
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 1 } }, 403);
+  await call(ben, 'POST', '/v1/sessions/webhook', { key }, 403);
+  const next = await call(token, 'POST', '/v1/sessions/webhook', { key, rotate: true });
+  await send({ open: 1 }, 404);
+  await send({ open: 2 }, 200, next.url.split('/').pop());
+  await call(token, 'POST', '/v1/sessions/webhook', { key, off: true });
+  await send({ open: 1 }, 404, next.url.split('/').pop());
+});
+
+test('a company refuses HTML and an AI schedule, and a refused change leaves what was there', async () => {
+  const { call, token } = await company();
+  await call(token, 'POST', '/v1/sessions/display', { title: 'Page', content: '<b>a</b>' }, 400);
+  await call(token, 'POST', '/v1/sessions/display', { title: 'A', content: { tiles: [{ label: 'A' }] }, refresh_minutes: 60 }, 400);
+  await call(token, 'POST', '/v1/sessions/display', { key: 'finance', title: 'Money', content: { tiles: [] } }, 400);
+  assert.equal((await call(token, 'GET', '/v1/sessions/finance')).title, 'Finance');
+  await call(token, 'DELETE', '/v1/bento/finance', {}, 403);
+  await call(token, 'GET', '/v1/other', undefined, 404);
+});
+
+test('a wait for changes ends at the next change', async () => {
+  const { call, token } = await company();
+  const { cursor } = await call(token, 'GET', '/v1/updates?after=0');
+  const waiting = call(token, 'GET', `/v1/updates?after=${cursor}&wait=20`);
+  await call(token, 'POST', '/v1/sessions/display', { title: 'Report', working: true });
+  assert.ok((await waiting).cursor > cursor);
+});
+
+test('the company is erased when the last app leaves, also when an agent stays', async () => {
+  const { call, token, pair, stored } = await company();
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  await call(token, 'DELETE', '/v1/device');
+  assert.equal(stored.size, 0);
+  await call(agent, 'GET', '/v1/bento', undefined, 401);
+});
+
+test('a route that this Worker did not make is refused', async () => {
+  const { newRoute, ours } = await import('../connector/company');
+  const { Vault } = await import('../connector/access');
+  const vault = new Vault(env.MCP_KEY), made = newRoute(vault);
+  assert.ok(ours(vault, made));
+  assert.ok(!ours(vault, 'a'.repeat(64)));
+  assert.ok(!ours(new Vault('8'.repeat(64)), made));
+});

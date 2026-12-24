@@ -13,9 +13,10 @@ Everyone who added the widget gets the same update.
 | `lib/invite.tsx` | The two steps in an invite and the command to pair a computer |
 | `lib/approval.tsx` | Approving a connector on a paired phone or browser |
 | `mcp.ts`, `lib/member.ts`, `../scripts/connect.py` | The member’s MCP server and installer |
-| `connector/` | The hosted MCP endpoint, OAuth and encrypted connector pairings on the updates Worker |
+| `connector/` | The hosted MCP endpoint, OAuth, encrypted connector pairings and the companies with no Mac on the updates Worker |
 | `lib/data.ts` | Session data and requests to the service |
-| `lib/mac.ts` | The pairing and the connection to the Mac through the relay |
+| `lib/hosted.tsx` | Starting a company with no Mac, its people and devices |
+| `lib/mac.ts` | The pairing and the connection to the Mac through the relay, or to a company with no Mac |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
 | `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the Mac; opening sealed alerts and Home Screen refreshes |
@@ -50,8 +51,18 @@ The same app runs in a browser at the address of the updates (`app_updates.url`)
 there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address. On the site of the
 company, "Log in" goes to `/app`, a redirect to that address ([company.md](company.md), "The store links of the site").
 
+## Start a company
+
+Where the operator [turned it on](company.md#companies-with-no-mac), the first screen starts a company
+from its name and yours. This needs no Mac. Then **Connect Claude Code or Codex** shows the address for your agent.
+Hold the empty space below the widgets for **People**, **Add another device** and **Remove this device**.
+The first person invites and removes people. Add a second device early: a person who loses
+their only device needs an invite from the first person, and the first person has no way back in.
+The data of the company is erased when its last app device leaves.
+
 ## Pair
 
+Where people can start a company, choose **Pair with a Mac** first.
 Choose **Send to my computer** or **Copy**. Paste this message into a coding agent on your Mac.
 
 `Set up Coconuts for me: https://<host>/setup#pair/<code>`

@@ -42,6 +42,7 @@ export function Approval({ request, mac, pair, loading, close }: {
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
   const fail = (e: unknown) => setError(e instanceof Error && e.message === expired ? expired :
+    (mac ? mac.hosted : process.env.EXPO_PUBLIC_COCONUTS_START === '1') ? 'Couldn’t connect. Check your connection and that this device is paired.' :
     'Couldn’t connect. Check that the company’s Mac is online and this device is paired.');
   useEffect(() => {
     let stopped = false, timer: ReturnType<typeof setTimeout>;

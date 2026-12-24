@@ -1,0 +1,203 @@
+// The screens of a company with no Mac: start one, its people, another device, leaving.
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { Button, Copy, PhoneCode, deadline, mobile } from './invite';
+import { Unpaired, appAddress, type Mac } from './mac';
+import { start } from './store';
+import { useTheme } from './theme';
+
+export const START = process.env.EXPO_PUBLIC_COCONUTS_START === '1';
+export const PEOPLE = 'People';
+export const DEVICE = 'Add another device';
+export const LEAVE = 'Remove this device';
+
+const web = Platform.OS === 'web';
+
+export const hostedFailure = (error: unknown): string =>
+  error instanceof TypeError || (error as Error | null)?.name === 'AbortError' ? 'Coconuts is not reachable.'
+    : error instanceof Error ? error.message : String(error);
+
+export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => void }) {
+  const t = useTheme();
+  const [company, setCompany] = useState('');
+  const [member, setMember] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const second = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const ready = company.trim() !== '' && member.trim() !== '';
+  const go = async () => {
+    if (busy) return;
+    if (!ready) return void (company.trim() !== '' && second.current?.focus());
+    setBusy(true);
+    setError('');
+    try {
+      onMac(await start(company.trim(), member.trim(), device));
+    } catch (e) {
+      setError(hostedFailure(e));
+      setBusy(false);
+    }
+  };
+  const field = { backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 };
+  return (
+    <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Start your company</Text>
+      <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Then connect Claude or Codex as its agent.</Text>
+      <TextInput testID="start-company" accessibilityLabel="Company name" placeholder="Company name" placeholderTextColor={t.soft}
+        value={company} onChangeText={setCompany} maxLength={80} autoFocus={!mobile} autoCapitalize="words" autoCorrect={false}
+        autoComplete="organization" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => second.current?.focus()} style={field} />
+      <TextInput ref={second} testID="start-member" accessibilityLabel="Your name" placeholder="Your name" placeholderTextColor={t.soft}
+        value={member} onChangeText={setMember} maxLength={80} autoCapitalize="words" autoCorrect={false}
+        autoComplete="name" returnKeyType="go" blurOnSubmit={false} onSubmitEditing={go} style={field} />
+      <Button text={busy ? 'Starting…' : 'Start'} onPress={go} disabled={busy || !ready} />
+      {error !== '' && <Text testID="start-error" accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 21 }}>{error}</Text>}
+    </View>
+  );
+}
+
+interface Person { id: string; name: string; me: boolean; lead: boolean; devices: number }
+interface Listed { lead: boolean; people: Person[] }
+interface Made { phone: string; link: string; expires: number }
+
+const codeOf = (link: string) => link.slice('coconut://pair/'.length);
+
+// A QR code and a link that work once: for a new person, or for another device of mine.
+function Pass({ url, expires, line, send }: { url: string; expires: number; line: string; send: string }) {
+  const t = useTheme();
+  const [failed, fail] = useState(false);
+  const shares = !web || (mobile && typeof navigator.share === 'function');
+  const share = () => Share.share({ message: url }).catch((e) => { if ((e as Error).name !== 'AbortError') fail(true); });
+  return (
+    <View style={{ gap: 12 }}>
+      <PhoneCode url={url} />
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21, textAlign: 'center' }}>{line}</Text>
+      {shares && <Button text={send} onPress={share} />}
+      <Copy what="link" value={url} expires={expires} secondary={shares} />
+      {failed && <Text style={{ color: t.bad }}>This device could not share the link.</Text>}
+      <Text style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>One use · Expires {deadline(expires)}</Text>
+    </View>
+  );
+}
+
+type Panel = { mac: Mac; disconnect: () => void; loading: React.ReactNode };
+
+export function Device({ mac, disconnect, loading }: Panel) {
+  const t = useTheme();
+  const [made, show] = useState<Made>();
+  const [error, fail] = useState('');
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let closed = false;
+    show(undefined);
+    fail('');
+    mac.send<Made>('POST', '/v1/device/invite', { phone: true }).then((value) => { if (!closed) show(value); }).catch((e) => {
+      if (closed) return;
+      if (e instanceof Unpaired) disconnect();
+      else fail(hostedFailure(e));
+    });
+    return () => { closed = true; };
+  }, [mac, attempt, disconnect]);
+  if (made) return <View testID="device-invite"><Pass url={`${appAddress}/setup#phone/${codeOf(made.phone)}`} expires={made.expires}
+    send="Send to my other device" line="Scan with your other phone, or open the link in another browser." /></View>;
+  return error ? <View style={{ gap: 12 }}>
+    <Text accessibilityRole="alert" style={{ color: t.bad }}>{error}</Text>
+    <Button text="Try again" onPress={() => retry(attempt + 1)} secondary />
+  </View> : <View style={{ alignItems: 'center' }}>{loading}</View>;
+}
+
+export function People({ mac, disconnect, loading }: Panel) {
+  const t = useTheme();
+  const [list, setList] = useState<Listed>();
+  const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [chosen, choose] = useState<{ id: string; confirm?: boolean }>();
+  const [pass, setPass] = useState<{ name: string; made: Made }>();
+  const [attempt, retry] = useState(0);
+  const failed = (e: unknown) => { if (e instanceof Unpaired) disconnect(); else setError(hostedFailure(e)); };
+  useEffect(() => {
+    let closed = false;
+    mac.get<Listed>('/v1/people').then((value) => { if (!closed) setList(value); }).catch((e) => { if (!closed) failed(e); });
+    return () => { closed = true; };
+  }, [mac, attempt]);
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await work();
+      choose(undefined);
+      retry((n) => n + 1);
+    } catch (e) {
+      failed(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const invite = (who: string, body: { name: string } | { member: string }) => run(async () => {
+    setPass({ name: who, made: await mac.send<Made>('POST', '/v1/device/invite', body) });
+    setName('');
+  });
+  const remove = (person: Person) => run(async () => {
+    await mac.send('DELETE', '/v1/people/' + encodeURIComponent(person.id), {});
+  });
+  const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
+
+  if (pass) return (
+    <View testID="people-invite" style={{ gap: 14 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>Invite for {pass.name}</Text>
+      <Pass url={`${appAddress}/setup#invite/${codeOf(pass.made.phone)}/${codeOf(pass.made.link)}`} expires={pass.made.expires}
+        send="Send invite" line={`${pass.name} scans this or opens the link.`} />
+      <Button text="Back to people" onPress={() => setPass(undefined)} secondary />
+    </View>
+  );
+  if (!list) return error ? <View style={{ gap: 12 }}>
+    <Text accessibilityRole="alert" style={{ color: t.bad }}>{error}</Text>
+    <Button text="Try again" onPress={() => { setError(''); retry(attempt + 1); }} secondary />
+  </View> : <View style={{ alignItems: 'center' }}>{loading}</View>;
+  const leader = list.people.find((person) => person.lead);
+  const name1 = name.trim();
+  return (
+    <View testID="people" style={{ gap: 14 }}>
+      <View>
+        {list.people.map((person, index) => {
+          const open = chosen?.id === person.id;
+          const can = list.lead && !person.me;
+          return (
+            <View key={person.id} style={{ borderTopWidth: index ? 1 : 0, borderTopColor: t.faint, paddingVertical: 4, gap: 8 }}>
+              <Pressable testID={`people-${person.name}`} disabled={!can} accessibilityRole={can ? 'button' : undefined}
+                accessibilityState={can ? { expanded: open } : undefined} onPress={() => choose(open ? undefined : { id: person.id })}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, opacity: pressed ? 0.65 : 1 })}>
+                <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: '600', flex: 1 }}>{person.name}</Text>
+                <Text style={soft}>{person.me ? 'You' : person.devices === 0 ? 'Invited' : can && !open ? '···' : ''}</Text>
+              </Pressable>
+              {open && (chosen?.confirm ? <View style={{ gap: 8, paddingBottom: 10 }}>
+                <Text style={soft}>{person.name} loses this company on every device.</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1 }}><Button text="Cancel" onPress={() => choose(undefined)} disabled={busy} secondary /></View>
+                  <View style={{ flex: 1 }}><Button text={busy ? 'Removing…' : `Remove ${person.name}`} onPress={() => remove(person)} disabled={busy} secondary bad /></View>
+                </View>
+              </View> : <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 10 }}>
+                <View style={{ flex: 1 }}><Button text="New invite" onPress={() => invite(person.name, { member: person.id })} disabled={busy} secondary /></View>
+                <View style={{ flex: 1 }}><Button text="Remove" onPress={() => choose({ id: person.id, confirm: true })} disabled={busy} secondary bad /></View>
+              </View>)}
+            </View>
+          );
+        })}
+      </View>
+      {list.lead ? <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
+        <TextInput testID="people-name" accessibilityLabel="Name of a new person" placeholder="Name of a new person" placeholderTextColor={t.soft}
+          value={name} onChangeText={setName} maxLength={80} autoCapitalize="words" autoCorrect={false} editable={!busy}
+          returnKeyType="go" onSubmitEditing={() => { if (name1) void invite(name1, { name: name1 }); }}
+          style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }} />
+        <Button text={busy && !chosen ? 'Inviting…' : 'Invite'} onPress={() => invite(name1, { name: name1 })} disabled={busy || !name1} />
+      </View> : leader && <Text style={soft}>{leader.name} invites people.</Text>}
+      {error !== '' && <Text accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 21 }}>{error}</Text>}
+    </View>
+  );
+}
+
+// What leaving costs. The count of devices includes agents, so the last app device is never certain from here.
+export const leaving = (mac: Mac): Promise<string> =>
+  mac.get<Listed>('/v1/people').then(({ people }) => people.some((person) => !person.me && person.devices > 0)).catch(() => false)
+    .then((others) => others ? `This device leaves ${mac.name}. If it is your last device, you need a new invite to come back.`
+      : `If this is the last device, ${mac.name} and all its data are erased for good.`);

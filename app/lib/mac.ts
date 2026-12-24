@@ -274,7 +274,7 @@ export async function startCompany(name: string, member: string, device_name: st
 }
 
 export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf, site: Site = siteOf): Promise<Pairing> => {
-  if (setup.relay !== GIVEN) throw new InvalidCode('This Mac uses another Coconuts server, which this app cannot reach.');
+  if (setup.relay !== GIVEN) throw new InvalidCode(`This ${hosted(setup.macKey) ? 'company' : 'Mac'} uses another Coconuts server, which this app cannot reach.`);
   if (hosted(setup.macKey)) {
     const reply = await site(new Request(`${appAddress}/company/${setup.route}/v1/pair`, { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: setup.code, device_name: device }) }));
