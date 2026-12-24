@@ -30,4 +30,3 @@ coconuts spend --range week --json |
 
 - A run with no known price adds nothing to the sum. The second tile keeps that visible: never invent a price.
 - By widget: `coconuts spend --by session --range week --json`.
-- The company already has one AI spend widget. Make this one only for a different period or split.

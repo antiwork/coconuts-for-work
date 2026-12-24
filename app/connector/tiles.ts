@@ -36,7 +36,7 @@ function bars(tile: Row) {
   return values.filter((value) => number(value) && Math.abs(value) <= 1e308).slice(-BARS);
 }
 
-export function tileOf(id: string, tile: Row): Row {
+function tileOf(id: string, tile: Row): Row {
   const kind = ['hero', 'stat', 'list'].includes(String(tile.kind)) ? tile.kind : 'stat';
   const out: Row = { id, kind, label: line(tile.label) };
   for (const name of ['aside', 'value', 'unit', 'note']) if (line(tile[name])) out[name] = line(tile[name]);

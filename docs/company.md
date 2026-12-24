@@ -314,7 +314,7 @@ What the service of a Mac has and this does not have yet:
 - **A refresh that starts by itself.** On a Mac, `coconuts agent on` starts Claude Code or Codex when a widget is
   due. Here a scheduled task of the client asks with `next_question`.
 - What every [company with no Mac](architecture.md#a-company-with-no-mac) lacks: a picture of an HTML widget for the
-  Home Screen, and the widget Top priority.
+  Home Screen.
 
 ## An address of your own, deployed from main
 

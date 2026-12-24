@@ -109,7 +109,6 @@ in your widgets automatically.
   An empty line clears it. A layout change adds no cost.
 - Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.
   Zero stops it. Each `answer` reports the cost of that refresh. Read widget totals with `bento` or `spend`.
-  Only AI spend shows dollars in the app.
 - `bento` reads yours or another member’s by name or ID. `add_widget` shares a live widget
   by key. Only its author can edit it. `remove_widget` removes it from your list only.
 - `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.

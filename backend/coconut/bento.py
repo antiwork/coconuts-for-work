@@ -14,7 +14,7 @@ STARTERS = {
     'Support': ('Incoming · 7 days', 'Open', 'Unassigned', 'Closed · 24 hours'),
     'Marketing': ('Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'),
 }
-FIXED = ('sessions', 'top-priority', 'spend', *(title.lower() for title in STARTERS))
+FIXED = tuple(title.lower() for title in STARTERS)
 MOST = 20
 FULL = f'This list has {MOST} widgets that the member added. Remove one first.'
 PINNED = 'The company keeps this one in every list. You can move it.'
@@ -58,7 +58,9 @@ class Bento(Sessions):
 
     def bento_of(self, company: str, member: str) -> list[str]:
         row = self.db.execute('SELECT sessions FROM bentos WHERE company=? AND member=?', (company, member)).fetchone()
-        return list(dict.fromkeys([*(json.loads(row[0]) if row else []), *FIXED]))
+        # A saved list can name a widget that the company does not have.
+        there = {ident for ident, in self.db.execute('SELECT id FROM sessions WHERE company=?', (company,))}
+        return [ident for ident in dict.fromkeys([*(json.loads(row[0]) if row else []), *FIXED]) if ident in there]
 
     def _keep_bento(self, company: str, member: str, ids: list[str]) -> None:
         if len(ids) > MOST + len(FIXED):
@@ -181,7 +183,7 @@ class Bento(Sessions):
                 other = self._widget_member(company, data['member']) if data.get('member') else member
                 if other == member and getattr(place, 'device', None):
                     self._push_seen(place.device)
-                result = self.widget_glance(company, other, member if other != member else None, data.get('tz'))
+                result = self.widget_glance(company, other, member if other != member else None)
                 with self.lock:
                     people = [{'id': p['member'], 'name': p['name']} for p in self._team_phone_members(company)]
                     agent = next(({'id': share, 'name': bot['name']}

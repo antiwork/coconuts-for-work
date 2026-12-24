@@ -10,7 +10,6 @@ sys.path.insert(0, str(ROOT / 'backend'))
 
 from coconut.spend import spend  # noqa: E402
 from coconut.usage import TOKEN_FIELDS, session_costs  # noqa: E402
-from coconut.widgets import spend_tiles  # noqa: E402
 
 SHARED = ROOT / 'app/tests/spend.json'
 
@@ -33,7 +32,7 @@ def answers(shared):
     def report(name, offset):
         return spend(runs(), root, name, shared['now'], offset, place)
     day, week, month = report('day', 0), report('week', -480), report('month', 330)
-    return dict(day=day, week=week, month=dict(month['total'], start=month['start']), tiles=spend_tiles(day, week),
+    return dict(day=day, week=week, month=dict(month['total'], start=month['start']),
                 costs={key: session_costs([run for run in runs() if run['chat_id'] == key], root) for key in titles})
 
 
