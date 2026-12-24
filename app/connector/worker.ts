@@ -163,6 +163,8 @@ async function companies(request: Request, env: Env, url: URL) {
   return made.ok ? reply({ ...await made.json() as object, route, name: String(name).trim() }) : made;
 }
 
+const FIND = '*'; // In place of an address: the person does not know it.
+
 // Sign-in with an account of the company: `/signin/<provider>` goes to the provider, and `/signin/<provider>/callback`
 // checks the account and passes this browser a link that pairs it, once.
 async function signin(request: Request, env: Env, url: URL): Promise<Response> {
@@ -180,8 +182,8 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
     `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${safe ? '; Secure' : ''}`;
   if (!step) {
     // Where companies have addresses, the person says which one first.
-    const nonce = id(), asked = url.searchParams.get('company') ?? '';
-    if (asked ? !enters.zone() || !enters.named(asked) : enters.zone()) return enters.page('Say which company first.', 400);
+    const nonce = id(), asked = url.searchParams.get('find') === '1' ? FIND : url.searchParams.get('company') ?? '';
+    if (asked ? !enters.zone() || (asked !== FIND && !enters.named(asked)) : enters.zone()) return enters.page('Say which company first.', 400);
     // Another site does not begin a sign-in for a person.
     if (request.headers.get('sec-fetch-site') === 'cross-site') throw new Refused('access_denied', 403);
     // `app`: the phone app began this in the browser of the phone, and the end goes back to the app. It gives the
@@ -192,10 +194,13 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   }
   const [nonce, address = '', app = ''] = (request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '').split('.');
   const companyOf = (key: string) => env.COMPANIES.get(env.COMPANIES.idFromName(homeRoute(vault, key)));
-  const place = address ? 'address:' + address : '';
+  const ask = async <T>(key: string, path: string, body: object = {}) => await (await companyOf(key).fetch(new Request(issuer + path,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))).json() as T;
   const state = url.searchParams.get('state') ?? '', code = url.searchParams.get('code') ?? '', gone = { 'Set-Cookie': kept('', 0) };
   const over = enters.page('This sign-in ran out. Start again.', 400, gone);
-  if (!valid(nonce) || (address !== '' && !enters.named(address)) || (app !== '' && !valid(app))) return over;
+  if (!valid(nonce) || (address !== '' && address !== FIND && !enters.named(address)) || (app !== '' && !valid(app))) return over;
+  // The same sign-in once more, for the same company and the same phone.
+  const again = `/signin/${name}?${new URLSearchParams({ ...(address === FIND ? { find: '1' } : address && { company: address }), ...(app && { app }) })}`;
   let me: enters.Person, home: enters.Home | undefined;
   if (step === 'choose') {
     // The answer of the person to "Which company?". The ticket holds what the provider said, locked to this browser.
@@ -205,28 +210,45 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
     me = ticket;
   } else {
     if (!matches(vault.proof(`signin:${name}:${address}`, nonce), state)) return over;
-    if (!code) return enters.page('The sign-in was cancelled.', 400, gone);
+    if (!code) return enters.page('The sign-in was cancelled.', 400, gone, { again });
     try {
-      me = await provider.who(code, redirect, secret, address || undefined);
+      me = await provider.who(code, redirect, secret, address === FIND ? undefined : address || undefined);
     } catch (error) {
-      return enters.page(error instanceof enters.Denied ? error.message : 'The sign-in did not finish. Start again.', error instanceof enters.Denied ? 403 : 502, gone);
+      return error instanceof enters.Denied ? enters.page(error.message, 403, gone, { again, approval: provider.approval?.(error.organization) })
+        : enters.page('The sign-in did not finish.', 502, gone, { again });
+    }
+    const help = { again, approval: provider.approval?.(me.organization) }, { homes, ...person } = me;
+    const choose = async (some: enters.Home[], title?: string) => {
+      const ticket = await vault.lock(`signin:${name}:${address}:${nonce}`, { ...person, homes: some, until: Date.now() + 10 * minute });
+      return enters.choice(some, (index) => `/signin/${name}/choose?company=${index}&ticket=${ticket}`, title, help);
+    };
+    if (address === FIND) {
+      // The companies that people of these organizations signed in to, and the one with the name of the organization.
+      const known = await Promise.all(homes.slice(0, enters.HOMES).map(async (one) => {
+        const own = one.name.toLowerCase().split('.')[0], { addresses } = await ask<{ addresses: string[] }>(one.key, '/addresses');
+        return [...new Set([...addresses, ...(enters.named(own) ? [own] : [])])].map((address) => ({ ...one, address }));
+      }));
+      // An address can be free again, or be of another organization now.
+      const real = await Promise.all(known.flat().slice(0, 2 * enters.HOMES).map(async (one) => (await ask<{ home: string | null }>('address:' + one.address, '/home')).home === one.key));
+      const found = known.flat().filter((_, index) => real[index]);
+      return found.length ? choose(found, 'Your companies') : enters.page('Your organizations have no company here yet. Go back and take an address to start one.', 404, gone, help);
     }
     // An address that has its company takes only the people of its organization. A new one goes to the first person
     // who asks, with one of their organizations, unless its name is the name of an organization of other people.
-    const { home: bound } = place ? await (await companyOf(place).fetch(new Request(issuer + '/home', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }))).json() as { home: string | null } : { home: null };
+    const { home: bound } = address ? await ask<{ home: string | null }>('address:' + address, '/home') : { home: null };
     home = bound ? me.homes.find((one) => one.key === bound) : me.homes.find((one) => one.name.toLowerCase() === address) ?? (me.homes.length === 1 ? me.homes[0] : undefined);
-    if (bound && !home) return enters.page(`${me.name} is not in the organization of ${address}.`, 403, gone);
-    if (!bound && me.kept) return enters.page(me.kept, 403, gone);
-    if (!home) {
-      const some = me.homes.slice(0, enters.HOMES), ticket = await vault.lock(`signin:${name}:${address}:${nonce}`, { ...me, homes: some, until: Date.now() + 10 * minute });
-      return enters.choice(some, (index) => `/signin/${name}/choose?company=${index}&ticket=${ticket}`, address ? `Which organization is ${address}?` : undefined);
-    }
+    if (bound && !home) return enters.page(`${me.name} is not in the organization of ${address}.`, 403, gone, help);
+    if (!bound && me.kept) return enters.page(me.kept, 403, gone, help);
+    if (!home) return choose(homes.slice(0, enters.HOMES), address ? `Which organization is ${address}?` : undefined);
   }
+  const at = home.address ?? address, place = at && 'address:' + at;
   const route = homeRoute(vault, place || home.key);
   const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, identity: me.identity, member: me.name, ...(app && { challenge: app }) }) }));
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, identity: me.identity, member: me.name, token: me.token, ...(app && { challenge: app }) }) }));
   const { link, error } = await made.json() as { link?: string; error?: string };
-  if (!made.ok || !link) return enters.page(error ?? 'The company did not answer. Start again.', made.ok ? 502 : made.status, gone);
+  if (!made.ok || !link) return enters.page(error ?? 'The company did not answer.', made.ok ? 502 : made.status, gone, { again });
+  // For "Find my company". A sign-in does not fail for it.
+  if (at) await ask(home.key, '/addresses', { address: at }).catch(() => undefined);
   if (app) return enters.opened(link, gone);
   return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, ...gone, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
 }

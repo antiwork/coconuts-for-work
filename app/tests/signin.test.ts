@@ -41,8 +41,43 @@ test('the address of Google carries the domain, and only the accounts of the com
   const url = new URL(all.google!.authorize('state-1', 'https://app.example.com/signin/google/callback'));
   assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
   assert.deepEqual(Object.fromEntries(url.searchParams), { client_id: 'client-1', redirect_uri: 'https://app.example.com/signin/google/callback',
-    response_type: 'code', scope: 'openid email profile', state: 'state-1', hd: '*', prompt: 'select_account' });
+    response_type: 'code', scope: 'openid email profile', state: 'state-1', hd: '*', access_type: 'offline', prompt: 'select_account consent' });
   assert.match(await page('<b>"x"</b> & more', 403).text(), /&#60;b&#62;&#34;x&#34;&#60;\/b&#62; &#38; more/);
+});
+
+test('Google: an account belongs while its token gives the same account in the same domain', async (t) => {
+  const { providers } = await import('../connector/signin'), google = providers().google!;
+  let reply = () => new Response('{}');
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    assert.deepEqual(Object.fromEntries(init.body as URLSearchParams), { refresh_token: 'later-1', client_id: 'client-1', client_secret: 'secret', grant_type: 'refresh_token' });
+    return reply();
+  });
+  const still = () => google.still('later-1', 'google:1234567890', 'google:globex.test', 'secret');
+  const says = (change: object) => () => Response.json({ id_token: `a.${Buffer.from(JSON.stringify({ ...claims, ...change })).toString('base64url')}.b` });
+  reply = says({});
+  assert.equal(await still(), true);
+  for (const hd of ['other.test', undefined]) { reply = says({ hd }); assert.equal(await still(), false); }
+  reply = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
+  assert.equal(await still(), false);
+  // A fault of the server or of Google is no answer.
+  for (const fault of [says({ sub: '7' }), says({ aud: 'client-2' }), () => Response.json({ error: 'invalid_client' }, { status: 401 }), () => new Response('', { status: 503 })]) {
+    reply = fault;
+    await assert.rejects(still());
+  }
+});
+
+test('GitHub: a person reads where an owner approves the app, and an Enterprise Server has no such page', async () => {
+  const { providers, page } = await import('../connector/signin'), scope = globalThis as { SIGNIN?: unknown }, before = scope.SIGNIN;
+  try {
+    scope.SIGNIN = { github: { client_id: 'client-1' } };
+    const { approval } = providers().github!, text = await page('Not here.', 403, {}, { again: '/signin/github?company=acme&app=x', approval: approval!('acme') }).text();
+    assert.match(text, /href="https:\/\/github\.com\/organizations\/acme\/settings\/oauth_application_policy"/);
+    assert.match(text, /href="https:\/\/github\.com\/settings\/connections\/applications\/client-1"/);
+    assert.match(text, /href="\/signin\/github\?company=acme&#38;app=x"/);
+    assert.equal(approval!().owner, 'https://github.com/settings/organizations');
+    scope.SIGNIN = { github: { client_id: 'client-1', server: 'https://github.example.com' } };
+    assert.equal(providers().github!.approval, undefined);
+  } finally { scope.SIGNIN = before; }
 });
 
 test('the address of a company names it, and the address of the app or of another zone does not', async () => {

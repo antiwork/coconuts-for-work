@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { createServer, request as send, type Server } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import type { ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type Page } from 'playwright-core';
@@ -34,7 +34,7 @@ before(async () => {
       seen.secret = body.client_secret;
       return answer(200, body.code === 'code-of-' + account.login && body.client_id === 'scratch' ? { access_token: 'token-of-' + account.login } : { error: 'bad_verification_code' });
     }
-    if (bearer !== 'Bearer token-of-' + account.login) return answer(401, {});
+    if (bearer !== 'Bearer token-of-' + account.login) return answer(401, {}); // The company checks an account only after an hour.
     if (url.pathname === '/api/v3/user') return answer(200, { id: account.id, login: account.login, name: account.name });
     if (url.pathname === '/api/v3/user/memberships/orgs') return answer(200, account.orgs.map((login) => ({ state: 'active', organization: { id: 100 + ORGS.indexOf(login), login } })));
     if (url.pathname.startsWith('/api/v3/orgs/')) return ORGS.includes(url.pathname.slice(13)) ? answer(200, {}) : answer(404, {});
@@ -120,12 +120,50 @@ test('a new address asks a person of two organizations which one it is, and then
 });
 
 test('nobody takes the address of an organization of other people, and an account with no organization has no company', { timeout: 120_000 }, async () => {
-  const eve = await signIn({ id: 9, login: 'eve', name: 'Eve', orgs: ['initech'] }, 'globex');
+  const outside: Account = { id: 9, login: 'eve', name: 'Eve', orgs: ['initech'] }, eve = await signIn(outside, 'globex');
   await eve.getByText('The address globex is kept for the organization globex on GitHub. Coconuts does not see eve in it.', { exact: false }).waitFor();
-  await eve.getByRole('link', { name: 'Back to Coconuts' }).click();
-  await eve.getByTestId('sign-in').waitFor();
+  if (process.env.JOURNEY_SHOTS) await eve.screenshot({ path: `${process.env.JOURNEY_SHOTS}/kept-light.png` });
+  // An owner let the app in, or the person was asked to join. The same sign-in goes on, with the same address.
+  account = { ...outside, orgs: ['initech', 'globex'] };
+  await eve.getByRole('link', { name: 'Try again' }).click();
+  await eve.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
   const alone = await signIn({ id: 10, login: 'sol', name: 'Sol', orgs: [] }, 'solo');
   await alone.getByText('sol is in no organization on GitHub that Coconuts can see.', { exact: false }).waitFor();
+  await alone.getByRole('link', { name: 'Back to Coconuts' }).click();
+  await alone.getByTestId('sign-in').waitFor();
+});
+
+test('a person who does not know the address finds the companies of their organizations, and only those', { timeout: 120_000 }, async () => {
+  const find = async (who: Account) => {
+    account = who;
+    const page = await open();
+    await page.getByTestId('sign-in-find').click();
+    if (process.env.JOURNEY_SHOTS) await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/find-light.png` });
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click();
+    return page;
+  };
+  const names = (page: Page) => page.getByRole('listitem').allInnerTexts();
+  const page = await find(ada);
+  await page.getByText('Your companies').waitFor();
+  if (process.env.JOURNEY_SHOTS) await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/companies-light.png` });
+  assert.deepEqual((await names(page)).sort(), ['acme.companies.example', 'globex.companies.example', 'newco.companies.example']);
+  await page.getByRole('link', { name: 'newco.companies.example' }).click();
+  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  assert.equal(await people(page, 'ada'), 1); // The person who started it, not a second one.
+
+  const one = await find(hal);
+  await one.getByText('Your companies').waitFor();
+  assert.deepEqual(await names(one), ['acme.companies.example']);
+  await (await find({ id: 11, login: 'kim', name: 'Kim', orgs: ['initech'] })).getByText('Your organizations have no company here yet.', { exact: false }).waitFor();
+});
+
+test('each path of a company address opens the app with that company', { timeout: 60_000 }, async () => {
+  const { hostname, port } = new URL(site);
+  for (const path of ['/', '/people', '/a/b?c=1']) {
+    const location = await new Promise((done, fail) => send({ hostname, port, path, headers: { host: 'acme.companies.example' } },
+      (answer) => { answer.resume(); done(answer.headers.location); }).on('error', fail).end());
+    assert.match(String(location), /\/#company\/acme$/, path);
+  }
 });
 
 test('the phone app signs in in the browser of the phone, and only its secret pairs with the link', { timeout: 120_000 }, async () => {
