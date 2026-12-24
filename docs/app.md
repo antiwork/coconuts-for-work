@@ -32,8 +32,8 @@ Everyone who added the widget gets the same update.
 
 - `GET /v1/bento` reads the member’s widgets in order. The app shows them as one list, one column, each at
   full width. Each widget says when it last updated. Pull down to refresh. Finance, Product, Support and
-  Marketing are company widgets. Active sessions shows work in progress. AI spend shows recent costs. The top
-  priority widget links to the issue on GitHub. Tap the red band to retry a lost connection.
+  Marketing are company widgets. Active sessions shows work in progress. AI spend shows recent costs.
+  Tap the red band to retry a lost connection.
 - Tap a widget to open it at full size (`GET /v1/sessions/<id>`): the display, when it updated, who asked and
   the requests. A company widget also shows the vision and values. Go back with the control at the top left,
   the Android back button, a swipe from the left edge on iPhone or the browser’s back. The list is where you

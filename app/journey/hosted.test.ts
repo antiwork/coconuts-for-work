@@ -90,17 +90,17 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   assert.equal(posted.status, 200);
   await widget.getByText('41', { exact: true }).waitFor({ timeout: 10_000 });
 
-  // The example of a top priority is a widget like any other: a script reads a label and sends the list.
+  // The example of a top priority is a widget like any other: save its display, then send what its script prints.
   const guide = readFileSync(join(import.meta.dirname, '../../skills/coconut/references/examples/top-priority.md'), 'utf8');
-  const top = await call('save_widget', JSON.parse(guide.match(/```json\n([\s\S]+?)```/)![1]));
+  const [shown, printed] = [...guide.matchAll(/```json\n([\s\S]+?)```/g)].map((block) => JSON.parse(block[1]));
+  const top = await call('save_widget', shown);
   const priority = page.getByTestId(`widget-${top.key}`);
   await priority.getByText('Checkout fails for some cards').waitFor({ timeout: 10_000 });
   const { url: address } = await call('webhook', { key: top.key });
-  const send = (issues: object[]) => fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ issues }) });
-  assert.equal((await send([{ title: 'Refunds wait for a day', detail: 'shop #402' }])).status, 200);
+  const send = (data: object) => fetch(address, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  assert.equal((await send(printed)).status, 200);
   await priority.getByText('Refunds wait for a day').waitFor({ timeout: 10_000 });
-  if (process.env.JOURNEY_SHOT) await priority.screenshot({ path: process.env.JOURNEY_SHOT });
-  assert.equal((await send([])).status, 200);
+  assert.equal((await send({ issues: [] })).status, 200);
   await priority.getByText('Nothing is marked').waitFor({ timeout: 10_000 });
 
   await page.getByTestId('company-menu').click();
