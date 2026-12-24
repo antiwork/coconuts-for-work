@@ -26,7 +26,7 @@ function row(given: Row) {
   const out: Row = { title: line(given.title), detail: line(given.detail), urgent: !!(given.urgent || given.late) };
   const note = line(given.note, NOTE), url = given.url;
   if (note) out.note = note;
-  if (typeof url === 'string' && [...url].length <= LINK && /^https:\/\/[^\s/?#@\\]+(?:[/?#]\S*)?$/.test(url)) out.url = url;
+  if (typeof url === 'string' && [...url].length <= LINK && /^https:\/\/[A-Za-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/.test(url)) out.url = url;
   return out;
 }
 

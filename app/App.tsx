@@ -231,11 +231,11 @@ function Tiles({ tiles, size }: { tiles: Tile[]; size?: Size }) {
               </Text>
             );
             // In the expanded widget a row shows its note, and a row with an address opens it.
-            if (!whole || (!row.note && !row.url)) return <View key={i}>{line}</View>;
+            if (!whole) return <View key={i}>{line}</View>;
             const body = <>{line}{!!row.note && <Text numberOfLines={4} style={{ color: t.soft, fontSize: 13, marginTop: 2 }}>{row.note}</Text>}</>;
             return row.url
-              ? <Pressable key={i} testID={`row-${tile.id}-${i}`} accessibilityRole="link" accessibilityLabel={`${row.title}. Opens in the browser.`}
-                  onPress={() => { Linking.openURL(row.url!).catch(() => undefined); }}
+              ? <Pressable key={i} testID={`row-${tile.id}-${i}`} accessibilityRole="link" accessibilityLabel={[row.title, row.detail, row.note, 'Opens the link.'].filter(Boolean).join('. ')}
+                  onPress={() => { if (row.url!.startsWith('https://')) Linking.openURL(row.url!).catch(() => undefined); }}
                   style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed ? 0.6 : 1 })}>{body}</Pressable>
               : <View key={i} style={{ paddingVertical: 6 }}>{body}</View>;
           })}

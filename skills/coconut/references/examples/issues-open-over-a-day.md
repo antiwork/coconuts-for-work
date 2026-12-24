@@ -24,8 +24,9 @@ gh api graphql -f q="repo:acme/shop repo:acme/site is:issue is:open created:<$si
     title number url createdAt repository { name }
     comments(last: 1) { nodes { author { login } bodyText } } } } } }' \
   --jq '.data.search | {open: .issueCount, issues: [.nodes[] | (((now - (.createdAt | fromdateiso8601)) / 86400) | floor) as $days | {
-      title: .title[:70], detail: "\(.repository.name) #\(.number) · \($days)d", url: .url, urgent: ($days >= 7),
-      note: ((.comments.nodes[0] // null) | if . then "\(.author.login // "someone"): \(.bodyText | gsub("\\s+"; " ") | .[:200])" else "No comment yet" end)}]}' |
+      title: (.title | gsub("[[:cntrl:][:space:]]+"; " ") | .[:70]), detail: "\(.repository.name) #\(.number) · \($days)d", url: .url, urgent: ($days >= 7),
+      note: ((.comments.nodes[0] // null) | if . then "\(.author.login // "someone"): \(.bodyText | gsub("[[:cntrl:][:space:]]+"; " ") | .[:160])" else "No comment yet" end)}]}
+    | if (tojson | utf8bytelength) > 15000 then .issues |= map(del(.note)) else . end' |
   curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 
@@ -38,7 +39,8 @@ gh api graphql -f q="repo:acme/shop repo:acme/site is:issue is:open created:<$si
 ## Change it
 
 - Name the repositories that matter in the query, each as `repo:owner/name`. For all of an organization, write `org:acme`.
-- Another age: change `24 hours` in both `date` forms. Another kind of work: add `label:support`, or `is:pr` in place of `is:issue`.
+- Another age: change `24 hours` in both `date` forms. Another kind of work: add `label:support`.
 - The number counts every issue. The list holds the 25 oldest: the list of widgets shows the first few, and the
   expanded widget shows them all with the note. A row is red after seven days.
+- The data of a widget stays under 16 KiB. When the notes would pass that, the script sends the rows without them.
 - The last comment of a private repository is shown to everyone in the company. Leave `note` out where that is wrong.

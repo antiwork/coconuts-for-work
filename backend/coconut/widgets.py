@@ -93,13 +93,14 @@ def _numbers(tile: dict) -> list[float]:
 
 def _row(row: dict) -> dict:
     """One row of a list. `note` is a longer text, such as the last comment, and `url` is where a tap on the row
-    goes. Both show in the expanded widget only, and only an https address is kept."""
+    goes. Both show in the expanded widget only. Only an https address in printable ASCII is kept: the same rule as
+    app/connector/tiles.ts, with no class that the two languages read differently."""
     out = {'title': _text(row.get('title')), 'detail': _text(row.get('detail')),
            'urgent': bool(row.get('urgent') or row.get('late'))}
     if note := _text(row.get('note'), NOTE):
         out['note'] = note
     url = row.get('url')
-    if isinstance(url, str) and len(url) <= LINK and re.fullmatch(r'https://[^\s/?#@\\]+(?:[/?#][^\s]*)?', url):
+    if isinstance(url, str) and len(url) <= LINK and re.fullmatch(r'https://[A-Za-z0-9.:\[\]-]+(?:[/?#][\x21-\x7e]*)?', url):
         out['url'] = url
     return out
 

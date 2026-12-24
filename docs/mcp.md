@@ -149,6 +149,8 @@ Make the display once with `save_widget`. Supply the initial values in `data`.
   The list and the Home Screen show the first few. The expanded widget shows them all.
   A row can have a `note` of up to 240 characters, such as the last comment, and an `url` that starts with
   `https://`. Both show in the expanded widget, and a tap on a row with an address opens it.
+  The address is printable ASCII, so encode other characters with `%`. The whole data object stays under 16 KiB:
+  with many rows, keep the notes short.
 - HTML accepts up to 128 placeholders in text, as in `<strong>{{open}}</strong> open`.
   Values are escaped. Keep names outside tags, attributes, scripts and styles.
 
