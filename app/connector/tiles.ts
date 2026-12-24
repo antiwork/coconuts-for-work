@@ -5,7 +5,7 @@ export interface Display { accent: string; tiles: Row[] }
 export interface Content { display?: Display; html?: string }
 
 // The rules of backend/coconut/widgets.py and widget_data.py. tests/tiles.json holds both to one answer.
-const TILES = 12, BARS = 30, ROWS = 4, TEXT = 80, SLOTS = 128, LIMIT = 16 * 1024, PAGE = 1024 * 1024;
+const TILES = 12, BARS = 30, ROWS = 25, TEXT = 80, NOTE = 240, LINK = 500, SLOTS = 128, LIMIT = 16 * 1024, PAGE = 1024 * 1024;
 const slot = /^\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}$/;
 const slots = /\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}/g;
 // Comments, styles and tags. Each part also ends with the page, so a page that leaves one open takes no more time.
@@ -15,10 +15,19 @@ const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
 const record = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
 const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
-function line(value: unknown) {
+function line(value: unknown, most = TEXT) {
   const clean = typeof value === 'string' || number(value) ? String(value).split(/\s+/).filter(Boolean).join(' ') : '';
   const letters = [...clean];
-  return letters.length <= TEXT ? clean : letters.slice(0, TEXT - 1).join('').trimEnd() + '…';
+  return letters.length <= most ? clean : letters.slice(0, most - 1).join('').trimEnd() + '…';
+}
+
+// One row of a list. The note and the address show in the expanded widget only, and only an https address is kept.
+function row(given: Row) {
+  const out: Row = { title: line(given.title), detail: line(given.detail), urgent: !!(given.urgent || given.late) };
+  const note = line(given.note, NOTE), url = given.url;
+  if (note) out.note = note;
+  if (typeof url === 'string' && [...url].length <= LINK && /^https:\/\/[A-Za-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/.test(url)) out.url = url;
+  return out;
 }
 
 function bars(tile: Row) {
@@ -27,7 +36,7 @@ function bars(tile: Row) {
   return values.filter((value) => number(value) && Math.abs(value) <= 1e308).slice(-BARS);
 }
 
-export function tileOf(id: string, tile: Row): Row {
+function tileOf(id: string, tile: Row): Row {
   const kind = ['hero', 'stat', 'list'].includes(String(tile.kind)) ? tile.kind : 'stat';
   const out: Row = { id, kind, label: line(tile.label) };
   for (const name of ['aside', 'value', 'unit', 'note']) if (line(tile[name])) out[name] = line(tile[name]);
@@ -42,7 +51,7 @@ export function tileOf(id: string, tile: Row): Row {
   if (kind !== 'list') return out;
   const rows = Array.isArray(tile.rows) ? tile.rows.filter(record) : [];
   out.count = rows.length;
-  out.rows = rows.slice(0, ROWS).map((row) => ({ title: line(row.title), detail: line(row.detail), urgent: !!(row.urgent || row.late) }));
+  out.rows = rows.slice(0, ROWS).map(row);
   const empty = line(record(tile.empty) ? tile.empty.title : tile.empty);
   if (empty) out.empty = empty;
   return out;
@@ -69,9 +78,9 @@ function display(content: unknown): Display {
 
 const scalar = (value: unknown) => number(value) || (typeof value === 'string' && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(value));
 
-const shaped = (value: unknown, required: string, extra: string, flags: string[]) => record(value)
-  && Object.keys(value).every((key) => [required, extra, ...flags].includes(key))
-  && scalar(value[required]) && String(value[required]).trim() !== '' && (value[extra] === undefined || scalar(value[extra]))
+const shaped = (value: unknown, required: string, extra: string, flags: string[], more: string[] = []) => record(value)
+  && Object.keys(value).every((key) => [required, extra, ...flags, ...more].includes(key))
+  && scalar(value[required]) && String(value[required]).trim() !== '' && [extra, ...more].every((key) => value[key] === undefined || scalar(value[key]))
   && flags.every((key) => value[key] === undefined || typeof value[key] === 'boolean');
 
 export function fill(content: unknown, data: unknown): Content {
@@ -82,8 +91,8 @@ export function fill(content: unknown, data: unknown): Content {
     names.add(name);
     const item = Object.hasOwn(data, name) ? data[name] : undefined;
     if (key === 'rows') {
-      if (!Array.isArray(item) || !item.every((row) => shaped(row, 'title', 'detail', ['urgent', 'late'])))
-        throw new Refused(`Expected ${name} to be a list of rows with title and optional detail and urgent flag.`);
+      if (!Array.isArray(item) || !item.every((row) => shaped(row, 'title', 'detail', ['urgent', 'late'], ['note', 'url'])))
+        throw new Refused(`Expected ${name} to be a list of rows with title and optional detail, note, url and urgent flag.`);
     } else if (key === 'delta') {
       if (!shaped(item, 'text', 'label', ['up', 'rise'])) throw new Refused(`Expected ${name} to have text and optional label, up and rise flags.`);
     } else if (!scalar(item)) throw new Refused(`Expected ${name} to be text or a number.`);

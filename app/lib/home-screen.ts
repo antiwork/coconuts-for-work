@@ -72,7 +72,7 @@ const breakdownLine = (total: Tile, list?: Tile): string | undefined => {
   const value = countOf(total.value);
   const sum = rows.reduce((n, row) => n + countOf(row.detail), 0);
   if (!rows.length || !Number.isSafeInteger(value) || !Number.isSafeInteger(sum)) return;
-  // The service sends up to four rows and counts all of them.
+  // The service sends up to 25 rows and counts all of them.
   const partial = (list.count ?? rows.length) > rows.length;
   if (sum > value || (!partial && sum !== value)) return;
 
@@ -111,14 +111,12 @@ const hash = (text: string): string => {
 export const pictureName = (s: Session, size: Size, appearance: Appearance): string =>
   `${s.id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40)}-${hash(`${s.id}\n${s.as_of}`)}-${size}-${appearance}.png`;
 
-export const widgetSessions = (bento: Bento): Session[] => bento.idle ? [...bento.sessions, bento.idle] : bento.sessions;
-
-export const itemsOf = (bento: Bento): Item[] => widgetSessions(bento).map((s) => ({
+export const itemsOf = (bento: Bento): Item[] => bento.sessions.map((s) => ({
   id: s.id,
   kind: 'session',
   size: s.size ?? 'medium',
-  title: s.id === 'top-priority' ? s.line || s.title : s.title,
-  line: s.id === 'top-priority' ? 'Top priority' : lineOf(s),
+  title: s.title,
+  line: lineOf(s),
   at: s.shown_at === undefined ? s.as_of : s.shown_at ?? '',
   caption: (s.shown_at && (s.state === 'working' ? 'Refreshing…' : s.state === 'failed' ? 'Update failed' : '')) || '',
   url: linkOf(s.id),
@@ -181,11 +179,10 @@ export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale
       });
     }
   }
-  const sessions = widgetSessions(bento);
   const save = async () => {
     if (current !== revision) return;
     const shown = JSON.stringify([bento.companyId, bento.company, items.map((item, i) =>
-      sessions[i].pinned && sessions[i].shown_at === undefined ? { ...item, at: '' } : item)]);
+      bento.sessions[i].pinned && bento.sessions[i].shown_at === undefined ? { ...item, at: '' } : item)]);
     if (shown === lastShown && !Object.keys(pictures).length) return;
     lastShown = '';
     await write(shelf, JSON.stringify({ company: bento.company, as_of: new Date().toISOString(), items }), { ...pictures });

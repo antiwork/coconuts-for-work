@@ -5,16 +5,6 @@ When the agent needs something from a person, it opens an issue in the relevant 
 to that member. A comment or a checked box answers the question. The client reads GitHub again when
 it refreshes the widget.
 
-## The top priority
-
-The service can show an open issue with the label `top priority` from a member’s connected GitHub
-account. It searches the repository owners in that member’s assigned work and review requests, keeps
-the most recently updated match, and links to GitHub. When the read fails, the last result keeps its
-time. Viewing another member’s widgets never uses that member’s GitHub credentials.
-
-The device route for GitHub access remains for paired clients that have it. The Expo app has no GitHub
-sign-in screen. To watch an issue from a new device, use a widget with a client that can read GitHub. Give the client the repository and the issue or query to follow.
-
 ## The work of an agent
 
 The agent opens the issue with `gh`, or with the GitHub tools of its client:

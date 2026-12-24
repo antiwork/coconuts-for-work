@@ -2,26 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
+import type { Page } from 'playwright-core';
 import { client } from './connector';
 import { journey, newPage, site, useScratch } from './scratch';
 
 useScratch({ mac: false });
 
 // A company from the first tap to an agent, a second person and a webhook. Its browsers open no tunnel to a Mac.
-test('start a company, connect Claude, share it and update it by a webhook, with no Mac', { timeout: 300_000 }, () => journey('hosted', async (page) => {
-  const tunnels: string[] = [];
-  page.on('websocket', (socket) => tunnels.push(socket.url()));
-  const start = page.getByRole('button', { name: 'Start', exact: true });
-  await page.getByTestId('start-company').fill('Globex');
-  await page.getByTestId('start-member').fill('Hal');
-  await start.click();
-  const finance = page.getByTestId('widget-finance');
-  await finance.waitFor({ timeout: 60_000 });
-  await page.getByText('Globex is only on this device.', { exact: false }).waitFor();
-  await page.getByTestId('menu-Later').click();
-  await page.reload();
-  await finance.waitFor({ timeout: 60_000 });
-
+// The tools of an MCP client that the person of this browser lets in.
+async function connected(page: Page) {
   const { begin, grant, rpc, redirect_uri } = await client(site);
   const approval = await page.context().newPage();
   await begin(approval);
@@ -36,6 +25,24 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     assert.equal(result.isError, false, result.content[0].text);
     return JSON.parse(result.content[0].text);
   };
+  return { tool, call };
+}
+
+test('start a company, connect Claude, share it and update it by a webhook, with no Mac', { timeout: 300_000 }, () => journey('hosted', async (page) => {
+  const tunnels: string[] = [];
+  page.on('websocket', (socket) => tunnels.push(socket.url()));
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  await page.getByTestId('start-company').fill('Globex');
+  await page.getByTestId('start-member').fill('Hal');
+  await start.click();
+  const finance = page.getByTestId('widget-finance');
+  await finance.waitFor({ timeout: 60_000 });
+  await page.getByText('Globex is only on this device.', { exact: false }).waitFor();
+  await page.getByTestId('menu-Later').click();
+  await page.reload();
+  await finance.waitFor({ timeout: 60_000 });
+
+  const { tool, call } = await connected(page);
   const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] };
   const { key } = await call('save_widget', { title: 'Open orders', content, data: { open: 37 } });
   const widget = page.getByTestId(`widget-${key}`);
@@ -88,6 +95,28 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   assert.equal(posted.status, 200);
   await widget.getByText('41', { exact: true }).waitFor({ timeout: 10_000 });
 
+  // A list: the expanded widget shows each row with its note, and a tap on a row opens its address.
+  const issue = 'https://github.com/acme/shop/issues/18';
+  const issues = [{ title: 'Checkout fails for some cards', detail: 'shop #18 · 3 days', note: 'Ann: I can reproduce it with a test card.', url: issue, urgent: true },
+    { title: 'Receipts show no tax', detail: 'shop #21 · 2 days', note: 'Ben: Waiting for the tax table.', url: 'javascript:alert(1)' }];
+  const waiting = await call('save_widget', { title: 'Open over a day', data: { open: 2, issues },
+    content: { tiles: [{ kind: 'hero', label: 'Open over 24 hours', value: '{{open}}' }, { kind: 'list', label: 'Oldest first', rows: '{{issues}}' }] } });
+  await page.getByTestId(`widget-${waiting.key}`).click();
+  const list = page.getByTestId('full-widget');
+  await list.getByText('Ann: I can reproduce it with a test card.').waitFor({ timeout: 10_000 });
+  await list.getByText('Ben: Waiting for the tax table.').waitFor();
+  assert.equal(await list.getByRole('link').count(), 1, 'only the row with an https address is a link');
+  await page.evaluate(() => { const w = window as unknown as { opened: string[]; open: (url: string) => null }; w.opened = []; w.open = (url) => { w.opened.push(url); return null; }; });
+  await list.getByRole('link', { name: /Checkout fails for some cards/ }).click();
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { opened: string[] }).opened), [issue]);
+  if (process.env.JOURNEY_SHOTS) for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/rows-after-${colorScheme}.png` });
+  }
+  await page.getByTestId('session-close').click();
+  await list.waitFor({ state: 'detached' });
+
   await page.getByTestId('company-menu').click();
   await page.getByTestId('menu-People').click();
   await page.getByTestId('people-name').fill('Ida');
@@ -101,12 +130,14 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.getByTestId('connector').getByText(site + '/mcp', { exact: true }).waitFor();
     await other.getByRole('button', { name: 'Open my widgets' }).click();
 
-    // A second person opens what the agent works on, and adds it to the own list.
-    await call('save_widget', { key, working: true });
-    await other.getByTestId('widget-sessions').getByText('Open orders').waitFor({ timeout: 60_000 });
-    await other.getByTestId('widget-sessions').click();
-    await other.getByTestId(`active-${key}`).click();
+    // The agent of a second person finds the widget and adds it. A widget that is open stays open when it leaves the list.
+    const { call: ask } = await connected(other);
+    const [{ id: member }] = (await ask('bento')).people;
+    const found = (await ask('bento', { member })).widgets.find((one: { title: string }) => one.title === 'Open orders');
+    await ask('add_widget', { key: found.id });
+    await other.getByTestId(`widget-${key}`).click();
     await other.getByTestId('full-widget').getByText('41', { exact: true }).waitFor();
+    await ask('remove_widget', { key });
     await other.getByRole('button', { name: 'Add to my widgets' }).click();
     await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
     await other.getByTestId('session-close').click();
@@ -121,14 +152,13 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.getByTestId('start-company').waitFor({ timeout: 60_000 });
   } finally { await other.context().close(); }
 
-  // What a run cost shows in the list, and the company says what it is for.
+  // MCP says what the runs cost, and the company says what it is for.
   await call('save_widget', { key, line: 'Checked', usage: { model: 'claude-opus-5-5', cost_usd: 1.25 } });
   const now = Date.now() / 1000;
   await call('record_usage', { run: 'fix-1', client: 'Claude Code', model: 'claude-opus-5-5', started_at: now - 60, ended_at: now, cost_usd: 2 });
   assert.equal((await call('spend', { range: 'day' })).total.known_usd, 3.25);
   await call('company_settings', { vision: 'Every shop sells online.' });
   await page.goto(site);
-  await page.getByTestId('widget-spend').getByText('$3.25').first().waitFor({ timeout: 60_000 });
   await finance.click();
   await page.getByText('Every shop sells online.').waitFor({ timeout: 10_000 });
   await page.getByTestId('session-close').click();

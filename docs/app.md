@@ -32,8 +32,8 @@ Everyone who added the widget gets the same update.
 
 - `GET /v1/bento` reads the member’s widgets in order. The app shows them as one list, one column, each at
   full width. Each widget says when it last updated. Pull down to refresh. Finance, Product, Support and
-  Marketing are company widgets. Active sessions shows work in progress. AI spend shows recent costs. The top
-  priority widget links to the issue on GitHub. Tap the red band to retry a lost connection.
+  Marketing are company widgets. You ask your agent for every other widget.
+  Tap the red band to retry a lost connection.
 - Tap a widget to open it at full size (`GET /v1/sessions/<id>`): the display, when it updated, who asked and
   the requests. A company widget also shows the vision and values. Go back with the control at the top left,
   the Android back button, a swipe from the left edge on iPhone or the browser’s back. The list is where you
@@ -46,7 +46,7 @@ Everyone who added the widget gets the same update.
   reads the page from `GET /v1/sessions/<id>/html` and draws it itself.
   A failed refresh keeps the last good display and its time. Ask the connected client to try again.
 - The app shows your own list. An MCP client or the command shows another member’s widgets and adds one to
-  your list (`bento` with `member`, `add_widget`). A widget of Active sessions that is not in your list opens with
+  your list (`bento` with `member`, `add_widget`). A widget that is open and is not in your list has
   **Add to my widgets** (`POST /v1/bento` with `add`). Each list has its own order.
 - Hold and drag a widget to move it. The app scrolls at the edges and gives haptic
   feedback on the phone. `PUT /v1/bento` saves the order across devices. A long press without a
@@ -100,7 +100,8 @@ The hosted journey signs in with OAuth, approves a connector on a paired device,
 saves a widget, renews access and checks that removing the device stops the next call.
 The journeys need Xcode, Chrome, Node 22 and
 `npm ci` in `relay/` and `app/`. The journey of a company with no Mac needs no Xcode and runs on Linux:
-`npx tsx --test journey/hosted.test.ts`. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and
+`npx tsx --test journey/hosted.test.ts`. `journey/local.test.ts` starts a [company on this computer](company.md#a-company-on-your-own-computer),
+stops the service and reads the widget again, with no browser. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and
 `JOURNEY_VIDEO` for video.
 
 ## Store media

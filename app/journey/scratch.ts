@@ -19,8 +19,8 @@ export let folder: string;
 export let browser: Browser | undefined;
 export const site = `http://127.0.0.1:${RELAY_PORT}`;
 
-function startScratch(mac: boolean): Promise<ChildProcess> {
-  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', ...(mac ? [] : ['--no-mac']), '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT)], {
+export function startScratch(mac: boolean, more: string[] = []): Promise<ChildProcess> {
+  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', ...(mac ? [] : ['--no-mac']), '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT), ...more], {
     cwd: APP, stdio: ['ignore', 'pipe', 'inherit'], detached: true,
   });
   return new Promise((done, failed) => {
@@ -38,6 +38,13 @@ function startScratch(mac: boolean): Promise<ChildProcess> {
       done(child);
     });
   });
+}
+
+export async function stopScratch(child?: ChildProcess): Promise<void> {
+  if (child?.pid && child.exitCode === null) {
+    child.kill('SIGTERM');
+    await once(child, 'exit');
+  }
 }
 
 export async function control(path: string): Promise<string> {
@@ -84,9 +91,6 @@ export function useScratch({ mac }: { mac: boolean }): void {
 
   after(async () => {
     await browser?.close();
-    if (scratch?.pid && scratch.exitCode === null) {
-      scratch.kill('SIGTERM');
-      await once(scratch, 'exit');
-    }
+    await stopScratch(scratch);
   });
 }

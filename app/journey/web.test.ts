@@ -117,9 +117,8 @@ test('one invite pairs the app and a member MCP server, and another member can s
       await painted('working', widget.getByText(/Working…/), start);
       await widget.getByTestId('juggle').waitFor();
       assert.equal(await other.getByTestId(id).count(), 0);
-      await other.getByTestId('widget-sessions').click();
-      await full.getByText('Active sessions', { exact: true }).waitFor();
-      await other.getByTestId(`active-${key}`).click();
+      assert.equal(await control('/add?member=Jay&from=Ivy'), key);
+      await other.getByTestId(id).click();
       await full.getByText('Working…').waitFor();
       start = performance.now();
       const saved = await call('save_widget', { key, line: 'Across all repositories.',
@@ -128,11 +127,9 @@ test('one invite pairs the app and a member MCP server, and another member can s
       assert.match(saved.warning, /coconuts agent on/);
       assert.equal(saved.refresh, 'ai');
       await Promise.all([painted('list', widget.getByText('18', { exact: true }), start),
-        painted('active widget', full.getByText('18', { exact: true }), start)]);
+        painted('full size', full.getByText('18', { exact: true }), start)]);
       await full.getByText(/^Asked by Ivy$/).waitFor();
       assert.equal(await other.getByRole('textbox').count(), 0);
-      assert.equal(await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).count(), 0);
-      await other.getByRole('button', { name: 'Add to my widgets' }).click();
       await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
       await other.getByTestId('session-close').click();
       await full.waitFor({ state: 'detached' });

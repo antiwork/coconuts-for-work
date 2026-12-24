@@ -21,12 +21,10 @@ test('a link of a widget gives back its id, and other links give none', () => {
 test('each thing of the bento becomes an item, a display with a picture name for each size and appearance', () => {
   const growth = session({ id: 'ask:growth', title: 'Growth', line: 'A report', picture: true });
   const spend = session({ id: 'spend', title: 'AI spend', display: { tiles: [{ id: 'a', kind: 'hero', label: 'Today', value: '$4.10' }, { id: 'b', kind: 'list', label: 'Top', rows: [{ title: 'gp', detail: '', urgent: false }] }] } });
-  const top = session({ id: 'top-priority', title: 'Top priority', line: 'Fix payouts', url: 'https://github.com/x' });
-  const items = itemsOf(bento([growth, spend, top]));
+  const items = itemsOf(bento([growth, spend]));
   assert.deepEqual(items.map((i) => [i.id, i.title, i.line, i.url]), [
     ['ask:growth', 'Growth', 'A report', 'coconut://widget/ask%3Agrowth'],
     ['spend', 'AI spend', 'Today: $4.10\nTop\ngp', 'coconut://widget/spend'],
-    ['top-priority', 'Fix payouts', 'Top priority', 'coconut://widget/top-priority'],
   ]);
   assert.deepEqual(Object.keys(items[0].pictures), ['small-light', 'small-dark', 'medium-light', 'medium-dark', 'large-light', 'large-dark']);
   assert.match(items[0].pictures['large-dark'], /^ask_growth-[a-z0-9]+-large-dark\.png$/);

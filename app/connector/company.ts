@@ -2,7 +2,7 @@ import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
-import { measured, outside, sessionCost, spend, spendTiles, type Run } from './spend';
+import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { fill, prepared, type Display } from './tiles';
 
 // A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
@@ -45,7 +45,7 @@ const STARTERS = {
   Support: ['Incoming · 7 days', 'Open', 'Unassigned', 'Closed · 24 hours'],
   Marketing: ['Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'],
 };
-const FIXED = ['sessions', 'spend', ...Object.keys(STARTERS).map((title) => title.toLowerCase())];
+const FIXED = Object.keys(STARTERS).map((title) => title.toLowerCase());
 const SAVE = ['key', 'data', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
 
 const now = () => new Date().toISOString();
@@ -217,7 +217,7 @@ export class Company {
           device.phone.due = undefined;
           await this.write(state);
         }
-        return reply(await this.bento(state, me, url.searchParams.get('member') || me.id, url.searchParams.get('tz')));
+        return reply(await this.bento(state, me, url.searchParams.get('member') || me.id));
       case 'POST /v1/sessions/display': return reply(await this.saveWidget(state, device, me, body));
       case 'POST /v1/sessions/next': return reply(await this.nextQuestion(state, device, me, body));
       case 'POST /v1/sessions/answer': return reply(await this.finish(state, device, body));
@@ -283,9 +283,9 @@ export class Company {
   }
 
   // The next save sets the time of the message to each phone that has one of these widgets in its list.
-  private tell({ company }: State, ...changed: { id: string }[]) {
-    for (const { phone, member } of company.devices)
-      if (phone?.widgets && changed.some(({ id }) => id === member || this.ids(company, member).includes(id))) phone.due = soon(phone);
+  private tell(state: State, ...changed: { id: string }[]) {
+    for (const { phone, member } of state.company.devices)
+      if (phone?.widgets && changed.some(({ id }) => id === member || this.ids(state, member).includes(id))) phone.due = soon(phone);
   }
 
   async alarm() {
@@ -459,21 +459,18 @@ export class Company {
   private freshness = ({ data, minutes, refresh = 0 }: Widget) => ({ refresh: refresh ? 'ai' : data ? 'data' : 'manual',
     refresh_minutes: refresh, data_minutes: minutes, ...(data && !refresh ? { update_cost_usd: 0 } : {}) });
 
-  private async bento(state: State, me: Person, id: string, tz: string | null) {
-    const { company } = state, at = now(), of = company.people.find((one) => one.id === id);
+  private async bento(state: State, me: Person, id: string) {
+    const { company } = state, of = company.people.find((one) => one.id === id);
     if (!of) throw new Refused('This company has no such person.', 404);
-    const active = [...state.widgets.values()].filter(this.busy).map(({ id, title }) => ({ id, title }));
-    const sizes = company.bentos[id]?.sizes ?? {}, runs = await this.history(state), fixed = { pinned: true, state: 'ready', as_of: at, refresh: 'data', overdue: false, update_cost_usd: 0 };
-    const display = spendTiles(await this.spent(state, 'day', tz), await this.spent(state, 'week', tz));
-    const widgets = this.ids(company, id).map((one) => one === 'sessions' ? { id: one, title: 'Active sessions', active, size: 'medium',
-      line: active.map(({ title }) => title).join('\n') || 'No active sessions', ...fixed }
-      : one === 'spend' ? { id: one, kind: 'spend', title: 'AI spend', size: 'medium', display, ...fixed } : this.view(state, this.widget(state, one), runs)).map((one) => ({ ...one, size: sizes[one.id] ?? one.size }));
-    return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: at, view_seconds: 60, vision: company.vision, values: company.values, widgets,
-      sessions: { count: active.length, items: active }, me, agent: null,
+    const sizes = company.bentos[id]?.sizes ?? {}, runs = await this.history(state);
+    const widgets = this.ids(state, id).map((one) => this.view(state, this.widget(state, one), runs)).map((one) => ({ ...one, size: sizes[one.id] ?? one.size }));
+    return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: now(), view_seconds: 60, vision: company.vision, values: company.values, widgets,
+      me, agent: null,
       people: company.people.filter((one) => one !== me && company.devices.some((device) => device.member === one.id)) };
   }
 
-  private ids = ({ bentos }: Records, member: string) => [...new Set([...bentos[member]?.ids ?? [], ...FIXED])];
+  // A saved list can name a widget that the company does not have.
+  private ids = ({ company, widgets }: State, member: string) => [...new Set([...company.bentos[member]?.ids ?? [], ...FIXED])].filter((id) => widgets.has(id));
 
   private keep(company: Records, member: string, ids: string[]) {
     if (ids.length > MOST + FIXED.length) throw new Refused(`This list has ${MOST} widgets that the member added. Remove one first.`, 409);
@@ -481,7 +478,7 @@ export class Company {
   }
 
   private async arrange(state: State, me: Person, method: string, id: string | undefined, body: Fields) {
-    const { company } = state, ids = this.ids(company, me.id), sizes = { ...company.bentos[me.id]?.sizes };
+    const { company } = state, ids = this.ids(state, me.id), sizes = { ...company.bentos[me.id]?.sizes };
     const given = Object.keys(body).join();
     let result: object;
     if (method === 'POST' && !id && given === 'add') {
@@ -633,7 +630,7 @@ export class Company {
     }
     if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
     const gone = this.room(state, next);
-    if (!('key' in body)) this.keep(state.company, me.id, [next.id, ...this.ids(state.company, me.id)]);
+    if (!('key' in body)) this.keep(state.company, me.id, [next.id, ...this.ids(state, me.id)]);
     for (const old of gone) {
       this.setPage(old);
       this.staged.set(old.id, null);

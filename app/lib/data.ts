@@ -3,7 +3,7 @@ import type { Mac } from './mac';
 export interface Tile {
   id: string; kind: 'hero' | 'stat' | 'list'; label: string; value?: string; unit?: string; note?: string; aside?: string;
   tone?: string; delta?: { text: string; up: boolean; rise: boolean }; bars?: number[]; count?: number; empty?: string;
-  rows?: { title: string; detail: string; urgent: boolean }[];
+  rows?: { title: string; detail: string; urgent: boolean; note?: string; url?: string }[];
 }
 
 export interface Person { id: string; name: string }
@@ -24,14 +24,11 @@ export interface Session {
   as_of: string;
   shown_at?: string | null;
   by?: { member: string; name: string };
-  url?: string;
-  active?: { id: string; title: string }[];
   history?: { question: string; answer: string }[];
 }
 
 export interface Bento {
   vision?: string; values?: string;
-  idle?: Session;
   companyId: string; company: string; agent: Person | null; me: Person; sessions: Session[];
 }
 
@@ -45,14 +42,11 @@ const pathOf = (id: string) => `/v1/sessions/${enc(id)}`;
 
 // The member's own list. Another member's is for Claude Code or Codex, through MCP.
 export const loadBento = async (mac: Mac): Promise<Bento> => {
-  // A day of the spend starts at midnight. A Mac has a clock of its own for it.
-  const found = await mac.get<Snapshot>('/v1/bento' + (mac.hosted ? `?tz=${-new Date().getTimezoneOffset()}` : ''));
+  const found = await mac.get<Snapshot>('/v1/bento');
   const { me, agent, widgets } = found;
-  const idle = widgets.find((s) => s.active?.length === 0);
   return {
     vision: found.vision, values: found.values,
-    companyId: found.room, company: found.name, agent, me, idle,
-    sessions: widgets.filter((s) => s !== idle && (s.id !== 'top-priority' || s.line)),
+    companyId: found.room, company: found.name, agent, me, sessions: widgets,
   };
 };
 

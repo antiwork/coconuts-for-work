@@ -1,6 +1,5 @@
 import list from '../../backend/coconut/prices.json';
 import { Refused } from './access';
-import { tileOf, type Display } from './tiles';
 
 // The rules of backend/coconut/usage.py and spend.py. tests/spend.json holds both to one answer.
 const KINDS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'] as const; // Reasoning is in the output.
@@ -12,7 +11,6 @@ export interface Run extends Counts { turn_id: string; chat_id: string; starter:
 interface Priced extends Run { estimated: boolean }
 interface Sum { cost_usd: number; before_usd: number; turns: number; tokens: number; no_price_turns: number; estimated: boolean }
 interface Row extends Sum { key: string; kind: string; agent: string; title?: string | null; member?: string; member_name?: string | null; split: Split | null }
-type Report = ReturnType<typeof spend>;
 export interface Names { people: Record<string, string>; titles: Record<string, string> }
 
 const RANGES = { day: [3600, 24], week: [86400, 7], month: [86400, 30] } as const;
@@ -172,24 +170,4 @@ export function spend(runs: Run[], range: string, now: number, offset: number, {
       seconds: whole(Math.max(0, run.ended_at - run.started_at)), started_at: run.started_at,
       ...Object.fromEntries(TOKENS.map((field) => [field, run[field]])), split: splitOf(split) })),
   };
-}
-
-const money = (cost: number) => cost <= 0 ? '$0' : cost < 0.005 ? '<$0.01'
-  : '$' + (cost < 1000 ? cost.toFixed(2) : Math.floor(cost + 0.5).toLocaleString('en-US'));
-
-// The tiles of the AI spend widget, from the reports of today and of the last 7 days.
-export function spendTiles({ total: day }: Report, { total: seven, buckets, sessions }: Report): Display {
-  type Total = Pick<Sum, 'cost_usd' | 'turns' | 'no_price_turns'>;
-  const amount = (total: Total, about: unknown) => total.turns && total.no_price_turns === total.turns ? 'no price' : (about ? '≈' : '') + money(total.cost_usd);
-  const turns = ({ turns, no_price_turns: free }: Total) => `${turns} turn${turns === 1 ? '' : 's'}` + (free > 0 && free < turns ? `, ${free} with no price` : '');
-  // More spend is not good, and the arrow points where the spend went.
-  const change = (percent: number | null, label: string) => percent ? { text: `${Math.min(Math.abs(percent), 999)}%`, up: percent < 0, rise: percent > 0, label } : null;
-  return { accent: '', tiles: [
-    tileOf('today', { kind: 'hero', label: 'AI spend today', value: amount(day, day.estimated_usd), note: turns(day),
-      delta: change(day.change, 'vs yesterday at this hour'), bars: buckets.map(({ cost_usd }) => cost_usd) }),
-    tileOf('week', { kind: 'stat', label: 'Last 7 days', value: amount(seven, seven.estimated_usd), note: turns(seven), delta: change(seven.change, 'vs the 7 days before') }),
-    tileOf('sessions', { kind: 'list', label: 'Where it went, 7 days', empty: { title: 'No turn yet' }, rows: sessions.filter((one) => one.turns).map((one) => ({
-      title: one.kind === 'work' ? `${one.agent}: work outside a session` : one.title || `${one.agent} with ${one.member_name}`,
-      detail: amount(one, one.estimated) + ' · ' + turns(one) })) }),
-  ] };
 }

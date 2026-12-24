@@ -152,7 +152,7 @@ class Mcp(ScratchCase):
 
 
     def test_the_client_records_work_outside_a_widget_once(self):
-        """Decisions 6 and 7. A measured run reaches AI spend on both phones, even with no price for the model."""
+        """Decisions 6 and 7. A measured run reaches the spend of the company, even with no price for the model."""
         self.assertIn('record_usage', {tool['name'] for tool in self.rpc('tools/list')['result']['tools']})
         now = int(time.time())
         report = dict(client='codex', model='example', run='checks-114', started_at=now, ended_at=now, cost_usd=0.38)
@@ -362,7 +362,7 @@ class Mcp(ScratchCase):
         self.assertEqual((me['member'], me['widgets'][0]['id'], me['widgets'][0]['size']), (self.ann.member, shared, 'small'))
         for tool, args in [('save_widget', {'title': 'Mine', 'content': '<p>0</p>'}),
                            ('add_widget', {'key': shared}), ('remove_widget', {'key': shared}),
-                           ('resize_widget', {'key': shared, 'size': 'medium'}), ('order', {'order': ['spend']})]:
+                           ('resize_widget', {'key': shared, 'size': 'medium'}), ('order', {'order': ['product']})]:
             self.assertTrue(self.tool(tool, **args, member='Ben')[0], tool)
         self.assertTrue(self.tool('save_widget', key=shared, content='<p>0</p>')[0])
         self.assertEqual(json.loads(self.tool('bento', member='Ben')[1])['widgets'][0]['size'], 'large')

@@ -109,7 +109,7 @@ Only after agreement, finish `save_widget` with the actual assessment and `refre
 
 With no Mac, offer to make a scheduled task in this client that refreshes the widget. If a save on a company’s Mac warns
 that the job is off, tell the operator to run `coconuts agent on` there.
-Zero minutes stops a widget’s AI schedule. Use the AI spend widget or `spend` to check costs.
+Zero minutes stops a widget’s AI schedule. Use `spend` to check costs.
 
 ## Refresh a scheduled widget
 
@@ -138,7 +138,8 @@ numbers, bars, states and rows are all named values.
 ```
 
 A list tile has `kind` set to `list`, a `label` and `rows` with `title` and optional `detail`.
-Use short labels. The phone can show up to four rows per list.
+Use short labels. A list keeps up to 25 rows and shows the first few; the expanded widget shows them all.
+Give a row a `note` (the last comment, 240 characters) and an `url` (https) so that a tap opens the source.
 
 When a person needs to act, use a GitHub issue assigned to them. Put the detail, choices and replies
 there. Identify the issue on the widget.
