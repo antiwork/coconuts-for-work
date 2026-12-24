@@ -12,7 +12,10 @@ const post = (url: string, data: unknown, extra = {}) => fetch(url, {
 const token = () => randomBytes(32).toString('base64url');
 const expect = async (request: Promise<Response>, status: number) => {
   const response = await request;
-  assert.equal(response.status, status, `${new URL(response.url).pathname} returned ${response.status}, expected ${status}`);
+  if (response.status !== status) {
+    const body = (await response.text()).slice(0, 2000);
+    assert.fail(`${new URL(response.url).pathname} returned ${response.status}, expected ${status}: ${body}`);
+  }
   return response;
 };
 
