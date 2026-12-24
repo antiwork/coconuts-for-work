@@ -132,7 +132,7 @@ class Command(ScratchCase):
         self.assertEqual((read['member_name'], read['sessions']), ('Ann', phone['sessions']))
         text = self.scratch.tool('member', 'widgets', 'Ann', '--company', 'Acme').stdout
         self.assertEqual([widget['id'] for widget in read['widgets']], [widget['id'] for widget in phone['widgets']])
-        for words in ('Widgets of Ann in Acme', 'Active sessions', 'Top priority', 'AI spend', 'AI spend today',
+        for words in ('Widgets of Ann in Acme', 'Active sessions', 'AI spend', 'AI spend today',
                       'Finance', 'Product', 'Support', 'Marketing'):
             self.assertIn(words, text)
         out = self.scratch.base / 'widget.png'
@@ -197,7 +197,7 @@ class Command(ScratchCase):
         # The operator adds the session of Ann to the bento of Ben and moves it to the front. Sessions is pinned:
         # the command removes it from no bento.
         self.assertIn('is in the list of Ben', self.scratch.tool('member', 'widgets', 'add', 'Ben', asked['id']).stdout)
-        self.scratch.tool('member', 'widgets', 'order', 'Ben', f'{asked["id"]},top-priority')
+        self.scratch.tool('member', 'widgets', 'order', 'Ben', f'{asked["id"]},spend')
         changed = self.scratch.tool_json('member', 'widgets', 'resize', 'Ben', asked['id'], '--size', 'large')
         self.assertEqual((changed['member'], changed['size']), (self.ben.member, 'large'))
         self.assertEqual(self.ben.get('/v1/bento')['widgets'][0]['size'], 'large')
@@ -206,7 +206,7 @@ class Command(ScratchCase):
         self.assertNotEqual(pinned.returncode, 0)
         self.assertIn('The company keeps this one in every list. You can move it.', pinned.stdout + pinned.stderr)
         on = [item['id'] for item in self.ben.get(f'{self.base}/widgets')['widgets']]
-        self.assertEqual((on[:2], 'sessions' in on), ([asked['id'], 'top-priority'], True))
+        self.assertEqual((on[:2], 'sessions' in on), ([asked['id'], 'spend'], True))
         self.assertIn('Active sessions', self.scratch.tool('member', 'widgets', 'Ben').stdout)
         self.assertNotEqual(self.scratch.tool('company', 'settings', 'set', 'feature.own_bento', 'off', check=False).returncode,
                             0, 'The company has no switch for the own bentos.')

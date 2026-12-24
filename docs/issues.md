@@ -7,13 +7,9 @@ it refreshes the widget.
 
 ## The top priority
 
-The service can show an open issue with the label `top priority` from a member’s connected GitHub
-account. It searches the repository owners in that member’s assigned work and review requests, keeps
-the most recently updated match, and links to GitHub. When the read fails, the last result keeps its
-time. Viewing another member’s widgets never uses that member’s GitHub credentials.
-
-The device route for GitHub access remains for paired clients that have it. The Expo app has no GitHub
-sign-in screen. To watch an issue from a new device, use a widget with a client that can read GitHub. Give the client the repository and the issue or query to follow.
+The top priority is a widget like any other. Ask your agent for it, and say which label marks the work and which
+repositories to look in. Both are in the script of the widget, and Coconuts knows neither. Start from
+[the example](../skills/coconut/references/examples/top-priority.md). It needs no Mac.
 
 ## The work of an agent
 

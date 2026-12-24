@@ -14,9 +14,11 @@ STARTERS = {
     'Support': ('Incoming · 7 days', 'Open', 'Unassigned', 'Closed · 24 hours'),
     'Marketing': ('Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'),
 }
-FIXED = ('sessions', 'top-priority', 'spend', *(title.lower() for title in STARTERS))
+FIXED = ('sessions', 'spend', *(title.lower() for title in STARTERS))
 MOST = 20
 FULL = f'This list has {MOST} widgets that the member added. Remove one first.'
+# An older version gave each member a widget with this ID. A list that was saved then still names it.
+REMOVED = 'top-priority'
 PINNED = 'The company keeps this one in every list. You can move it.'
 
 
@@ -58,7 +60,8 @@ class Bento(Sessions):
 
     def bento_of(self, company: str, member: str) -> list[str]:
         row = self.db.execute('SELECT sessions FROM bentos WHERE company=? AND member=?', (company, member)).fetchone()
-        return list(dict.fromkeys([*(json.loads(row[0]) if row else []), *FIXED]))
+        kept = [ident for ident in json.loads(row[0]) if ident != REMOVED] if row else []
+        return list(dict.fromkeys([*kept, *FIXED]))
 
     def _keep_bento(self, company: str, member: str, ids: list[str]) -> None:
         if len(ids) > MOST + len(FIXED):

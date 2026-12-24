@@ -177,8 +177,8 @@ class Member(unittest.TestCase):
 
     def test_a_member_moves_each_session_and_removes_none_that_the_company_gives(self):
         self.assertEqual(self.on(), list(bento.FIXED))
-        self.phone('PUT', BASE + '/widgets', {'order': ['top-priority']})
-        self.assertEqual(self.on(), ['top-priority', 'sessions', *bento.FIXED[2:]])
+        self.phone('PUT', BASE + '/widgets', {'order': ['spend']})
+        self.assertEqual(self.on(), ['spend', 'sessions', *bento.FIXED[2:]])
         # The sessions that the company gives are pinned, and each entry says so.
         for pinned in bento.FIXED:
             with self.assertRaises(ServiceError) as refused:
@@ -190,7 +190,7 @@ class Member(unittest.TestCase):
         self.assertEqual([widget['pinned'] for widget in self.phone('GET', BASE + '/widgets')['widgets']], [True] * len(bento.FIXED))
         self.assertEqual(self.on(BEN), list(bento.FIXED), 'The order of Ann is not the order of Ben.')
         self.assertEqual(self.phone('POST', BASE + '/widgets', {'add': 'sessions'})['added'], 'sessions')
-        self.assertEqual(self.on(), ['top-priority', 'sessions', *bento.FIXED[2:]], 'An add of a session that is there changes nothing.')
+        self.assertEqual(self.on(), ['spend', 'sessions', *bento.FIXED[2:]], 'An add of a session that is there changes nothing.')
         for call in (('DELETE', BASE + '/widgets/page:none'), ('DELETE', BASE + '/widgets/ask:' + ONE),
                      ('POST', BASE + '/widgets', {'add': 'page:none'}), ('POST', BASE + '/widgets', {'add': 'ask:' + ONE})):
             self.refused(404, *call)
@@ -202,6 +202,13 @@ class Member(unittest.TestCase):
                      ('DELETE', BASE + '/widgets/sessions', {'member': BEN})):
             self.refused(400, *call)
         self.refused(403, 'POST', f'/v1/team/rooms/{"c" * 64}/widgets', {'text': 'A question?'})
+
+    def test_a_list_from_an_older_version_loses_the_built_in_top_priority(self):
+        with self.service.transaction():
+            self.service._keep_bento(ROOM, ANN, ['top-priority', 'spend', 'sessions'])
+        self.assertEqual(self.on(), ['spend', 'sessions', *bento.FIXED[2:]])
+        self.phone('PUT', BASE + '/widgets', {'order': ['sessions']})
+        self.assertEqual(self.on(), list(bento.FIXED))
 
     def test_a_member_adds_a_session_that_is_on_the_bento_of_another_member(self):
         self.keep(BEN)
@@ -236,7 +243,7 @@ class Member(unittest.TestCase):
         with self.assertRaises(ServiceError) as refused:
             self.service.team_request('PUT', BASE + '/settings', {'features': {'own_bento': False}})
         self.assertEqual(refused.exception.status, 400)
-        self.assertEqual(self.phone('PUT', BASE + '/widgets', {'order': ['top-priority']})['order'], ['top-priority'])
+        self.assertEqual(self.phone('PUT', BASE + '/widgets', {'order': ['spend']})['order'], ['spend'])
         self.refused(400, 'POST', BASE + '/widgets', {'text': 'A question?', 'agent': 't-x'})
 
     def test_a_bento_rejects_duplicates_beyond_its_limit_without_losing_the_order(self):

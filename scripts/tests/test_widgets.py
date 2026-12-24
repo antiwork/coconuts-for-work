@@ -1,5 +1,4 @@
-"""What a widget shows (backend/coconut/widgets.py), and the top priority that the Mac reads for it
-(backend/coconut/team_phone_github.py)."""
+"""What a widget shows (backend/coconut/widgets.py)."""
 import json
 import os
 import sys
@@ -9,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
 
-from coconut import bento, team_phone_github, widgets  # noqa: E402
+from coconut import bento, widgets  # noqa: E402
 from coconut.service import Service  # noqa: E402
 from coconut.service_base import ServiceError  # noqa: E402
 
@@ -126,7 +125,7 @@ class Routes(unittest.TestCase):
         self.assertEqual(refused.exception.status, 400)
         self.service.team_request('PUT', BASE + '/settings', {'features': {'ai_spend': False}})
         off = self.phone('GET', BASE + '/widgets')
-        self.assertEqual((off['spend'], [widget['id'] for widget in off['widgets']]), (None, ['sessions', 'top-priority', 'finance', 'product', 'support', 'marketing']))
+        self.assertEqual((off['spend'], [widget['id'] for widget in off['widgets']]), (None, ['sessions', 'finance', 'product', 'support', 'marketing']))
 
     def test_prices_are_unknown_or_partial_even_with_no_token_counts(self):
         total = dict(cost_usd=0, turns=1, no_price_turns=1, change=None)
@@ -153,10 +152,9 @@ class Routes(unittest.TestCase):
         got = self.phone('GET', BASE + '/widgets')
         self.assertEqual((got['room'], got['name'], got['member'], got['member_name']), (ROOM, 'Acme', ANN, 'Ann'))
         self.assertEqual(got['sessions'], {'working': 0, 'waiting': 0, 'items': []})
-        self.assertEqual(got['top_priority'], {'state': 'signed_out', 'as_of': None})
         self.assertEqual(got['sizes']['small'], {'width': 170, 'height': 170})
         self.assertEqual([w['id'] for w in got['widgets']], list(bento.FIXED))
-        finance = got['widgets'][3]
+        finance = got['widgets'][2]
         self.assertEqual((finance['title'], finance['size'], finance['picture'], len(finance['display']['tiles'])),
                          ('Sales', 'medium', False, 3))
         self.assertTrue(got['as_of'].endswith('Z'))
@@ -192,7 +190,7 @@ class Routes(unittest.TestCase):
         got = self.phone('GET', BASE + '/widgets', {'member': BEN})
         self.assertEqual((got['member'], got['member_name'], got['viewer']), (BEN, 'Ben', ANN))
         self.assertEqual([widget['id'] for widget in got['widgets']], list(bento.FIXED))
-        self.assertTrue(got['widgets'][3]['picture'])
+        self.assertTrue(got['widgets'][2]['picture'])
         self.service.widget_draw = lambda *asked: PNG
         self.assertEqual(self.phone('GET', BASE + '/widgets/picture', {'member': BEN, 'session': 'finance'}).content, PNG)
         # Ben looks at Ann too, and the log has both lines.
@@ -278,47 +276,6 @@ class Routes(unittest.TestCase):
             for appearance in widgets.APPEARANCES:
                 self.phone('GET', BASE + '/widgets/picture', {'session': 'finance', 'size': size, 'appearance': appearance})
         self.assertEqual(len(list((Path(self.root) / widgets.FOLDER).glob('*.png'))), 2)
-
-    def test_the_mac_reads_the_top_priority_with_the_inbox_and_the_widget_shows_it(self):
-        asked = []
-        inbox = [{'id': 'acme/shop#7', 'repo': 'acme/shop', 'number': 7, 'title': 'Review the refund flow'}]
-        top = [{'id': 'acme/shop#390', 'repo': 'acme/shop', 'number': 390, 'title': 'Checkout fails for some cards'}]
-
-        def search(token, ask, most=100):
-            asked.append(ask)
-            if 'top priority' in ask:
-                if isinstance(top, Exception):
-                    raise top
-                return top, False
-            return (inbox, False) if 'assignee' in ask else ([], False)
-        self.addCleanup(setattr, team_phone_github, 'search', team_phone_github.search)
-        team_phone_github.search = search
-        self.assertEqual(self.service.github_top(ANN)['state'], 'signed_out')
-        self.service._github_write('phone-ann', {'token': 'x' * 40, 'login': 'ann', 'seen': None, 'pending': {}})
-        self.assertEqual(self.service.github_top(ANN), {'state': 'unread', 'as_of': None})
-        self.service._github_watch('phone-ann')
-        self.assertEqual(asked[-1], 'is:open is:issue label:"top priority" archived:false user:acme')
-        got = self.phone('GET', BASE + '/widgets')['top_priority']
-        self.assertEqual({key: got[key] for key in ('state', 'repository', 'number', 'title', 'url', 'key')},
-                         {'state': 'ok', 'repository': 'acme/shop', 'number': 390, 'title': 'Checkout fails for some cards',
-                          'url': 'https://github.com/acme/shop/issues/390', 'key': 'acme--shop--390'})
-        self.assertTrue(got['as_of'].endswith('Z'))
-        self.assertEqual(self.phone('GET', BASE + '/widgets', member=BEN)['top_priority']['state'], 'signed_out',
-                         'The top priority is read as one person, and shown to that person.')
-        # A search that fails keeps the last one, with its time.
-        top = OSError('no network')
-        self.service._github_watch('phone-ann')
-        self.assertEqual(self.service.github_top(ANN), got)
-        # No such issue is said as none, and an empty inbox has no owner to search.
-        top = []
-        self.service._github_watch('phone-ann')
-        self.assertEqual(self.service.github_top(ANN)['state'], 'none')
-        inbox, count = [], len(asked)
-        self.service._github_watch('phone-ann')
-        self.assertEqual((self.service.github_top(ANN)['state'], len(asked) - count), ('none', 2),
-                         'With no owner the Mac asks GitHub only for the inbox.')
-        # The token stays in the file of the phone and is in no answer.
-        self.assertNotIn('x' * 40, json.dumps(self.phone('GET', BASE + '/widgets')))
 
 
 if __name__ == '__main__':

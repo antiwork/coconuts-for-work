@@ -63,9 +63,6 @@ The app that is open sees each change at once.
 - **Notifications.** The company seals the message that refreshes a Home Screen and sends it through the relay
   (`app/connector/phones.ts`), as the Mac does. An alarm of the object holds the delay and the retries.
 
-The widget Top priority needs a Mac: the Mac reads GitHub for it with the login of a member. With no
-Mac, ask your agent for a widget about the issue.
-
 ## Data on the Mac
 
 `sessions.py` keeps `sessions`, `questions`, `bentos` and `bento_sizes` in the service’s SQLite database. A member’s
@@ -78,7 +75,7 @@ helper and caches PNGs by content, version, size, scale and appearance. The help
 and screen update. The service draws up to two frames at a time and shares the same frame across
 devices. A save wakes the company’s long polls on `/v1/updates`. Each phone reads the list again
 and updates the open widget. Text can reach the Home Screen while the Mac is drawing.
-Active sessions, top priority and AI spend get their values from the service when the list loads.
+Active sessions and AI spend get their values from the service when the list loads.
 
 `usage.py` records each run once in `turn_usage`. The existing `chat_id` column carries the widget
 reference. `spend.py` groups the rows by widget, agent, model and time. A client may supply a measured

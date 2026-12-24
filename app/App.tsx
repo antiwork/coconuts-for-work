@@ -403,7 +403,7 @@ function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: (
       accessibilityRole="button" accessibilityHint="Hold to arrange this widget"
       style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 10, opacity: pressed && !lifted ? 0.7 : 1 })}
     >
-      <Text numberOfLines={answered ? 2 : 5} style={{ color: id === 'top-priority' ? t.bad : answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
+      <Text numberOfLines={answered ? 2 : 5} style={{ color: answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
       <View style={{ minHeight: 44, justifyContent: 'center', gap: 10 }}>
         {!answered && session.state === 'working' ? <Working /> : <Display session={session} whole={false} />}
       </View>
@@ -577,7 +577,7 @@ function Expanded({ mac, bento, session: opened, onActive, onAdd, onHome, onClos
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ ...column, padding: 12, paddingTop: 4 }}>
         <View testID="full-widget" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 16 }}>
-          <Text accessibilityRole="header" style={{ color: id === 'top-priority' ? t.bad : t.ink, fontSize: 22, fontWeight: '700' }}>{title}</Text>
+          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 22, fontWeight: '700' }}>{title}</Text>
           <Display session={session.active?.length ? { ...session, line: '' } : session} whole />
           {session.active?.map((item) => (
             <Pressable key={item.id} testID={`active-${item.id}`} accessibilityRole="button" onPress={() => onActive(item.id)}
@@ -587,7 +587,6 @@ function Expanded({ mac, bento, session: opened, onActive, onAdd, onHome, onClos
             </Pressable>
           ))}
           {state === 'working' && <Working />}
-          {session.url && <Pressable onPress={() => Linking.openURL(session.url!)}><Text style={{ color: t.ink, fontSize: 16 }}>Open on GitHub ↗</Text></Pressable>}
           {session.pinned && [['Vision', bento.vision], ['Values', bento.values]].map(([label, words]) => words ? (
             <View key={label} style={{ gap: 5 }}>
               <Text accessibilityRole="header" style={{ color: t.soft, fontSize: 14, fontWeight: '600' }}>{label}</Text>

@@ -182,8 +182,7 @@ class Widgets:
 
     def widget_glance(self, space: str, member: str, viewer: str | None = None, offset=None) -> dict:
         """What the widgets of a phone member of the company show now. With `viewer`, another member of the company
-        looks in: view_as.py writes the line of the log, and the top priority is the read of the viewer, because the
-        Mac read it from GitHub as that person."""
+        looks in: view_as.py writes the line of the log."""
         view = {} if viewer is None else {'viewer': viewer, 'view_seconds': self._view_seen(space, viewer, member)}
         with self.lock:
             row = self.team_store.room(space)
@@ -192,13 +191,11 @@ class Widgets:
                 raise ServiceError(404, NO_SPACE if row is None else NOT_ONE.format(member))
             sessions = self._widget_sessions(space, member)
         view.update(self.company_words(space))
-        at, top = now(), self.github_top(viewer or member)
+        at = now()
         spend = self._widget_spend(space, member, offset)
         active = sessions['items']
         fixed = {'sessions': {'kind': 'sessions', 'title': 'Active sessions', 'active': active,
-                              'line': '\n'.join(item['title'] for item in active) or 'No active sessions'},
-                 'top-priority': {'kind': 'top_priority', 'title': 'Top priority',
-                                  'line': top.get('title', ''), 'url': top.get('url')}}
+                              'line': '\n'.join(item['title'] for item in active) or 'No active sessions'}}
         if spend:
             fixed['spend'] = {'kind': 'spend', 'title': 'AI spend', 'display': {'tiles': spend['tiles']}}
         with self.lock:
@@ -210,7 +207,7 @@ class Widgets:
             for widget in widgets:
                 widget['size'] = sizes.get(widget['id'], widget['size'])
         return {'room': space, 'name': row['name'], 'member': member, 'member_name': name[0], 'as_of': at,
-                **view, 'widgets': widgets, 'sessions': sessions, 'top_priority': top,
+                **view, 'widgets': widgets, 'sessions': sessions,
                 'spend': spend and {name: spend[name] for name in ('today', 'week')},
                 'sizes': {size: {'width': width, 'height': height} for size, (width, height) in SIZES.items()}}
 

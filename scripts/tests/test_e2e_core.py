@@ -114,7 +114,6 @@ class Company(ScratchCase):
         self.assertEqual(tool['sessions'], other['sessions'])
         finance = next(w for w in other['widgets'] if w['title'] == 'Finance')
         self.assertEqual(finance['display']['tiles'][0]['kind'], 'hero')
-        self.assertEqual(other['top_priority']['state'], 'signed_out')
         self.assertEqual(self.ben.status('GET', '/v1/sessions/finance/picture?size=small'), 404)
         self.ann.send('POST', '/v1/sessions/display', {'key': widget['id'], 'content': '<h1>Done</h1>'})
         wait_for(lambda: not self.ann.get(f'{self.base}/widgets')['sessions']['items'], 'the end of the session')

@@ -24,7 +24,6 @@ export interface Session {
   as_of: string;
   shown_at?: string | null;
   by?: { member: string; name: string };
-  url?: string;
   active?: { id: string; title: string }[];
   history?: { question: string; answer: string }[];
 }
@@ -52,7 +51,8 @@ export const loadBento = async (mac: Mac): Promise<Bento> => {
   return {
     vision: found.vision, values: found.values,
     companyId: found.room, company: found.name, agent, me, idle,
-    sessions: widgets.filter((s) => s !== idle && (s.id !== 'top-priority' || s.line)),
+    // A Mac with an older version still sends its built-in top priority, which is now a widget like any other.
+    sessions: widgets.filter((s) => s !== idle && s.id !== 'top-priority'),
   };
 };
 
