@@ -66,9 +66,9 @@ Where the operator [turned it on](company.md#companies-with-no-mac), the first s
 from its name and yours. This needs no Mac. Then **Connect Claude Code or Codex** shows the address for your agent.
 The name of the company below the widgets opens **People**, **Add another device** and **Remove this device**.
 
-Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-company), the first screen of the web app
-has **Continue with GitHub**, **Continue with Google** or both. Each member of the organization or the domain comes
-into the one company of that server, with no invite.
+Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-company), the first screen asks for
+the address of your company and then has **Continue with GitHub**, **Continue with Google** or both. A new address
+starts the company of your organization. After that each member of the organization comes in with no invite.
 The first person invites and removes people. Add a second device early: a person who loses
 their only device needs an invite from the first person, and the first person has no way back in.
 The data of the company is erased when its last app device leaves.

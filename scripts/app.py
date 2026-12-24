@@ -125,6 +125,11 @@ def sign_ins(found: dict) -> list[str]:
     return [name for name in ('github', 'google') if name in given]
 
 
+def addresses(found: dict) -> str:
+    """The zone in which each company has its address, or ''."""
+    return found.get('app_updates', {}).get('connector', {}).get('sign_in', {}).get('addresses', '')
+
+
 def env(found: dict) -> None:
     direct = os.environ.get('COCONUTS_APP_DIRECT')
     updates = found.get('app_updates', {})
@@ -134,6 +139,7 @@ def env(found: dict) -> None:
                                     f'EXPO_PUBLIC_COCONUTS_WEB={updates.get("url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_START={1 if updates.get("connector", {}).get("companies") else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_SIGNIN={",".join(sign_ins(found))}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_ADDRESSES={addresses(found) if sign_ins(found) else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ANDROID={found.get("android_url", "")}\n'
                                     f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'
@@ -175,7 +181,9 @@ def settings(found: dict) -> str:
         '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/company", "/company/*", "/signin/*"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
         f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
         f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits
-        + (f'\n[[routes]]\npattern = "{host}"\ncustom_domain = true\n' if own else ''))
+        + (f'\n[[routes]]\npattern = "{host}"\ncustom_domain = true\n' if own else '')
+        # The address of each company. A custom domain of another Worker in the zone keeps its own address.
+        + (f'\n[[routes]]\npattern = "*.{addresses(found)}/*"\nzone_name = "{addresses(found)}"\n' if own and addresses(found) else ''))
 
 
 def worker(folder: Path, found: dict, manifests: dict) -> None:

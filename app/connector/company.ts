@@ -17,7 +17,8 @@ interface Person { id: string; name: string; identity?: string }
 interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
 interface Invite { member: string; code: string; until: number; agent: boolean }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
-interface Records { route: string; name: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
+// `home`: the GitHub organization or the Google Workspace domain whose people sign in to this company (connector/signin.ts).
+interface Records { route: string; name: string; home?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   runs?: number; vision?: string; values?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
@@ -70,9 +71,9 @@ export const newRoute = (vault: Vault) => {
   const id = toHex(random(16));
   return id + proof(vault, id);
 };
-// The one company of the people who sign in at this server with an account of the company.
-export const homeRoute = (vault: Vault) => {
-  const id = toHex(fromBase64Url(vault.proof('company', 'sign-in'))!.slice(0, 16));
+// The company of a GitHub organization or a Google Workspace domain (`key` of connector/signin.ts) at this server.
+export const homeRoute = (vault: Vault, key: string) => {
+  const id = toHex(fromBase64Url(vault.proof('company-of', key))!.slice(0, 16));
   return id + proof(vault, id);
 };
 export const ours = (vault: Vault, route: string) => /^[a-f0-9]{64}$/.test(route) && matches(proof(vault, route.slice(0, 32)), route.slice(32));
@@ -204,6 +205,7 @@ export class Company {
     const { method } = request, path = url.pathname, state = await this.load();
     if (path === '/start') return reply(await this.start(state, body));
     if (path === '/enter') return reply(await this.enter(state, body));
+    if (path === '/home') return reply({ home: state?.company.home ?? null });
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
@@ -277,8 +279,11 @@ export class Company {
   // A person who signed in at the server with an account of the company. The Worker checked the account. The first
   // one starts the company. The answer is a link that pairs one device of that person, once, in the next five minutes.
   private async enter(found: State | null, body: Fields) {
-    const identity = text(body, 'identity', 120), name = text(body, 'member', 80), until = Math.floor(Date.now() / 1000) + 300;
+    const identity = text(body, 'identity', 120), name = text(body, 'member', 80), home = text(body, 'home', 120), until = Math.floor(Date.now() / 1000) + 300;
+    // The first person gives the company its organization. After that only its people come in.
+    if (found && found.company.home !== home) throw new Refused('This company belongs to another organization.', 403);
     const state = found ?? this.fresh(body, { id: key('person:'), name, identity }), { company } = state;
+    company.home = home;
     const known = company.people.find((one) => one.identity === identity);
     // Both limits first: a refusal changes nothing.
     if (!known && company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Its lead removes one first.`, 409);

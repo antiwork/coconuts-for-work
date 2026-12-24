@@ -6,10 +6,11 @@ import type { ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { site, startScratch, stopScratch } from './scratch';
 
-// People sign in at the server with an account of the company (docs/company.md). A GitHub Enterprise Server that this
-// test plays says who the person is and whether they are in the organization.
+// People sign in at the server with GitHub (docs/company.md): first the address of the company, then the account. A
+// GitHub Enterprise Server that this test plays says who the person is and which organizations they are in.
 const GITHUB = 'http://127.0.0.1:8796';
-interface Account { id: number; login: string; name: string | null; member: boolean }
+interface Account { id: number; login: string; name: string | null; orgs: string[] }
+const ORGS = ['acme', 'globex', 'initech'];
 let account: Account;
 let seen: { redirect_uri?: string; scope?: string; secret?: string } = {};
 let github: Server, service: ChildProcess, browser: Browser;
@@ -33,7 +34,8 @@ before(async () => {
     }
     if (bearer !== 'Bearer token-of-' + account.login) return answer(401, {});
     if (url.pathname === '/api/v3/user') return answer(200, { id: account.id, login: account.login, name: account.name });
-    if (url.pathname === '/api/v3/user/memberships/orgs/acme') return account.member ? answer(200, { state: 'active' }) : answer(404, {});
+    if (url.pathname === '/api/v3/user/memberships/orgs') return answer(200, account.orgs.map((login) => ({ state: 'active', organization: { id: 100 + ORGS.indexOf(login), login } })));
+    if (url.pathname.startsWith('/api/v3/orgs/')) return ORGS.includes(url.pathname.slice(13)) ? answer(200, {}) : answer(404, {});
     answer(404, {});
   }).listen(8796, '127.0.0.1');
   service = await startScratch(false, ['--sign-in', GITHUB]);
@@ -46,68 +48,104 @@ after(async () => {
   github?.close();
 });
 
+const hal: Account = { id: 7, login: 'hal', name: 'Hal Jordan', orgs: ['acme'] };
+const ada: Account = { id: 8, login: 'ada', name: null, orgs: ['acme', 'globex'] };
+
 const open = async (): Promise<Page> => {
   const page = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
   await page.goto(site);
   await page.getByTestId('sign-in').waitFor({ timeout: 60_000 });
   return page;
 };
+// The first step is the address of the company. Then the account.
+const signIn = async (who: Account, company: string, page?: Page): Promise<Page> => {
+  account = who;
+  page ??= await open();
+  await page.getByTestId('sign-in-company').fill(company);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByText(`${company}.companies.example`).waitFor();
+  await page.getByRole('button', { name: 'Continue with GitHub' }).click();
+  return page;
+};
+const people = async (page: Page, ...names: string[]) => {
+  await page.reload();
+  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await page.getByTestId('company-menu').click();
+  await page.getByTestId('menu-People').click();
+  for (const name of names) await page.getByTestId('people-' + name).waitFor();
+  return page.locator('[data-testid^="people-"]:not(input)').count();
+};
 
-test('the members of the organization sign in with GitHub and are in one company', { timeout: 300_000 }, async () => {
-  account = { id: 7, login: 'hal', name: 'Hal Jordan', member: true };
-  const hal = await open();
+test('a person takes an address for their organization, and its members sign in to one company', { timeout: 300_000 }, async () => {
+  account = hal;
+  const first = await open();
   if (process.env.JOURNEY_SHOTS) {
     mkdirSync(process.env.JOURNEY_SHOTS, { recursive: true });
+    await first.screenshot({ path: `${process.env.JOURNEY_SHOTS}/address-light.png` });
+    await first.getByTestId('sign-in-company').fill('acme');
+    await first.getByRole('button', { name: 'Continue', exact: true }).click();
     for (const colorScheme of ['light', 'dark'] as const) {
-      await hal.emulateMedia({ colorScheme });
-      await hal.screenshot({ path: `${process.env.JOURNEY_SHOTS}/sign-in-${colorScheme}.png` });
+      await first.emulateMedia({ colorScheme });
+      await first.screenshot({ path: `${process.env.JOURNEY_SHOTS}/sign-in-${colorScheme}.png` });
     }
-    await hal.emulateMedia({ colorScheme: 'light' });
+    await first.emulateMedia({ colorScheme: 'light' });
+    await first.getByTestId('sign-in-other').click();
   }
-  await hal.getByRole('button', { name: 'Continue with GitHub' }).click();
-  await hal.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await signIn(hal, 'acme', first);
+  await first.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
   assert.deepEqual(seen, { redirect_uri: site + '/signin/github/callback', scope: 'read:org', secret: 'scratch' });
-  assert.equal(new URL(hal.url()).hash, '', 'the code that paired this browser stays in the address');
+  assert.equal(new URL(first.url()).hash, '', 'the code that paired this browser stays in the address');
 
   // A second member comes into the same company, with the name of the account when it has no display name.
-  account = { id: 8, login: 'ada', name: null, member: true };
-  const ada = await open();
-  await ada.getByRole('button', { name: 'Continue with GitHub' }).click();
-  await ada.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
-  await hal.reload();
-  await hal.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
-  await hal.getByTestId('company-menu').click();
-  await hal.getByTestId('menu-People').click();
-  await hal.getByTestId('people-ada').waitFor();
-  await hal.getByTestId('people-Hal Jordan').waitFor();
+  await (await signIn(ada, 'acme')).getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  assert.equal(await people(first, 'ada', 'Hal Jordan'), 2);
 
   // The same account on another browser is the same person, not a third one.
-  account = { id: 7, login: 'hal', name: 'Hal Jordan', member: true };
-  const again = await open();
-  await again.getByRole('button', { name: 'Continue with GitHub' }).click();
-  await again.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
-  await hal.reload();
-  await hal.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
-  await hal.getByTestId('company-menu').click();
-  await hal.getByTestId('menu-People').click();
-  await hal.getByTestId('people-ada').waitFor();
-  assert.equal(await hal.getByTestId('people-Hal Jordan').count(), 1);
+  await (await signIn(hal, 'acme')).getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  assert.equal(await people(first, 'ada', 'Hal Jordan'), 2);
 });
 
-test('an account outside the organization does not come in, and a made-up answer is refused', { timeout: 120_000 }, async () => {
-  account = { id: 9, login: 'eve', name: 'Eve', member: false };
-  const eve = await open();
-  await eve.getByRole('button', { name: 'Continue with GitHub' }).click();
-  await eve.getByText('eve is not a member of acme on GitHub.').waitFor();
+test('a new address asks a person of two organizations which one it is, and then takes only its members', { timeout: 300_000 }, async () => {
+  const page = await signIn(ada, 'newco');
+  await page.getByText('Which organization is newco?').waitFor();
+  if (process.env.JOURNEY_SHOTS) await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/which-light.png` });
+  await page.getByRole('link', { name: 'globex' }).click();
+  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  assert.equal(await people(page, 'ada'), 1);
+
+  const other = await signIn(hal, 'newco');
+  await other.getByText('Hal Jordan is not in the organization of newco.').waitFor();
+});
+
+test('nobody takes the address of an organization of other people, and an account with no organization has no company', { timeout: 120_000 }, async () => {
+  const eve = await signIn({ id: 9, login: 'eve', name: 'Eve', orgs: ['initech'] }, 'globex');
+  await eve.getByText('The address globex is kept for the organization globex on GitHub, and Eve is not a member of it.').waitFor();
   await eve.getByRole('link', { name: 'Back to Coconuts' }).click();
   await eve.getByTestId('sign-in').waitFor();
+  const alone = await signIn({ id: 10, login: 'sol', name: 'Sol', orgs: [] }, 'solo');
+  await alone.getByText('sol is in no organization on GitHub that Coconuts can see.', { exact: false }).waitFor();
+});
 
-  // Without the cookie of this browser, or with another state, the callback gives nothing.
-  account = { id: 7, login: 'hal', name: 'Hal Jordan', member: true };
-  for (const cookie of ['', 'coconut-signin-github=' + 'a'.repeat(43)]) {
+test('the phone app signs in in the browser of the phone and gets a link that opens the app', { timeout: 120_000 }, async () => {
+  account = hal;
+  const page = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+  await page.goto(`${site}/signin/github?company=acme&app=1`).catch(() => undefined);
+  await page.getByText('You are signed in').waitFor();
+  assert.match(await page.getByRole('link', { name: 'Open Coconuts' }).getAttribute('href') ?? '', /^coconut:\/\/pair\/[a-z2-7]+$/);
+});
+
+test('a made-up answer, an unknown account kind and a sign-in with no address are refused', { timeout: 120_000 }, async () => {
+  account = hal;
+  for (const cookie of ['', `coconut-signin-github=${'a'.repeat(43)}.acme.`]) {
     const answer = await fetch(`${site}/signin/github/callback?code=code-of-hal&state=${'b'.repeat(43)}`, { redirect: 'manual', headers: { cookie } });
     assert.equal(answer.status, 400);
     assert.equal(answer.headers.get('location'), null);
   }
+  // The answer for one address does not open another.
+  const begun = await fetch(`${site}/signin/github?company=acme`, { redirect: 'manual' });
+  const state = new URL(begun.headers.get('location')!).searchParams.get('state')!, cookie = begun.headers.get('set-cookie')!.split(';')[0];
+  const moved = await fetch(`${site}/signin/github/callback?code=code-of-hal&state=${state}`, { redirect: 'manual', headers: { cookie: cookie.replace('.acme.', '.newco.') } });
+  assert.equal(moved.status, 400);
   for (const name of ['google', 'constructor', '__proto__']) assert.equal((await fetch(`${site}/signin/${name}`, { redirect: 'manual' })).status, 404, name);
+  for (const path of ['/signin/github', '/signin/github?company=www', '/signin/github?company=A_b']) assert.equal((await fetch(site + path, { redirect: 'manual' })).status, 400, path);
 });
