@@ -174,7 +174,11 @@ def load(*, release: bool = False, publisher: bool = False, environ=None) -> dic
         raise CompanyError(
             'No company is set: this would build the example company of company.example.json. Set COCONUTS_COMPANY to '
             'the file of this deployment, or write company.json (docs/company.md).')
-    return read(path, publisher or release)
+    company = read(path, publisher or release)
+    if (publisher or release) and urlsplit(company['relay']['url']).scheme == 'http':
+        raise CompanyError(f'{path} describes a scratch company: its relay is {company["relay"]["url"]}, on this Mac '
+                           'only. A release and the coconuts command need a relay at an https address.')
+    return company
 
 
 def values(company: dict, variant: str = 'exact') -> dict[str, str]:

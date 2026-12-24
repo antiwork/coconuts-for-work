@@ -38,7 +38,7 @@
       "additionalProperties": false,
       "required": ["url"],
       "properties": {
-        "url": { "type": "string", "pattern": "^https://[a-z0-9.-]+$", "description": "Server. The address of the relay (relay/), without a slash at the end: where this Mac makes a new company, registers the route of its phones and sends notifications. The app of a phone reaches one relay only, the one of its publisher." },
+        "url": { "type": "string", "pattern": "^(https://[a-z0-9.-]+|http://127\\.0\\.0\\.1:[0-9]{1,5})$", "description": "Server. The address of the relay (relay/), without a slash at the end: where this Mac makes a new company, registers the route of its phones and sends notifications. The app of a phone reaches one relay only, the one of its publisher. A scratch company has its relay at http://127.0.0.1:<port> (docs/app.md), and no release takes that." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "Publisher. The name of its Worker." },
         "public_pages_domain": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "Ignored. Older company files may contain this field." }
       }

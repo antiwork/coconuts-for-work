@@ -97,6 +97,9 @@ class Schema(unittest.TestCase):
         self.assertEqual(self.problems(lambda value: value['links'].update(colour='red')), ['company.links.colour is not a known key'])
         self.assertIn('company.apple_team_id does not match', self.problems(lambda value: value.update(apple_team_id='short'))[0])
         self.assertIn('company.relay.url', self.problems(lambda value: value['relay'].update(url='https://relay.example/'))[0])
+        for url in ('http://relay.globex.test', 'http://127.0.0.1', 'http://127.0.0.1:8797/', 'http://127.0.0.1:8797.globex.test',
+                    'http://127x0.0.1:8797', 'http://127.0.0.1:8797\n'):
+            self.assertIn('company.relay.url', self.problems(lambda value: value['relay'].update(url=url))[0], url)
         self.assertEqual(self.problems(lambda value: value.update(bundle_ids='one')), ['company.bundle_ids must be an object'])
         # A quote or a backslash in a value would break out of the string that render() writes.
         self.assertTrue(self.problems(lambda value: value.update(publisher='A "quoted" name')))
@@ -148,6 +151,18 @@ class Schema(unittest.TestCase):
             self.assertTrue(self.problems(lambda value: value.update(stores={'app_store_url': url})), url)
         self.assertEqual(self.problems(lambda value: value.update(stores={'other_url': 'https://store.globex.test'})),
                          ['company.stores.other_url is not a known key'])
+
+    def test_a_scratch_company_has_its_relay_on_this_mac_and_makes_no_release(self):
+        value = other()
+        value['relay']['url'] = 'http://127.0.0.1:8797'
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'company.json'
+            path.write_text(json.dumps(value))
+            environ = {company.ENVIRONMENT: str(path)}
+            self.assertEqual(company.load(environ=environ), value)
+            for more in ({'release': True}, {'publisher': True}):
+                with self.assertRaisesRegex(company.CompanyError, 'scratch company'):
+                    company.load(environ=environ, **more)
 
     def test_a_file_that_does_not_fit_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
