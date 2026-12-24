@@ -42,6 +42,8 @@ async function useBento(page: Page, member: string) {
   await page.getByTestId(`home-${id}`).click();
   await page.getByTestId('home-steps').waitFor();
   await page.getByRole('button', { name: 'Done' }).click();
+  // The focus is back on the button at once. Later it would scroll the list away from its place.
+  assert.ok(await page.getByTestId(`home-${id}`).evaluate((node) => node === document.activeElement), 'The focus did not return.');
   // The browser's back returns to the list, and the list is where it was.
   const screen = page.viewportSize()!;
   await page.setViewportSize({ width: screen.width, height: 500 });
