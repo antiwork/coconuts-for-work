@@ -601,7 +601,7 @@ wait_for service running 900
                 site = company_site.build(Path(folder) / name, {**other(), **more}).parent
                 page = (site / 'index.html').read_text()
                 # No part is left for a browser to skip, and no mark of one. Each section is still there.
-                self.assertNotRegex(page, r'(app-store|google-play|web-app)(:|-->)', name)
+                self.assertNotRegex(page, r'(app-store|google-play|web-app|start)(:|-->)', name)
                 self.assertEqual([section for section in sections if page.count(section) != 1], [], name)
                 # Each address of the page leads somewhere: a file, a redirect, a place on the page.
                 redirects = (site / '_redirects').read_text()
@@ -614,7 +614,12 @@ wait_for service running 900
                     self.assertEqual([place for place in sorted(places) if f'id="{place}"' not in text], [], (name, file))
                 return page, redirects
             # The example company has an app in a browser (`app_updates`) and no store link, and so has this company.
-            page, redirects = build('web', app_updates=web())
+            page, redirects = build('mac', app_updates=web())
+            self.assertIn('Start with a Mac.', page)
+            self.assertNotIn('/start', page + redirects)
+            page, redirects = build('web', app_updates={**web(), 'connector': {'companies': '12002'}})
+            self.assertIn('Start in the app.', page)
+            self.assertIn('/start https://app.globex.test 302', redirects)
             self.assertEqual('\n'.join(shown(page)), committed.replace('https://www.acme.example', 'https://work.globex.test'))
             self.assertNotIn('/android', redirects)
             page, redirects = build('none')
@@ -729,7 +734,7 @@ wait_for service running 900
         with self.assertRaisesRegex(company.CompanyError, 'two redirects for /app'):
             company_site.redirects('/app https://elsewhere.test 302\n', value)
         self.assertEqual(set(company_site.STORES), {'app-store', 'google-play'})
-        self.assertEqual(company_site.PARTS, ('app-store', 'google-play', 'web-app'))
+        self.assertEqual(company_site.PARTS, ('app-store', 'google-play', 'web-app', 'start'))
         with self.assertRaisesRegex(company.CompanyError, 'no rule that Cloudflare takes'):
             company_site.redirects('/iphone https://apps.apple.com/app/id1?' + 'a' * 1000 + ' 302\n', value)
 

@@ -58,7 +58,7 @@ const config: ExpoConfig = {
   plugins: [
     'expo-secure-store',
     'expo-background-task',
-    ['expo-camera', { cameraPermission: 'Coconuts reads the pairing code of your Mac.', recordAudioAndroid: false, microphonePermission: false }],
+    ['expo-camera', { cameraPermission: 'Coconuts reads the QR code of an invite.', recordAudioAndroid: false, microphonePermission: false }],
     ['expo-notifications', { mode: pushEnvironment, defaultChannel: 'messages', enableBackgroundRemoteNotifications: true }],
     './plugins/notification-service.js',
     './plugins/home-screen.js',

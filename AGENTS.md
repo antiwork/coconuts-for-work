@@ -31,7 +31,7 @@ end to end test only for a decision of VISION.md or a core flow.
 1. Make the change.
 2. QA it by hand: build and use the change the way a person would, in the app (`app/`, its web build is the fastest) or the running service. Check
    the exact thing you changed and the screen or flow around it. When a person can see the change, take a screenshot
-   or a video of before and of after, on the phone and the Mac where both show it, in light and in dark. They go into
+   or a video of before and of after, on the phone and the browser where both show it, in light and in dark. They go into
    a pull request artifact (`CONTRIBUTING.md`, "Show a change that a person can see"): a pull request without them is not
    ready, and the check `evidence` fails it.
 3. Fetch and rebase onto `origin/main`. Read the commits that came to `main` after your work started. When you
@@ -65,19 +65,22 @@ forward. In your report, say what you checked by hand and what you did not.
 GitHub runs `mac-release.yml` only when the release agent starts it twice a day. Do not start it yourself.
 
 Build the app in `app/` with Expo for iPhone, Android and the web ([docs/app.md](docs/app.md)).
-A person on a Mac uses the web app and the `coconuts` command. Keep `mac/` to that command,
-its LaunchAgents and its updates. Add no Mac app, window or menu.
+The standard company has no Mac (VISION.md, decision 11). Every capability works there, in the TypeScript of the
+Expo project (`app/connector/`). Never ship one that needs a Mac or code that only a Mac runs.
 
-MCP first, the app second (VISION.md, decision 7). Start a capability in the service with a route.
-Expose it through [MCP](docs/mcp.md) and the [command](mac/README.md) and test it through both.
-The app shows the result. If a screen does something the command cannot do, say why in the pull request.
+A company can run the service on its own Mac. Keep that service working, and keep `mac/` to the `coconuts`
+command, its LaunchAgents and its updates. Add no Mac app, window or menu.
+
+MCP first, the app second (VISION.md, decision 7). Start a capability with a route of the company.
+Expose it through [MCP](docs/mcp.md) and test it there. The app shows the result. If a screen does something
+that no MCP tool does, say why in the pull request.
 
 # Words
 
 Use the same words in code, guides, the command and the app.
 
 - A **company** is the business that uses Coconuts. One member or many, it gets the same app. Only ask a
-  person to choose a company when the Mac has more than one.
+  person to choose a company when a Mac serves more than one.
 - A **member** is one person in the company. Together they are its **people**.
 - The **agent** is the company's one agent. Claude Code or Codex connects through MCP.
 - A **repository** is a GitHub repository. A request can name one from the company's GitHub account.
@@ -113,7 +116,7 @@ Use the current words for new work.
   and tools of a run. Coconuts keeps what lasts across runs, including the agent's files, sessions,
   bentos and usage. Keep model calls and execution in the client. A refresh becoming due never starts
   a program in the service.
-- Keep the agent's files in its folder on the Mac. Preserve the formats that cross between Macs or
+- On a Mac, keep the agent's files in its folder. Preserve the formats that cross between Macs or
   give older Macs a way to read them. A move of a person's data, including a copy to a Git repository,
   is a one-time command that a person starts and can undo. Never resolve a conflict automatically.
 - Before adding code, find the part it belongs to. Name the old path that a replacement removes and

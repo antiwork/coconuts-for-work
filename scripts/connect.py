@@ -66,7 +66,7 @@ If MCP is not connected yet, pass this line on standard input to coconuts mcp.
 {{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"bento"}}}}
 Use the same PATH. Once paired say “Restart your agent, then ask it for a widget.” Stop here.
 
-#connect/ or #invite/ — Connect a member's computer to an existing Mac.
+#connect/ or #invite/ — Connect a member's computer to an existing company.
 
 Use Node.js 22+ and Claude Code or Codex. This replaces ~/.coconuts/mcp.cjs and ~/.coconuts/pairing.json
 (0600 in a 0700 folder) and registers MCP for this user without a background job.

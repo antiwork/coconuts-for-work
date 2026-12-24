@@ -11,8 +11,15 @@ codex mcp add coconuts --url https://<host>/mcp
 ```
 
 In Claude on the web, add the same address as a custom connector. Allow the connection in the app.
-The operator of the address must [turn this on](company.md#companies-with-no-mac). Send tiles, not HTML.
-For new numbers on a schedule, use a [webhook](#a-webhook-for-one-widget) or a scheduled task of Claude or Codex.
+The operator of the address must [turn this on](company.md#companies-with-no-mac).
+
+- Send tiles or HTML. HTML is a static page here: CSS and SVG, with no script, link or frame.
+- For new numbers on a schedule, use [named values](#named-values) with a [webhook](#a-webhook-for-one-widget).
+- For a widget with `refresh_minutes`, make a scheduled task in Claude or Codex that says “Refresh my Coconuts
+  widgets”. It calls `next_question`, reads the sources, calls `save_widget` and then `answer`. The company starts
+  no AI. A client takes the widgets that its member can edit, when they are on a bento.
+- `spend` and `record_usage` count the cost, and `company_settings` holds the company’s vision and values. The first
+  person of the company changes those two.
 
 ## On the company’s Mac
 
@@ -61,8 +68,8 @@ check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a l
 Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository”
 or “Make a Coconuts widget showing the support mail in Gmail that needs a reply.”
 Your client reads GitHub and Google Workspace with its own access, so give it read access to each one first. You sign
-in to neither in the Coconuts app. For a scheduled refresh by AI, connect the same sources to the client on the
-company’s Mac. In Claude Code, also allow their read tools in its settings, because the job cannot ask.
+in to neither in the Coconuts app. For a scheduled refresh by AI, connect the same sources to the client
+that runs it. In Claude Code, also allow their read tools in its settings, because the job cannot ask.
 Everyone in the company can see it. Use the app to arrange your bento or add someone else’s widget.
 
 ## In Claude or ChatGPT
@@ -173,7 +180,7 @@ The address stays the same until you replace it. Anyone with it can replace that
 widget’s named values. It grants no read, display, pairing or scheduling access.
 Keep it in the source’s secret settings. Keep URLs and bodies out of logs and chats.
 Send a POST with `Content-Type: application/json` and just the values, up to 16 KiB.
-The Mac checks the secret and display together. A 200 receipt includes `shown_at` and zero cost.
+The company checks the secret and display together. A 200 receipt includes `shown_at` and zero cost.
 
 To replace a leaked address, use `coconuts widget webhook "$key" --rotate` or add
 `"rotate":true` to the tool call. To disable it, use `coconuts widget webhook "$key" --off`

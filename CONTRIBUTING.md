@@ -16,15 +16,18 @@ See [ownership](docs/architecture.md#ownership).
 
 ## MCP and the command first, then the app
 
-1. Add the capability to the service with a route for a Mac client.
-2. Expose it as an MCP tool (`backend/coconut/mcp.py`) and in the `coconuts` command, and test it through them.
+1. Add the capability to the company with no Mac (`app/connector/`), in the TypeScript of the Expo project. Add it to the
+   Mac service (`backend/coconut/`) too when its companies need it. Both answer the same routes, and shared cases
+   (`app/tests/*.json`) hold both to one answer. Never ship a capability that only a Mac has.
+2. Expose it as an MCP tool (`backend/coconut/mcp.py` describes the tools of both) and test it through a client
+   (`app/journey/hosted.test.ts`). For the Mac service, add it to the `coconuts` command too.
    Claude Code and Codex are how a person makes and changes widgets.
 3. Build the phone and web view in `app/`. The app shows; it is second.
 
 Use the same words in the app and the command. Commands start with a noun, then a verb, as in
 `coconuts company join`, `coconuts member pair` and `coconuts widget draw`.
 
-A pull request that adds a screen for something that the command cannot do says why.
+A pull request that adds a screen for something that no MCP tool does says why.
 
 ## Changes
 
@@ -45,7 +48,7 @@ Design rules: none broken
 AI-Model: claude-opus-5-5
 AI-Provider: Anthropic
 AI-Prompt: Let a member move a widget.
-AI-Prompt: Keep the order on the Mac.
+AI-Prompt: Keep the order on every device.
 ```
 
 - `AI-Model` is the exact ID of the model, as the tool reports it (`claude-opus-5-5`, `gpt-5.4`). It is not the name of a product or of a tool. Write the line again for each more model that wrote a part.
@@ -75,7 +78,7 @@ The check `provenance` (`scripts/provenance_check.py`) fails a pull request, or 
 Each pull request that changes what a person sees has a screenshot or a video of **before** and of **after**. This is a requirement, and a pull request without them is not ready for review.
 
 - What a person sees: a screen, a text, a color or a motion of the app (`app/`), the site (`site/`), a page of the relay or the links.
-- Show the phone and the Mac where both show the change, in light and in dark. For a flow or a motion, a video is better than stills.
+- Show the phone and the browser where both show the change, in light and in dark. For a flow or a motion, a video is better than stills.
 - Take them from the change as it runs: `npx expo export --platform web` in `app/` builds the app for a browser, and `scripts/app_scratch.py` gives it a scratch Mac (`docs/app.md`). For "before", use a second worktree at `origin/main`.
 - Publish them as a [pull request artifact](https://docs.github.com/pull-requests/how-tos/review-pull-requests/adding-artifacts-to-a-pull-request): a short report in Markdown with the files attached, `gh pr-artifact publish <number> report.md --name "Before and after" --attach ./before.png --attach ./after.png` (once: `gh extension install github/gh-pr-artifact`). In the report, `![before](./before.png)` shows a file. Then put the link of the artifact in the description, under "Before / After". An artifact belongs to one commit: after a push that changes what the pictures show, publish it again with the same name.
 - To see the Artifacts tab, turn on "Pull Request Artifacts" under your picture, in "Feature preview". When you cannot publish an artifact, attach the files to the description with `gh pr edit --attach`, or drop them there. Never commit them to the repository.
@@ -113,8 +116,8 @@ flow, and its docstring names it, so a failure says in plain words what broke. K
 - Add one only for a decision of VISION.md or a core flow, never for a detail that a unit test can hold.
 - A test that fails now and then is worse than none. It has no sleep, only a wait with a limit, and it depends on
   nothing of the Mac that runs it.
-- For a new app capability, exercise it through a stand-in client in `scripts/tests/test_e2e_mcp.py`
-  and the built command in `scripts/tests/test_e2e_command.py` first. Check that the phone sees the same result.
+- For a new app capability, exercise it in `app/journey/hosted.test.ts` first, in a company with no Mac. For the Mac service,
+  use a stand-in client in `scripts/tests/test_e2e_mcp.py` and the built command in `scripts/tests/test_e2e_command.py`. Check that the phone sees the same result.
 
 Add a unit test only where that part of the code already has tests.
 

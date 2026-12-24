@@ -18,6 +18,8 @@ with the values of the company (docs/company.md) and adds what only a deployment
                  (`app_updates.url` of the company file): /app goes to that address. Without it the page has no
                  such link and the site has no /app. The example company has it, so site/ is committed with the
                  links (WEB_APP).
+  start          the ways to start a company with no Mac, where `app_updates.connector.companies` turns that on: /start
+                 goes to the app. Without it the page starts with a Mac (START).
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
@@ -59,8 +61,8 @@ TEXT = {
 # part is not inside a comment and a no-web-app part is. A switch needs a part for a company with the value, and may
 # have none for a company without it.
 STORES = {'app-store': 'app_store_url', 'google-play': 'google_play_url'}
-WEB_APP = 'web-app'
-PARTS = (*STORES, WEB_APP)
+WEB_APP, START = 'web-app', 'start'
+PARTS = (*STORES, WEB_APP, START)
 # The Wrangler version of the relay (relay/package.json).
 WRANGLER = 'wrangler@4.130.0'
 
@@ -81,10 +83,15 @@ def store_links(company: dict) -> dict[str, str]:
 
 # The address of the page that each switch of PARTS puts in the page. A page for a company without the value has no
 # link to it, and a page for a company with the value has one.
-LINKS = {'app-store': '/iphone', 'google-play': '/android', WEB_APP: '/app'}
+LINKS = {'app-store': '/iphone', 'google-play': '/android', WEB_APP: '/app', START: '/start'}
 HOST = re.compile(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+')
 # The longest rule that Cloudflare takes in _redirects.
 LONGEST_RULE = 1000
+
+
+def starts(company: dict) -> bool:
+    """Can a person start a company with no Mac in the app (`app_updates.connector.companies`)?"""
+    return bool(web_app(company) and (company['app_updates'].get('connector') or {}).get('companies'))
 
 
 def web_app(company: dict) -> str | None:
@@ -114,7 +121,7 @@ def web_app(company: dict) -> str | None:
 
 def switched(company: dict) -> set[str]:
     """The names of PARTS that the company has a value for."""
-    return set(store_links(company)) | ({WEB_APP} if web_app(company) else set())
+    return set(store_links(company)) | ({WEB_APP} if web_app(company) else set()) | ({START} if starts(company) else set())
 
 
 def _marks() -> dict[str, tuple[str, str, str]]:
@@ -184,6 +191,8 @@ def redirects(text: str, company: dict) -> str:
     if web_app(company):
         # "Log in" and "Open in your browser" of the page: the app of the company in a browser.
         rules.append(f'/app {web_app(company)} 302')
+    if starts(company):
+        rules.append(f'/start {web_app(company)} 302')
     rules.append(f'/install {companies.values(company)["install_url"]} 302')
     paths = [rule.split()[0] for rule in rules]
     for rule, path in zip(rules, paths):

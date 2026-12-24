@@ -17,7 +17,7 @@ The app, the Home Screen, the command and the MCP client all read the same displ
 Claude Code or Codex reads GitHub and Google Workspace with the access that the company gave it.
 
 The service runs on loopback. A paired device reaches it through the [tunnel](relay-transport.md).
-On the company’s Mac, the command and [MCP server](mcp.md) use the local address and bearer token in
+On a company’s Mac, the command and [MCP server](mcp.md) use the local address and bearer token in
 `<data>/gateway/bridge.json`. The file is private to the Mac account. The service looks up the
 agent by its real home folder and requires one matching company. Keep the data folder private.
 
@@ -51,8 +51,20 @@ A pairing with a Mac key of zeros marks such a company.
 
 Claude and Codex are its agents: they connect at `/mcp`. `app/connector/tiles.ts` cuts the tiles as
 `widgets.py` and `widget_data.py` do, and `app/tests/tiles.json` holds both to one answer.
-It does not draw HTML, run an AI schedule, count spend or send notifications yet.
 The app that is open sees each change at once.
+
+- **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
+  access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such
+  a widget, because a picture of HTML needs a browser on a server.
+- **A refresh by AI.** `next_question`, `save_widget` and `answer` work as on the Mac. The client starts itself on a
+  schedule. A refresh that is due starts nothing.
+- **Spend.** `app/connector/spend.ts` groups the runs as `spend.py` does, with the same `prices.json`, and
+  `app/tests/spend.json` holds both to one answer. The company keeps the last 20,000 runs.
+- **Notifications.** The company seals the message that refreshes a Home Screen and sends it through the relay
+  (`app/connector/phones.ts`), as the Mac does. An alarm of the object holds the delay and the retries.
+
+The widget Top priority and the repository of a session need a Mac: the Mac reads GitHub for them with the login of a member. With no
+Mac, ask your agent for a widget about the issue.
 
 ## Data on the Mac
 

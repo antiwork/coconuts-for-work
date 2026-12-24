@@ -2,7 +2,7 @@
 
 Make widgets in [Claude Code or Codex](mcp.md). They appear on your bento as the agent works.
 Tap a widget to see the full display, the last update, the author and what was asked.
-The app never calls a model. A scheduled refresh runs on the company’s Mac.
+The app never calls a model. A scheduled refresh runs in the Claude Code or Codex of the company.
 Everyone who added the widget gets the same update.
 
 `app/` is the Expo app for iPhone, Android and the web.
@@ -19,7 +19,8 @@ Everyone who added the widget gets the same update.
 | `lib/mac.ts` | The pairing and the connection to the Mac through the relay, or to a company with no Mac |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
-| `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the Mac; opening sealed alerts and Home Screen refreshes |
+| `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the company; sealing and opening alerts and Home Screen refreshes |
+| `lib/page.tsx`, `lib/page-html.ts` | A widget of HTML in a company with no Mac: what a page can hold, and the closed frame that draws it |
 | `modules/coconut-attest/` | App Attest (iOS) and Play Integrity (Android), the proof the relay asks for a route |
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
 | `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each thing of the bento shows, kept where the widgets read it; the Android widget |
@@ -35,7 +36,8 @@ Everyone who added the widget gets the same update.
 - `GET /v1/sessions/<id>` opens the widget with its original request and any earlier history.
   Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
   bento has only the company’s widgets, or hold the empty space at the bottom at any time.
-- Tiles render directly. For HTML, the Mac sends a PNG from `GET /v1/sessions/<id>/picture`.
+- Tiles render directly. For HTML, a Mac sends a PNG from `GET /v1/sessions/<id>/picture`. With no Mac, the app reads the
+  page from `GET /v1/sessions/<id>/html` and draws it itself.
   A failed refresh keeps the last good display and its time. Ask the connected client to try again.
 - Tap another member’s name to see their bento. Use **Add to my bento** to keep a session by ID
   (`POST /v1/bento` with `add`). Each bento has its own order.
@@ -192,7 +194,8 @@ not the upload key, is the relay's `ANDROID_CERT_SHA256`. Keystores, service acc
 `.aab` files stay out of git (`.gitignore`).
 
 When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
-For example, `expo-glass-effect` needs iOS runtime 6. Android stays on runtime 5.
+For example, `expo-glass-effect` needs iOS runtime 6. `react-native-webview` is the exception: the app looks for it
+first, and an older build shows “Update Coconuts to see this widget.” in place of HTML.
 
 ## Notifications
 
@@ -218,7 +221,7 @@ first second cancels its pending signal. The Mac checks the pairing again before
    Widget updates make no sound and show no banner. GitHub alerts still use the iPhone notification
    service extension or the Android notification channel.
 
-The Mac groups bursts and waits at least 20 minutes between accepted background pushes on iPhone
+The company groups bursts and waits at least 20 minutes between accepted background pushes on iPhone
 and 15 seconds on Android. Delivery can be delayed or skipped. [WidgetKit](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date)
 controls when the new timeline appears. Apple describes a typical daily budget of 40–70 refreshes
 for a frequently viewed widget. Android may wait until the phone leaves Doze. The foreground
@@ -254,7 +257,7 @@ frame size and final placement. Tap a Home Screen widget to open its session in 
 
 The app owns the tunnel and pairing keys. Whenever the app reads your bento, `lib/home-screen.ts` passes a
 snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the last successful update and
-the pictures the Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
+the pictures a Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a session prompts the member to choose another. Unpairing clears the snapshot and images.
 
@@ -264,8 +267,8 @@ itself. A release build needs both on developer.apple.com (Identifiers): App Gro
 app ID, and an app ID for `<bundle id>.widgets` with the same group and a profile.
 
 The app registers a background task when a phone pairs. The system decides when to run it.
-The task requests a minimum interval of 15 minutes. It skips the Mac when the phone has no widgets.
-If the Mac is offline or the phone cannot read its key, widgets keep the last snapshot.
+The task requests a minimum interval of 15 minutes. It asks nothing when the phone has no widgets.
+If the company is out of reach or the phone cannot read its key, widgets keep the last snapshot.
 On iPhone the app checks the widget selection when it opens or resumes. With a widget, the app can read the
 pairing key after the first unlock on this device. Without a widget, the app requires an unlocked phone.
 The next refresh loads the pictures for a new size or selection. Until then, the widget shows text.

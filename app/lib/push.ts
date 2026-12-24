@@ -85,9 +85,9 @@ const RENEW = 30 * 86400000;
 export const relayRoute = async (deps: RelayDeps, deviceId: string, token: string, environment: PushEnvironment,
   config: PushConfig, now = 0): Promise<RelayRoute | undefined> => {
   const android = environment === 'fcm';
-  if (android && !config.fcm) throw fault('This Mac does not support Android notifications', { name: 'UpdateRequired' });
-  if (!config.configured || !config.sender_public_key) throw fault('This Mac gave no relay setup', { name: 'NoRelayConfig' });
-  if (config.relay_url !== deps.relay) throw fault('This Mac names another relay', { name: 'OtherRelay' });
+  if (android && !config.fcm) throw fault('This company does not support Android notifications', { name: 'UpdateRequired' });
+  if (!config.configured || !config.sender_public_key) throw fault('This company gave no relay setup', { name: 'NoRelayConfig' });
+  if (config.relay_url !== deps.relay) throw fault('This company names another relay', { name: 'OtherRelay' });
   const keep = (value: Kept): void => deps.set(JSON.stringify({ ...value, deviceId, sender: config.sender_public_key }));
   let kept = read(deps) ?? (await fresh(deps));
   keep(kept);

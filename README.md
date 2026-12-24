@@ -6,7 +6,7 @@ support mail in Gmail. Your agent, Claude Code or Codex, reads both with the acc
 One Expo app for the web, iPhone and Android. Start a company in it, connect Claude or Codex as its
 agent, and [ask for a widget](docs/mcp.md#with-no-mac). No Mac is needed.
 
-Or run the company on your own Mac:
+You can also run the company on your own Mac. This is optional.
 
 In [the app](docs/app.md#pair), choose **Send to my computer** or **Copy**. Paste the message into
 a coding agent on the [company’s Mac](docs/install-and-update.md), or open the link and choose **Copy command** for Terminal.

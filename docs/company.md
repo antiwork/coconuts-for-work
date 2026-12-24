@@ -12,8 +12,8 @@ There are two kinds of settings, and they are apart:
 
 ## Vision and values
 
-On the company’s Mac, call `company_settings` over MCP with `vision`, `values` or both. Call it without
-those fields to read the settings. The same change through the command looks like this.
+Call `company_settings` over MCP with `vision`, `values` or both. Call it without those fields to read the
+settings. In a [company with no Mac](#companies-with-no-mac) its first person changes them. On a company’s Mac the command does the same.
 
 ```sh
 coconuts company settings set vision "Deliver orders in a day." values "Keep promises. Show the work."
@@ -22,7 +22,7 @@ coconuts company settings
 
 Use plain text, up to 1,000 characters per field. An empty string clears that field. An omitted field
 stays as it is. For text that looks like an option, use `coconuts company settings set vision -- "--example"`.
-The service keeps both in the company’s `settings.json` on the Mac. Everyone in the
+A Mac keeps both in the company’s `settings.json`, and a company with no Mac in its own record. Everyone in the
 company can read them. Open a company widget such as Product to see them under the company’s name.
 A company with neither set sees no extra text.
 
@@ -34,7 +34,7 @@ each part knows the example company: it builds and runs its tests, and it instal
 
 The file describes two things, and a company fills in one or both.
 
-**A server.** The Coconuts service on the Macs of a company. Only `relay.url` is required.
+**A server.** The Coconuts service on the Macs of a company that chooses to run its own. Only `relay.url` is required.
 
 | Key | What it is |
 |---|---|
@@ -158,7 +158,8 @@ A plain
 
 The page of `site/` claims no store. As it is committed, and for a company file without `stores`, it names no store,
 has no link to `/iphone` and says nothing of a review or a test: a missing link does not say where an app stands. Its
-first button is "Set up your Mac". `/iphone` stays as a redirect to `site.iphone_url`, for links that are out already.
+first button is "Start a company" where people can start one with no Mac (`app_updates.connector.companies`, the parts
+`start` and `no-start`), and "Set up your Mac" elsewhere. `/iphone` stays as a redirect to `site.iphone_url`, for links that are out already.
 
 Add a link on the day that its store shows the app to everyone. Then build and deploy the site again.
 
@@ -188,10 +189,13 @@ and asks for no password: a browser that is not paired shows the pairing screen,
 pairs it, as it pairs a phone. The page says so beside the button. The example company has `app_updates`, so the
 committed page has these links.
 
+"Start a company" goes to `/start`, a redirect to the same address, where `app_updates.connector.companies` is set.
+Elsewhere the page starts with a Mac.
+
 In `site/index.html`, a part is the lines between two marks, and each mark stands on a line of its own. A part that
 the committed page does not show is inside one comment (`<!--app-store:` to `:app-store-->`). A part that it shows
 stands between two comments (`<!--web-app-->` to `<!--/web-app-->`). A part with `no-` before its name
-(`no-app-store`, `no-web-app`) is for a company without the value. The committed page is the page of the example
+(`no-app-store`, `no-web-app`, `no-start`) is for a company without the value. The committed page is the page of the example
 company: it has a web app and no store link. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
 page line by line. It fails when a mark is missing, not on its own line, inside another part or crossed with one, and
 when the page that comes out links to a store or to the web app that the company does not have.

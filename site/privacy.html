@@ -93,31 +93,32 @@
 
 <main class="wrap" id="main">
 <h1>Privacy</h1>
-<p class="muted">Updated December 17, 2026</p>
+<p class="muted">Updated December 24, 2026</p>
 
 <p class="intro">Coconuts lets you watch your business from the app on iPhone, iPad and Android, and in a browser where your company offers it.</p>
 
 <div class="card">
 <section>
-<h2>What stays on your devices</h2>
-<p>The company’s Mac stores sessions, including requests, answers, displays, costs and each member’s bento.
+<h2>Where your data stays</h2>
+<p>A company runs on its own Mac or on our server. Either one stores sessions, including requests, answers, displays,
+costs and each member’s bento. On our server they are encrypted with a key that we hold, so we could read them.
 Anyone in the company can see these sessions. It also records what the agent used, and who opened another member’s
 bento and when.</p>
 <p>A paired device keeps what it needs to connect. The web app keeps it in your browser. Your phone saves a copy of
-your bento and the pictures of your Home Screen widgets. If you turn on notifications, your Mac and the relay also
+your bento and the pictures of your Home Screen widgets. If you turn on notifications, your company and the relay also
 store the identifiers that deliver them.</p>
 </section>
 
 <section>
 <h2>What your AI provider receives</h2>
-<p>The company’s Mac stores your widgets and runs scheduled AI refreshes. A member can also make widgets in Claude
-Code or Codex on their own computer. When a client uses an AI model, it may send your request and the business data it
+<p>Our server runs no AI. Widgets and scheduled AI refreshes are made in the Claude Code or Codex of your company, on its
+Mac, on a member’s computer or in the cloud of the AI provider. When a client uses an AI model, it may send your request and the business data it
 works on, such as GitHub issues or mail in Gmail, to its AI provider. Each client has the access that it was given.</p>
 </section>
 
 <section>
 <h2>The relay</h2>
-<p>The app connects to the Mac through a relay on Cloudflare. Your requests and the displays of your widgets are encrypted
+<p>The app connects to a company on its own Mac through a relay on Cloudflare. Your requests and the displays of your widgets are encrypted
 end to end between your device and the Mac. The relay handles routes and delivery, and cannot read those requests or
 displays.</p>
 </section>
@@ -135,10 +136,10 @@ and pairing, and does not store the requests, replies or values.</p>
 <p>When you set up push notifications, your phone sends a device ID and a push token to the relay. An iPhone or iPad
 gets the token from Apple. An Android phone gets it from Google’s Firebase Cloud Messaging. The relay checks that the
 request comes from Coconuts. On Android, Google confirms this with Play Integrity. The relay stores the identifiers to
-deliver notifications through Apple Push Notification service or Firebase Cloud Messaging. Your Mac encrypts the words
+deliver notifications through Apple Push Notification service or Firebase Cloud Messaging. Your company encrypts the words
 of each notification so only your phone can read them.</p>
 <p>You can turn off notifications in the settings of your phone. The app checks its registration when it starts and
-when the push token changes, and renews one that is 30 days old. When you unpair the phone, the app asks the Mac and
+when the push token changes, and renews one that is 30 days old. When you unpair the phone, the app asks the company and
 the relay to delete the registration. The relay also deletes the device ID and push token when Apple or Google rejects
 the token as no longer valid, and after 180 days with no registration and no send that Apple or Google accepted, background updates included.</p>
 </section>
