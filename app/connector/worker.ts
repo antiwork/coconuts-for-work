@@ -3,7 +3,8 @@ import { respond } from '../lib/member';
 import { connect, fromBase64Url, hosted, newKeys, text, utf8 } from '../lib/tunnel';
 import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
-import { failed, newRoute, ours } from './company';
+import { failed, homeRoute, newRoute, ours } from './company';
+import * as enters from './signin';
 
 export { Company } from './company';
 
@@ -13,6 +14,8 @@ interface Env {
   RELAY: { fetch(request: Request): Promise<Response & { webSocket?: WebSocket & { accept(): void } }> };
   WIDGETS: Env['RELAY'];
   START_LIMIT?: Env['MCP_LIMIT'];
+  GITHUB_CLIENT_SECRET?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   GRANTS: { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
   COMPANIES: Env['GRANTS'];
 }
@@ -160,8 +163,45 @@ async function companies(request: Request, env: Env, url: URL) {
   return made.ok ? reply({ ...await made.json() as object, route, name: String(name).trim() }) : made;
 }
 
+// Sign-in with an account of the company: `/signin/<provider>` goes to the provider, and `/signin/<provider>/callback`
+// checks the account and passes this browser a link that pairs it, once.
+async function signin(request: Request, env: Env, url: URL): Promise<Response> {
+  const [, , name, step, more] = url.pathname.split('/'), provider = enters.providers()[name];
+  if (!provider || more !== undefined || (step !== undefined && step !== 'callback')) return reply({ error: 'This server has no such sign-in.' }, 404);
+  if (request.method !== 'GET') return reply(null, 405, { Allow: 'GET' });
+  if (url.origin !== issuer) throw new Refused('access_denied', 403);
+  if (!(await env.MCP_LIMIT.limit({ key: 'signin:' + (request.headers.get('cf-connecting-ip') ?? 'unknown') })).success)
+    return enters.page('Too many tries. Wait a minute and sign in again.', 429);
+  const vault = new Vault(env.MCP_KEY), redirect = `${issuer}/signin/${name}/callback`;
+  const secret = name === 'github' ? env.GITHUB_CLIENT_SECRET : env.GOOGLE_CLIENT_SECRET;
+  if (!secret) return enters.page('This sign-in is not set up yet.', 503);
+  const jar = `coconut-signin-${name}`, kept = (value: string, age: number) =>
+    `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/signin; Max-Age=${age}${issuer.startsWith('https:') ? '; Secure' : ''}`;
+  if (!step) {
+    const nonce = id();
+    return reply(null, 302, { Location: provider.authorize(vault.proof('signin:' + name, nonce), redirect), 'Set-Cookie': kept(nonce, 600) });
+  }
+  const nonce = request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '';
+  const state = url.searchParams.get('state') ?? '', code = url.searchParams.get('code') ?? '', gone = { 'Set-Cookie': kept('', 0) };
+  if (!valid(nonce) || !matches(vault.proof('signin:' + name, nonce), state)) return enters.page('This sign-in ran out. Start again.', 400, gone);
+  if (!code) return enters.page('The sign-in was cancelled.', 400, gone);
+  let me;
+  try {
+    me = await provider.who(code, redirect, secret);
+  } catch (error) {
+    return enters.page(error instanceof enters.Denied ? error.message : 'The sign-in did not finish. Start again.', error instanceof enters.Denied ? 403 : 502, gone);
+  }
+  const route = homeRoute(vault);
+  const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: enters.company(), identity: me.identity, member: me.name }) }));
+  const { link, error } = await made.json() as { link?: string; error?: string };
+  if (!made.ok || !link) return enters.page(error ?? 'The company did not answer. Start again.', made.ok ? 502 : made.status, gone);
+  return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, ...gone, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+}
+
 export async function connector(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url), path = url.pathname;
+  if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);
   if (path !== '/mcp' && !path.startsWith('/.well-known/oauth-') && !path.startsWith('/oauth/')) return null;

@@ -14,7 +14,8 @@ does. Nothing here reads or writes outside the temporary folder, and nothing rea
 
 With `--no-mac` only the relay Worker and the web app with its connector run: a company starts in the app, and no
 service, sidecar or Swift is there. That runs on Linux too. With `--data <folder>` as well, the companies stay in
-that folder of this computer and are there at the next start (docs/company.md, "A company on your own computer").
+that folder of this computer and are there at the next start (docs/company.md, "A company on your own computer"). With
+`--sign-in <address>`, people sign in with GitHub, and a test plays GitHub at that address (app/journey/signin.test.ts).
 
     python3 scripts/app_scratch.py                 # runs until Ctrl-C
     curl 'http://127.0.0.1:8798/link?member=Ann'   # a pairing link, as `coconuts member invite` gives
@@ -80,7 +81,7 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
 
 
 class Stack:
-    def __init__(self, relay_port: int, web=False, mac=True, data: Path | None = None):
+    def __init__(self, relay_port: int, web=False, mac=True, data: Path | None = None, sign_in: str | None = None):
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
@@ -96,6 +97,11 @@ class Stack:
             subprocess.run(['swift', 'build', '--product', 'CoconutTool'], cwd=ROOT / 'mac', check=True, stdout=sys.stderr)
         self.company = json.loads((ROOT / 'company.example.json').read_text())
         self.company['app_updates']['url'] = self.company['relay']['url'] = self.relay_url
+        # People sign in with an account of a GitHub that a test plays, at this address.
+        self.sign_in = sign_in
+        if sign_in:
+            self.company['app_updates']['connector']['sign_in'] = {
+                'name': COMPANY, 'github': {'client_id': 'scratch', 'organization': COMPANY.lower(), 'server': sign_in}}
         self.scratch = Scratch(self.company)
         # A folder that a person named stays when this stops. The folder of a scratch run goes.
         self.base = data or self.scratch.base
@@ -122,7 +128,8 @@ class Stack:
         subprocess.run(['npx', '--no-install', 'expo', 'export', '--platform', 'web', '--output-dir', str(public)],
                        cwd=ROOT / 'app', check=True, stdout=sys.stderr, env=dict(os.environ, CI='1', EXPO_NO_DOTENV='1',
                            EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
-                           EXPO_PUBLIC_COCONUTS_DIRECT='', EXPO_PUBLIC_COCONUTS_START='1'))
+                           EXPO_PUBLIC_COCONUTS_DIRECT='', EXPO_PUBLIC_COCONUTS_START='1',
+                           EXPO_PUBLIC_COCONUTS_SIGNIN=','.join(app.sign_ins(self.company))))
         connect.build(public, self.relay_url, self.relay_url, self.company)
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
@@ -140,7 +147,7 @@ export default {fetch(request, env) {
         if not key.is_file():
             key.touch(mode=0o600)
             key.write_text(secrets.token_hex(32) + '\n')
-        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text())
+        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ('GITHUB_CLIENT_SECRET=scratch\n' if self.sign_in else ''))
         return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
 
     def start(self) -> None:
@@ -265,15 +272,18 @@ def main() -> None:
     parser.add_argument('--web', action='store_true')
     parser.add_argument('--no-mac', dest='mac', action='store_false', help='with --web: no service and no Swift')
     parser.add_argument('--data', type=Path, help='with --no-mac: keep the companies in this folder')
+    parser.add_argument('--sign-in', metavar='ADDRESS', help='with --no-mac: people sign in with GitHub, which a test plays at this address')
     args = parser.parse_args()
     if not args.mac and not args.web:
         parser.error('--no-mac needs --web.')
     if args.data and args.mac:
         parser.error('--data needs --no-mac.')
+    if args.sign_in and args.mac:
+        parser.error('--sign-in needs --no-mac.')
     if shutil.which('npx') is None or args.mac and shutil.which('swiftc') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    stack = Stack(args.relay_port, args.web, args.mac, args.data and args.data.expanduser().resolve())
+    stack = Stack(args.relay_port, args.web, args.mac, args.data and args.data.expanduser().resolve(), args.sign_in)
     try:
         if not args.mac:
             # The control server speaks to the service of a Mac. Here it runs until the Workers stop.
