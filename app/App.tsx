@@ -224,11 +224,21 @@ function Tiles({ tiles, size }: { tiles: Tile[]; size?: Size }) {
         <View key={tile.id} style={{ gap: 6 }}>
           <Text style={{ color: t.soft, fontSize: 13, fontWeight: '600' }}>{tile.label}{tile.count ? ` · ${tile.count}` : ''}</Text>
           {(tile.rows ?? []).length === 0 && <Text style={{ color: t.soft, fontSize: 15 }}>{tile.empty ?? 'Nothing yet'}</Text>}
-          {(tile.rows ?? []).slice(0, whole ? 12 : large ? 6 : small ? 2 : 3).map((row, i) => (
-            <Text key={i} numberOfLines={whole ? 3 : 1} style={{ color: row.urgent ? t.bad : t.ink, fontSize: 15 }}>
-              {row.title}<Text style={{ color: t.soft }}>{row.detail ? `  ${row.detail}` : ''}</Text>
-            </Text>
-          ))}
+          {(tile.rows ?? []).slice(0, whole ? 25 : large ? 6 : small ? 2 : 3).map((row, i) => {
+            const line = (
+              <Text numberOfLines={whole ? 3 : 1} style={{ color: row.urgent ? t.bad : t.ink, fontSize: 15 }}>
+                {row.title}<Text style={{ color: t.soft }}>{row.detail ? `  ${row.detail}` : ''}{whole && row.url ? '  ↗' : ''}</Text>
+              </Text>
+            );
+            // In the expanded widget a row shows its note, and a row with an address opens it.
+            if (!whole || (!row.note && !row.url)) return <View key={i}>{line}</View>;
+            const body = <>{line}{!!row.note && <Text numberOfLines={4} style={{ color: t.soft, fontSize: 13, marginTop: 2 }}>{row.note}</Text>}</>;
+            return row.url
+              ? <Pressable key={i} testID={`row-${tile.id}-${i}`} accessibilityRole="link" accessibilityLabel={`${row.title}. Opens in the browser.`}
+                  onPress={() => { Linking.openURL(row.url!).catch(() => undefined); }}
+                  style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed ? 0.6 : 1 })}>{body}</Pressable>
+              : <View key={i} style={{ paddingVertical: 6 }}>{body}</View>;
+          })}
         </View>
       ))}
     </View>

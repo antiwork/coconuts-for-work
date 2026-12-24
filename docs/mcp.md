@@ -145,7 +145,10 @@ Make the display once with `save_widget`. Supply the initial values in `data`.
 - `delta` takes an object like `{"text":"5%","up":true,"rise":false,"label":"since Monday"}`.
   Only `text` is required. The flags say whether the change is good and whether the number rose.
 - A list’s `rows` takes an array like `[{"title":"Fix receipts","detail":"#18","urgent":true}]`.
-  Only `title` is required. Use `[]` to empty it. A list counts every row and shows the first four.
+  Only `title` is required. Use `[]` to empty it. A list counts every row and keeps the first 25.
+  The list and the Home Screen show the first few. The expanded widget shows them all.
+  A row can have a `note` of up to 240 characters, such as the last comment, and an `url` that starts with
+  `https://`. Both show in the expanded widget, and a tap on a row with an address opens it.
 - HTML accepts up to 128 placeholders in text, as in `<strong>{{open}}</strong> open`.
   Values are escaped. Keep names outside tags, attributes, scripts and styles.
 
