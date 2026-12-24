@@ -12,13 +12,15 @@ Finish `save_widget` with this, and the first real result as `data`.
 
 ## Script
 
-Run it on a schedule, for example every 15 minutes. Set `key` to the widget key.
+Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
+schedule, for example every 15 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+On a company’s Mac, `coconuts widget data <key> --json -` as the last step does the same with no address.
 
 ```sh
 gh search prs --owner acme --assignee @me --state open --limit 200 --json repository \
   --jq '{open: length, repos: (group_by(.repository.name) | map({title: .[0].repository.name, detail: (length|tostring)})
          | sort_by(-(.detail|tonumber)) | .[:4])}' |
-  coconuts widget data "$key" --json -
+  curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 
 ## Prints

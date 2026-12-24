@@ -12,7 +12,7 @@ Finish `save_widget` with this, and the first real result as `data`.
 
 ## Script
 
-Run it on a schedule, for example every 15 minutes. Set `key` to the widget key.
+Run it on the company’s Mac once a day. Set `key` to the widget key. With no Mac, the tool `spend` gives the same numbers to the agent.
 
 ```sh
 coconuts spend --range week --json |

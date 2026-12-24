@@ -16,7 +16,7 @@ then change an example or make a new widget in the same three parts.
 | [Stale pull requests](examples/stale-pull-requests.md) | Open work that nobody touched for a week | GitHub, a whole organization |
 | [Unread support mail](examples/unread-support-mail.md) | The count of an inbox | Gmail, with Apps Script |
 | [A number from any command](examples/a-number-from-any-command.md) | Sales, sign-ups, a balance | Any command or address |
-| [Agent spend](examples/agent-spend.md) | What the agents cost in seven days | Coconuts |
+| [Agent spend](examples/agent-spend.md) | What the agents cost in seven days | Coconuts, on the company's Mac |
 
 [From a GitHub workflow](examples/from-a-github-workflow.md) sends the data of any of them with no Mac.
 For a richer display, take one of the nine [widget types](widget-types.md) in place of the tiles.
@@ -26,7 +26,8 @@ For a richer display, take one of the nine [widget types](widget-types.md) in pl
 1. **The display.** Tiles, or one HTML file of [widget-types/](widget-types/). Write `{{name}}` where a value changes.
 2. **The script.** Anything that prints one JSON object with those names: `gh`, `curl`, `psql`, Apps Script, a workflow.
    What the widget covers is in the script: one repository, several, an organization, or a source outside GitHub.
-3. **The delivery.** Pipe it to `coconuts widget data <key> --json -`, or POST it to the widget's webhook.
+3. **The delivery.** POST it to the widget's webhook, which works with no Mac. On a company's Mac,
+   `coconuts widget data <key> --json -` does the same.
 
 Run the script once and check the widget with `bento` before you give it to a scheduler.
 Ask for `refresh_minutes` only when each update needs reading and judgment: that runs a model and costs money.
