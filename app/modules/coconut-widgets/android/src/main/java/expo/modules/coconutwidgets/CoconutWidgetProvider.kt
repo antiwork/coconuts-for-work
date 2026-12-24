@@ -55,7 +55,10 @@ class CoconutWidgetProvider : AppWidgetProvider() {
       val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
       val done = PendingIntent.getBroadcast(context, id.hashCode(), intent,
         PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_CANCEL_CURRENT or mutable)
-      return manager.requestPinAppWidget(provider, null, done)
+      // Without a preview the Samsung launcher says "Couldn't add widget." in its sheet.
+      val item = Shelf.stock(context).items.firstOrNull { it.id == id }
+      val preview = item?.let { Bundle().apply { putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, viewsOf(context, it, "small")) } }
+      return manager.requestPinAppWidget(provider, preview, done)
     }
 
     fun widgets(context: Context, manager: AppWidgetManager) =
@@ -67,25 +70,34 @@ class CoconutWidgetProvider : AppWidgetProvider() {
     }
 
     fun draw(context: Context, manager: AppWidgetManager, widget: Int) {
-      val views = RemoteViews(context.packageName, R.layout.coconut_widget)
       val (items, emptyMessage) = Shelf.stock(context)
       val chosen = Shelf.chosen(context, widget)
       val item = items.firstOrNull { chosen == null || it.id == chosen }
-      views.setViewVisibility(R.id.coconut_widget_picture, View.GONE)
-      views.setViewVisibility(R.id.coconut_widget_words, View.VISIBLE)
       if (item == null) {
+        val views = RemoteViews(context.packageName, R.layout.coconut_widget)
         views.setTextViewText(R.id.coconut_widget_title, "")
         views.setTextViewText(R.id.coconut_widget_line, context.getString(if (items.isEmpty()) emptyMessage else R.string.coconut_widget_gone))
         views.setTextViewText(R.id.coconut_widget_time, "")
+        views.setViewVisibility(R.id.coconut_widget_picture, View.GONE)
+        views.setViewVisibility(R.id.coconut_widget_words, View.VISIBLE)
         views.setOnClickPendingIntent(R.id.coconut_widget_root, open(context, widget, "coconut://"))
         manager.updateAppWidget(widget, views)
         return
       }
+      val size = sizeOf(manager.getAppWidgetOptions(widget)).ifEmpty { item.size }
+      val views = viewsOf(context, item, size)
+      views.setOnClickPendingIntent(R.id.coconut_widget_root, open(context, widget, item.url))
+      manager.updateAppWidget(widget, views)
+    }
+
+    private fun viewsOf(context: Context, item: Item, size: String): RemoteViews {
+      val views = RemoteViews(context.packageName, R.layout.coconut_widget)
+      views.setViewVisibility(R.id.coconut_widget_picture, View.GONE)
+      views.setViewVisibility(R.id.coconut_widget_words, View.VISIBLE)
       views.setTextViewText(R.id.coconut_widget_title, item.title)
       views.setTextViewText(R.id.coconut_widget_line, item.line)
       val footer = listOf(item.caption, timeOf(context, item)).filter { it.isNotEmpty() }.joinToString("\n")
       views.setTextViewText(R.id.coconut_widget_time, footer)
-      val size = sizeOf(manager.getAppWidgetOptions(widget)).ifEmpty { item.size }
       val light = pictureOf(context, item, size, "light")
       val dark = pictureOf(context, item, size, "dark")
       if (light != null || dark != null) {
@@ -94,8 +106,7 @@ class CoconutWidgetProvider : AppWidgetProvider() {
         views.setViewVisibility(R.id.coconut_widget_picture, View.VISIBLE)
         views.setViewVisibility(R.id.coconut_widget_words, View.GONE)
       }
-      views.setOnClickPendingIntent(R.id.coconut_widget_root, open(context, widget, item.url))
-      manager.updateAppWidget(widget, views)
+      return views
     }
 
     // The size of the picture that fits the widget best, from its size in dp: as wide as it is high is `small`,
