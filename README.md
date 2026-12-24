@@ -1,7 +1,7 @@
 # Coconuts for Work
 
-Widgets about your work on GitHub or Google Workspace: pull requests to review, or support in Gmail.
-Your agent makes them from the sources that your company gave it access to.
+See your work in GitHub and Google Workspace as live widgets on your phone, such as pull requests to review or
+support mail in Gmail. Your agent, Claude Code or Codex, reads both with the access that your company gave it.
 
 In [the app](docs/app.md#pair), choose **Send to my computer** or **Copy**. Paste the message into
 a coding agent on the [company’s Mac](docs/install-and-update.md), or open the link and choose **Copy command** for Terminal.

@@ -10,9 +10,11 @@ The app, the Home Screen, the command and the MCP client all read the same displ
 | Company’s Mac | Company, members, paired devices, agent folder, sessions, bento order, usage and relay keys |
 | Claude Code or Codex | The model, its context, credentials and the tools of a run |
 | GitHub | Code, issues, comments and decisions |
-| Google Workspace | Mail (support, for example), calendars, documents and sheets. The agent reads them with the access the company gave it |
+| Google Workspace | Mail, support included, calendars, documents and spreadsheets |
 | App | Pairing credentials, the current view and a snapshot for Home Screen widgets |
 | Relay | Encrypted traffic, pairing and notification routes and the sealed [company log](team-log.md) |
+
+Claude Code or Codex reads GitHub and Google Workspace with the access that the company gave it.
 
 The service runs on loopback. A paired device reaches it through the [tunnel](relay-transport.md).
 On the company’s Mac, the command and [MCP server](mcp.md) use the local address and bearer token in
