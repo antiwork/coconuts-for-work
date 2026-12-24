@@ -101,7 +101,7 @@ class Stack:
         self.sign_in = sign_in
         if sign_in:
             self.company['app_updates']['connector']['sign_in'] = {
-                'name': COMPANY, 'github': {'client_id': 'scratch', 'organization': COMPANY.lower(), 'server': sign_in}}
+                'addresses': 'companies.example', 'github': {'client_id': 'scratch', 'server': sign_in}}
         self.scratch = Scratch(self.company)
         # A folder that a person named stays when this stops. The folder of a scratch run goes.
         self.base = data or self.scratch.base
@@ -129,7 +129,8 @@ class Stack:
                        cwd=ROOT / 'app', check=True, stdout=sys.stderr, env=dict(os.environ, CI='1', EXPO_NO_DOTENV='1',
                            EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
                            EXPO_PUBLIC_COCONUTS_DIRECT='', EXPO_PUBLIC_COCONUTS_START='1',
-                           EXPO_PUBLIC_COCONUTS_SIGNIN=','.join(app.sign_ins(self.company))))
+                           EXPO_PUBLIC_COCONUTS_SIGNIN=','.join(app.sign_ins(self.company)),
+                           EXPO_PUBLIC_COCONUTS_ADDRESSES=app.addresses(self.company)))
         connect.build(public, self.relay_url, self.relay_url, self.company)
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';

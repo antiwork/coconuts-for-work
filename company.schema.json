@@ -83,27 +83,26 @@
             "sign_in": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["name"],
-              "description": "With it people sign in at `url` with an account of the company, and all of them are in one company with no Mac. The secrets of the OAuth apps are Worker secrets: GITHUB_CLIENT_SECRET and GOOGLE_CLIENT_SECRET.",
+              "description": "With it people sign in at `url` with GitHub, Google or both, through one OAuth app of the server for every company. The company of a person is their GitHub organization or their Google Workspace domain. The secrets of the OAuth apps are Worker secrets: GITHUB_CLIENT_SECRET and GOOGLE_CLIENT_SECRET.",
               "properties": {
-                "name": { "type": "string", "pattern": "^\\S(.{0,78}\\S)?$", "description": "The name of that company." },
+                "addresses": { "type": "string", "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$", "description": "A zone of the Cloudflare account. Each company has the address `<name>.<zone>`, which its first person chooses and which opens the app at `url` with the company chosen. `url` is an address in this zone." },
                 "github": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["client_id", "organization"],
+                  "required": ["client_id"],
                   "properties": {
                     "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$", "description": "The client ID of a GitHub OAuth app whose callback is `url`/signin/github/callback." },
-                    "organization": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "description": "Only the members of this GitHub organization come in." },
+                    "organization": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "description": "For a server of one company: only the members of this GitHub organization come in." },
                     "server": { "type": "string", "pattern": "^(https://[a-z0-9.-]+|http://127\\.0\\.0\\.1:[0-9]{1,5})$", "description": "The address of a GitHub Enterprise Server, in place of github.com." }
                   }
                 },
                 "google": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["client_id", "domain"],
+                  "required": ["client_id"],
                   "properties": {
                     "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$", "description": "The client ID of a Google OAuth client whose redirect address is `url`/signin/google/callback." },
-                    "domain": { "type": "string", "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$", "description": "Only the accounts of this Google Workspace domain come in." }
+                    "domain": { "type": "string", "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$", "description": "For a server of one company: only the accounts of this Google Workspace domain come in." }
                   }
                 }
               }

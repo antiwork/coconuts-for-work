@@ -1,18 +1,31 @@
 // The screens of a company with no Mac: start one, its people, another device, leaving.
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { Linking, Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { Button, Copy, PhoneCode, deadline, mobile } from './invite';
+import { named } from './address';
+import { random, sha256 } from './crypto';
 import { Unpaired, appAddress, type Mac } from './mac';
-import { start } from './store';
+import { toBase64Url, utf8 } from './tunnel';
+import { SIGNED, keep, start } from './store';
 import { useTheme } from './theme';
 
 export const START = process.env.EXPO_PUBLIC_COCONUTS_START === '1';
-// The accounts that a person can sign in with at the server. In a browser only: the sign-in pairs the browser that did it.
+// The accounts that a person can sign in with at the server. The phone app signs in in the browser of the phone,
+// and the end of the sign-in opens the app again with a link that pairs it.
 const ACCOUNTS = { github: 'GitHub', google: 'Google' } as const;
 type Account = keyof typeof ACCOUNTS;
-export const SIGNIN: Account[] = Platform.OS !== 'web' ? []
+export const SIGNIN: Account[] = !appAddress ? []
   : (process.env.EXPO_PUBLIC_COCONUTS_SIGNIN ?? '').split(',').filter((name: string): name is Account => name in ACCOUNTS);
 export const HOSTED = START || SIGNIN.length > 0;
+// The zone in which each company has its address, `<name>.<zone>`. A person says the name first.
+const ZONE = process.env.EXPO_PUBLIC_COCONUTS_ADDRESSES ?? '';
+// The address of a company opens the app at `/#company/<name>`.
+const asked = (() => {
+  if (Platform.OS !== 'web' || typeof location === 'undefined') return '';
+  const name = /^#company\/([a-z0-9-]+)$/.exec(location.hash)?.[1] ?? '';
+  if (name) history.replaceState(history.state, '', '/');
+  return named(name) ? name : '';
+})();
 // The server ends a sign-in at `/#signed/<code>`: a link that pairs this browser, once. It leaves the address at once.
 export const signedIn = (() => {
   if (Platform.OS !== 'web' || typeof location === 'undefined') return '';
@@ -33,12 +46,44 @@ export const hostedFailure = (error: unknown): string =>
 export function SignIn() {
   const t = useTheme();
   const [going, go] = useState<Account>();
+  const [company, setCompany] = useState(asked);
+  const [chosen, choose] = useState(asked !== '');
+  const name = company.trim().toLowerCase(), ready = named(name);
+  const enter = (account: Account) => {
+    const address = `${appAddress}/signin/${account}?${ZONE ? `company=${name}&` : ''}`;
+    if (web) {
+      go(account);
+      location.assign(address);
+    } else {
+      // The app keeps a secret and sends its hash. The link at the end pairs only with the secret (lib/mac pairDevice).
+      const secret = toBase64Url(random(32));
+      void keep(SIGNED, secret).then(() => Linking.openURL(`${address}app=${toBase64Url(sha256(utf8(secret)))}`));
+    }
+  };
+  const title = { color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' } as const, soft = { color: t.soft, fontSize: 16, lineHeight: 22 };
+  if (ZONE && !chosen) return (
+    <View testID="sign-in" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
+      <Text accessibilityRole="header" style={title}>Your company’s address</Text>
+      <Text style={soft}>Sign in to your company, or take a new address to start one.</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: t.ground, borderRadius: 16, paddingRight: 14 }}>
+        <TextInput testID="sign-in-company" accessibilityLabel={`Name of your company in its address, before .${ZONE}`} placeholder="your-company" placeholderTextColor={t.soft}
+          value={company} onChangeText={setCompany} maxLength={39} autoFocus={!mobile} autoCapitalize="none" autoCorrect={false} returnKeyType="go"
+          onSubmitEditing={() => { if (ready) choose(true); }} style={{ flex: 1, minWidth: 0, color: t.ink, padding: 14, fontSize: 16 }} />
+        <Text numberOfLines={1} style={{ color: t.soft, fontSize: 16, flexShrink: 0 }}>.{ZONE}</Text>
+      </View>
+      <Button text="Continue" onPress={() => choose(true)} disabled={!ready} />
+    </View>
+  );
   return (
     <View testID="sign-in" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Sign in</Text>
-      <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>With your account of the company. You see its widgets at once.</Text>
-      {SIGNIN.map((name, index) => <Button key={name} text={going === name ? 'Opening…' : `Continue with ${ACCOUNTS[name]}`} secondary={index > 0}
-        disabled={going !== undefined} onPress={() => { go(name); location.assign(`${appAddress}/signin/${name}`); }} />)}
+      <Text accessibilityRole="header" style={title}>{ZONE ? `Sign in to ${name}` : 'Sign in'}</Text>
+      <Text style={soft}>{ZONE ? `${name}.${ZONE}` : 'Your company is your GitHub organization or your Google Workspace.'}</Text>
+      {SIGNIN.map((account, index) => <Button key={account} text={going === account ? 'Opening…' : `Continue with ${ACCOUNTS[account]}`} secondary={index > 0}
+        disabled={going !== undefined} onPress={() => enter(account)} />)}
+      {ZONE !== '' && <Pressable testID="sign-in-other" accessibilityRole="button" disabled={going !== undefined} onPress={() => choose(false)}
+        style={({ pressed }) => ({ alignSelf: 'center', padding: 6, opacity: pressed ? 0.65 : 1 })}>
+        <Text style={{ color: t.soft, fontSize: 15 }}>Another company</Text>
+      </Pressable>}
     </View>
   );
 }
