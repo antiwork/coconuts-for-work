@@ -114,14 +114,13 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
 
 # Only for a company with no Mac. On a Mac, the command does this.
 PEOPLE_TOOLS = [
-    tool('people', 'Read the people of the company and the paired devices you can remove. The lead also sees whom they removed.', {}, company=False),
-    tool('invite', 'Only when the person asks, make a private link that works once for 24 hours. With no field, it pairs another '
-         'device of this person. The agent of the lead gives name for a new person; everyone else invites one in the app. '
-         'Only the lead gives member, for a new link to a person, also one whom they removed. Give the link to the person who asked. Never put it in a widget.',
-         {'name': {**STRING, 'maxLength': 80}, 'member': {**STRING, 'description': 'Person ID from people.'}}, company=False),
-    tool('remove_access', 'Only when the person asks, and after they confirm the exact name, remove one device, or a person with all '
-         'their devices. Only the lead removes other people and their devices. A removed person stays out until the lead invites them again. Widgets stay.',
-         {'person': {**STRING, 'description': 'Person ID from people.'}, 'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
+    tool('people', 'Read the people of the company and your paired devices.', {}, company=False),
+    tool('invite', 'Only when the person asks, make a private link that pairs another device of this person. It works once for 24 hours. '
+         'Other people need no link: they sign in at the address of the company. Give the link to the person who asked. Never put it in a widget.',
+         {}, company=False),
+    tool('remove_access', 'Only when the person asks, and after they confirm the exact name, remove one of their devices. Widgets stay. '
+         'People are not removed here: who belongs is who is in the GitHub organization or the Google Workspace.',
+         {'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
 ]
 
 

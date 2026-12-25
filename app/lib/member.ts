@@ -37,12 +37,11 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
     case 'order': return putOrder(mac, args.order as string[]);
     case 'people': return mac.get('/v1/people');
     case 'invite': {
-      const made = await mac.send<{ phone: string; link: string; expires: number }>('POST', '/v1/device/invite', { phone: true, ...args });
-      return { url: inviteLink(made, !Object.keys(args).length), expires: made.expires };
+      const made = await mac.send<{ phone: string; link: string; expires: number }>('POST', '/v1/device/invite', { phone: true });
+      return { url: inviteLink(made, true), expires: made.expires };
     }
     case 'remove_access': {
-      if (!args.person === !args.device) throw new Error('Give a person or a device.');
-      return mac.send('DELETE', args.person ? `/v1/people/${encodeURIComponent(String(args.person))}` : `/v1/devices/${encodeURIComponent(String(args.device))}`, {});
+      return mac.send('DELETE', `/v1/devices/${encodeURIComponent(String(args.device))}`, {});
     }
     case 'spend': {
       const { room } = await mac.member();

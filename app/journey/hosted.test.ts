@@ -91,17 +91,13 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await page.goBack();
   await full.waitFor({ state: 'detached' });
 
-  // The agent invites, lists and removes people and devices. The links that it makes open the app.
-  for (const args of [{ name: 'Kim' }, {}]) {
-    const guest = await newPage();
-    await guest.goto((await call('invite', args)).url);
-    await guest.getByRole('button', { name: 'Pair this browser' }).click();
-    await guest.getByText('This browser is paired.').waitFor({ timeout: 60_000 });
-    const { people: [me, kim] } = await call('people');
-    if (kim) await call('remove_access', { person: kim.id });
-    else await call('remove_access', { device: me.paired.at(-1).id });
-    await guest.context().close();
-  }
+  // The agent pairs, lists and removes devices of its person. The links that it makes open the app.
+  const guest = await newPage();
+  await guest.goto((await call('invite')).url);
+  await guest.getByRole('button', { name: 'Pair this browser' }).click();
+  await guest.getByText('This browser is paired.').waitFor({ timeout: 60_000 });
+  await call('remove_access', { device: (await call('people')).people[0].paired.at(-1).id });
+  await guest.context().close();
   const { people } = await call('people');
   assert.deepEqual([people.length, people[0].devices], [1, 2]);
   assert.equal((await tool('remove_access', { device: people[0].paired[0].id })).isError, true); // The last app of the company.
@@ -134,38 +130,24 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await page.getByTestId('session-close').click();
   await list.waitFor({ state: 'detached' });
 
+  // The people sheet lists the company and asks for no name.
   await page.getByTestId('company-menu').click();
   await page.getByTestId('menu-Invite people').click();
-  await page.getByTestId('people-name').fill('Ida');
-  await page.getByRole('button', { name: 'Invite someone' }).click();
-  const invite = await page.getByTestId('people-invite').getByTestId('connect-link').innerText();
+  await page.getByTestId('people-Hal').getByText('You').waitFor();
+  assert.equal(await page.getByTestId('people').locator('input').count(), 0);
+
+  const before = (await call('people')).people[0].paired.map((one: { id: string }) => one.id);
   const other = await newPage();
   try {
-    await other.goto(invite);
+    await other.goto((await call('invite')).url);
     await other.getByRole('button', { name: 'Pair this browser' }).click();
     await other.getByText('This browser is paired.').waitFor({ timeout: 60_000 });
-    await other.getByTestId('connector').getByText(site + '/mcp', { exact: true }).waitFor();
     await other.getByRole('button', { name: 'Open my widgets' }).click();
 
-    // Everyone invites a new person, and only the lead changes one who is here.
-    await other.getByTestId('company-menu').click();
-    await other.getByTestId('menu-Invite people').click();
-    await other.getByTestId('people-name').fill('Max');
-    await other.getByRole('button', { name: 'Invite someone' }).click();
-    await other.getByTestId('people-invite').getByText('Invite for Max').waitFor();
-    await other.getByRole('button', { name: 'Back to people' }).click();
-    await other.getByTestId('people-Max').waitFor();
-    assert.equal(await other.getByTestId('people-Max').getAttribute('role'), null);
-    await other.reload();
-
-    // The agent of a second person finds the widget and adds it. A widget that is open stays open when it leaves the list.
-    const { call: ask } = await connected(other);
-    const [{ id: member }] = (await ask('bento')).people;
-    const found = (await ask('bento', { member })).widgets.find((one: { title: string }) => one.title === 'Open orders');
-    await ask('add_widget', { key: found.id });
+    // A widget that is open stays open when it leaves the list.
     await other.getByTestId(`widget-${key}`).click();
     await other.getByTestId('full-widget').getByText('41', { exact: true }).waitFor();
-    await ask('remove_widget', { key });
+    await call('remove_widget', { key });
     await other.getByRole('button', { name: 'Add to my widgets' }).click();
     await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
     await other.getByTestId('session-close').click();
@@ -173,11 +155,8 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.waitForFunction(() => !window.history.state?.widget);
     await call('save_widget', { key, content, data: { open: 42 } });
     await other.getByTestId(`widget-${key}`).getByText('42', { exact: true }).waitFor({ timeout: 10_000 });
-    await page.getByRole('button', { name: 'Back to people' }).click();
-    await page.getByTestId('people-Ida').click();
-    await page.getByRole('button', { name: 'Remove', exact: true }).click();
-    await page.getByRole('button', { name: 'Remove Ida' }).click();
-    await page.getByTestId('people-Ida').waitFor({ state: 'detached' });
+    const added = (await call('people')).people[0].paired.find((one: { id: string; agent: boolean }) => !one.agent && !before.includes(one.id));
+    await call('remove_access', { device: added.id });
     await other.reload();
     await other.getByTestId('start-company').waitFor({ timeout: 60_000 });
   } finally { await other.context().close(); }

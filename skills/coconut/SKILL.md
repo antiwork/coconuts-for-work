@@ -1,6 +1,6 @@
 ---
 name: coconut
-description: Make and refresh business widgets about work in GitHub and Google Workspace from Claude Code or Codex. Read a company’s widgets and spend, and invite people.
+description: Make and refresh business widgets about work in GitHub and Google Workspace from Claude Code or Codex. Read a company’s widgets and spend, and pair devices.
 version: 2.0.0
 author: Coconuts
 metadata:

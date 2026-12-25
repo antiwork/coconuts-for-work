@@ -13,7 +13,7 @@ Without `app_updates`, the build disables updates. Adding the settings later req
   next time it is open. Only a change of native code needs the cable again.
 - **The web**: the same update puts the app online at the address of its Worker (`app_updates.url`).
 
-After the install, start a company or open an invite. See [One invite per member](install-and-update.md#one-invite-per-member).
+After the install, start a company or open an invite. See [Devices and agents](install-and-update.md#devices-and-agents).
 An app update does not update the server of the company.
 
 The earlier app (built with Exact, gone from this repository) gets no new build or update. A phone that installs this

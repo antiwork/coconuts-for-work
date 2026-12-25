@@ -113,41 +113,33 @@ test('a saved list that names a missing widget still opens and changes', async (
   assert.deepEqual(await shown(), [...starters].reverse());
 });
 
-test('an invite works once, everyone invites a new person in the app, and only the first person does the rest', async () => {
-  const { call, token, pair } = await company();
-  const invited = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
-  const ben = await pair(invited.phone);
+test('an invite works once, and it pairs only the devices of the person who made it', async () => {
+  const { call, token, pair, join } = await duo();
+  const invited = await call(token, 'POST', '/v1/device/invite', { phone: true });
+  const phone = await pair(invited.phone);
   await pair(invited.phone, 401);
   const agent = await pair(invited.link);
   await call(agent, 'GET', '/v1/bento');
-  await call(agent, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
-  await call(ben, 'POST', '/v1/device/invite', { phone: true });
-  const { people, lead } = await call(ben, 'GET', '/v1/people');
+  const ben = await join('Ben');
+  const own = await pair((await call(ben, 'POST', '/v1/device/invite', {})).link);
+  const { people, lead } = await call(own, 'GET', '/v1/people');
   assert.equal(lead, false);
-  assert.deepEqual(people.map((one: { name: string; devices: number }) => [one.name, one.devices]), [['Ann', 1], ['Ben', 2]]);
-  await call(ben, 'DELETE', '/v1/people/' + people[0].id, {}, 403);
-
-  const eve = await pair((await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' })).phone);
-  const { id } = (await call(eve, 'GET', '/v1/people')).people[2];
-  await call(ben, 'POST', '/v1/device/invite', { member: id }, 403); // It would open the company as Eve.
-  await call(ben, 'POST', '/v1/device/invite', { member: people[0].id }, 403);
-  await call(ben, 'DELETE', '/v1/people/' + id, {}, 403);
-  const { paired } = (await call(token, 'GET', '/v1/people')).people[2];
-  await call(ben, 'DELETE', '/v1/devices/' + paired[0].id, {}, 404);
-  // Removing a device cancels the invites that it made, and keeps those of the person's other devices.
-  const helper = (await call(token, 'GET', '/v1/people')).people[1].paired.find((one: { agent: boolean }) => one.agent);
-  const kept = await call(ben, 'POST', '/v1/device/invite', { name: 'Fay' });
+  assert.deepEqual(people.map((one: { name: string; devices: number }) => [one.name, one.devices]), [['Ann', 3], ['Ben', 2]]);
+  // Nobody invites, removes or unpairs another person.
+  await call(token, 'POST', '/v1/device/invite', { name: 'Eve' }, 400);
+  await call(token, 'POST', '/v1/device/invite', { member: people[1].id }, 400);
+  await call(token, 'DELETE', '/v1/people/' + people[1].id, {}, 404);
+  await call(ben, 'DELETE', '/v1/devices/' + (await call(token, 'GET', '/v1/people')).people[0].paired[0].id, {}, 404);
+  // Removing a device cancels the invites that it made, and keeps those of the person's other devices and of other people.
   const lost = await call(agent, 'POST', '/v1/device/invite', { phone: true });
-  await call(ben, 'DELETE', '/v1/devices/' + helper.id);
-  await pair(lost.phone, 401);
-  await pair(kept.phone);
-
-  const unused = await call(ben, 'POST', '/v1/device/invite', { name: 'Dan' });
-  await call(token, 'DELETE', '/v1/people/' + people[1].id);
-  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  const kept = await call(ben, 'POST', '/v1/device/invite', {});
+  const mine = await call(phone, 'POST', '/v1/device/invite', {});
+  const helper = (await call(token, 'GET', '/v1/people')).people[0].paired.find((one: { agent: boolean }) => one.agent);
+  await call(phone, 'DELETE', '/v1/devices/' + helper.id);
   await call(agent, 'GET', '/v1/bento', undefined, 401);
-  await pair(unused.phone, 401); // A person who is out cannot come back with an invite that they made.
-  await call(eve, 'GET', '/v1/bento');
+  await pair(lost.phone, 401);
+  await pair(kept.link);
+  await pair(mine.link);
 });
 
 test('an invite stops after a day', async (context) => {
@@ -160,7 +152,7 @@ test('an invite stops after a day', async (context) => {
 });
 
 test('a webhook sets the named values of its widget only', async () => {
-  const { call, token, pair } = await company();
+  const { call, token, pair, join } = await duo();
   const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } });
   const { url } = await call(token, 'POST', '/v1/sessions/webhook', { key });
   const [, path, macKey, secret] = /^https:\/\/app\.example\.com\/webhook\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(url)!;
@@ -171,8 +163,7 @@ test('a webhook sets the named values of its widget only', async () => {
   assert.equal((await call(token, 'GET', '/v1/sessions/' + key)).display.tiles[0].value, '9');
   await send({ other: 1 }, 400);
   await send({ open: 1 }, 404, 'b'.repeat(64));
-  const { phone } = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
-  const ben = await pair(phone);
+  const ben = await join('Ben');
   await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 1 } }, 403);
   await call(ben, 'POST', '/v1/sessions/webhook', { key }, 403);
   const next = await call(token, 'POST', '/v1/sessions/webhook', { key, rotate: true });
@@ -226,9 +217,9 @@ test('a page of HTML takes new values, and its records leave with it', async () 
 
 test('the agent of a member takes a due refresh once, and its save shows with the answer', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const { call, token, pair, stored, restart } = await company();
+  const { call, token, pair, join, stored, restart } = await duo();
   const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
-  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).link);
+  const ben = await join('Ben');
   const save = (body: object, status = 200, by = agent) => call(by, 'POST', '/v1/sessions/display', body, status);
   const next = (by = agent) => call(by, 'POST', '/v1/sessions/next');
   const finish = (body: object, status = 200, by = agent) => call(by, 'POST', '/v1/sessions/answer', body, status);
@@ -308,49 +299,44 @@ test('a wait for changes ends at the next change', async () => {
 test('leaving warns of the erase when only agents and invites stay', async () => {
   const { call, token, pair } = await company();
   const last = async (one: string) => (await call(one, 'GET', '/v1/people')).last;
-  const { phone, link } = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
+  const { phone, link } = await call(token, 'POST', '/v1/device/invite', { phone: true });
   await pair(link);
   assert.equal(await last(token), true);
-  const ben = await pair(phone);
+  const second = await pair(phone);
   assert.equal(await last(token), false);
-  await call(ben, 'DELETE', '/v1/device');
+  await call(second, 'DELETE', '/v1/device');
   assert.equal(await last(token), true);
 });
 
-test('an agent invites, lists and removes for its person, and never erases the company', async () => {
-  const { call, token, pair } = await company();
+test('an agent invites, lists and unpairs for its person, and never erases the company', async () => {
+  const { call, token, pair, join } = await duo();
   const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
-  const { phone, link } = await call(agent, 'POST', '/v1/device/invite', { name: 'Ben' });
-  const ben = await pair(phone), helper = await pair(link);
+  const ben = await join('Ben');
+  const { phone, link } = await call(ben, 'POST', '/v1/device/invite', { phone: true });
+  const second = await pair(phone), helper = await pair(link);
   const { people: [ann, one] } = await call(agent, 'GET', '/v1/people');
   assert.deepEqual(ann.paired.map((device: { agent: boolean; this: boolean }) => [device.agent, device.this]), [[false, false], [true, true]]);
-  assert.deepEqual([one.name, one.devices, one.paired.length], ['Ben', 2, 2]);
+  assert.deepEqual([one.name, one.devices, one.paired], ['Ben', 3, undefined]);
 
-  // Another person sees and removes only their own devices.
-  const seen = await call(helper, 'GET', '/v1/people');
-  assert.deepEqual([seen.removed, seen.people[0].paired, seen.people[1].paired.length], [undefined, undefined, 2]);
+  // Each person sees and removes only their own devices.
+  const { people: [other, self] } = await call(helper, 'GET', '/v1/people');
+  assert.deepEqual([other.paired, self.paired.length], [undefined, 3]);
   await call(helper, 'DELETE', '/v1/devices/' + ann.paired[0].id, {}, 404);
-  await call(helper, 'DELETE', '/v1/people/' + ann.id, {}, 403);
-  await call(helper, 'DELETE', '/v1/devices/' + one.paired[0].id, {}, 409); // The last app of Ben.
-  await call(agent, 'DELETE', '/v1/devices/' + one.paired[0].id); // The first person can.
-  await call(ben, 'GET', '/v1/bento', undefined, 401);
-  await call(helper, 'DELETE', '/v1/devices/' + one.paired[1].id);
-  await call(helper, 'GET', '/v1/bento', undefined, 401);
-
+  await call(agent, 'DELETE', '/v1/devices/' + self.paired[0].id, {}, 404);
+  await call(helper, 'DELETE', '/v1/devices/' + self.paired[1].id);
+  await call(second, 'GET', '/v1/bento', undefined, 401);
+  await call(helper, 'DELETE', '/v1/devices/' + self.paired[0].id, {}, 409); // The last app of Ben.
   await call(agent, 'DELETE', '/v1/devices/' + ann.paired[0].id, {}, 409);
-  await call(agent, 'DELETE', '/v1/people/' + ann.id, {}, 403);
-  await call(agent, 'DELETE', '/v1/people/' + one.id);
-  const after = await call(token, 'GET', '/v1/people');
-  assert.deepEqual([after.people.length, after.removed], [1, []]); // Ben had no account, so there is nothing to keep out.
 });
 
 test('an agent gives no access during a refresh, after its removal or to a person with no app', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const { call, token, pair } = await company();
+  const { call, token, pair, join } = await duo();
   const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
-  const helper = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).link);
-  const { people: [ann, { id, paired: [{ id: device }] }] } = await call(token, 'GET', '/v1/people');
-  await call(token, 'POST', '/v1/device/invite', { name: 'Ada', member: id }, 400);
+  const ben = await join('Ben');
+  const helper = await pair((await call(ben, 'POST', '/v1/device/invite', {})).link);
+  await call(ben, 'DELETE', '/v1/device');
+  const { people: [ann] } = await call(token, 'GET', '/v1/people');
   await call(helper, 'POST', '/v1/device/invite', { phone: true }, 403); // With an app, Ben could become the lead.
 
   // Any member can write the text of a widget that the agent of Ann refreshes.
@@ -358,8 +344,7 @@ test('an agent gives no access during a refresh, after its removal or to a perso
   t.mock.timers.tick(3600_000);
   const ask = await call(agent, 'POST', '/v1/sessions/next');
   await call(agent, 'POST', '/v1/device/invite', { phone: true }, 409);
-  await call(agent, 'DELETE', '/v1/people/' + id, {}, 409);
-  await call(agent, 'DELETE', '/v1/devices/' + device, {}, 409);
+  await call(agent, 'DELETE', '/v1/devices/' + ann.paired[0].id, {}, 409);
   await call(token, 'POST', '/v1/device/invite', {}); // The app still can.
   await call(agent, 'POST', '/v1/sessions/answer', { id: ask.id, text: 'No access', failed: true });
   const { phone } = await call(agent, 'POST', '/v1/device/invite', { phone: true });
@@ -367,28 +352,6 @@ test('an agent gives no access during a refresh, after its removal or to a perso
   // The links that a device made end with it.
   await call(token, 'DELETE', '/v1/devices/' + ann.paired[1].id);
   await pair(phone, 401);
-});
-
-test('a person whom the lead removes stays out until the lead lets them back in', async () => {
-  const { call, enter, pair, restart } = await address();
-  const ann = await pair(await enter('github:1')), ben = await pair(await enter('github:1', 200, 'Ben')), unused = await enter('github:1', 200, 'Ben');
-  const { key } = await call(ben, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } });
-  const { id } = (await call(ann, 'GET', '/v1/people')).people[1];
-  await call(ann, 'DELETE', '/v1/people/' + id);
-  await call(ben, 'GET', '/v1/bento', undefined, 401);
-  await pair(unused, 401);
-  restart();
-  await enter('github:1', 403, 'Ben');
-  const carol = await pair(await enter('github:1', 200, 'Carol')); // Only Ben stays out.
-  await call(carol, 'POST', '/v1/device/invite', { member: id }, 403);
-  const { people, removed } = await call(ann, 'GET', '/v1/people');
-  assert.deepEqual([people.length, removed], [2, [{ id, name: 'Ben' }]]);
-
-  await call(ann, 'POST', '/v1/device/invite', { member: id });
-  assert.deepEqual((await call(ann, 'GET', '/v1/people')).removed, []);
-  const back = await pair(await enter('github:1', 200, 'Ben')); // A sign-in works again, and the person is the same one.
-  await call(back, 'POST', '/v1/sessions/set_data', { key, data: { open: 4 } });
-  assert.equal((await call(ann, 'GET', '/v1/people')).people.length, 3);
 });
 
 test('a refused request keeps an invite and does not wake the app', async () => {
@@ -402,9 +365,9 @@ test('a refused request keeps an invite and does not wake the app', async () => 
   await call('', 'POST', '/v1/pair', { code, device_name: 'Phone' });
 });
 
-test('a full company drops the oldest widget that is on no bento, also with many webhooks of a removed person', async () => {
-  const { call, token, pair, stored, restart } = await company();
-  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+test('a full company drops the oldest widget that is on no bento, also with many webhooks of another person', async () => {
+  const { call, token, join, stored, restart } = await duo();
+  const ben = await join('Ben');
   const make = (one: string, status = 200) => call(one, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } }, status);
   const { key: kept } = await make(ben);
   await call(token, 'POST', '/v1/bento', { add: kept });
@@ -415,7 +378,6 @@ test('a full company drops the oldest widget that is on no bento, also with many
     if (keys.length <= 130) await call(ben, 'POST', '/v1/sessions/webhook', { key });
     await call(ben, 'DELETE', '/v1/bento/' + key);
   }
-  await call(token, 'DELETE', '/v1/people/' + (await call(token, 'GET', '/v1/people')).people[1].id);
   const { key } = await make(token);
   assert.equal(records(), 501);
   restart();
@@ -430,6 +392,38 @@ test('the company is erased when the last app leaves, also when an agent stays',
   assert.equal(stored.size, 0);
   await call(agent, 'GET', '/v1/bento', undefined, 401);
 });
+
+test('records from before sign-in only lose the people without an account and the invites made for others', async () => {
+  const { call, token, pair, join, stored, restart } = await duo();
+  const ben = await join('Ben');
+  const own = await call(token, 'POST', '/v1/device/invite', {});
+  const { phone } = await call(ben, 'POST', '/v1/device/invite', { phone: true });
+  const { Vault } = await import('../connector/access');
+  const vault = new Vault(env.MCP_KEY);
+  const saved = (await vault.unlock<any>('object/company', stored.get('company')!))!;
+  const [ann, two] = saved.people;
+  delete two.identity; // Ben was invited by name.
+  delete saved.accounts[two.id];
+  saved.removed = [{ id: 'person:gone', name: 'Cy', identity: 'github:1:Cy' }];
+  saved.invites.find((one: { member: string; agent: boolean }) => one.member === ann.id && one.agent).by = 'person:other';
+  stored.set('company', await vault.lock('object/company', saved));
+  restart();
+  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  await pair(phone, 401);
+  await pair(own.link, 401);
+  assert.deepEqual((await call(token, 'GET', '/v1/people')).people.map((one: { name: string }) => one.name), ['Ann']);
+  await call(token, 'POST', '/v1/bento', { add: (await call(token, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 1 } })).key });
+  const after = (await vault.unlock<any>('object/company', stored.get('company')!))!;
+  assert.deepEqual([after.removed, after.people.length, after.devices.length], [undefined, 1, 1]);
+});
+
+// A company of two people. Each one signs in with an account of its organization.
+async function duo() {
+  (globalThis as { SIGNIN?: unknown }).SIGNIN = null; // These tests check no membership.
+  const made = await address();
+  const join = async (who: string) => made.pair(await made.enter('github:1', 200, who));
+  return { ...made, join, token: await join('Ann') };
+}
 
 // A new address. The company of the helper leaves first, so nothing is stored there.
 async function address() {
@@ -637,8 +631,8 @@ test('a connection that ends takes its device out of the company', async () => {
 
 test('a company counts each run once, and only its lead writes the vision', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
-  const { call, token, pair, stored, restart } = await company();
-  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+  const { call, token, pair, join, stored, restart } = await duo();
+  const ben = await join('Ben');
   const save = (body: object, status = 200) => call(ben, 'POST', '/v1/sessions/display', body, status);
   const spend = (query = '', status = 200) => call(token, 'GET', `/v1/team/rooms/${route}/spend?range=day${query}`, undefined, status);
   const made = await save({ title: 'Orders', content: DISPLAY, data: { open: 1 }, refresh_minutes: 60, usage: { model: 'claude-opus-5-5', output_tokens: 1000 } });
@@ -683,8 +677,8 @@ test('a company counts each run once, and only its lead writes the vision', asyn
 
 test('a phone hears once of a change of its bento, and the relay cannot read it', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
-  const { call, token, pair, stored, restart, alarm } = await company();
-  const ben = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).phone);
+  const { call, token, pair, join, stored, restart, alarm } = await duo();
+  const ben = await join('Ben');
   const b64 = (data: Uint8Array) => Buffer.from(data).toString('base64'), secret = random(32), hex = (one: string) => one.repeat(64);
   const config = await call(token, 'GET', '/v1/push/config');
   assert.deepEqual([config.configured, config.fcm, config.relay_url], [true, true, 'https://relay.example.com']);
@@ -797,7 +791,7 @@ test('a sign-in takes the place of the oldest of ten devices only when the new o
   await call(second, 'GET', '/v1/bento');
 });
 
-test('a company of an organization shares its address, and only the lead makes an invite', async () => {
+test('a company of an organization shares its address, and an invite is for one person’s own devices', async () => {
   (globalThis as { SIGNIN?: unknown }).SIGNIN = { addresses: 'work.test', github: { client_id: 'client-1' } };
   const { enter, pair, call } = await address();
   const ann = await pair(await enter('github:1'));
@@ -806,8 +800,7 @@ test('a company of an organization shares its address, and only the lead makes a
   const list = await call(ben, 'GET', '/v1/people');
   assert.equal(list.join.by, 'GitHub');
   assert.equal(list.join.url, 'https://acme.work.test');
-  assert.deepEqual(list.people.map((one: { account: boolean }) => one.account), [true, true]);
-  await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
+  await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' }, 400);
   await call(ben, 'POST', '/v1/device/invite', { phone: true });
-  await call(ann, 'POST', '/v1/device/invite', { name: 'Eve' });
+  await call(ann, 'POST', '/v1/device/invite', { name: 'Eve' }, 400);
 });

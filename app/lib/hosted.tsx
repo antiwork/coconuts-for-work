@@ -133,11 +133,11 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
   );
 }
 
-interface Person { id: string; name: string; account?: boolean; me: boolean; lead: boolean; devices: number }
-interface Listed { join?: { url: string; by: string }; lead: boolean; last: boolean; people: Person[]; removed?: { id: string; name: string }[] }
+interface Person { id: string; name: string; me: boolean; lead: boolean; devices: number }
+interface Listed { join?: { url: string; by: string }; last: boolean; people: Person[] }
 interface Made { phone: string; link: string; expires: number }
 
-// A QR code and a link that work once: for a new person, or for another device of mine.
+// A QR code and a link that work once, for another device of mine.
 function Pass({ url, expires, line, send }: { url: string; expires: number; line: string; send: string }) {
   const t = useTheme();
   const [failed, fail] = useState(false);
@@ -201,109 +201,32 @@ export function People({ mac, disconnect, loading }: Panel) {
   const t = useTheme();
   const [list, setList] = useState<Listed>();
   const [error, setError] = useState('');
-  const [name, setName] = useState('');
-  const field = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const [busy, setBusy] = useState(false);
-  const [chosen, choose] = useState<{ id: string; confirm?: boolean }>();
-  const [pass, setPass] = useState<{ name: string; made: Made }>();
   const [attempt, retry] = useState(0);
-  const failed = (e: unknown) => { if (e instanceof Unpaired) disconnect(); else setError(hostedFailure(e)); };
   useEffect(() => {
     let closed = false;
-    mac.get<Listed>('/v1/people').then((value) => { if (!closed) setList(value); }).catch((e) => { if (!closed) failed(e); });
+    mac.get<Listed>('/v1/people').then((value) => { if (!closed) setList(value); }).catch((e) => {
+      if (closed) return;
+      if (e instanceof Unpaired) disconnect(); else setError(hostedFailure(e));
+    });
     return () => { closed = true; };
-  }, [mac, attempt]);
-  const run = async (work: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      await work();
-      choose(undefined);
-      retry((n) => n + 1);
-    } catch (e) {
-      failed(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const invite = (who: string, body: { name: string } | { member: string }) => run(async () => {
-    setPass({ name: who, made: await mac.send<Made>('POST', '/v1/device/invite', body) });
-    setName('');
-  });
-  const remove = (person: Person) => run(async () => {
-    await mac.send('DELETE', '/v1/people/' + encodeURIComponent(person.id), {});
-  });
-  const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
+  }, [mac, attempt, disconnect]);
 
-  if (pass) return (
-    <View testID="people-invite" style={{ gap: 14 }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>Invite for {pass.name}</Text>
-      <Pass url={inviteLink(pass.made)} expires={pass.made.expires}
-        send="Send invite" line={`${pass.name} scans this or opens the link.`} />
-      <Button text="Back to people" onPress={() => setPass(undefined)} secondary />
-    </View>
-  );
   if (!list) return error ? <View style={{ gap: 12 }}>
     <Text accessibilityRole="alert" style={{ color: t.bad }}>{error}</Text>
     <Button text="Try again" onPress={() => { setError(''); retry(attempt + 1); }} secondary />
   </View> : <View style={{ alignItems: 'center' }}>{loading}</View>;
-  const add = () => {
-    const who = name.trim();
-    choose(undefined);
-    if (who) void invite(who, { name: who }); else field.current?.focus();
-  };
-  const alert = error !== '' && <Text accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 21 }}>{error}</Text>;
   return (
     <View testID="people" style={{ gap: 14 }}>
-      {list.join ? <Join {...list.join} company={mac.name} /> : <View style={{ gap: 8 }}>
-        <TextInput ref={field} testID="people-name" accessibilityLabel="Name of a new person" placeholder="Name of a new person" placeholderTextColor={t.soft}
-          value={name} onChangeText={setName} maxLength={80} autoCapitalize="words" autoCorrect={false} editable={!busy}
-          returnKeyType="go" onSubmitEditing={add}
-          style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }} />
-        <Button text={busy && !chosen ? 'Inviting…' : 'Invite someone'} onPress={add} disabled={busy} />
-        {!chosen && alert}
-      </View>}
+      {list.join && <Join {...list.join} company={mac.name} />}
       <View>
-        {list.people.map((person, index) => {
-          const open = chosen?.id === person.id;
-          const can = list.lead && !person.me;
-          return (
-            <View key={person.id} style={{ borderTopWidth: index ? 1 : 0, borderTopColor: t.faint, paddingVertical: 4, gap: 8 }}>
-              <Pressable testID={`people-${person.name}`} disabled={!can} accessibilityRole={can ? 'button' : undefined}
-                accessibilityState={can ? { expanded: open } : undefined} onPress={() => choose(open ? undefined : { id: person.id })}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, opacity: pressed ? 0.65 : 1 })}>
-                <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: '600', flex: 1 }}>{person.name}</Text>
-                <Text style={soft}>{person.me ? 'You' : person.devices === 0 ? 'Invited' : can && !open ? '···' : ''}</Text>
-              </Pressable>
-              {open && (chosen?.confirm ? <View style={{ gap: 8, paddingBottom: 10 }}>
-                <Text style={soft}>{person.name} loses this company on every device. If they signed in with an account, they stay out until you let them back in.</Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <View style={{ flex: 1 }}><Button text="Cancel" onPress={() => choose(undefined)} disabled={busy} secondary /></View>
-                  <View style={{ flex: 1 }}><Button text={busy ? 'Removing…' : `Remove ${person.name}`} onPress={() => remove(person)} disabled={busy} secondary bad /></View>
-                </View>
-              </View> : <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 10 }}>
-                {!(list.join && person.account) && <View style={{ flex: 1 }}><Button text="New invite" onPress={() => invite(person.name, { member: person.id })} disabled={busy} secondary /></View>}
-                <View style={{ flex: 1 }}><Button text="Remove" onPress={() => choose({ id: person.id, confirm: true })} disabled={busy} secondary bad /></View>
-              </View>)}
-              {open && alert}
-            </View>
-          );
-        })}
-      </View>
-      {!!list.removed?.length && <View style={{ borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
-        <Text style={soft}>You removed these people. They stay out until you let them back in.</Text>
-        {list.removed.map((person) => (
-          <View key={person.id} testID={`removed-${person.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Text numberOfLines={1} style={{ ...soft, flex: 1 }}>{person.name}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Let back in ${person.name}`} disabled={busy}
-              onPress={() => invite(person.name, { member: person.id })}
-              style={({ pressed }) => ({ paddingVertical: 12, paddingLeft: 12, opacity: pressed || busy ? 0.65 : 1 })}>
-              <Text style={{ color: t.ink, fontSize: 15, lineHeight: 21, fontWeight: '600' }}>Let back in</Text>
-            </Pressable>
+        {list.people.map((person, index) => (
+          <View key={person.id} testID={`people-${person.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10,
+            borderTopWidth: index ? 1 : 0, borderTopColor: t.faint, paddingVertical: 14 }}>
+            <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: '600', flex: 1 }}>{person.name}</Text>
+            <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>{person.me ? 'You' : ''}</Text>
           </View>
         ))}
-      </View>}
+      </View>
     </View>
   );
 }
@@ -311,5 +234,5 @@ export function People({ mac, disconnect, loading }: Panel) {
 // What leaving costs. With no answer, warn of the worst.
 export const leaving = (mac: Mac): Promise<string> =>
   mac.get<Listed>('/v1/people').then(({ last }) => last).catch(() => true)
-    .then((last) => !last ? `This device leaves ${mac.name}. If it is your last device, you need a new invite to come back.`
+    .then((last) => !last ? `This device leaves ${mac.name}. If it is your last device, you sign in again to come back.`
       : `If this is the last device, ${mac.name} and all its data are erased for good.`);

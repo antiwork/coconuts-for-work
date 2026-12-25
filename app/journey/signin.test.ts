@@ -113,28 +113,6 @@ test('a person takes an address for their organization, and its members sign in 
   assert.equal(await people(first, 'ada', 'Hal Jordan'), 2);
 });
 
-test('a person whom the lead removes stays out until the lead lets them back in', { timeout: 300_000 }, async () => {
-  const page = await signIn(hal, 'acme');
-  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
-  await people(page, 'ada');
-  await page.getByTestId('people-ada').click();
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
-  await page.getByRole('button', { name: 'Remove ada' }).click();
-  await page.getByTestId('removed-ada').waitFor();
-  if (process.env.JOURNEY_SHOTS) for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/removed-${colorScheme}.png` });
-  }
-  const out = await signIn(ada, 'acme');
-  await out.getByText('Ask Hal Jordan to let you back in.', { exact: false }).waitFor();
-
-  await page.getByRole('button', { name: 'Let back in ada' }).click();
-  await page.getByTestId('people-invite').waitFor();
-  await (await signIn(ada, 'acme')).getByTestId('widget-finance').waitFor({ timeout: 60_000 });
-  assert.equal(await people(page, 'ada', 'Hal Jordan'), 2);
-});
-
 test('a new address asks a person of two organizations which one it is, and then takes only its members', { timeout: 300_000 }, async () => {
   const page = await signIn(ada, 'newco');
   await page.getByText('Which organization is newco?').waitFor();

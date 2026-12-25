@@ -73,16 +73,16 @@ Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-
 the address of your company and then has **Continue with GitHub**, **Continue with Google** or both. **Find my company**
 shows the companies of your organizations when you do not know the address. A new address
 starts the company of your organization. After that each member of the organization comes in with no invite.
-**Invite people** then shows that address: **Invite someone** shares it, and there is no name to type.
-In a company without a sign-in, everyone invites new people with a name and **Invite someone**. Only the first person removes people. A person whom they remove stays out until they choose **Let back in**. Add a second device early: a person who loses
-their only device needs an invite from the first person, and the first person has no way back in.
+**Invite people** shows that address, and **Invite someone** shares it. The people of a company are the people of
+its organization: the app does not add or remove one. Who leaves the organization loses access. A company without a
+sign-in has one person, with as many devices as they need. Add a second one early.
 The data of the company is erased when a person removes its last app device.
 A company holds 500 widgets. A new one then replaces the oldest widget that is in no list.
 It holds 100 million characters of HTML, and makes room for more in the same way.
 
 ## Pair
 
-An invite from a person of the company ([install-and-update.md](install-and-update.md#one-invite-per-member)) opens
+An invite from one of your devices ([install-and-update.md](install-and-update.md#devices-and-agents)) opens
 the app: choose **Scan the QR code** or paste the link. The app and computer steps each work once for 24 hours. A
 paired device can get a new computer link with `POST /v1/device/invite`.
 
@@ -99,7 +99,7 @@ computer. Open `http://127.0.0.1:8797` and choose **Start**.
 In `app/`, run `npm run typecheck` and `npm test`. Then run `npm run journey` in `app/`.
 
 The hosted journey (`journey/hosted.test.ts`) starts a company in the app, connects Claude with OAuth, saves widgets,
-invites and removes people, renews access, approves a ChatGPT connector on a paired device and checks that removing a
+pairs and unpairs devices, renews access, approves a ChatGPT connector on a paired device and checks that removing a
 device stops the next call. `journey/signin.test.ts` signs in with a GitHub that the test plays. The journeys need
 Chrome, Node 22, Python 3 and `npm ci` in `relay/` and `app/`, and run on Linux too. `SCRATCH_SERVICE=node` runs the
 companies under Node.js alone in place of a local Worker. `journey/local.test.ts` starts a [company on this computer](company.md#a-company-on-your-own-computer),
