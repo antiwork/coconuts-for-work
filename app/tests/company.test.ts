@@ -699,3 +699,14 @@ test('the HTML of a company has a limit, and widgets in no list make room', asyn
   await call(token, 'GET', '/v1/sessions/' + keys[0], undefined, 404);
   for (const key of [plain, keys[1], keys[83]]) await call(token, 'GET', '/v1/sessions/' + key);
 });
+
+test('a sign-in takes the place of the oldest of ten devices only when the new one pairs', async () => {
+  const { enter, pair, call } = await address();
+  const first = await pair(await enter('github:1')), second = await pair(await enter('github:1'));
+  for (let i = 0; i < 8; i++) await pair(await enter('github:1'));
+  const link = await enter('github:1'); // Another site can begin a sign-in, but it cannot pair.
+  await call(first, 'GET', '/v1/bento');
+  await pair(link);
+  await call(first, 'GET', '/v1/bento', undefined, 401);
+  await call(second, 'GET', '/v1/bento');
+});

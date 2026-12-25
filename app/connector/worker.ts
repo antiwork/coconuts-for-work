@@ -184,12 +184,13 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
     // Where companies have addresses, the person says which one first.
     const nonce = id(), asked = url.searchParams.get('find') === '1' ? FIND : url.searchParams.get('company') ?? '';
     if (asked ? !enters.zone() || (asked !== FIND && !enters.named(asked)) : enters.zone()) return enters.page('Say which company first.', 400);
-    // Another site does not begin a sign-in for a person.
-    if (request.headers.get('sec-fetch-site') === 'cross-site') throw new Refused('access_denied', 403);
     // `app`: the phone app began this in the browser of the phone, and the end goes back to the app. It gives the
     // hash of a secret that it keeps, and only the secret pairs: another app that takes the link gets nothing.
     const app = url.searchParams.get('app') ?? '';
     if (app !== '' && !valid(app)) return enters.page('Start the sign-in again from the app.', 400);
+    // Another site does not begin a sign-in for a person. Chrome on Android says `cross-site` for an address that an
+    // app opens too, so a sign-in with `app` passes: its link pairs only the app that keeps the secret.
+    if (app === '' && request.headers.get('sec-fetch-site') === 'cross-site') throw new Refused('access_denied', 403);
     return reply(null, 302, { Location: provider.authorize(vault.proof(`signin:${name}:${asked}`, nonce), redirect), 'Set-Cookie': kept(`${nonce}.${asked}.${app}`, 600) });
   }
   const [nonce, address = '', app = ''] = (request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '').split('.');

@@ -357,9 +357,6 @@ export class Company {
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const person = known ?? { id: key('person:'), name, identity };
     if (!known) company.people.push(person);
-    // One account cannot fill the company with browsers: its oldest ones leave.
-    const mine = company.devices.filter((one) => one.member === person.id && !one.agent);
-    if (mine.length >= SIGNED) company.devices = company.devices.filter((one) => !mine.slice(0, mine.length - SIGNED + 1).includes(one));
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     const challenge = 'challenge' in body ? text(body, 'challenge', 43) : undefined;
@@ -377,6 +374,10 @@ export class Company {
     const found = company.invites.find((one) => one.code === code);
     if (!found) throw new Refused('This code no longer works.', 401);
     if (found.challenge && (typeof body.verifier !== 'string' || digest(body.verifier) !== found.challenge)) throw new Refused('This code no longer works.', 401);
+    // One account cannot fill the company with browsers: its oldest ones leave. Only a new one that pairs does this,
+    // because another site can begin a sign-in.
+    const mine = found.token ? company.devices.filter((one) => one.member === found.member && !one.agent) : [];
+    if (mine.length >= SIGNED) company.devices = company.devices.filter((one) => !mine.slice(0, mine.length - SIGNED + 1).includes(one));
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const token = toBase64Url(random(32));
     company.invites.splice(company.invites.indexOf(found), 1);
