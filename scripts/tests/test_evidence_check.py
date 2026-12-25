@@ -14,8 +14,8 @@ PICTURES = ('| Light | ![before](https://github.com/user-attachments/assets/1b-2
 
 
 class EvidenceCheck(unittest.TestCase):
-    def test_a_change_of_the_service_needs_no_picture(self):
-        self.assertEqual(evidence_check.fault(['backend/coconut/service.py', 'docs/app.md'], ''), '')
+    def test_a_change_of_the_server_needs_no_picture(self):
+        self.assertEqual(evidence_check.fault(['relay/src/worker.js', 'docs/app.md'], ''), '')
 
     def test_a_test_or_a_note_beside_the_app_needs_no_picture(self):
         self.assertEqual(evidence_check.fault(['app/tests/core.test.ts', 'site/README.md'], ''), '')

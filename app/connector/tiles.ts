@@ -4,7 +4,7 @@ type Row = Record<string, unknown>;
 export interface Display { accent: string; tiles: Row[] }
 export interface Content { display?: Display; html?: string }
 
-// The rules of backend/coconut/widgets.py and widget_data.py. tests/tiles.json holds both to one answer.
+// The rules of a widget's tiles and named values. tests/tiles.json holds the cases. The retired Mac service kept the same rules.
 const TILES = 12, BARS = 30, ROWS = 25, TEXT = 80, NOTE = 240, LINK = 500, SLOTS = 128, LIMIT = 16 * 1024, PAGE = 1024 * 1024;
 const slot = /^\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}$/;
 const slots = /\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}/g;

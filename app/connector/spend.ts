@@ -1,7 +1,7 @@
-import list from '../../backend/coconut/prices.json';
+import list from './prices.json';
 import { Refused } from './access';
 
-// The rules of backend/coconut/usage.py and spend.py. tests/spend.json holds both to one answer.
+// The rules of usage and spend. tests/spend.json holds the cases. The retired Mac service kept the same rules.
 const KINDS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'] as const; // Reasoning is in the output.
 const TOKENS = [...KINDS, 'reasoning_tokens'] as const;
 type Token = typeof TOKENS[number];

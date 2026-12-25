@@ -33,7 +33,7 @@ class GenericCheck(unittest.TestCase):
                      'zone_name = "gumroad.com"', 'mail support@gumroad.com',
                      'The downloaded app is not signed by Gumroad.'):
             self.assertEqual([word.lower() for word in self.flagged(line)], ['gumroad'], line)
-            for name in ('docs/app.md', 'mac/Sources/CoconutKit/Install.swift', 'updates/install.sh', 'README.md'):
+            for name in ('docs/app.md', 'app/home-screen/CoconutWidget.swift', 'updates/install.sh', 'README.md'):
                 self.assertEqual(len(generic_check.findings(line, name)), 1, f'{name}: {line}')
 
     def test_an_allowed_use_does_not_hide_another_word_of_the_line(self):

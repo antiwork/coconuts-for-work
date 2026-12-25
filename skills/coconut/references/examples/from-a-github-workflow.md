@@ -29,5 +29,5 @@ jobs:
 
 - The token of a workflow reads its own repository. For an organization, save a token that can read it as a
   secret and use that as `GH_TOKEN`.
-- The body is the full data object of the widget, as in `coconuts widget data`.
+- The body is the full data object of the widget, as in `set_data`.
 - Keep the URL in a secret. Whoever has it can change the widget. Replace it with `webhook` and `rotate`.

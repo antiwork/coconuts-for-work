@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import type { Page } from 'playwright-core';
-import { client } from './connector';
+import { client, handoff, protocol } from './connector';
 import { journey, newPage, site, useScratch } from './scratch';
 
 process.env.SCRATCH_MINUTE_MS = '6000'; // The scheduled refresh below is due in 6 seconds, not 60.
-useScratch({ mac: false });
+useScratch();
 
 // A company from the first tap to an agent, a second person and a webhook. Its browsers open no tunnel to a Mac.
 // The tools of an MCP client that the person of this browser lets in.
@@ -192,6 +192,9 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await call('save_widget', { key: due.key, content: '<p>One supplier</p>' });
   await call('answer', { id: due.id, text: 'Read the contracts' });
   await page.getByTestId(`picture-${risks.key}`).frameLocator('iframe').getByText('One supplier').waitFor({ timeout: 10_000 });
+
+  await protocol(page, site, 'Globex');
+  await handoff(page, site, 'Globex');
 
   await page.reload();
   await page.getByTestId('company-menu').click();

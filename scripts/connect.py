@@ -6,12 +6,10 @@ import subprocess
 import sys
 
 import company
+from mcp_spec import URL, VERSIONS, hello, hosted, widget_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
-sys.path.insert(0, str(ROOT / 'backend'))
-from coconut.company import URL
-from coconut.mcp import VERSIONS, hello, hosted, widget_tools
 
 
 def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=None, host=False) -> None:

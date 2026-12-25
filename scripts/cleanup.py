@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Remove this project's local service data. The folders of the person's agents stay."""
+"""Remove this project's local data: .runtime (the companies of `npm run company`, and the data of a Mac service that
+an earlier checkout installed). The folders of the person's agents stay."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 import shutil
+import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,19 +15,16 @@ RUNTIME = ROOT / ".runtime"
 DEPLOYMENT_FILES = {'ssh', 'remote.json', 'iphone.json', 'iphone.lock'}
 
 
-def stop_for_cleanup() -> Path:
-    import host
-    host.stop_for_update()
-    path, loaded = host.owned_agent()
-    if loaded:
-        raise SystemExit("Coconuts' LaunchAgent restarted during cleanup. Cleanup kept its files intact.")
-    return path
+def running() -> list[str]:
+    """The programs that still run from this checkout: a company of `npm run company`, or the retired Mac service."""
+    found = subprocess.run(['pgrep', '-fl', str(ROOT)], capture_output=True, text=True).stdout
+    return [line for line in found.splitlines() if 'cleanup.py' not in line]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--yes", action="store_true", help="Delete the local runtime after stopping its service.")
-    parser.add_argument("--builds", action="store_true", help="Also delete local Xcode build output.")
+    parser.add_argument("--yes", action="store_true", help="Delete the local runtime.")
+    parser.add_argument("--builds", action="store_true", help="Also delete local build output.")
     parser.add_argument("--keep-deployment", action="store_true",
                         help="Keep the old deployment files (ssh, remote.json, iphone.json, iphone.lock) "
                              "while removing local execution and data.")
@@ -36,7 +35,7 @@ def main() -> None:
     if args.keep_deployment:
         targets = [path for path in sorted(RUNTIME.iterdir()) if path.name not in DEPLOYMENT_FILES] if RUNTIME.exists() else []
     if args.builds:
-        targets.extend([ROOT / "mac/.build", ROOT / ".build"])
+        targets.extend([ROOT / ".build"])
     for target in targets:
         print(f"Remove: {target}")
     if not args.yes:
@@ -45,9 +44,8 @@ def main() -> None:
     for target in targets:
         if target.is_symlink():
             raise SystemExit(f"Cleanup did not follow a symbolic link: {target}")
-    plist = stop_for_cleanup()
-    if plist.exists():
-        plist.unlink()
+    if busy := running():
+        raise SystemExit('These still run from this checkout. Stop them first; cleanup changed nothing:\n' + '\n'.join(busy))
     for target in targets:
         if target.is_symlink():
             raise SystemExit(f"Cleanup did not follow a symbolic link: {target}")

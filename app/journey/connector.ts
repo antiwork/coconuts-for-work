@@ -122,7 +122,8 @@ export async function client(site: string, app = 'claude', method = 'none', scop
   return { resource, authorization, grant, rpc, exchange, begin, redirect_uri };
 }
 
-async function handoff(page: Page, site: string) {
+// A client of another computer asks, and the person approves it on the phone (ChatGPT). A second client is refused.
+export async function handoff(page: Page, site: string, company: string) {
   const basic = await client(site, 'chatgpt', 'client_secret_basic', 'offline_access widgets');
   const origin = await page.context().browser()!.newPage();
   const { action, prompt } = await basic.begin(origin);
@@ -138,7 +139,7 @@ async function handoff(page: Page, site: string) {
   await expect(action('finish'), 202);
   const receiver = await page.context().newPage();
   await receiver.goto(site + '/#approve/' + prompt.phone);
-  await receiver.getByText('Let ChatGPT make widgets for you in Acme?').waitFor();
+  await receiver.getByText(`Let ChatGPT make widgets for you in ${company}?`).waitFor();
   assert.equal(await receiver.getByTestId('approval-code').innerText(), prompt.match);
   await receiver.getByRole('button', { name: 'Allow' }).click();
   await receiver.getByText('Approved', { exact: true }).waitFor();
@@ -168,7 +169,9 @@ async function handoff(page: Page, site: string) {
   await other.exchange({ grant_type: 'refresh_token', refresh_token: next.refresh_token }, 400);
 }
 
-export async function hosted(page: Page, site: string, control: string) {
+// The edges of the protocol: what the authorization refuses, what the endpoint answers outside a tool call, and a
+// refresh that replaces the token.
+export async function protocol(page: Page, site: string, company: string) {
   const { authorization, resource, grant, rpc, exchange, begin, redirect_uri } = await client(site);
   await expect(fetch(authorization({ code_challenge_method: 'plain' }), { redirect: 'manual' }), 400);
   await expect(fetch(authorization({ resource: site + '/other' }), { redirect: 'manual' }), 400);
@@ -177,20 +180,13 @@ export async function hosted(page: Page, site: string, control: string) {
   const approval = await page.context().newPage();
   const { action, prompt } = await begin(approval);
   assert.equal(prompt.name, 'Claude');
-  await expect(action('decide', { approve: true, link: 'unpaired' }), 400);
-  await approval.getByText('Let Claude make widgets for you in Acme?').waitFor();
-  await approval.getByText(/connecting as Rey\. Claude can read/).waitFor();
-  await approval.getByText(/The hosted connector can read/).waitFor();
+  await approval.getByText(`Let Claude make widgets for you in ${company}?`).waitFor();
   await approval.getByRole('button', { name: 'Allow' }).click();
   await approval.waitForURL(redirect_uri + '?*');
   await expect(action('decide', { approve: false }), 410);
   const credentials = await grant(approval.url());
   await approval.close();
   const access = credentials.access_token;
-  const members = async () => (await (await expect(fetch(control + '/members'), 200)).json()).members;
-  const devices = async () => (await members()).find((m: { name: string }) => m.name === 'Rey').phones;
-  const device = (await devices()).find((d: { name: string }) => d.name === 'Claude connector');
-  assert.ok(device);
   await expect(fetch(resource), 405);
   await expect(post(resource, {}, { origin: 'https://other.example' }), 403);
   await expect(post(resource, {}, { Authorization: 'Bearer ' + access, Accept: 'application/json' }), 406);
@@ -202,34 +198,6 @@ export async function hosted(page: Page, site: string, control: string) {
   assert.equal((await rpc(access, 'tools/call', { name: 'bento' }, 200, { 'Mcp-Name': '=?base64?YmVudG8=?=' })).result.isError, false);
   assert.equal((await rpc(access, 'tools/list', {}, 400, { 'Mcp-Method': 'tools/call' })).error.code, -32020);
   assert.equal((await rpc(access, 'unknown', {}, 404)).error.code, -32601);
-  const tools = (await rpc(access, 'tools/list')).result.tools;
-  assert.deepEqual(tools.map((t: { name: string }) => t.name),
-    ['save_widget', 'set_data', 'webhook', 'bento', 'add_widget', 'remove_widget', 'order', 'resize_widget', 'spend']);
-  assert.ok(tools.every((t: { description: string }) => t.description.startsWith('For Rey.')));
-  const call = async (name: string, args = {}) => {
-    const { result } = await rpc(access, 'tools/call', { name, arguments: args });
-    assert.equal(result.isError, false);
-    return JSON.parse(result.content[0].text);
-  };
-  const startTime = performance.now();
-  const { key } = await call('save_widget', { title: 'Pull requests to review', content: { tiles: [{ label: 'To review', value: '{{open}}' }] }, data: { open: 37 } });
-  const image = await page.getByTestId(`widget-${key}`).getByText('37', { exact: true }).screenshot({ timeout: 5000 });
-  const elapsed = Math.round(performance.now() - startTime);
-  console.log(`Hosted save_widget to bento pixels: ${elapsed} ms`);
-  assert.ok(image.length > 100 && elapsed < 2000);
-  assert.equal((await rpc(access, 'tools/call', { name: 'save_widget', arguments: { member: 'Ann', key, title: 'No' } })).result.isError, true);
-  assert.equal((await call('set_data', { key, data: { open: 35 } })).cost_usd, 0);
-  const { url } = await call('webhook', { key });
-  assert.ok(url.startsWith(site + '/webhook/'));
-  assert.equal((await call('webhook', { key, off: true })).url, null);
-  assert.equal((await post(url, { open: 34 })).status, 404);
-  await page.getByTestId(`widget-${key}`).getByText('35', { exact: true }).waitFor();
-  await call('resize_widget', { key, size: 'large' });
-  await call('order', { order: [key] });
-  const bento = await call('bento');
-  assert.equal(bento.me.name, 'Rey');
-  assert.equal(bento.widgets[0].size, 'large');
-  assert.equal(bento.widgets[0].id, key);
   const refresh = { grant_type: 'refresh_token', refresh_token: credentials.refresh_token };
   await exchange({ ...refresh, scope: 'widgets offline_access' }, 400);
   const next = await (await exchange(refresh)).json();
@@ -237,11 +205,4 @@ export async function hosted(page: Page, site: string, control: string) {
   assert.ok(next.refresh_token !== credentials.refresh_token);
   await rpc(access, 'tools/list', {}, 401);
   await rpc(next.access_token, 'tools/list');
-  await expect(post(control + '/remove', { device: device.id }), 204);
-  assert.equal((await devices()).length, 1);
-  await rpc(next.access_token, 'tools/call', { name: 'save_widget', arguments: { key, title: 'Revoked' } }, 401);
-  await exchange({ grant_type: 'refresh_token', refresh_token: next.refresh_token }, 400);
-  await handoff(page, site);
-  await page.reload();
-  await page.getByTestId(`widget-${key}`).getByText('Pull requests to review').waitFor();
 }
