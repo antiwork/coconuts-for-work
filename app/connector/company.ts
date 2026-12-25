@@ -274,6 +274,10 @@ export class Company {
       await this.save(state, ...late);
     }
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
+    // Another person can write the text of a widget. An agent that refreshes one must not act on it here.
+    if (device.agent && (path === '/v1/device/invite' || (method === 'DELETE' && ['people', 'devices'].includes(parts[0])))
+      && [...state.widgets.values()].some(({ ask }) => ask?.by === device.token))
+      throw new Refused('Answer the scheduled refresh first. A widget cannot ask for this.', 409);
     switch (method + ' ' + path) {
       case 'GET /v1/state': return reply({ name });
       case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
@@ -291,7 +295,7 @@ export class Company {
       case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
       case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
       case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
-      case 'POST /v1/device/invite': return reply(await this.invite(state, me, body));
+      case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
       case 'GET /v1/people': return reply(this.people(state, device, me));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
     }
@@ -449,9 +453,10 @@ export class Company {
     }), ...(lead?.id === me.id && { removed: (company.removed ?? []).map(({ id, name }) => ({ id, name })) }) };
   }
 
-  private async invite(state: State, me: Person, body: Fields) {
+  private async invite(state: State, device: Device, me: Person, body: Fields) {
     const { company } = state, until = Math.floor(Date.now() / 1000) + 86400;
     only(body, ['phone', 'name', 'member']);
+    if ('name' in body && 'member' in body) throw new Refused('Send a name for a new person or a member, not both.');
     let person: Person | undefined = me;
     if ('name' in body || 'member' in body) {
       if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to invite people.`, 403);
@@ -475,6 +480,9 @@ export class Company {
       }
       if (!person) throw new Refused('This company has no such person.', 404);
     }
+    // An app can make its person the lead, so an agent adds one only beside another.
+    if (device.agent && person === me && !company.devices.some((one) => one.member === me.id && !one.agent))
+      throw new Refused('You have no device with the app. Sign in with the app or ask for an invite.', 403);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     const make = (agent: boolean) => {
       const secret = random(32);
@@ -506,6 +514,7 @@ export class Company {
     if (found.member === me.id && !found.agent && company.devices.filter((one) => one.member === me.id && !one.agent).length === 1)
       throw new Refused('This is your last device with the app. Remove it in the app.', 409);
     company.devices = company.devices.filter((one) => one !== found);
+    company.invites = company.invites.filter((one) => one.member !== found.member); // The device could have made one for itself.
     await this.save(state);
     return { removed: id };
   }

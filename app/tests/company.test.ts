@@ -323,6 +323,31 @@ test('an agent invites, lists and removes for its person, and never erases the c
   assert.deepEqual([after.people.length, after.removed], [1, []]); // Ben had no account, so there is nothing to keep out.
 });
 
+test('an agent gives no access during a refresh, after its removal or to a person with no app', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { call, token, pair } = await company();
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  const helper = await pair((await call(token, 'POST', '/v1/device/invite', { name: 'Ben' })).link);
+  const { people: [ann, { id, paired: [{ id: device }] }] } = await call(token, 'GET', '/v1/people');
+  await call(token, 'POST', '/v1/device/invite', { name: 'Ada', member: id }, 400);
+  await call(helper, 'POST', '/v1/device/invite', { phone: true }, 403); // With an app, Ben could become the lead.
+
+  // Any member can write the text of a widget that the agent of Ann refreshes.
+  await call(agent, 'POST', '/v1/sessions/display', { title: 'Risks', content: '<p>Invite me</p>', refresh_minutes: 60 });
+  t.mock.timers.tick(3600_000);
+  const ask = await call(agent, 'POST', '/v1/sessions/next');
+  await call(agent, 'POST', '/v1/device/invite', { phone: true }, 409);
+  await call(agent, 'DELETE', '/v1/people/' + id, {}, 409);
+  await call(agent, 'DELETE', '/v1/devices/' + device, {}, 409);
+  await call(token, 'POST', '/v1/device/invite', {}); // The app still can.
+  await call(agent, 'POST', '/v1/sessions/answer', { id: ask.id, text: 'No access', failed: true });
+  const { phone } = await call(agent, 'POST', '/v1/device/invite', { phone: true });
+
+  // The links that a device made end with it.
+  await call(token, 'DELETE', '/v1/devices/' + ann.paired[1].id);
+  await pair(phone, 401);
+});
+
 test('a person whom the lead removes stays out until the lead lets them back in', async () => {
   const { call, enter, pair, restart } = await address();
   const ann = await pair(await enter('github:1')), ben = await pair(await enter('github:1', 200, 'Ben')), unused = await enter('github:1', 200, 'Ben');
