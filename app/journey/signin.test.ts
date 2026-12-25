@@ -104,6 +104,9 @@ test('a person takes an address for their organization, and its members sign in 
   // A second member comes into the same company, with the name of the account when it has no display name.
   await (await signIn(ada, 'acme')).getByTestId('widget-finance').waitFor({ timeout: 60_000 });
   assert.equal(await people(first, 'ada', 'Hal Jordan'), 2);
+  // Members need no invite, so the sheet gives the address of the company and asks for no name.
+  await first.getByTestId('join-address').getByText('https://acme.companies.example').waitFor();
+  assert.equal(await first.getByTestId('people-name').count(), 0);
 
   // The same account on another browser is the same person, not a third one.
   await (await signIn(hal, 'acme')).getByTestId('widget-finance').waitFor({ timeout: 60_000 });

@@ -133,8 +133,8 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
   );
 }
 
-interface Person { id: string; name: string; me: boolean; lead: boolean; devices: number }
-interface Listed { lead: boolean; last: boolean; people: Person[]; removed?: { id: string; name: string }[] }
+interface Person { id: string; name: string; account?: boolean; me: boolean; lead: boolean; devices: number }
+interface Listed { join?: { url: string; by: string }; lead: boolean; last: boolean; people: Person[]; removed?: { id: string; name: string }[] }
 interface Made { phone: string; link: string; expires: number }
 
 // A QR code and a link that work once: for a new person, or for another device of mine.
@@ -151,6 +151,22 @@ function Pass({ url, expires, line, send }: { url: string; expires: number; line
       <Copy what="link" value={url} expires={expires} secondary={shares} />
       {failed && <Text style={{ color: t.bad }}>This device could not share the link.</Text>}
       <Text style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>One use · Expires {deadline(expires)}</Text>
+    </View>
+  );
+}
+
+// The people of the organization need no invite: they get the address and sign in.
+function Join({ url, by, company }: { url: string; by: string; company: string }) {
+  const t = useTheme();
+  const [failed, fail] = useState(false);
+  const shares = !web || (mobile && typeof navigator.share === 'function');
+  const share = () => Share.share({ message: url }).catch((e) => { if ((e as Error).name !== 'AbortError') fail(true); });
+  return (
+    <View testID="join-address" style={{ gap: 8 }}>
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Anyone in {company} on {by} can join. Send them this address and they sign in.</Text>
+      {shares && <Button text="Invite someone" onPress={share} />}
+      <Copy what="link" value={url} secondary={shares} />
+      {failed && <Text style={{ color: t.bad }}>This device could not share the link.</Text>}
     </View>
   );
 }
@@ -240,14 +256,14 @@ export function People({ mac, disconnect, loading }: Panel) {
   const alert = error !== '' && <Text accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 21 }}>{error}</Text>;
   return (
     <View testID="people" style={{ gap: 14 }}>
-      <View style={{ gap: 8 }}>
+      {list.join ? <Join {...list.join} company={mac.name} /> : <View style={{ gap: 8 }}>
         <TextInput ref={field} testID="people-name" accessibilityLabel="Name of a new person" placeholder="Name of a new person" placeholderTextColor={t.soft}
           value={name} onChangeText={setName} maxLength={80} autoCapitalize="words" autoCorrect={false} editable={!busy}
           returnKeyType="go" onSubmitEditing={add}
           style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }} />
         <Button text={busy && !chosen ? 'Inviting…' : 'Invite someone'} onPress={add} disabled={busy} />
         {!chosen && alert}
-      </View>
+      </View>}
       <View>
         {list.people.map((person, index) => {
           const open = chosen?.id === person.id;
@@ -267,7 +283,7 @@ export function People({ mac, disconnect, loading }: Panel) {
                   <View style={{ flex: 1 }}><Button text={busy ? 'Removing…' : `Remove ${person.name}`} onPress={() => remove(person)} disabled={busy} secondary bad /></View>
                 </View>
               </View> : <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 10 }}>
-                <View style={{ flex: 1 }}><Button text="New invite" onPress={() => invite(person.name, { member: person.id })} disabled={busy} secondary /></View>
+                {!(list.join && person.account) && <View style={{ flex: 1 }}><Button text="New invite" onPress={() => invite(person.name, { member: person.id })} disabled={busy} secondary /></View>}
                 <View style={{ flex: 1 }}><Button text="Remove" onPress={() => choose({ id: person.id, confirm: true })} disabled={busy} secondary bad /></View>
               </View>)}
               {open && alert}

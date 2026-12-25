@@ -16,6 +16,9 @@ let relay = (_request: Request): Response | Promise<Response> => { throw new Err
 const route = 'a'.repeat(64);
 const DISPLAY = { accent: '', tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}' }] };
 
+// A build defines the sign-in of the server. A test of an organization sets its own.
+(globalThis as { SIGNIN?: unknown }).SIGNIN ??= null;
+
 async function company(route = 'a'.repeat(64)) {
   const { Company } = await import('../connector/company');
   const stored = new Map<string, string>();
@@ -792,4 +795,19 @@ test('a sign-in takes the place of the oldest of ten devices only when the new o
   await pair(link);
   await call(first, 'GET', '/v1/bento', undefined, 401);
   await call(second, 'GET', '/v1/bento');
+});
+
+test('a company of an organization shares its address, and only the lead makes an invite', async () => {
+  (globalThis as { SIGNIN?: unknown }).SIGNIN = { addresses: 'work.test', github: { client_id: 'client-1' } };
+  const { enter, pair, call } = await address();
+  const ann = await pair(await enter('github:1'));
+  const { link } = await call('', 'POST', '/enter', { route, name: 'Acme', address: 'acme', home: 'github:1', identity: 'github:Ben', member: 'Ben', token: 'token-of-Ben' });
+  const ben = await pair(link);
+  const list = await call(ben, 'GET', '/v1/people');
+  assert.equal(list.join.by, 'GitHub');
+  assert.equal(list.join.url, 'https://acme.work.test');
+  assert.deepEqual(list.people.map((one: { account: boolean }) => one.account), [true, true]);
+  await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
+  await call(ben, 'POST', '/v1/device/invite', { phone: true });
+  await call(ann, 'POST', '/v1/device/invite', { name: 'Eve' });
 });

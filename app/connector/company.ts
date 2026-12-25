@@ -2,7 +2,7 @@ import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
-import { providers } from './signin';
+import { providers, zone } from './signin';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { fill, prepared, type Display } from './tiles';
 
@@ -25,7 +25,7 @@ interface Invite { member: string; by?: string; from?: string; code: string; unt
 interface Account { token: string; checked: number; failed?: number }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
 // `home`: the GitHub organization or the Google Workspace domain whose people sign in to this company (connector/signin.ts).
-interface Records { route: string; name: string; home?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
+interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   // `removed`: people with an account whom the lead removed. They stay out until the lead invites them again.
   accounts?: Record<string, Account>; kept?: boolean; removed?: Person[];
@@ -358,6 +358,7 @@ export class Company {
     if (found && found.company.home !== home) throw new Refused('This company belongs to another organization.', 403);
     const state = found ?? this.fresh(body, { id: key('person:'), name, identity }), { company } = state;
     company.home = home;
+    if (typeof body.address === 'string') company.address = body.address;
     if (company.removed?.some((one) => one.identity === identity))
       throw new Refused(`You were removed from ${company.name}. Ask ${this.lead(company)?.name ?? 'its lead'} to let you back in.`, 403);
     const known = company.people.find((one) => one.identity === identity);
@@ -444,12 +445,21 @@ export class Company {
   // The person who can remove people, let them back in and renew an invite: the first one who still has the app.
   private lead = ({ people, devices }: Records) => people.find((one) => devices.some((device) => !device.agent && device.member === one.id));
 
+  // The way in for the people of the organization or the domain: they sign in there and need no invite.
+  private join({ home, address, name, route }: Records) {
+    const kind = home?.split(':')[0] ?? '', secret = kind === 'github' ? this.env.GITHUB_CLIENT_SECRET : this.env.GOOGLE_CLIENT_SECRET;
+    if (!home || !secret || !providers()[kind]) return;
+    // A company from before `address` was kept: most have the name of their organization or domain.
+    const own = name.toLowerCase().split('.')[0], at = address ?? (homeRoute(this.vault, 'address:' + own) === route ? own : undefined);
+    return { url: zone() && at ? `https://${at}.${zone()}` : issuer, by: kind === 'github' ? 'GitHub' : 'Google' };
+  }
+
   // `last`: the company is erased when this device leaves.
   private people({ company }: State, device: Device, me: Person) {
-    const lead = this.lead(company);
-    return { lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => {
+    const lead = this.lead(company), join = this.join(company);
+    return { ...(join && { join }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name, identity }) => {
       const devices = company.devices.filter((one) => one.member === id);
-      return { id, name, me: id === me.id, lead: id === lead?.id, devices: devices.length,
+      return { id, name, account: identity !== undefined, me: id === me.id, lead: id === lead?.id, devices: devices.length,
         ...((id === me.id || lead?.id === me.id) && { paired: devices.map((one) => ({ id: one.id, name: one.name, agent: one.agent, this: one === device })) }) };
     }), ...(lead?.id === me.id && { removed: (company.removed ?? []).map(({ id, name }) => ({ id, name })) }) };
   }
@@ -463,6 +473,8 @@ export class Company {
       // Everyone invites a new person from the app. A link for a person who is here opens the company as them, so only the lead makes it.
       if (this.lead(company) !== me && !('name' in body)) throw new Refused(`Ask ${this.lead(company)?.name} for a new invite for this person.`, 403);
       if (this.lead(company) !== me && device.agent) throw new Refused('Invite people from the app. Only the agent of the lead can invite.', 403);
+      const join = this.join(company);
+      if (this.lead(company) !== me && join) throw new Refused(`Send ${join.url}. People sign in there with ${join.by}.`, 403);
       if ('name' in body) {
         const name = text(body, 'name', 80);
         // A person whose invite ran out unused leaves the list. One who signed in with an account stays the same person.

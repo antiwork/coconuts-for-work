@@ -9,7 +9,11 @@ on a Mac for the company. A Mac is a client, like a phone.
 
 ## One invite per member
 
-Everyone in the company can invite a new person in the app: the menu of the company, **Invite people**, a name, then
+With [a sign-in](company.md#sign-in-with-an-account-of-the-company), the people of your organization need no invite:
+the menu of the company, **Invite people**, **Invite someone** shares the address of the company, and they sign in there.
+There, only the lead makes an invite for a person outside the organization, through their agent.
+
+Without a sign-in, everyone in the company can invite a new person in the app: the menu of the company, **Invite people**, a name, then
 **Invite someone**. The lead can also ask their agent, which calls the MCP tool `invite`. Send the person the private link. It works once for 24 hours.
 
 1. **Get the app**. Open the link in the [phone app](iphone-install.md), or pair a browser with it.

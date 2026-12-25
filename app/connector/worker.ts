@@ -256,7 +256,7 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const at = home.address ?? address, place = at && 'address:' + at;
   const route = homeRoute(vault, place || home.key);
   const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, identity: me.identity, member: me.name, token: me.token, ...(app && { challenge: app }) }) }));
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, ...(at && { address: at }), identity: me.identity, member: me.name, token: me.token, ...(app && { challenge: app }) }) }));
   const { link, error } = await made.json() as { link?: string; error?: string };
   if (!made.ok || !link) return enters.page(error ?? 'The company did not answer.', made.ok ? 502 : made.status, gone, { again });
   // For "Find my company". A sign-in does not fail for it.
