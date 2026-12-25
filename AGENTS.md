@@ -71,7 +71,8 @@ Expo project (`app/connector/`). Never ship one that needs a Mac or code that on
 A company lives on a server: the hosted one, or one it deploys (docs/company.md). A Mac is a client: the web app,
 and `~/.coconuts/mcp.cjs` for its agent. The Mac service and its `coconuts` command are retired and no longer in this
 repository. A Mac service installed before keeps running with no updates, and the app keeps its client of the tunnel
-(`app/lib/tunnel.ts`, `app/lib/mac.ts`) so its phones stay paired. Add no Mac service, app, window or menu.
+(`app/lib/tunnel.ts`, `app/lib/mac.ts`) so its phones stay paired. Add no Mac service, window or menu, and no Mac app
+other than the Mac build of the Expo app (`scripts/app.py mac`), which is there for desktop widgets.
 
 MCP first, the app second (VISION.md, decision 7). Start a capability with a route of the company.
 Expose it through [MCP](docs/mcp.md) and test it there. The app shows the result. If a screen does something

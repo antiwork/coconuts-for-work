@@ -13,8 +13,8 @@ Gmail. Your agent, Claude Code or Codex, reads both with the access that your co
   `~/.coconuts/mcp.cjs` on a member's computer. `node ~/.coconuts/mcp.cjs refresh on` lets that computer start the
   agent when a widget is due for a scheduled refresh ([make widgets with your agent](docs/mcp.md)).
 - **A Mac is a client.** Use the web app in its browser, and connect its agent as above. Nothing is installed on a Mac
-  for the company. The Mac build of the Expo app is where people will add widgets to their Mac desktop. The Expo
-  project has no Mac build yet, so today there is no Coconuts app or desktop widget for macOS.
+  for the company. The Mac build of the Expo app is for widgets on the desktop of the Mac and in Notification Center.
+  It builds, and is not confirmed with a signed build yet ([the Mac app](docs/app.md#the-mac-app-and-desktop-widgets)).
 
 ## Start
 

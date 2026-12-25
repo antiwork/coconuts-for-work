@@ -1,4 +1,3 @@
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -29,7 +28,13 @@ import { build, useUpdates } from './lib/updates';
 
 // A company with no Mac never reads the word.
 const failureOf = (error: unknown, noMac = false): string => noMac ? hostedFailure(error) : (error instanceof TypeError ? 'Your Mac is not reachable.' : (error instanceof Error ? error.message : String(error)));
-const THIS = 'Coconuts on ' + (Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android' : 'the web');
+// The Mac build is the iPhone app with Mac Catalyst (plugins/mac.js). Its widgets go on the desktop. expo-camera does
+// not build for Mac Catalyst, so the Mac has no camera module and takes an invite as a pasted link.
+const MAC = Platform.OS === 'ios' && Platform.isMacCatalyst;
+const Camera = MAC ? null : require('expo-camera') as typeof import('expo-camera');
+const noCamera = () => [null, async () => ({ granted: false })] as const;
+const useCameraPermissions = Camera?.useCameraPermissions ?? noCamera;
+const THIS = 'Coconuts on ' + (MAC ? 'Mac' : Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android' : 'the web');
 
 function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) {
   const t = useTheme();
@@ -161,10 +166,10 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>Have an invite?</Text>
           {scanning ? <>
             <View style={{ height: 280, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000000' }}>
-              <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a Coconuts invite.'); }} />
+              {Camera && <Camera.CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a Coconuts invite.'); }} />}
             </View>
             <Button text="Cancel" onPress={() => setScanning(false)} secondary />
-          </> : <Button text="Scan the QR code" onPress={scan} secondary />}
+          </> : Camera && <Button text="Scan the QR code" onPress={scan} secondary />}
           <TextInput
             value={link} onChangeText={pasted} placeholder="Or paste a pairing link" placeholderTextColor={t.soft} autoCapitalize="none" autoCorrect={false}
             style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }}
@@ -422,7 +427,7 @@ function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: (
         {session.state === 'working' ? (answered ? 'Refreshing…' : '') : updated(session)}
       </Text>
     </Pressable>
-    <Pressable testID={`home-${session.id}`} accessibilityRole="button" accessibilityLabel={`Add ${session.title} to Home Screen`} onPress={onHome} hitSlop={8}
+    <Pressable testID={`home-${session.id}`} accessibilityRole="button" accessibilityLabel={`Add ${session.title} to ${PLACE}`} onPress={onHome} hitSlop={8}
       style={({ pressed }) => ({ position: 'absolute', right: 14, bottom: 16, backgroundColor: t.faint, borderRadius: 16, paddingHorizontal: 12, height: 32, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
       <Text style={{ color: t.ink, fontSize: 13, fontWeight: '600' }}>{HOME}</Text>
     </Pressable>
@@ -451,7 +456,8 @@ interface MenuOf { title: string; note?: string; strong?: boolean; choices: Choi
 const MAKE = 'Make widgets in Claude Code or Codex';
 const noSelect = Platform.OS === 'web' ? { userSelect: 'none', WebkitTouchCallout: 'none' } as const : {};
 
-const HOME = 'Add to Home Screen';
+const PLACE = MAC ? 'Desktop' : 'Home Screen';
+const HOME = `Add to ${PLACE}`;
 
 function HomeSteps({ title, request }: { title: string; request?: Promise<boolean> }) {
   const t = useTheme();
@@ -475,12 +481,17 @@ function HomeSteps({ title, request }: { title: string; request?: Promise<boolea
   return (
     <View testID="home-steps" style={{ gap: 16 }}>
       {web && <Text style={line}>First, open the paired Coconuts app on your phone.</Text>}
-      {!android && steps('iPhone or iPad', [
+      {MAC && steps('Mac', [
+        'Control-click the desktop and choose Edit Widgets.',
+        'Find Coconuts, choose a size and drag it to the desktop or to Notification Center.',
+        `${offered ? 'If needed, Control-click' : 'Control-click'} the widget, choose Edit “Coconuts” and set Shows to “${title}”.`,
+      ])}
+      {!android && !MAC && steps('iPhone or iPad', [
         'Hold an empty spot on your Home Screen. Tap Edit, then Add Widget.',
         'Find Coconuts, choose a size and tap Add Widget.',
         `${offered ? 'If needed, hold' : 'Hold'} the widget, tap Edit Widget and set Shows to “${title}”.`,
       ])}
-      {!ios && steps('Android', offered ? [
+      {!ios && !MAC && steps('Android', offered ? [
         `Confirm the launcher’s request to add “${title}”.`,
         'Hold the widget to resize it or change what it shows.',
       ] : [

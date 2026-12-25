@@ -4,6 +4,7 @@
     python3 scripts/app.py update     Publish app/ as an update. Each installed app takes it the next time it is open.
     python3 scripts/app.py iphone     Build the app and install it on the iPhone that is connected to this Mac.
     python3 scripts/app.py android    Build the app and install it on the Android phone that is connected to this Mac.
+    python3 scripts/app.py mac        Build the app for this Mac, with its desktop widgets, put it in ~/Applications and open it.
     python3 scripts/app.py env        Write app/.env.local from the company file, for `npx expo start`.
     python3 scripts/app.py ipa        Build the app for the App Store: app/ios/build/store/Coconuts.ipa.
     python3 scripts/app.py store      Build the app for the App Store and upload it to App Store Connect.
@@ -263,6 +264,26 @@ def iphone(found: dict) -> None:
     print(f'Coconuts is on {ready[0]["deviceProperties"]["name"]}.')
 
 
+def mac(found: dict) -> None:
+    """The same app on this Mac, with Mac Catalyst (app/plugins/mac.js), so its widget goes on the desktop."""
+    env(found)
+    os.environ['COCONUTS_MAC'] = '1'
+    run('npx', 'expo', 'prebuild', '--platform', 'ios', '--clean')
+    built = APP / 'ios' / 'build'
+    # A development build for this Mac. Xcode makes its Mac Catalyst profile, with the App Group, from the account of the
+    # team in Xcode (Settings, Accounts), or from the App Store Connect API key when COCONUTS_ASC_KEY is set.
+    run('xcodebuild', '-workspace', 'Coconuts.xcworkspace', '-scheme', 'Coconuts', '-configuration', 'Release',
+        '-destination', 'platform=macOS,variant=Mac Catalyst', '-derivedDataPath', str(built), '-allowProvisioningUpdates',
+        *connect_key(), f'DEVELOPMENT_TEAM={found["apple_team_id"]}', 'CODE_SIGN_STYLE=Automatic', 'build', cwd=APP / 'ios')
+    # macOS lists the widgets of an app that is in a folder of applications.
+    into = Path(os.environ.get('COCONUTS_MAC_APPS') or Path.home() / 'Applications') / 'Coconuts.app'
+    into.parent.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(into, ignore_errors=True)
+    run('ditto', str(built / 'Build/Products/Release-maccatalyst/Coconuts.app'), str(into))
+    run('open', str(into))
+    print(f'Coconuts is in {into}. Add its widget from Edit Widgets in Notification Center or on the desktop.')
+
+
 def android(found: dict) -> None:
     env(found)
     sdk = os.environ.setdefault('ANDROID_HOME', str(Path.home() / 'Library/Android/sdk'))
@@ -291,12 +312,19 @@ def android(found: dict) -> None:
     print(f'Coconuts is on {model} ({serial}).')
 
 
+def connect_key() -> list[str]:
+    """The arguments with which Xcode makes the profiles of a build with the App Store Connect API key, or [] with no key."""
+    if not os.environ.get('COCONUTS_ASC_KEY'):
+        return []
+    return ['-authenticationKeyPath', str(Path(os.environ['COCONUTS_ASC_KEY']).expanduser().resolve()),
+            '-authenticationKeyID', os.environ['COCONUTS_ASC_KEY_ID'], '-authenticationKeyIssuerID', os.environ['COCONUTS_ASC_ISSUER']]
+
+
 def ipa(found: dict) -> Path:
     missing = [name for name in ('COCONUTS_ASC_KEY', 'COCONUTS_ASC_KEY_ID', 'COCONUTS_ASC_ISSUER') if not os.environ.get(name)]
     if missing:
         sys.exit(f'Set {", ".join(missing)}: the App Store Connect API key that signs and uploads the build.')
-    key = ['-allowProvisioningUpdates', '-authenticationKeyPath', str(Path(os.environ['COCONUTS_ASC_KEY']).expanduser().resolve()),
-           '-authenticationKeyID', os.environ['COCONUTS_ASC_KEY_ID'], '-authenticationKeyIssuerID', os.environ['COCONUTS_ASC_ISSUER']]
+    key = connect_key()
     now = datetime.now(timezone.utc)
     os.environ.update(COCONUTS_STORE='1', COCONUTS_STORE_VERSION=os.environ.get('COCONUTS_STORE_VERSION') or now.strftime('%Y.%-m.%-d'),
                       COCONUTS_STORE_BUILD=now.strftime('%Y%m%d%H%M'))
@@ -448,7 +476,7 @@ def google(token: str, method: str, url: str, body: dict | bytes, kind: str = 'a
 
 
 if __name__ == '__main__':
-    actions = {'update': update, 'iphone': iphone, 'android': android, 'env': env, 'ipa': ipa, 'store': store,
+    actions = {'update': update, 'iphone': iphone, 'mac': mac, 'android': android, 'env': env, 'ipa': ipa, 'store': store,
                'aab': aab, 'play': play}
     action = sys.argv[1] if len(sys.argv) == 2 else ''
     if action not in actions:
