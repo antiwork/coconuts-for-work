@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The store video and the store screenshots of the app, made by one command (docs/app.md, "Store media").
 
-It starts a scratch Mac (scripts/app_scratch.py) with the made-up company Acme, fills the list of the member Ann with
-made-up numbers, builds the release app for a simulator against that Mac, pairs it, and records a story. Ann sees a widget
-arrive through MCP and opens it as the figures change. The same run takes the screenshots. Nothing here reads a
+It starts the scratch server (scripts/app_scratch.py) and the made-up company Acme on it, lets in an agent of the member
+Ann through MCP, as Claude is let in, and the agent fills her list with made-up numbers. It builds the release app for a
+simulator against that server, joins Acme there with an invite of Ann, and records a story. Ann sees a widget arrive
+through MCP and opens it as the figures change. The same run takes the screenshots. Nothing here reads a
 real company, and nothing is sent to a store.
 
     python3 scripts/store_media.py --out out/store                       # iPhone 6.9"
@@ -18,19 +19,22 @@ a phone screenshot of 9:16, so a higher one gets its own background on both side
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import secrets
 import shutil
 import signal
 import subprocess
 import threading
 import time
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-import app_scratch
-from app_scratch import ROOT, Stack, serve
-from coconut.mcp import Server
+from app_scratch import ROOT, Stack
 
 APP = ROOT / 'app'
 MEMBER = 'Ann'
@@ -67,7 +71,7 @@ SEED = [
         {'label': 'Signups', 'value': '412'},
         {'label': 'Emails sent', 'value': '3'},
         {'label': 'Posts', 'value': '5'}]),
-    ({'member': MEMBER, 'title': 'Pull requests to review'}, 'From acme/shop and acme/site.', [
+    ({'title': 'Pull requests to review'}, 'From acme/shop and acme/site.', [
         {'kind': 'list', 'label': 'Waiting for a review', 'rows': [
             {'title': 'Checkout: keep the cart after sign-in', 'detail': 'acme/shop · 2 days', 'urgent': True},
             {'title': 'Faster search on the home page', 'detail': 'acme/site · 5 hours'},
@@ -91,7 +95,7 @@ def device_id(name: str) -> str:
 
 
 def company_file(folder: Path, relay: str, android: bool = False) -> Path:
-    """The example company with the relay of the scratch Mac, and no updates: the build keeps to this Mac."""
+    """The example company with the scratch server, and no updates: the build keeps to this server."""
     company = json.loads((ROOT / 'company.example.json').read_text())
     company['relay']['url'] = relay
     company.pop('app_updates', None)
@@ -102,8 +106,14 @@ def company_file(folder: Path, relay: str, android: bool = False) -> Path:
     return path
 
 
+def app_env(company: Path, relay: str) -> dict:
+    """The app of the scratch server, which is its relay and its address. A value set here wins over app/.env.local."""
+    return dict(os.environ, COCONUTS_COMPANY=str(company), EXPO_PUBLIC_COCONUTS_RELAY=relay, EXPO_PUBLIC_COCONUTS_WEB=relay,
+                EXPO_PUBLIC_COCONUTS_START='1', CI='1')
+
+
 def build(udid: str, company: Path, relay: str, log: Path) -> None:
-    env = dict(os.environ, COCONUTS_COMPANY=str(company), EXPO_PUBLIC_COCONUTS_RELAY=relay, CI='1')
+    env = app_env(company, relay)
     with open(log, 'wb') as output:
         for command in (['npx', 'expo', 'prebuild', '--platform', 'ios', '--clean'],
                         ['npx', 'expo', 'run:ios', '--configuration', 'Release', '--device', udid, '--no-bundler']):
@@ -132,9 +142,9 @@ def emulator(name: str | None) -> str:
     return emulators[0]
 
 
-def build_android(serial: str, company: Path, log: Path) -> None:
-    """The release app of scripts/app.py for this device: it also forwards the port of the scratch relay."""
-    env = dict(os.environ, COCONUTS_COMPANY=str(company), ANDROID_SERIAL=serial, CI='1')
+def build_android(serial: str, company: Path, relay: str, log: Path) -> None:
+    """The release app of scripts/app.py for this device: it also forwards the port of the scratch server."""
+    env = dict(app_env(company, relay), ANDROID_SERIAL=serial)
     with open(log, 'wb') as output:
         if subprocess.run(['python3', str(ROOT / 'scripts/app.py'), 'android'], env=env, stdin=subprocess.DEVNULL,
                           stdout=output, stderr=output).returncode:
@@ -170,22 +180,97 @@ def fit_play(shot: Path) -> None:
     padded.replace(shot)
 
 
-def seed(stack: Stack) -> None:
-    agent = Server(stack.scratch.data, stack.home, MEMBER)
+def send(site: str, method: str, path: str, body: dict | None = None, headers: dict | None = None,
+         form: bool = False) -> tuple[int, dict, dict]:
+    """One request to the scratch server, which follows no redirect: the status, the headers and the JSON answer."""
+    where = urlsplit(site)
+    connection = HTTPConnection(where.hostname, where.port, timeout=30)
+    data = None if body is None else (urlencode(body) if form else json.dumps(body)).encode()
+    kind = 'application/x-www-form-urlencoded' if form else 'application/json'
+    try:
+        connection.request(method, path, data, {'Content-Type': kind, **(headers or {})})
+        answer = connection.getresponse()
+        text = answer.read().decode()
+        try:
+            found = json.loads(text) if text else {}
+        except ValueError:
+            found = {'text': text[:500]}
+        return answer.status, {name.lower(): value for name, value in answer.getheaders()}, found
+    finally:
+        connection.close()
+
+
+class Agent:
+    """The agent of Ann, an MCP client of the scratch server. Ann starts Acme from her computer and lets the agent in
+    as she lets in Claude (docs/mcp.md): the same registration, the same approval and the same token."""
+
+    VERSION = '2026-07-28'
+
+    def __init__(self, site: str, callback: str):
+        self.site, self.number, self.lock = site, 0, threading.Lock()
+        made = self.ask('POST', '/company', {'name': 'Acme', 'member': MEMBER, 'device_name': f'Computer of {MEMBER}'})
+        self.route, self.device = made['route'], made['token']
+        resource = site + '/mcp'
+        client = self.ask('POST', '/oauth/register', {
+            'client_name': 'Store media', 'token_endpoint_auth_method': 'none', 'scope': 'widgets', 'redirect_uris': [callback],
+            'grant_types': ['authorization_code', 'refresh_token'], 'response_types': ['code']}, expect=201)['client_id']
+        verifier = secrets.token_urlsafe(32)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
+        status, headers, _ = send(site, 'GET', '/oauth/authorize?' + urlencode({
+            'client_id': client, 'redirect_uri': callback, 'state': secrets.token_urlsafe(16), 'response_type': 'code',
+            'scope': 'widgets', 'resource': resource, 'code_challenge_method': 'S256', 'code_challenge': challenge}))
+        if status != 303:
+            raise SystemExit(f'The scratch server did not ask Ann to approve the agent ({status}).')
+        # Ann allows it on her computer, as the app does: the app makes the link of a device for the agent.
+        link = self.company('/v1/device/invite', {})['link']
+        decided = self.ask('POST', '/oauth/decide', {'request': headers['location'].split('#approve/')[1], 'approve': True,
+                                                     'link': link}, {'Cookie': headers['set-cookie'].split(';')[0]})
+        code = parse_qs(urlsplit(decided['redirect']).query)['code'][0]
+        self.access = self.ask('POST', '/oauth/token', {
+            'grant_type': 'authorization_code', 'code': code, 'redirect_uri': callback, 'code_verifier': verifier,
+            'client_id': client, 'resource': resource}, form=True)['access_token']
+
+    def ask(self, method: str, path: str, body: dict, headers: dict | None = None, form: bool = False, expect: int = 200) -> dict:
+        status, _, answer = send(self.site, method, path, body, headers, form)
+        if status != expect:
+            raise SystemExit(f'The scratch server answered {path} with {status}: {answer}')
+        return answer
+
+    def company(self, path: str, body: dict) -> dict:
+        """A route of Acme, with the device of Ann's computer."""
+        return self.ask('POST', f'/company/{self.route}{path}', body, {'Authorization': 'Bearer ' + self.device})
+
+    def invite(self) -> str:
+        """The link that pairs one more device of Ann: the simulator joins Acme with it."""
+        return self.company('/v1/device/invite', {'phone': True})['phone']
+
+    def call(self, name: str, arguments: dict) -> dict:
+        with self.lock:
+            self.number += 1
+            number = self.number
+        meta = {'io.modelcontextprotocol/protocolVersion': self.VERSION, 'io.modelcontextprotocol/clientCapabilities': {},
+                'io.modelcontextprotocol/clientInfo': {'name': 'store-media', 'version': '1'}}
+        answer = self.ask('POST', '/mcp', {
+            'jsonrpc': '2.0', 'id': number, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments, '_meta': meta}}, {
+            'Accept': 'application/json, text/event-stream', 'Authorization': 'Bearer ' + self.access,
+            'MCP-Protocol-Version': self.VERSION, 'Mcp-Method': 'tools/call', 'Mcp-Name': name})
+        result = answer.get('result') or {}
+        if result.get('isError') is not False:
+            raise SystemExit(f'The tool {name} failed: {answer}')
+        return json.loads(result['content'][0]['text'])
+
+
+def seed(agent: Agent) -> None:
     for where, line, tiles in SEED:
-        args = {**where, 'content': {'tiles': tiles}, 'line': line, 'usage': {'cost_usd': 0.04}}
-        if 'key' in where:
-            agent.call('display', args)
-        else:
-            agent.run('save_widget', args)
+        agent.call('save_widget', {**where, 'content': {'tiles': tiles}, 'line': line, 'usage': {'cost_usd': 0.04}})
 
 
 class Story:
     """The agent of the story, and the clock of the video: the flow calls /mark when the story starts and ends,
     and /beat to rest on a screen."""
 
-    def __init__(self, stack: Stack):
-        self.agent = Server(stack.scratch.data, stack.home, MEMBER)
+    def __init__(self, agent: Agent):
+        self.agent = agent
         self.key, self.marks = None, []
         story = self
 
@@ -194,19 +279,24 @@ class Story:
                 pass
 
             def do_GET(self):
-                if self.path == '/beat':
-                    time.sleep(BEAT)
-                elif self.path == '/start':
-                    story.key = story.agent.run('save_widget', {'title': 'Sales today', 'question': QUESTION,
-                                                                  'working': True})['key']
-                elif self.path in ('/first', '/change'):
-                    line, value, bars = ANSWERS[int(self.path == '/change')]
-                    story.agent.run('save_widget', {
-                        'key': story.key, 'line': line, 'usage': {'cost_usd': 0.03},
-                        'content': {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': value, 'bars': bars}]}})
-                else:
-                    story.marks.append(time.monotonic())
-                self.send_response(200)
+                status = 200
+                try:
+                    if self.path == '/beat':
+                        time.sleep(BEAT)
+                    elif self.path == '/start':
+                        story.key = story.agent.call('save_widget', {'title': 'Sales today', 'question': QUESTION,
+                                                                      'working': True})['key']
+                    elif self.path in ('/first', '/change'):
+                        line, value, bars = ANSWERS[int(self.path == '/change')]
+                        story.agent.call('save_widget', {
+                            'key': story.key, 'line': line, 'usage': {'cost_usd': 0.03},
+                            'content': {'tiles': [{'kind': 'hero', 'label': 'Sales', 'value': value, 'bars': bars}]}})
+                    else:
+                        story.marks.append(time.monotonic())
+                except SystemExit as error:   # The flow then waits in vain and fails with its log.
+                    print(error, flush=True)
+                    status = 500
+                self.send_response(status)
                 self.send_header('Content-Length', '0')
                 self.end_headers()
 
@@ -300,11 +390,10 @@ def main() -> None:
     parser.add_argument('--kind', choices=sorted(KINDS), default='iphone')
     parser.add_argument('--device', help='the name or the ID of the simulator, or the serial of the Android device')
     parser.add_argument('--skip-build', action='store_true', help='the simulator has the app of a run on these ports')
-    parser.add_argument('--relay-port', type=int, default=8837)
-    parser.add_argument('--control-port', type=int, default=8838)
+    parser.add_argument('--relay-port', type=int, default=8837, help='the port of the scratch server')
     args = parser.parse_args()
     android = args.kind == 'android'
-    for tool in ('npx', 'ffmpeg', 'ffprobe', *(() if android else ('xcrun', 'swiftc'))):
+    for tool in ('npx', 'ffmpeg', 'ffprobe', *(() if android else ('xcrun',))):
         if shutil.which(tool) is None:
             raise SystemExit(f'This needs {tool}.')
     kind = KINDS[args.kind]
@@ -312,18 +401,17 @@ def main() -> None:
     out = args.out.resolve()
     work = out / 'work'
     work.mkdir(parents=True, exist_ok=True)
-    os.environ['COCONUT_GITHUB_API'] = f'http://127.0.0.1:{args.control_port}/github'
     stack = Stack(args.relay_port)
-    control = serve(stack, args.control_port)
-    threading.Thread(target=control.serve_forever, kwargs={'poll_interval': .2}, daemon=True).start()
     recorder = None
     try:
+        # Acme and its agent first: a server that refuses fails the run before the long build.
+        agent = Agent(stack.relay_url, stack.company['app_updates']['connector']['claude'])
         company = company_file(work, stack.relay_url, android)
         bundle = json.loads(company.read_text())['bundle_ids']['exact']
         if android:
             adb(udid, 'shell', 'cmd', 'uimode', 'night', 'no', capture_output=True)
             if not args.skip_build:
-                build_android(udid, company, work / 'build.log')
+                build_android(udid, company, stack.relay_url, work / 'build.log')
             adb(udid, 'reverse', f'tcp:{args.relay_port}', f'tcp:{args.relay_port}', capture_output=True)
             demo_bar(udid, True)
         else:
@@ -334,10 +422,12 @@ def main() -> None:
                  '--batteryLevel', '100', '--cellularBars', '4', '--wifiBars', '3'])
             if not args.skip_build:
                 build(udid, company, stack.relay_url, work / 'build.log')
-        link = app_scratch.pairing.link(stack.setup(MEMBER))
-        seed(stack)
-        story = Story(stack)
-        pair, flow = flows(work, bundle, link, story.url, args.kind)
+        if not android:
+            # The app keeps its pairing in the keychain, which clearState leaves: a run before paired the company that is gone.
+            run(['xcrun', 'simctl', 'keychain', udid, 'reset'], capture_output=True)
+        seed(agent)   # after the build, so the list says that it was updated just now
+        story = Story(agent)
+        pair, flow = flows(work, bundle, agent.invite(), story.url, args.kind)
         maestro(udid, pair, work / 'pair.log')
         shutil.rmtree(work / 'shots', ignore_errors=True)
         raw = work / f'{args.kind}.{"mp4" if android else "mov"}'
@@ -390,8 +480,6 @@ def main() -> None:
             demo_bar(udid, False)
         else:
             subprocess.run(['xcrun', 'simctl', 'status_bar', udid, 'clear'], capture_output=True)
-        control.shutdown()
-        control.server_close()
         stack.stop()
 
 

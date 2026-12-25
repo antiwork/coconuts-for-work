@@ -106,13 +106,16 @@ stops the service and reads the widget again, with no browser. Use `JOURNEY_OUT`
 ## Store media
 
 `python3 scripts/store_media.py --out out/store` makes the App Preview video and the screenshots for a store, from the
-scratch company Acme and nothing else. It started a scratch Mac (`scripts/app_scratch.py`), filled Ann’s list with
-made-up numbers, built the release app for a simulator and paired it. With the Mac service retired, the scratch Mac
-is gone and this script does not run until it starts a company on the scratch server instead. Then the simulator records one story, driven by
-Maestro. Ann sees a widget arrive through MCP and opens it as the figures change.
+scratch company Acme and nothing else. It starts the scratch server (`scripts/app_scratch.py`) and Acme on it, with
+Ann as its first member. Ann lets an agent in through the MCP connector of the server, the way she lets in Claude, and
+the agent fills her list with made-up numbers. The script builds the release app for a simulator against that server,
+and the app joins Acme with an invite of Ann. Then the simulator records one story, driven by Maestro. Ann sees a
+widget arrive through MCP and opens it as the figures change.
 The video is that recording, cut to the story and sized for an App Preview with a silent sound track. A story longer
 than 30 seconds plays faster by what it takes, and by no more than half. `--kind ipad` does the same on an iPad.
-It needs Xcode, Node 22, Maestro, ffmpeg and `npm ci` in `relay/` and `app/`. It sends nothing to a store.
+It needs Xcode, Node 22, Maestro, ffmpeg and `npm ci` in `relay/` and `app/`. It sends nothing to a store. It
+resets the keychain of the simulator, where the app keeps its pairing, so give it a simulator of its own with `--device`
+when you keep something there. `--skip-build` keeps the app of the last run on the simulator.
 
 `--kind android` does the same for Google Play on an Android emulator that runs (`--device` takes its serial): it
 builds the release app with `scripts/app.py android` under a package of its own, so the run clears no other app. It
