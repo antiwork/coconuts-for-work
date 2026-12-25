@@ -29,6 +29,9 @@ const firebase =
 const store = process.env.COCONUTS_STORE === '1';
 const bundle = (store ? company.bundle_ids?.phone : company.bundle_ids?.exact) ?? 'com.acme.coconuts.exact';
 const pushEnvironment = process.env.COCONUTS_PUSH_ENVIRONMENT === 'development' ? 'development' : 'production';
+// The Mac build (scripts/app.py mac): the same app with Mac Catalyst, for widgets on the desktop of a Mac (plugins/mac.js).
+// A Mac has no App Attest, so the relay gives it no notifications: it has no notification service and no App Attest.
+const mac = process.env.COCONUTS_MAC === '1';
 
 const config: ExpoConfig = {
   name: 'Coconuts',
@@ -45,7 +48,7 @@ const config: ExpoConfig = {
     appleTeamId: company.apple_team_id,
     supportsTablet: true,
     infoPlist: { ITSAppUsesNonExemptEncryption: false },
-    entitlements: { 'com.apple.developer.devicecheck.appattest-environment': 'production' },
+    entitlements: mac ? {} : { 'com.apple.developer.devicecheck.appattest-environment': 'production' },
   },
   android: {
     runtimeVersion: '7',
@@ -59,9 +62,12 @@ const config: ExpoConfig = {
     'expo-secure-store',
     'expo-background-task',
     ['expo-camera', { cameraPermission: 'Coconuts reads the QR code of an invite.', recordAudioAndroid: false, microphonePermission: false }],
-    ['expo-notifications', { mode: pushEnvironment, defaultChannel: 'messages', enableBackgroundRemoteNotifications: true }],
-    './plugins/notification-service.js',
-    './plugins/home-screen.js',
+    ...(mac ? [] : [
+      ['expo-notifications', { mode: pushEnvironment, defaultChannel: 'messages', enableBackgroundRemoteNotifications: true }],
+      './plugins/notification-service.js',
+    ]),
+    ['./plugins/home-screen.js', { mac }],
+    ...(mac ? ['./plugins/mac.js'] : []),
     ...(String(company.relay.url).startsWith('http://') ? ['./plugins/scratch-cleartext.js'] : []),
   ],
   updates: real && updates

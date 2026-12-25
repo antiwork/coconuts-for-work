@@ -5,8 +5,9 @@ The app is that list. Tap a widget to see it at full size, and go back to the li
 The app never calls a model. A scheduled refresh runs in the Claude Code or Codex of the company.
 Everyone who added the widget gets the same update.
 
-`app/` is the Expo app for iPhone, Android and the web. A company lives on a server, the hosted one or one it
-deploys ([company.md](company.md)). The app has no Mac build: on a Mac, use the web app.
+`app/` is the Expo app for iPhone, Android and the web, and the same app builds for the Mac to put widgets on its
+desktop ([the Mac app](#the-mac-app-and-desktop-widgets)). A company lives on a server, the hosted one or one it
+deploys ([company.md](company.md)).
 
 | File | What |
 |---|---|
@@ -26,6 +27,7 @@ deploys ([company.md](company.md)). The app has no Mac build: on a Mac, use the 
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
 | `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each widget of the list shows, kept where the widgets read it; the Android widget |
 | `home-screen/`, `plugins/home-screen.js` | The iOS widget extension, and the plugin that adds it and the App Group to the build |
+| `plugins/mac.js` | The Mac build: the iPhone project with Mac Catalyst, for widgets on the desktop |
 | `lib/updates.ts` | Expo checks on launch. The paired app checks again on resume |
 | `app.config.ts` | The config of the build, from the company file (docs/company.md) |
 
@@ -137,6 +139,7 @@ server (`python3 scripts/app_scratch.py --web --no-mac`) and open its web app.
 ```
 python3 scripts/app.py iphone     # a release build onto the iPhone on the cable
 python3 scripts/app.py android    # a release build onto the Android phone on the cable
+python3 scripts/app.py mac        # a build for this Mac, put in ~/Applications and opened
 python3 scripts/app.py update     # an over-the-air update to each installed app
 ```
 
@@ -282,3 +285,33 @@ If the company is out of reach or the phone cannot read its key, widgets keep th
 On iPhone the app checks the widget selection when it opens or resumes. With a widget, the app can read the
 pairing key after the first unlock on this device. Without a widget, the app requires an unlocked phone.
 The next refresh loads the pictures for a new size or selection. Until then, the widget shows text.
+
+## The Mac app and desktop widgets
+
+```
+python3 scripts/app.py mac
+```
+
+This builds the app for the Mac that runs it, puts it in `~/Applications` (or the folder in `COCONUTS_MAC_APPS`) and
+opens it. It is the iPhone app built with [Mac Catalyst](https://developer.apple.com/mac-catalyst/), with the same
+widget extension, so macOS 14 or later shows its widget on the desktop and in Notification Center. Sign in, start a
+company or paste the link of an invite, as on a phone.
+
+- **Add to Desktop** on a widget of the list shows the steps: Control-click the desktop and choose **Edit Widgets**,
+  find Coconuts, choose a size and drag it to the desktop or to Notification Center. Control-click the widget and
+  choose **Edit "Coconuts"** to set what it shows.
+- The widget shows what the app last read. It changes when the app reads the list, so keep Coconuts open or open it.
+- The Mac gets no notifications: the relay asks for App Attest, and a Mac has none. There is no camera either, as
+  expo-camera does not build for Mac Catalyst. Paste the link of an invite.
+
+`COCONUTS_MAC=1` (set by the command) adds `plugins/mac.js` to the build: Mac Catalyst on the app and the widget
+extension, the App Sandbox that macOS asks of a widget, React Native and Expo's modules built from source (the
+precompiled ones have no Mac Catalyst part that builds and signs), no notification service and no expo-camera. The Mac app keeps the bundle ID of a build by cable
+(`bundle_ids.exact`), its App Group `group.<bundle id>` and the widget extension `<bundle id>.widgets`.
+
+Xcode signs it with a Mac Catalyst development profile that it makes with `-allowProvisioningUpdates`: from an account
+of the team in Xcode (Settings, Accounts), or from the App Store Connect API key when `COCONUTS_ASC_KEY`,
+`COCONUTS_ASC_KEY_ID` and `COCONUTS_ASC_ISSUER` are set. The Mac must be a registered device of the team.
+
+The Mac build is Mac Catalyst, a Mac app of its own that this command builds and installs. The iPad app on a Mac with
+Apple silicon comes only from the App Store. There is no store build for the Mac yet.

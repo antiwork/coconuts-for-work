@@ -4,8 +4,11 @@
 // each widget shows (modules/coconut-widgets). Both Info.plists name the group in `CoconutAppGroup`. A build by cable
 // (`-allowProvisioningUpdates`) registers the group and the App ID of the extension itself; a release build needs them
 // on developer.apple.com (Identifiers). Android needs no plugin: the widget lives in modules/coconut-widgets/android.
+// With `{ mac: true }` (the Mac build, plugins/mac.js) the extension builds for Mac Catalyst too, in the App Sandbox that
+// macOS asks of each widget.
 const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject } = require('expo/config-plugins');
 const fs = require('node:fs');
+const { catalyst } = require('./mac');
 const path = require('node:path');
 
 const NAME = 'CoconutHomeScreen';
@@ -37,17 +40,18 @@ const plist = (bundle) => `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
-const entitlements = (bundle) => `<?xml version="1.0" encoding="UTF-8"?>
+const entitlements = (bundle, mac) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>com.apple.security.application-groups</key>
-  <array><string>${appGroup(bundle)}</string></array>
+  <array><string>${appGroup(bundle)}</string></array>${mac ? `
+  <key>com.apple.security.app-sandbox</key><true/>` : ''}
 </dict>
 </plist>
 `;
 
-const withFiles = (config) => withDangerousMod(config, ['ios', (config) => {
+const withFiles = (config, mac) => withDangerousMod(config, ['ios', (config) => {
   const into = path.join(config.modRequest.platformProjectRoot, NAME);
   fs.mkdirSync(into, { recursive: true });
   for (const file of SOURCES) {
@@ -55,7 +59,7 @@ const withFiles = (config) => withDangerousMod(config, ['ios', (config) => {
     fs.copyFileSync(path.join(config.modRequest.projectRoot, source, file), path.join(into, file));
   }
   fs.writeFileSync(path.join(into, `${NAME}-Info.plist`), plist(config.ios.bundleIdentifier));
-  fs.writeFileSync(path.join(into, `${NAME}.entitlements`), entitlements(config.ios.bundleIdentifier));
+  fs.writeFileSync(path.join(into, `${NAME}.entitlements`), entitlements(config.ios.bundleIdentifier, mac));
   return config;
 }]);
 
@@ -71,7 +75,7 @@ const withAppInfo = (config) => withInfoPlist(config, (config) => {
   return config;
 });
 
-const withTarget = (config) => withXcodeProject(config, (config) => {
+const withTarget = (config, mac) => withXcodeProject(config, (config) => {
   const project = config.modResults;
   if (project.pbxTargetByName(NAME)) return config;
   const objects = project.hash.project.objects;
@@ -107,8 +111,9 @@ const withTarget = (config) => withXcodeProject(config, (config) => {
       TARGETED_DEVICE_FAMILY: '"1,2"',
       LD_RUNPATH_SEARCH_PATHS: '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
     });
+    if (mac) catalyst(settings);
   }
   return config;
 });
 
-module.exports = (config) => withTarget(withAppInfo(withAppGroup(withFiles(config))));
+module.exports = (config, { mac = false } = {}) => withTarget(withAppInfo(withAppGroup(withFiles(config, mac))), mac);
