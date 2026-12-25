@@ -79,10 +79,21 @@ function terminal(hash: string, link: string, code: string) {
   return code ? `(set -e; export PATH="$PATH:$HOME/Library/Coconuts/Contents/Helpers"; command -v coconuts >/dev/null || ${checked}; coconuts member pair ${code})` : checked;
 }
 
+// "Copied" goes back to the first label, so that it is clear the button copies again.
+function useFlash<T>(): [T | undefined, (value: T | undefined) => void] {
+  const [flash, set] = useState<T>();
+  useEffect(() => {
+    if (flash !== 'Copied' && flash !== 'copied') return;
+    const timer = setTimeout(() => set(undefined), 2000);
+    return () => clearTimeout(timer);
+  }, [flash]);
+  return [flash, set];
+}
+
 export function Copy({ value, what, expires, secondary }: { value: string; what: string; expires?: number; secondary?: boolean }) {
   const t = useTheme();
   const [expanded, expand] = useState(false);
-  const [copied, set] = useState('');
+  const [copied, set] = useFlash<string>();
   const copy = async () => {
     const ok = await copyText(value, expires);
     set(ok ? 'Copied' : 'Select the text to copy it.');
@@ -102,7 +113,7 @@ export function Copy({ value, what, expires, secondary }: { value: string; what:
 
 export function Send({ url, expires, copy }: { url: string; expires?: number; copy?: boolean }) {
   const t = useTheme();
-  const [result, set] = useState<'copied' | 'manual' | 'failed'>();
+  const [result, set] = useFlash<'copied' | 'manual' | 'failed'>();
   const message = sentence(url);
   const send = async (clipboard: boolean) => {
     try {
