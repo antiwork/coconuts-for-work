@@ -202,7 +202,7 @@ test('one invite pairs the app and a member MCP server, and another member can s
             const canvas = document.createElement('canvas').getContext('2d')!;
             canvas.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
             return { pixel: [...canvas.getImageData(0, 0, 1, 1).data], ratio: image.naturalWidth / image.naturalHeight };
-          }, undefined, { timeout: 6000 });
+          }, undefined, { timeout: 30_000 }); // A wait, not a speed limit: a busy runner needs more than 6 s.
           assert.equal(ratio, aspect);
           assert.ok(pixel[0] < 80 && pixel[1] > 100 && pixel[2] < 130 && pixel[3] === 255);
           await painted(label, view, start);

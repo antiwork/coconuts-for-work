@@ -6,6 +6,7 @@ import type { Page } from 'playwright-core';
 import { client } from './connector';
 import { journey, newPage, site, useScratch } from './scratch';
 
+process.env.SCRATCH_MINUTE_MS = '6000'; // The scheduled refresh below is due in 6 seconds, not 60.
 useScratch({ mac: false });
 
 // A company from the first tap to an agent, a second person and a webhook. Its browsers open no tunnel to a Mac.

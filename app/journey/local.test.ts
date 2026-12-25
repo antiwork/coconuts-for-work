@@ -9,6 +9,9 @@ import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { site, startScratch, stopScratch } from './scratch';
 
+// A minute of a schedule is 6 seconds here: for the scratch company, and for the job that waits (a second of 100 ms).
+process.env.SCRATCH_MINUTE_MS = '6000';
+
 function createInterfaceOf(child: { stdout: NodeJS.ReadableStream | null }) {
   const lines = createInterface({ input: child.stdout! })[Symbol.asyncIterator]();
   return async () => String((await lines.next()).value);
@@ -86,7 +89,7 @@ test('a computer of the company starts Claude Code when a widget is due, and onl
   const data = mkdtempSync(join(tmpdir(), 'coconuts-local-')), home = mkdtempSync(join(tmpdir(), 'Coconuts computer '));
   const service = await startScratch(false, ['--data', data]);
   const bin = join(home, 'bin'), server = join(home, '.coconuts/mcp.cjs'), lock = join(home, '.coconuts/refresh.pid');
-  const options = { cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` } };
+  const options = { cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, COCONUTS_SECOND_MS: '100' } };
   const run = (args: string[], input = '') => {
     const child = promisify(execFile)('node', args, { ...options, timeout: 30_000 });
     child.child.stdin!.end(input);
@@ -132,7 +135,7 @@ test('a computer of the company starts Claude Code when a widget is due, and onl
     assert.match(await lines(), /Claude Code refreshes a scheduled widget when it is due\. Each refresh can cost money/);
     await assert.rejects(run([server, 'refresh']), /already run on this computer/);
     assert.equal(readFileSync(lock, 'utf8'), String(first.pid));
-    await new Promise((done) => setTimeout(done, 20_000));
+    await new Promise((done) => setTimeout(done, 2_000));
     assert.deepEqual(runs(), []); // Nothing is due yet, and no model ran to learn that.
     assert.match(await lines(), /Claude Code ended/);
     assert.match(await page(), /Read by What can go wrong\?/);
@@ -151,10 +154,10 @@ test('a computer of the company starts Claude Code when a widget is due, and onl
     assert.match(await lines(), /Claude Code ended/);
     const again = Date.now();
     assert.equal(runs().length, 2);
-    await new Promise((done) => setTimeout(done, 45_000));
+    await new Promise((done) => setTimeout(done, 4_500));
     assert.equal(runs().length, 2);
     assert.match(await lines(), /Claude Code ended/);
-    assert.ok(Date.now() - again >= 55_000);
+    assert.ok(Date.now() - again >= 5_500);
 
     first.kill('SIGTERM');
     await once(first, 'exit');

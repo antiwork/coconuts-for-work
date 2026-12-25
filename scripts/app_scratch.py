@@ -149,13 +149,16 @@ export default {fetch(request, env) {
 }};
 """)
         config = folder / 'wrangler.toml'
-        config.write_text(config.read_text().replace('"worker.js"', '"local.js"'))
+        # A test does in seconds what a person does in minutes, so the limit of requests for one address is higher here.
+        config.write_text(config.read_text().replace('"worker.js"', '"local.js"')
+                          .replace('limit = 120, period = 60', 'limit = 1200, period = 60'))
         # The key that locks the records of a company. Without the key of the last run, nothing reads them.
         key = self.base / 'key'
         if not key.is_file():
             key.touch(mode=0o600)
             key.write_text(secrets.token_hex(32) + '\n')
-        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ('GITHUB_CLIENT_SECRET=scratch\n' if self.sign_in else ''))
+        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ('GITHUB_CLIENT_SECRET=scratch\n' if self.sign_in else '')
+                                          + (f'SCHEDULE_MINUTE_MS={minute}\n' if (minute := os.environ.get('SCRATCH_MINUTE_MS')) else ''))
         return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
 
     def start(self) -> None:
@@ -164,8 +167,11 @@ export default {fetch(request, env) {
         configs = self.build() if self.web else []
         if self.service == 'node':
             # Node.js alone: no Worker and no relay. The companies are one file in the folder.
+            env = dict(os.environ, **({'GITHUB_CLIENT_SECRET': 'scratch'} if self.sign_in else {}))
+            if minute := os.environ.get('SCRATCH_MINUTE_MS'):
+                env['SCHEDULE_MINUTE_MS'] = minute
             self.spawn([shutil.which('node'), *configs, '--data', str(self.base / 'company'), '--port', str(self.relay_port)],
-                       cwd=self.base, log='relay.log', env=dict(os.environ, **({'GITHUB_CLIENT_SECRET': 'scratch'} if self.sign_in else {})))
+                       cwd=self.base, log='relay.log', env=env)
             wait_for_health(self.relay_url + '/health')
             return
         self.spawn(['npx', '--no-install', 'wrangler', 'dev', '--local', *configs, '--ip', '127.0.0.1', '--port', str(self.relay_port),

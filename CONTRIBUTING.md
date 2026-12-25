@@ -108,6 +108,11 @@ The tests of the app run with `npm test` and `npm run typecheck` in `app/` (the 
 journey of a new member with `npm run journey`. `npx tsx --test journey/hosted.test.ts` is the journey of a company
 with no Mac: it needs no Mac.
 
+The checks stay fast, so keep them so. A test never waits for a clock: a schedule that runs in minutes takes a shorter
+minute in the test (`SCRATCH_MINUTE_MS` for the scratch company, `COCONUTS_SECOND_MS` for the job of `refresh`), set
+before the scratch company starts. A journey runs once on each system that it can differ on, in a shard of the check
+beside the others (`.github/workflows/tests.yml`).
+
 An end to end test starts the real service on a scratch folder (`scripts/tests/e2e_support.py`) and talks to it as its
 clients do: the operator and the agent on the routes of the `coconuts` command, or through the built command on a Mac
 (`cd mac && swift build --product CoconutTool`); the phone of a member on the routes that the app reads; and a stand-in

@@ -230,7 +230,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href |
     console.error('Usage: node host.cjs --data <folder> --port <port> [--public <folder>] [--web <address>] [--relay <address>]');
     process.exit(64);
   }
-  const secrets = { GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET };
+  const secrets = { GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    SCHEDULE_MINUTE_MS: process.env.SCHEDULE_MINUTE_MS };
   serve({ data, port, public: given('public'), web: given('web'), relay: given('relay'), secrets }).then(({ address, close }) => {
     console.log(JSON.stringify({ address, data: resolve(data) }));
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => close().then(() => process.exit(0)));
