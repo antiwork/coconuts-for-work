@@ -346,8 +346,10 @@ The person and their list stay, and they are the same person when they come back
 also when nobody has a device any more.
 
 What a check does not do: it does not look at people who came with an invite and no account, and it does not
-stop a [webhook of a widget](mcp.md#a-webhook-for-one-widget). The lead removes a person in **People** for that. A person whom only the
-lead removes can sign in again. One person has at most 10 devices
+stop a [webhook of a widget](mcp.md#a-webhook-for-one-widget). The lead removes a person in **People** or through their
+agent for that. A person who signed in and whom the lead removes stays out, also while they are in the organization,
+until the lead invites them again. They come back as the same person. This knows the account only: a person who came
+with an invite and no account can still sign in with one. One person has at most 10 devices
 from sign-ins: the oldest leaves when an eleventh comes.
 
 Claude and ChatGPT are not accounts to sign in with here. They connect to a company as its agent

@@ -110,14 +110,14 @@ test('a saved list that names a missing widget still opens and changes', async (
   assert.deepEqual(await shown(), [...starters].reverse());
 });
 
-test('an invite works once, and only the app of the first person invites and removes people', async () => {
+test('an invite works once, and only the first person invites and removes people', async () => {
   const { call, token, pair } = await company();
   const invited = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
   const ben = await pair(invited.phone);
   await pair(invited.phone, 401);
   const agent = await pair(invited.link);
   await call(agent, 'GET', '/v1/bento');
-  await call(agent, 'POST', '/v1/device/invite', {}, 403);
+  await call(agent, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
   await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
   await call(ben, 'POST', '/v1/device/invite', { phone: true });
   const { people, lead } = await call(ben, 'GET', '/v1/people');
@@ -296,13 +296,53 @@ test('leaving warns of the erase when only agents and invites stay', async () =>
   assert.equal(await last(token), true);
 });
 
-test('an agent of the first person cannot remove people', async () => {
+test('an agent invites, lists and removes for its person, and never erases the company', async () => {
   const { call, token, pair } = await company();
   const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
-  await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
-  const ben = (await call(token, 'GET', '/v1/people')).people[1].id;
-  await call(agent, 'DELETE', '/v1/people/' + ben, {}, 403);
-  await call(token, 'DELETE', '/v1/people/' + ben);
+  const { phone, link } = await call(agent, 'POST', '/v1/device/invite', { name: 'Ben' });
+  const ben = await pair(phone), helper = await pair(link);
+  const { people: [ann, one] } = await call(agent, 'GET', '/v1/people');
+  assert.deepEqual(ann.paired.map((device: { agent: boolean; this: boolean }) => [device.agent, device.this]), [[false, false], [true, true]]);
+  assert.deepEqual([one.name, one.devices, one.paired.length], ['Ben', 2, 2]);
+
+  // Another person sees and removes only their own devices.
+  const seen = await call(helper, 'GET', '/v1/people');
+  assert.deepEqual([seen.removed, seen.people[0].paired, seen.people[1].paired.length], [undefined, undefined, 2]);
+  await call(helper, 'DELETE', '/v1/devices/' + ann.paired[0].id, {}, 404);
+  await call(helper, 'DELETE', '/v1/people/' + ann.id, {}, 403);
+  await call(helper, 'DELETE', '/v1/devices/' + one.paired[0].id, {}, 409); // The last app of Ben.
+  await call(agent, 'DELETE', '/v1/devices/' + one.paired[0].id); // The first person can.
+  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  await call(helper, 'DELETE', '/v1/devices/' + one.paired[1].id);
+  await call(helper, 'GET', '/v1/bento', undefined, 401);
+
+  await call(agent, 'DELETE', '/v1/devices/' + ann.paired[0].id, {}, 409);
+  await call(agent, 'DELETE', '/v1/people/' + ann.id, {}, 403);
+  await call(agent, 'DELETE', '/v1/people/' + one.id);
+  const after = await call(token, 'GET', '/v1/people');
+  assert.deepEqual([after.people.length, after.removed], [1, []]); // Ben had no account, so there is nothing to keep out.
+});
+
+test('a person whom the lead removes stays out until the lead lets them back in', async () => {
+  const { call, enter, pair, restart } = await address();
+  const ann = await pair(await enter('github:1')), ben = await pair(await enter('github:1', 200, 'Ben')), unused = await enter('github:1', 200, 'Ben');
+  const { key } = await call(ben, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } });
+  const { id } = (await call(ann, 'GET', '/v1/people')).people[1];
+  await call(ann, 'DELETE', '/v1/people/' + id);
+  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  await pair(unused, 401);
+  restart();
+  await enter('github:1', 403, 'Ben');
+  const carol = await pair(await enter('github:1', 200, 'Carol')); // Only Ben stays out.
+  await call(carol, 'POST', '/v1/device/invite', { member: id }, 403);
+  const { people, removed } = await call(ann, 'GET', '/v1/people');
+  assert.deepEqual([people.length, removed], [2, [{ id, name: 'Ben' }]]);
+
+  await call(ann, 'POST', '/v1/device/invite', { member: id });
+  assert.deepEqual((await call(ann, 'GET', '/v1/people')).removed, []);
+  const back = await pair(await enter('github:1', 200, 'Ben')); // A sign-in works again, and the person is the same one.
+  await call(back, 'POST', '/v1/sessions/set_data', { key, data: { open: 4 } });
+  assert.equal((await call(ann, 'GET', '/v1/people')).people.length, 3);
 });
 
 test('a refused request keeps an invite and does not wake the app', async () => {

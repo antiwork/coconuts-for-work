@@ -26,7 +26,8 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 // `home`: the GitHub organization or the Google Workspace domain whose people sign in to this company (connector/signin.ts).
 interface Records { route: string; name: string; home?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
-  accounts?: Record<string, Account>; kept?: boolean;
+  // `removed`: people with an account whom the lead removed. They stay out until the lead invites them again.
+  accounts?: Record<string, Account>; kept?: boolean; removed?: Person[];
   runs?: number; vision?: string; values?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
@@ -40,7 +41,7 @@ type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
 
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
-const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
+const PEOPLE = 100, REMOVED = 1000, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
 const SIGNED = 10; // Browsers of one person who signs in with an account.
 const PAGES = 500; // Parts of HTML in one company, 100 million characters.
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
@@ -290,7 +291,7 @@ export class Company {
       case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
       case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
       case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
-      case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
+      case 'POST /v1/device/invite': return reply(await this.invite(state, me, body));
       case 'GET /v1/people': return reply(this.people(state, device, me));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
     }
@@ -302,7 +303,8 @@ export class Company {
       return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
     }
     if (method === 'GET' && parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'html') return reply({ html: await this.html(this.widget(state, parts[1])) });
-    if (method === 'DELETE' && parts.length === 2 && parts[0] === 'people') return reply(await this.removePerson(state, device, me, parts[1]));
+    if (method === 'DELETE' && parts.length === 2 && parts[0] === 'people') return reply(await this.removePerson(state, me, parts[1]));
+    if (method === 'DELETE' && parts.length === 2 && parts[0] === 'devices') return reply(await this.removeDevice(state, me, parts[1]));
     if (method !== 'GET' && parts[0] === 'bento' && parts.length < 3)
       return reply({ room: route, member: me.id, ...await this.arrange(state, me, method, parts[1], body) });
     throw new Refused('A company with no Mac does not have this yet.', 404);
@@ -351,6 +353,8 @@ export class Company {
     if (found && found.company.home !== home) throw new Refused('This company belongs to another organization.', 403);
     const state = found ?? this.fresh(body, { id: key('person:'), name, identity }), { company } = state;
     company.home = home;
+    if (company.removed?.some((one) => one.identity === identity))
+      throw new Refused(`You were removed from ${company.name}. Ask ${this.lead(company)?.name ?? 'its lead'} to let you back in.`, 403);
     const known = company.people.find((one) => one.identity === identity);
     // Both limits first: a refusal changes nothing.
     if (!known && company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Its lead removes one first.`, 409);
@@ -438,13 +442,15 @@ export class Company {
   // `last`: the company is erased when this device leaves.
   private people({ company }: State, device: Device, me: Person) {
     const lead = this.lead(company);
-    return { lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => ({
-      id, name, me: id === me.id, lead: id === lead?.id, devices: company.devices.filter((one) => one.member === id).length })) };
+    return { lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => {
+      const devices = company.devices.filter((one) => one.member === id);
+      return { id, name, me: id === me.id, lead: id === lead?.id, devices: devices.length,
+        ...((id === me.id || lead?.id === me.id) && { paired: devices.map((one) => ({ id: one.id, name: one.name, agent: one.agent, this: one === device })) }) };
+    }), ...(lead?.id === me.id && { removed: (company.removed ?? []).map(({ id, name }) => ({ id, name })) }) };
   }
 
-  private async invite(state: State, device: Device, me: Person, body: Fields) {
+  private async invite(state: State, me: Person, body: Fields) {
     const { company } = state, until = Math.floor(Date.now() / 1000) + 86400;
-    if (device.agent) throw new Refused('Only the app can invite a person or a device.', 403);
     only(body, ['phone', 'name', 'member']);
     let person: Person | undefined = me;
     if ('name' in body || 'member' in body) {
@@ -458,7 +464,15 @@ export class Company {
         if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Remove one first.`, 409);
         person = { id: key('person:'), name };
         company.people.push(person);
-      } else person = company.people.find((one) => one.id === body.member);
+      } else {
+        const back = company.removed?.find((one) => one.id === body.member);
+        if (back && company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Remove one first.`, 409);
+        if (back) { // The lead lets this person in again, with an invite or a sign-in.
+          company.removed = company.removed!.filter((one) => one !== back);
+          company.people.push(back);
+        }
+        person = company.people.find((one) => one.id === body.member);
+      }
       if (!person) throw new Refused('This company has no such person.', 404);
     }
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
@@ -485,11 +499,23 @@ export class Company {
     return { left: true };
   }
 
-  private async removePerson(state: State, device: Device, me: Person, id: string) {
+  private async removeDevice(state: State, me: Person, id: string) {
+    const { company } = state, found = company.devices.find((one) => one.id === id);
+    if (!found || (found.member !== me.id && this.lead(company) !== me)) throw new Refused('You have no such device.', 404);
+    // The lead always keeps one, so this never erases the company.
+    if (found.member === me.id && !found.agent && company.devices.filter((one) => one.member === me.id && !one.agent).length === 1)
+      throw new Refused('This is your last device with the app. Remove it in the app.', 409);
+    company.devices = company.devices.filter((one) => one !== found);
+    await this.save(state);
+    return { removed: id };
+  }
+
+  private async removePerson(state: State, me: Person, id: string) {
     const { company } = state;
-    if (device.agent) throw new Refused('Only the app can remove a person.', 403);
     if (this.lead(company) !== me || id === me.id) throw new Refused('Only the person who leads the company can remove another person.', 403);
-    if (!company.people.some((one) => one.id === id)) throw new Refused('This company has no such person.', 404);
+    const person = company.people.find((one) => one.id === id);
+    if (!person) throw new Refused('This company has no such person.', 404);
+    if (person.identity) company.removed = [...company.removed ?? [], person].slice(-REMOVED);
     company.devices = company.devices.filter((one) => one.member !== id);
     company.invites = company.invites.filter((one) => one.member !== id);
     company.people = company.people.filter((one) => one.id !== id);

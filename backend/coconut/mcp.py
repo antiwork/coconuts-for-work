@@ -109,12 +109,25 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
           'Without it, the clock of the Mac.': 'Without it, UTC.'}
 
 
+# Only for a company with no Mac. On a Mac, the command does this.
+PEOPLE_TOOLS = [
+    tool('people', 'Read the people of the company and the paired devices you can remove. The lead also sees whom they removed.', {}, company=False),
+    tool('invite', 'Only when the person asks, make a private link that works once for 24 hours. With no field, it pairs another '
+         'device of this person. The lead gives name for a new person, or member for a new link to a person, '
+         'also one whom they removed. Give the link to the person who asked. Never put it in a widget.',
+         {'name': {**STRING, 'maxLength': 80}, 'member': {**STRING, 'description': 'Person ID from people.'}}, company=False),
+    tool('remove_access', 'Only when the person asks, and after they confirm the exact name, remove one device, or a person with all '
+         'their devices. Only the lead removes other people and their devices. A removed person stays out until the lead invites them again. Widgets stay.',
+         {'person': {**STRING, 'description': 'Person ID from people.'}, 'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
+]
+
+
 def hosted():
     """The introduction and the tools of a company with no Mac."""
     tools = [tool(name, item['description'], {key: value for key, value in schema['properties'].items() if key not in ('company', 'wait')},
                   schema['required'], company=False)
              for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])]]
-    text = json.dumps({'hello': hello(), 'tools': tools + widget_tools(paired=True)}, ensure_ascii=False)
+    text = json.dumps({'hello': hello(), 'tools': tools + widget_tools(paired=True) + PEOPLE_TOOLS}, ensure_ascii=False)
     for old, new in NO_MAC.items():
         if old not in text:
             raise ValueError(f'No tool says: {old}')

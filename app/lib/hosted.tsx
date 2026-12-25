@@ -4,7 +4,7 @@ import { Linking, Platform, Pressable, Share, Text, TextInput, View } from 'reac
 import { Button, Copy, PhoneCode, deadline, mobile } from './invite';
 import { named } from './address';
 import { random, sha256 } from './crypto';
-import { Unpaired, appAddress, type Mac } from './mac';
+import { Unpaired, appAddress, inviteLink, type Mac } from './mac';
 import { toBase64Url, utf8 } from './tunnel';
 import { SIGNED, keep, start } from './store';
 import { useTheme } from './theme';
@@ -133,10 +133,8 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
 }
 
 interface Person { id: string; name: string; me: boolean; lead: boolean; devices: number }
-interface Listed { lead: boolean; last: boolean; people: Person[] }
+interface Listed { lead: boolean; last: boolean; people: Person[]; removed?: { id: string; name: string }[] }
 interface Made { phone: string; link: string; expires: number }
-
-const codeOf = (link: string) => link.slice('coconut://pair/'.length);
 
 // A QR code and a link that work once: for a new person, or for another device of mine.
 function Pass({ url, expires, line, send }: { url: string; expires: number; line: string; send: string }) {
@@ -174,7 +172,7 @@ export function Device({ mac, disconnect, loading }: Panel) {
     });
     return () => { closed = true; };
   }, [mac, attempt, disconnect]);
-  if (made) return <View testID="device-invite"><Pass url={`${appAddress}/setup#phone/${codeOf(made.phone)}`} expires={made.expires}
+  if (made) return <View testID="device-invite"><Pass url={inviteLink(made, true)} expires={made.expires}
     send="Send to my other device" line="Scan with your other phone, or open the link in another browser." /></View>;
   return error ? <View style={{ gap: 12 }}>
     <Text accessibilityRole="alert" style={{ color: t.bad }}>{error}</Text>
@@ -223,7 +221,7 @@ export function People({ mac, disconnect, loading }: Panel) {
   if (pass) return (
     <View testID="people-invite" style={{ gap: 14 }}>
       <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>Invite for {pass.name}</Text>
-      <Pass url={`${appAddress}/setup#invite/${codeOf(pass.made.phone)}/${codeOf(pass.made.link)}`} expires={pass.made.expires}
+      <Pass url={inviteLink(pass.made)} expires={pass.made.expires}
         send="Send invite" line={`${pass.name} scans this or opens the link.`} />
       <Button text="Back to people" onPress={() => setPass(undefined)} secondary />
     </View>
@@ -249,7 +247,7 @@ export function People({ mac, disconnect, loading }: Panel) {
                 <Text style={soft}>{person.me ? 'You' : person.devices === 0 ? 'Invited' : can && !open ? '···' : ''}</Text>
               </Pressable>
               {open && (chosen?.confirm ? <View style={{ gap: 8, paddingBottom: 10 }}>
-                <Text style={soft}>{person.name} loses this company on every device.</Text>
+                <Text style={soft}>{person.name} loses this company on every device. If they signed in with an account, they stay out until you let them back in.</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <View style={{ flex: 1 }}><Button text="Cancel" onPress={() => choose(undefined)} disabled={busy} secondary /></View>
                   <View style={{ flex: 1 }}><Button text={busy ? 'Removing…' : `Remove ${person.name}`} onPress={() => remove(person)} disabled={busy} secondary bad /></View>
@@ -270,6 +268,19 @@ export function People({ mac, disconnect, loading }: Panel) {
         <Button text={busy && !chosen ? 'Inviting…' : 'Invite'} onPress={() => invite(name1, { name: name1 })} disabled={busy || !name1} />
       </View> : leader && <Text style={soft}>{leader.name} invites people.</Text>}
       {error !== '' && <Text accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 21 }}>{error}</Text>}
+      {!!list.removed?.length && <View style={{ borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
+        <Text style={soft}>You removed these people. They stay out until you let them back in.</Text>
+        {list.removed.map((person) => (
+          <View key={person.id} testID={`removed-${person.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Text numberOfLines={1} style={{ ...soft, flex: 1 }}>{person.name}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Let back in ${person.name}`} disabled={busy}
+              onPress={() => invite(person.name, { member: person.id })}
+              style={({ pressed }) => ({ paddingVertical: 12, paddingLeft: 12, opacity: pressed || busy ? 0.65 : 1 })}>
+              <Text style={{ color: t.ink, fontSize: 15, lineHeight: 21, fontWeight: '600' }}>Let back in</Text>
+            </Pressable>
+          </View>
+        ))}
+      </View>}
     </View>
   );
 }

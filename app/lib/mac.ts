@@ -243,6 +243,12 @@ const web = origin || process.env.EXPO_PUBLIC_COCONUTS_WEB || '';
 export const appAddress = address.test(web) ? web : '';
 export const pairLink = (code: string) => appAddress && /^[a-z2-7]{25}[aeimquy4]$/.test(code) ? `${appAddress}/setup#pair/${code}` : '';
 
+// The link that a person opens for the answer of `POST /v1/device/invite`: for a new person, or for another device of mine.
+export const inviteLink = ({ phone, link }: { phone: string; link: string }, mine = false) => {
+  const code = (one: string) => one.slice('coconut://pair/'.length);
+  return `${appAddress}/setup#${mine ? `phone/${code(phone)}` : `invite/${code(phone)}/${code(link)}`}`;
+};
+
 export function inviteOf(url: string) {
   const found = /^([^#]+)\/(?:setup)?#(invite|phone)\/([a-z2-7]+)(?:\/([a-z2-7]+))?$/.exec(url.trim());
   if (!found || !address.test(found[1])) return null;
