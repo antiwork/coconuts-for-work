@@ -1,43 +1,32 @@
 # Install and update Coconuts
 
-A company needs no Mac: [start it in the app](app.md#start-a-company). This page is for a company that runs its own.
+A company lives on a server: the hosted one, or one that it deploys ([company.md](company.md)). Nothing is installed
+on a Mac for the company. A Mac is a client, like a phone.
 
-## The company’s Mac
+## Start a company
 
-On macOS 15 or later, choose **Send to my computer** or **Copy** on your phone.
-Paste the message into a coding agent on the Mac. For Terminal, open the link and choose **Copy command**.
-The Mac checks the installer’s SHA-256, runs `coconuts member pair <code>` and registers [MCP](mcp.md) with installed clients.
-Reopen Coconuts to pair the first member. The phone code works once for 24 hours, or ten minutes on older relays.
-
-For a manual install without a phone, use your company’s address and names in place of this [example](company.md).
-Allow pairing in setup.
-
-```sh
-curl -fsSL https://coconuts-updates.acme.example/install | bash
-coconuts setup company --you Ann --company Acme --agent Juno
-coconuts setup
-```
-
-Sign in to Claude Code or Codex on the Mac, and give it read access to the sources that you want to watch, such as
-GitHub and Google Workspace. Keep the Mac awake. Check `coconuts status`. Free data updates work with scheduled AI off.
+[Start it in the app](app.md#start-a-company), on a phone or in a browser. The first person is the lead of the company.
 
 ## One invite per member
 
-Run `coconuts member invite Ben` and send Ben the private link or QR code. Each step works once for 24 hours.
-Both pairing commands can exit 0 after three minutes. Opening the app or link finishes pairing automatically.
+The lead invites a person in the app (the menu of the company, **People**, **Invite**), or asks the agent, which calls
+the MCP tool `invite`. Send the person the private link. It works once for 24 hours.
 
-1. **Get the app**. Scan the QR code for the [phone app](iphone-install.md) or pair a browser.
-2. **Connect Claude Code or Codex**. Follow the [computer step](mcp.md#on-your-computer) with Node.js 22 or later.
+1. **Get the app**. Open the link in the [phone app](iphone-install.md), or pair a browser with it.
+2. **Connect Claude Code or Codex**. Follow the [computer step](mcp.md#on-your-computer) with Node.js 22 or later, or
+   add the server's connector in [Claude or ChatGPT](mcp.md#in-claude-or-chatgpt).
 
-Check `coconuts member`. Use `coconuts member remove <device ID>` to revoke one device or a member ID to revoke
-all their devices and unused invites. To invite the same member again, use their ID in place of Ben.
+The lead removes a person or one of their devices under **People**, or the agent does with `remove_access`.
 
-## Updates and removal
+## Updates
 
-The [Mac command](../mac/README.md#updates) checks hourly. Run `coconuts update` to check now.
-The [app](app.md#build-and-update) takes signed updates. To replace the member’s server,
-revoke its device ID and run a fresh command from the app.
+The [app](app.md#build-and-update) takes signed updates, and the web app is the newest one each time it loads. The
+hosted server updates with each push to `main` ([company.md](company.md#an-address-of-your-own-deployed-from-main)).
+`~/.coconuts/mcp.cjs` on a member's computer is replaced when the member connects again from the app.
 
-Before removing the service, back up the data and run `coconuts agent off` and `coconuts mcp remove`.
-Then `coconuts uninstall` removes the jobs and service data and moves the install folder to the Trash.
-The agent folder stays.
+## A Mac service installed before
+
+Coconuts used to run as a service on a company's Mac, installed with the `coconuts` command. That service is retired.
+An installed one keeps running and its phones keep their pairing, but it gets no updates and this repository no longer
+has its code. The command that it installed still works on that Mac: `coconuts status` shows its state, and
+`coconuts uninstall` removes its jobs and service data and moves its folder to the Trash. Back up the data first.

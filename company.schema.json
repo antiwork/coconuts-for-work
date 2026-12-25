@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "The company of one deployment of Coconuts: its server, and the apps and services of a company that publishes its own",
-  "description": "Two things, apart. A server: the Coconuts service on the Macs of a company that runs its own reads `relay.url`, the relay that its phones reach, and its helper is built with `links.host`, the host of its invite links. A company that uses the standard app fills in nothing else, and takes these two values from the publisher of that app. A publisher: a company that builds its own apps (a fork) and hosts their services fills in each key of `x-publisher` too: who signs, the ids of the apps, the feed of the updates, the Workers. A new key is a new key at the top: an earlier commit accepts a file with a top key that it does not know, and no new key inside an object that it knows. Nothing here is a secret: each value is in a shipped app or in a public address. company.example.json is the example company that a fresh clone builds with. docs/company.md says where the file of a real deployment goes.",
+  "description": "Two things, apart. A server: the Mac service of a company that runs its own (retired: an installed one keeps running with no updates) reads `relay.url`, the relay that its phones reach, and its helper was built with `links.host`, the host of its invite links. A company that uses the standard app fills in nothing else, and takes these two values from the publisher of that app. A publisher: a company that builds its own apps (a fork) and hosts their services fills in each key of `x-publisher` too: who signs, the ids of the apps, the feed of the updates, the Workers. A new key is a new key at the top: an earlier commit accepts a file with a top key that it does not know, and no new key inside an object that it knows. Nothing here is a secret: each value is in a shipped app or in a public address. company.example.json is the example company that a fresh clone builds with. docs/company.md says where the file of a real deployment goes.",
   "type": "object",
   "required": ["relay"],
-  "x-publisher": ["publisher", "apple_team_id", "bundle_ids", "cloudflare_account_id", "relay.worker", "links.host", "links.zone", "links.worker", "updates", "mac", "site"],
+  "x-publisher": ["publisher", "apple_team_id", "bundle_ids", "cloudflare_account_id", "relay.worker", "links.host", "links.zone", "links.worker", "updates", "site"],
   "properties": {
     "$schema": { "type": "string" },
     "publisher": {
@@ -25,7 +25,7 @@
       "properties": {
         "phone": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The iPhone app of the App Store." },
         "exact": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The id in exact/app.json: the Exact Mac app, a cable build and the Android app." },
-        "mac": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The coconuts command of mac/: the CFBundleIdentifier of its Info.plist, and the start of the signing identifier of each helper." }
+        "mac": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The retired coconuts command of a Mac: the bundle id of its last release. The links Worker and updates/install.sh name it." }
       }
     },
     "cloudflare_account_id": {
@@ -58,7 +58,7 @@
       "additionalProperties": false,
       "required": ["url", "worker"],
       "properties": {
-        "url": { "type": "string", "pattern": "^https://[a-z0-9.-]+$", "description": "The address of the update feed of the coconuts command (updates/), without a slash at the end." },
+        "url": { "type": "string", "pattern": "^https://[a-z0-9.-]+$", "description": "The address of the update feed of the retired coconuts command (updates/), without a slash at the end. It keeps serving the last release and its installer." },
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of its Worker." }
       }
     },
@@ -110,16 +110,6 @@
           }
         },
         "certificate": { "type": "string", "description": "The PEM certificate of the key that signs each update. An app takes no update that the key did not sign." }
-      }
-    },
-    "mac": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["label_prefix", "sparkle_public_key"],
-      "description": "The coconuts command of mac/ and its LaunchAgents.",
-      "properties": {
-        "label_prefix": { "type": "string", "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$", "description": "The start of each launchd label of a Mac: <prefix>.service is the LaunchAgent of the service, <prefix>.update the one of the hourly update check, <prefix>.tunnel the LaunchAgent of an install without the command. A change leaves the LaunchAgents of each installed Mac behind." },
-        "sparkle_public_key": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "The public half of the EdDSA key that signs each archive of the update feed (CoconutPublicEDKey of the coconuts command). An installed command takes only an update that this key signed." }
       }
     },
     "android_url": { "type": "string", "pattern": "^https://[A-Za-z0-9./_?=&%-]+$", "description": "Where members get the Android app." },

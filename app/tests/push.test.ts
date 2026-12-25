@@ -4,8 +4,8 @@ import { noPause } from '../lib/crypto';
 import { openNotification } from '../lib/push-envelope';
 import { navigateOf, registerPush, relayRoute, sessionOf, type PushConfig, type RelayDeps } from '../lib/push';
 
-// A sealed notification made by the Mac's own sealer (scripts/push-encrypt.swift with scripts/push-envelope.swift,
-// content from push_relay.notification_content), to the X25519 key 1..32, with a sender key made for this test only.
+// A sealed notification made by the sealer of the retired Mac service, which installed Macs still run, to the X25519
+// key 1..32, with a sender key made for this test only.
 const secret = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
 const b64 = (u: Uint8Array): string => Buffer.from(u).toString('base64');
 const kept = JSON.stringify({ deviceId: 'android', privateKey: b64(secret), publicKey: 'B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=',

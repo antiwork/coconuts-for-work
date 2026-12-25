@@ -40,7 +40,7 @@ before(async () => {
     if (url.pathname.startsWith('/api/v3/orgs/')) return ORGS.includes(url.pathname.slice(13)) ? answer(200, {}) : answer(404, {});
     answer(404, {});
   }).listen(8796, '127.0.0.1');
-  service = await startScratch(false, ['--sign-in', GITHUB]);
+  service = await startScratch(['--sign-in', GITHUB]);
   browser = await chromium.launch({ channel: 'chrome', headless: true });
 }, { timeout: 420_000 });
 

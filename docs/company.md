@@ -1,28 +1,24 @@
 # The company of a deployment
 
 Coconuts for Work is for any business. One company builds, signs and hosts a deployment of it: the apps under its
-Apple team, and three Cloudflare Workers under its account. The repository names no such company. Each value of a
-deployment is in one JSON file, its company file.
+Apple team, and its Cloudflare Workers under its account. The server of the companies is one of them: a company uses
+the hosted server of a publisher, or deploys its own ("Fork the app", "An address of your own, deployed from main"),
+or runs one on a computer of its own ("A company on your own computer"). No service is installed on a Mac. The
+repository names no such company. Each value of a deployment is in one JSON file, its company file.
 
 There are two kinds of settings, and they are apart:
 
 - **The company file** says who builds and hosts: this page. It is a setting of a build.
-- **The settings of a company in the app** say what the people of a company see in the app. They are in the service, not in a
+- **The settings of a company in the app** say what the people of a company see in the app. They are on the server, not in a
   build.
 
 ## Vision and values
 
 Call `company_settings` over MCP with `vision`, `values` or both. Call it without those fields to read the
-settings. In a [company with no Mac](#companies-with-no-mac) its first person changes them. On a company’s Mac the command does the same.
-
-```sh
-coconuts company settings set vision "Deliver orders in a day." values "Keep promises. Show the work."
-coconuts company settings
-```
+settings. The first person of the company changes them.
 
 Use plain text, up to 1,000 characters per field. An empty string clears that field. An omitted field
-stays as it is. For text that looks like an option, use `coconuts company settings set vision -- "--example"`.
-A Mac keeps both in the company’s `settings.json`, and a company with no Mac in its own record. Everyone in the
+stays as it is. The company keeps both in its own record. Everyone in the
 company can read them. Open a company widget such as Product to see them under the company’s name.
 A company with neither set sees no extra text.
 
@@ -34,12 +30,13 @@ each part knows the example company: it builds and runs its tests, and it instal
 
 The file describes two things, and a company fills in one or both.
 
-**A server.** The Coconuts service on the Macs of a company that chooses to run its own. Only `relay.url` is required.
+**A server.** The Mac service of a company that ran its own. That service is retired: an installed one keeps running
+with no updates, and this repository no longer builds it. Only `relay.url` is required.
 
 | Key | What it is |
 |---|---|
-| `relay.url` | The relay: where a Mac makes a new company, registers the route of its phones and sends notifications. |
-| `links.host` | The host of the web form of an invite link. The helper of a service that is built from a clone gets it (`scripts/team.py build`). Without it, that helper makes web links of the example host: share the `coconut://team/…` form. |
+| `relay.url` | The relay: where a Mac made a new company, registers the route of its phones and sends notifications. |
+| `links.host` | The host of the web form of an invite link. |
 
 **A publisher.** A company that builds its own apps and hosts their services. It fills in each other key too
 (`x-publisher` of the schema lists them, and a build or a deploy without one of them fails with one line):
@@ -47,54 +44,41 @@ The file describes two things, and a company fills in one or both.
 | Key | What it is |
 |---|---|
 | `publisher`, `apple_team_id` | The legal name in the Developer ID certificate, and the Apple team that signs the apps. |
-| `bundle_ids.phone`, `bundle_ids.exact`, `bundle_ids.mac` | The iPhone app of the App Store; the app of `app/` (a cable build, Android); the `coconuts` command of `mac/` (its bundle id and preference domain; no Mac app ships since #800). |
-| `mac.label_prefix` | The start of the launchd labels of a Mac: `<prefix>.service` (the LaunchAgent of the service), `<prefix>.update` (the hourly update check), `<prefix>.relay`, and `<prefix>.tunnel` of an earlier install. |
-| `mac.sparkle_public_key` | The public half of the key that signs each archive of the update feed of the `coconuts` command. |
-| `updates.url`, `updates.worker` | The update feed of the `coconuts` command (`updates/`), which also serves the install script at `/install`. |
+| `bundle_ids.phone`, `bundle_ids.exact`, `bundle_ids.mac` | The iPhone app of the App Store; the app of `app/` (a cable build, Android); the retired `coconuts` command (the bundle id of its last release, which the links Worker and the installer name). |
+| `updates.url`, `updates.worker` | The update feed of the retired `coconuts` command (`updates/`). It keeps serving the last release and the install script at `/install`. |
 | `app_updates.url`, `app_updates.worker`, `app_updates.certificate` | The over-the-air updates of the Expo app (`scripts/app.py`): the address and the name of their Worker, and the certificate of the key that signs each update. Optional: without it the app takes no updates. The same app runs in a browser at `app_updates.url`, and the site says "Log in" only with it ("The store links of the site"). |
 | `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, and where `/iphone` sends a person for the iPhone app. |
-| `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company with no Mac](#companies-with-no-mac). See [the connector](#hosted-connector). `sign_in` lets people [sign in with an account of the company](#sign-in-with-an-account-of-the-company). |
+| `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company](#companies-on-the-server). See [the connector](#hosted-connector). `sign_in` lets people [sign in with an account of the company](#sign-in-with-an-account-of-the-company). |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
 | `cloudflare_account_id` | The account of the Workers. |
 
 
-A file may have a key at the top that a commit does not know yet: `check` names it and goes on. So the file of a
+A file of an earlier commit may still have the key `mac`: `check` names it as a key that this commit does not
+read, and goes on. A file may have a key at the top that a commit does not know yet: `check` names it and goes on. So the file of a
 deployment gets a new key before the commit that reads it merges, and a new key is always a new key at the top. A
 wrong known key fails.
 
 No value is a secret: each one is in a shipped app or in a public address. The keys that sign stay secrets of the
 GitHub environments.
 
-## Use the standard app with your own server
+## A Mac service installed before
 
-The standard app is the app of a publisher, in the App Store and in the web, with its `coconuts` command for the Mac. A company uses it as it is and runs
-the service on its own Macs: its widgets, lists and agent stay there. It builds nothing.
-
-- **Install the `coconuts` command of the publisher** with its install script. Its source package carries the company file of the publisher, so the
-  service of the Mac has the relay of the app with no file of your own. This is the path of the README.
-- **Or run the service from a clone.** A clone has no company file, so it is the example company and reaches no relay.
-  Write `company.json` with the values of a server, which the publisher of the app publishes at `/server.json`
-  of its site (`scripts/company_site.py`): `curl -fsSL <site of the publisher>/server.json > company.json`.
-
-What ties a server to the publisher of its app:
+The standard app is the app of a publisher, in the App Store and on the web. A company that installed the retired Mac
+service of the publisher keeps it running with no updates, and the standard app still pairs with it. What ties it to
+the publisher:
 
 - **The relay.** The app of a phone reaches one relay, the one of its publisher: the address is in the binary and in
-  its permissions. A pairing code needs the phone and the Mac on that relay, and a pairing link carries the relay of
-  the Mac, which the app refuses when it is another one ("This Mac uses another Coconuts server"). So a server pairs
-  with the standard app only through the relay of its publisher. The relay sees route ids, timing and sizes, never
-  content.
+  its permissions. A pairing link carries the relay of the Mac, which the app refuses when it is another one ("This
+  Mac uses another Coconuts server"). The relay sees route ids, timing and sizes, never content.
 - **Notifications.** The push credentials belong to the publisher of the app, and the phone registers its route on
-  the relay of the app. A server sends through that relay, or its phones get no notification.
+  the relay of the app.
 - **Invite links.** The web form of a link opens the app only on the host of the publisher (`links.host`, an
-  associated domain of the app). The `coconuts` command of the publisher makes links with that host. A link carries the relay of
-  its company inside, so the Macs of a company can keep their company log on another relay; their phones still
-  reach them through the relay of the app.
-- **Updates of the `coconuts` command.** They come from the feed of the publisher, signed with its key, with its company file.
+  associated domain of the app).
 
-A relay of your own does not work with the standard app: the phone cannot pair. That needs your own app.
+The site of a publisher still publishes the values of such a server at `/server.json` (`scripts/company_site.py`).
 
 ## Fork the app
 
@@ -108,8 +92,7 @@ cd relay && npm run deploy                            # and links/: the Workers 
 python3 scripts/company_site.py deploy                # the site, with /install and /server.json
 ```
 
-The release workflows build the apps with the file of the secret. Its Macs install with
-`curl -fsSL <site.url>/install | bash`, which is `updates.url` + `/install`.
+The workflows build the apps and deploy the hosted server with the file of the secret.
 
 ## Where a deployment keeps its file
 
@@ -146,10 +129,9 @@ byte. It fails when a value of the example company is left in what the tool read
 | File | How to build with your company |
 |---|---|
 | `links/wrangler.toml`, `relay/wrangler.toml` | `npm run deploy` in the folder. It writes `wrangler.company.toml` and deploys that file. |
-| `updates/wrangler.toml`, `updates/install.sh` | The workflow "Mac release" renders the first and deploys it, and `scripts/mac_feed.py` writes the install script of the company into the feed. |
+| `updates/wrangler.toml`, `updates/install.sh` | The Worker of the feed of the retired Mac service, and its install script. No workflow deploys the Worker any more. `scripts/connect.py` renders the install script that the app's server serves at `/install`. |
 | `site/` | `python3 scripts/company_site.py build` writes the site of the company into `build/site`, and `deploy` deploys it. |
-| `tunnel/TeamLog.swift` | It has the host of the invite links. `scripts/mac_command.py` compiles and packages the file of the company, and `scripts/team.py build` compiles it in a checkout. |
-| `README.md`, `docs/`, `skills/` | They name the hosts and the ids of the example company. The source package of an install carries them with the values of its company (`render_text`), so the agent of a Mac reads the install command and the labels of its own deployment. |
+| `README.md`, `docs/`, `skills/` | They name the hosts and the ids of the example company. |
 
 A plain
 `wrangler deploy` reads the example company, which names an account that does not exist, and fails.
@@ -204,37 +186,11 @@ when the page that comes out links to a store or to the web app that the company
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
 `COMPANY_APPLE_TEAM_ID` and `COMPANY_DEVELOPER_ID` from the step.
 
-## The coconuts command and an installed service
-
-`scripts/mac_command.py` builds the `coconuts` command for the company of the file:
-
-- **Info.plist** has the id of the bundle, the feed and the key of the updates, the relay, the start of the launchd
-  labels (`CoconutLabelPrefix`) and the address of the iPhone app. The Swift sources name no company: the `coconut` tool
-  reads these keys at each start (`mac/Sources/CoconutKit/Company.swift`). The id of the bundle is also
-  its preference domain. A binary outside of the folder of the command (`swift build`) is the example company.
-- **The LaunchAgents** are `<mac.label_prefix>.service` and `<mac.label_prefix>.update`, which `coconuts install` writes.
-- **The source package** carries `company.json`, the file of the build. `scripts/deploy.py` installs it at the root of
-  the install folder with the rest of the source, and there the service (`backend/coconut/company.py`) and the scripts
-  (`scripts/host.py`, `scripts/tunnel.py`) read it. The order is the one above: `COCONUTS_COMPANY`, `company.json` of
-  the folder, `~/.config/coconuts/company.json`, then the example.
-
-A Mac that was installed before the company file gets the file with its first update, because the command brings its own
-`deploy.py` and package. Until then, and for any install without a file, the service keeps the relay of the route
-that its tunnel saved (`<data>/tunnel/route.json`), so its phones and its notifications go on. The relay of a company
-that a Mac made or joined is in its database and never comes from the file. The service says at each start which
-company file and which relay it has.
-
-## The example company cannot become an install
+## The example company cannot become a deployment
 
 A clone without a company file builds the example company. It cannot be taken for a deployment or touch one:
-
-- The `coconuts` command of the example has its own bundle id, preference domain and labels. `coconuts install`
-  refuses it with one line and writes no LaunchAgent.
-- `scripts/deploy.py` refuses a package of the example company, and a package of one company over the install of
-  another (other names of the LaunchAgents).
-- `scripts/host.py install-service` and `scripts/tunnel.py install` write no LaunchAgent for it.
-- `updates/install.sh` of the repository stops at its first line of work, `scripts/mac_command.py` signs no build of it,
-  and `scripts/mac_feed.py`, `scripts/company_site.py deploy` and each release path refuse it.
+`updates/install.sh` of the repository stops at its first line of work, and `scripts/company_site.py deploy` and each
+release path refuse it.
 
 ## What is left in the repository
 
@@ -253,13 +209,13 @@ A registration label never decides which app the approval names.
 Set `MCP_KEY` as a **secret** on `app_updates.worker`. Generate 32 random bytes as
 64 lowercase hex digits and send them privately to the secret store. Keep this value
 out of the company file, builds and logs. Replacing it invalidates all existing
-registrations, tokens and pairings at the Worker. Remove the old devices on the Mac.
+registrations, tokens and pairings at the Worker.
 The updates Worker needs the relay service binding, its `ConnectorGrant` SQLite Durable
 Object migration and the rate limit binding generated by `scripts/app.py`. Without
 connector settings or the secret, sign-in and `/mcp` are unavailable. Read
 [what the Worker can see](mcp.md#what-the-hosted-connector-can-see) before enabling it.
 
-## Companies with no Mac
+## Companies on the server
 
 `app_updates.connector.companies` is off until you set it. With it, the app at
 `app_updates.url` shows "Start a company", and anyone who opens the app can start one.
@@ -269,7 +225,7 @@ Each company is one `Company` SQLite Durable Object of the updates Worker, whose
 `scripts/app.py` writes. Its names, widgets and values are encrypted with a key derived from
 `MCP_KEY`. Whoever holds that key and the Cloudflare account can read them. A device keeps
 a token, and the server keeps only the hash of that token. Replacing `MCP_KEY` makes every such
-company unreadable, for good: there is no copy on a Mac.
+company unreadable, for good: there is no other copy.
 
 The data of a company is erased when a person removes its last app device. A connection of Claude or Codex
 that nobody uses for 30 days ends and leaves the company. Nothing erases a company that nobody opens. Taking `companies` out again
@@ -357,7 +313,7 @@ Claude and ChatGPT are not accounts to sign in with here. They connect to a comp
 
 ## A company on your own computer
 
-This is a preview. It is not yet a replacement for the service of a company’s Mac.
+A company can run its server on a computer of its own, under Node.js. This is a preview.
 
 ```
 cd relay && npm ci --ignore-scripts
@@ -375,7 +331,7 @@ and its folder when it is ready, and runs until Ctrl-C:
 ```
 
 Open the address in a browser of this computer and choose **Start**. The address serves the web app, the `/v1/`
-routes under `/company/<route>` and `/mcp`, as the server of a company with no Mac does. People can start a company
+routes under `/company/<route>` and `/mcp`, as the hosted server does. People can start a company
 here whatever the company file says, because this run reads only the example company.
 
 The companies stay in the folder `company/` inside it: every record in the one file `companies.sqlite3`, and in `key`
@@ -389,16 +345,14 @@ Before, the command ran the companies in a local Worker with `wrangler dev` and 
 the folder. `npm run company -- --service worker` still does, and reads such a folder. Nothing moves the companies of
 one kind to the other.
 
-What the service of a Mac has and this does not have yet:
+What it does not have yet:
 
 - **One command to install it.** This runs from a checkout with its packages.
 - **A start with the computer.** It runs while its terminal is open.
 - **Updates.** It runs the code of the checkout. Pull, then start it again.
-- **Phones.** It listens on `127.0.0.1` only, and no relay or tunnel leads to it. The apps of a store and a browser
-  on another computer do not reach it.
-- **The `coconuts` command** ([mac/README.md](../mac/README.md)). Manage the company in the app and through `/mcp`.
-- What every [company with no Mac](architecture.md#a-company-with-no-mac) lacks: a picture of an HTML widget for the
-  Home Screen.
+- **Phones.** It listens on `127.0.0.1` only, and no relay leads to it. The apps of a store and a browser on another
+  computer do not reach it.
+- What every [company on a server](architecture.md#the-server) lacks: a picture of an HTML widget for the Home Screen.
 
 ## An address of your own, deployed from main
 

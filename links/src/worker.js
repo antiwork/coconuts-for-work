@@ -8,7 +8,7 @@
 
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 
-/// Lowercase base32 without padding, as TeamLog spells a token (tunnel/TeamLog.swift).
+/// Lowercase base32 without padding, as the company log spells a token (docs/team-log.md).
 function base32(text) {
   let bits = 0;
   let value = 0;

@@ -1,4 +1,5 @@
-// Both ends of scripts/push-envelope.swift: Android opens an envelope, and a company with no Mac seals one. One authenticated HPKE message per
+// Both ends of the envelope that app/notification-service/PushEnvelope.swift opens on iPhone: Android opens an envelope,
+// and the company seals one. One authenticated HPKE message per
 // envelope (RFC 9180 sections 4, 5 and 6). The tunnel already supplies all four primitives.
 import { concat, hmac, noPause, open, publicKeyOf, random, seal, sha256, x25519, type Pause } from './crypto';
 import { text, toHex, utf8 } from './tunnel';

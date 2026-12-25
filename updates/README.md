@@ -1,20 +1,17 @@
 # coconut-updates
 
-The Cloudflare Worker `coconut-updates` serves the feed of the `coconuts` command at
+The Cloudflare Worker `coconut-updates` serves the feed of the retired `coconuts` command at
 `https://coconuts-updates.acme.example/mac/command.xml`. It serves static assets only: the feed and the archives that it names.
-The feed has the format of a Sparkle appcast; `coconuts update` reads it (mac/Sources/CoconutKit/CommandUpdate.swift).
+The feed has the format of a Sparkle appcast, and the `coconuts update` of an installed command reads it.
 
-The **Mac release** workflow builds `public/` with `scripts/mac_feed.py`, then runs `wrangler deploy` with this folder's `wrangler.toml`.
-The Worker keeps no files between deployments, so each release downloads the archives that it keeps from the live feed.
-The feed keeps its newest five archives. Cloudflare accepts at most 25 MiB for each file.
+The Mac service is retired, and this repository no longer builds or publishes it. The Worker keeps serving what the
+last Mac release deployed: that feed, its archives, and two files for onboarding:
 
-The Worker also serves two files for one-screen onboarding:
+- `/install` serves `install.sh` of that release. It installs the newest command in the feed in `~/Library/Coconuts`
+  and starts the service. The app's Worker serves this folder's `install.sh` and its digest for `/setup` too
+  (`scripts/connect.py`).
+- `/mac/download` points to the newest archive of the command.
 
-- `/install` serves `updates/install.sh`. It installs the newest notarized command in `~/Library/Coconuts` and starts the service.
-  An older phone’s code argument is ignored. The app Worker also serves this installer and its digest for `/setup`.
-- `/mac/download` (`_redirects`) points to the newest archive of the command.
-
-A change to `install.sh` goes live with the next Mac release, because the release deploys this Worker.
-
-`_headers` gives the feed a cache time of five minutes, and each archive one day. A path that does not exist answers 404.
-The relay Worker `coconut-push` is a different Worker. A release never deploys it.
+No workflow deploys this Worker any more. `wrangler.toml` and `_headers` are its settings, should a person deploy the
+last feed again by hand: `python3 scripts/company.py render updates/wrangler.toml`, then `wrangler deploy` with that
+file and the files of the feed in `public/`.

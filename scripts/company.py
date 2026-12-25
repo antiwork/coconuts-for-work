@@ -5,7 +5,7 @@ No script, workflow or Worker names a company. Each reads it here, from one JSON
 
   1. the file that COCONUTS_COMPANY names
   2. company.json at the root of the checkout (git ignores it)
-  3. ~/.config/coconuts/company.json, for every checkout of one Mac
+  3. ~/.config/coconuts/company.json, for every checkout of one computer
   4. company.example.json, the example company "Acme": what a fresh clone builds with
 
 A release must not carry the example company, so each release path asks for `--release`, which fails on 4.
@@ -49,13 +49,10 @@ FILES = {
                             'app_ids', 'apple_team_id'),
     'updates/wrangler.toml': ('updates_worker', 'cloudflare_account_id'),
     'site/wrangler.toml': ('site_worker', 'cloudflare_account_id'),
-    # The script that the Worker of the updates serves at /install. scripts/mac_feed.py renders it for a release.
+    # The script that the app's server serves at /install (scripts/connect.py). It installs the last release of the
+    # retired Mac service from the feed of the updates.
     'updates/install.sh': ('updates_url', 'mac_id', 'apple_team_id'),
-    # The host of the web form of an invite link. The source package and the coconuts command carry the rendered file.
-    'tunnel/TeamLog.swift': ('links_host',),
 }
-# The files of FILES that the source package of an install carries with the values of the company (scripts/mac_command.py).
-PACKAGED = ('tunnel/TeamLog.swift',)
 RENDERED_NAME = 'wrangler.company.toml'
 
 
@@ -144,26 +141,16 @@ def is_example(path: Path) -> bool:
 
 def made_up(company: dict) -> bool:
     """Whether this is the example company, wherever its file is: its relay is a host of `.example`, a name that no
-    real host can have (RFC 2606). The installer, the coconuts command and the service use the same rule, so a build of the
-    example company can never be taken for a deployment."""
+    real host can have (RFC 2606). The installer uses the same rule, so a build of the example company can never be
+    taken for a deployment."""
     return (urlsplit(company['relay']['url']).hostname or '').endswith('.example')
 
 
 def refuse_example(company: dict, what: str) -> None:
-    """Stop a step that changes this Mac or a live service when the company is the example."""
+    """Stop a step that changes this computer or a live service when the company is the example."""
     if made_up(company):
         raise CompanyError(f'{what} needs the company file of a deployment: this is the example company of '
                            'company.example.json. Set COCONUTS_COMPANY, or write company.json (docs/company.md).')
-
-
-def installed() -> dict:
-    """The company for a script of a running install (host.py, tunnel.py). It never fails: a file that cannot be read
-    is named once, and the script goes on with the example company, which reaches no service of a deployment."""
-    try:
-        return load()
-    except CompanyError as error:
-        print(f'company: {error} Using the example company.', file=sys.stderr)
-        return read(EXAMPLE)
 
 
 def load(*, release: bool = False, publisher: bool = False, environ=None) -> dict:
@@ -176,8 +163,8 @@ def load(*, release: bool = False, publisher: bool = False, environ=None) -> dic
             'the file of this deployment, or write company.json (docs/company.md).')
     company = read(path, publisher or release)
     if (publisher or release) and urlsplit(company['relay']['url']).scheme == 'http':
-        raise CompanyError(f'{path} describes a scratch company: its relay is {company["relay"]["url"]}, on this Mac '
-                           'only. A release and the coconuts command need a relay at an https address.')
+        raise CompanyError(f'{path} describes a scratch company: its relay is {company["relay"]["url"]}, on this computer '
+                           'only. A release needs a relay at an https address.')
     return company
 
 
@@ -187,7 +174,7 @@ def values(company: dict, variant: str = 'exact') -> dict[str, str]:
     if variant not in ('exact', 'phone'):
         raise CompanyError(f'No such variant: {variant} (exact or phone)')
     ids, relay, links = company.get('bundle_ids'), company['relay'], company.get('links')
-    updates, mac, site = company.get('updates'), company.get('mac'), company.get('site')
+    updates, site = company.get('updates'), company.get('site')
     makers = {
         'publisher': lambda: company['publisher'],
         'apple_team_id': lambda: company['apple_team_id'],
@@ -207,18 +194,8 @@ def values(company: dict, variant: str = 'exact') -> dict[str, str]:
         'links_worker': lambda: links['worker'],
         'updates_url': lambda: updates['url'],
         'updates_worker': lambda: updates['worker'],
-        # The `coconuts` command: the feed that `coconuts update` reads, the key of its archives, and the script of the
-        # one-line install.
-        'feed_url': lambda: f'{updates["url"]}/mac/command.xml',
+        # The one-line install of the retired Mac service, which the links Worker points to.
         'install_url': lambda: f'{updates["url"]}/install',
-        'sparkle_public_key': lambda: mac['sparkle_public_key'],
-        # The launchd labels of a Mac: the LaunchAgents of the `coconuts` command, and the ones of an install without it.
-        'label_prefix': lambda: mac['label_prefix'],
-        'service_label': lambda: f'{mac["label_prefix"]}.service',
-        'relay_label': lambda: f'{mac["label_prefix"]}.relay',
-        'tunnel_label': lambda: f'{mac["label_prefix"]}.tunnel',
-        'review_url': lambda: f'https://{links["host"]}/review',
-        'review_health_url': lambda: f'{relay["url"]}/v1/review/health',
         'site_url': lambda: site['url'],
         'site_worker': lambda: site['worker'],
         'support_email': lambda: site['support_email'],
@@ -266,45 +243,8 @@ def render(name: str, text: str, company: dict, variant: str = 'exact', example:
     return result
 
 
-# The values that a guide names in its text: the README, docs/ and the skills hold the ones of the example company.
-TEXT_VALUES = ('updates_url', 'relay_url', 'site_url', 'iphone_url', 'links_host', 'support_email',
-               'mac_id', 'exact_id', 'phone_id', 'service_label', 'relay_label', 'tunnel_label', 'apple_team_id')
-
-
-def render_text(text: str, company: dict, example: dict | None = None) -> str:
-    """A guide with the values of the company in place of the ones of the example company, the longest first. The
-    source package of an install carries its guides like this, so the agent of a Mac reads the install command, the
-    labels and the hosts of its own deployment."""
-    old, new = values(read(EXAMPLE) if example is None else example), values(company)
-    swaps = {old[name]: new[name] for name in TEXT_VALUES if name in new}
-    pattern = '|'.join(re.escape(value) for value in sorted(swaps, key=len, reverse=True))
-    return re.sub(pattern, lambda match: swaps[match.group(0)], text)
-
-
 def render_file(name: str, company: dict, variant: str = 'exact') -> str:
     return render(name, (ROOT / name).read_text(encoding='utf-8'), company, variant)
-
-
-def sources(paths: list, scratch: Path, company: dict) -> list:
-    """The Swift sources of a helper for the company: a file of FILES is a rendered copy in `scratch`, and each other
-    path stays. A file that no longer holds the example values stays too: the source package of an install carries
-    it rendered (PACKAGED)."""
-    example, found = read(EXAMPLE), []
-    for path in map(Path, paths):
-        try:
-            name = path.resolve().relative_to(ROOT).as_posix()
-        except ValueError:
-            name = ''
-        text = path.read_text(encoding='utf-8') if name in FILES else ''
-        # The file of a server may lack a value of the file (`links.host`): the committed file then stays as it is.
-        if (name in FILES and all(field in values(company) for field in FILES[name])
-                and all(json.dumps(values(example)[field]) in text for field in FILES[name])):
-            copy = Path(scratch) / 'company' / name
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            copy.write_text(render(name, text, company, example=example), encoding='utf-8')
-            path = copy
-        found.append(path)
-    return found
 
 
 def write_wrangler(name: str, company: dict) -> Path:

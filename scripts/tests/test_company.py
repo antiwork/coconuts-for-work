@@ -27,7 +27,6 @@ def other():
         'relay': {'url': 'https://relay.globex.test', 'worker': 'globex-relay'},
         'links': {'host': 'join.globex.test', 'zone': 'globex.test', 'worker': 'globex-links'},
         'updates': {'url': 'https://updates.globex.test', 'worker': 'globex-updates'},
-        'mac': {'label_prefix': 'org.globex.work.run', 'sparkle_public_key': 'mJ8dBqY1sLk0u2bq6x8WcT1mZp3n9Jr4Hq5eV7aKf0E='},
         'site': {'url': 'https://work.globex.test', 'worker': 'globex-site', 'support_email': 'help@globex.test',
                  'iphone_url': 'https://apps.apple.com/app/id9876543210'},
     }
@@ -307,29 +306,6 @@ class Repository(unittest.TestCase):
                                  capture_output=True, text=True).stdout
         self.assertEqual(tracked, '')
 
-    def test_each_release_workflow_loads_the_company_before_it_builds(self):
-        for name in ('mac-release.yml',):
-            text = (ROOT / '.github/workflows' / name).read_text()
-            self.assertIn('uses: ./.github/actions/company', text, name)
-            self.assertIn('json: ${{ secrets.COCONUTS_COMPANY_JSON || vars.COCONUTS_COMPANY_JSON }}', text, name)
-            self.assertNotIn('json: ${{ vars.COCONUTS_COMPANY_JSON }}', text, name)
-            jobs = text[text.index('\njobs:'):]
-            builds = [jobs.index(build) for build in ('mac_command.py build',) if build in jobs]
-            self.assertLess(jobs.index('uses: ./.github/actions/company'), min(builds), name)
-
-    def test_each_job_that_reads_a_value_of_the_company_loads_it_first(self):
-        # The feed that the plan of a Mac release reads is a value of the company.
-        for name, reads in (('mac-release.yml', 'mac_feed.py latest-build'),):
-            jobs = (ROOT / '.github/workflows' / name).read_text()
-            jobs = jobs[jobs.index('\njobs:'):]
-            self.assertLess(jobs.index('uses: ./.github/actions/company'), jobs.index(reads), name)
-
-
-def run_python(program, cwd, **environment):
-    """A script of an install, as its own process with a scratch HOME."""
-    return subprocess.run([sys.executable, '-c', program], cwd=cwd, capture_output=True, text=True,
-                          env={'PATH': os.environ['PATH'], **environment})
-
 
 class ServerAndPublisher(unittest.TestCase):
     """A company that runs its own Macs with the standard app fills in the relay only. A publisher fills in each key."""
@@ -357,7 +333,7 @@ class ServerAndPublisher(unittest.TestCase):
 
     def test_a_build_says_in_one_line_what_the_file_of_a_server_lacks(self):
         path = self.write(server())
-        with self.assertRaisesRegex(company.CompanyError, 'describes a server only.*bundle_ids.*mac'):
+        with self.assertRaisesRegex(company.CompanyError, 'describes a server only.*bundle_ids.*site'):
             company.load(publisher=True, environ={company.ENVIRONMENT: str(path)})
         with self.assertRaisesRegex(company.CompanyError, 'no value for mac_id'):
             company.values(server())['mac_id']
@@ -374,138 +350,6 @@ class ServerAndPublisher(unittest.TestCase):
         with self.assertRaisesRegex(company.CompanyError, 'example company'):
             company.refuse_example(company.read(company.EXAMPLE), 'A deploy')
         company.refuse_example(other(), 'A deploy')
-
-
-class Readers(unittest.TestCase):
-    """The service, host.py and the Swift code read the company without scripts/company.py. Each has the example
-    company as its fallback, and the three agree with company.example.json."""
-
-    def test_each_fallback_is_the_example_company(self):
-        example = company.read(company.EXAMPLE)
-        sys.path.insert(0, str(ROOT / 'backend'))
-        from coconut import company as service
-        import host
-        self.assertEqual(service.EXAMPLE['relay'], {'url': example['relay']['url']})
-        self.assertEqual(host.EXAMPLE_COMPANY, {'label_prefix': example['mac']['label_prefix'], 'relay': example['relay']['url']})
-        swift = (ROOT / 'mac/Sources/CoconutKit/Company.swift').read_text()
-        for value in (example['bundle_ids']['mac'], example['mac']['label_prefix'], example['relay']['url']):
-            self.assertIn(f'"{value}"', swift)
-
-    def install(self, value=None):
-        """A folder with the layout of an install: the scripts, the service reader and, with a value, a company file."""
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        root = Path(folder.name) / 'install'
-        for name in ('scripts/host.py', 'backend/coconut/company.py', 'company.example.json'):
-            (root / name).parent.mkdir(parents=True, exist_ok=True)
-            (root / name).write_bytes((ROOT / name).read_bytes())
-        (root / 'backend/coconut/__init__.py').write_text('')
-        if value is not None:
-            (root / 'company.json').write_text(json.dumps(value))
-        return root
-
-    def host(self, root, **environment):
-        result = run_python('import host, json; print(json.dumps([host.LOGIN_ITEM_LABEL, host.TUNNEL_LABEL, host.deployment()]))',
-                            root / 'scripts', HOME=str(root.parent), **environment)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout)
-
-    def service(self, root):
-        result = run_python('from coconut import company; import json; print(json.dumps([company.relay_url("."), '
-                            'company.made_up(), company.describe(".")]))',
-                            root / 'backend', HOME=str(root.parent))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout)
-
-    def test_an_install_reads_the_company_file_of_its_folder(self):
-        root = self.install(other())
-        self.assertEqual(self.host(root), ['org.globex.work.run.service', 'org.globex.work.run.tunnel',
-                                           {'label_prefix': 'org.globex.work.run', 'relay': 'https://relay.globex.test', 'example': False}])
-        relay, example, line = self.service(root)
-        self.assertEqual((relay, example), ('https://relay.globex.test', False))
-        self.assertIn('The relay is https://relay.globex.test.', line)
-
-    def test_an_install_without_a_file_is_the_example_company(self):
-        root = self.install()
-        labels = self.host(root)
-        self.assertEqual(labels[0], 'com.acme.coconuts.login.service')
-        self.assertTrue(labels[2]['example'])
-        relay, example, line = self.service(root)
-        self.assertEqual((relay, example), ('https://coconuts-relay.acme.example', True))
-        self.assertIn('this is the example company', line)
-
-    def test_a_file_that_is_wrong_gives_the_example_company_and_the_service_says_why(self):
-        root = self.install()
-        (root / 'company.json').write_text('{"relay": {"url": "ftp://nothing"}}')
-        self.assertTrue(self.host(root)[2]['example'])
-        self.assertIn('is not a company file', self.service(root)[2])
-
-    def test_the_named_file_wins_for_the_host_script_of_an_update(self):
-        # scripts/deploy.py runs the host.py of the new package while the folder has no company file yet.
-        root = self.install()
-        path = root.parent / 'package-company.json'
-        path.write_text(json.dumps(other()))
-        self.assertEqual(self.host(root, COCONUTS_COMPANY=str(path))[0], 'org.globex.work.run.service')
-
-    def test_a_server_file_has_the_relay_and_the_labels_of_no_app(self):
-        labels = self.host(self.install(server()))
-        self.assertEqual(labels[2], {'label_prefix': 'com.acme.coconuts.login', 'relay': 'https://relay.globex.test', 'example': False})
-
-    def test_the_example_company_gets_no_login_service(self):
-        root = self.install()
-        result = subprocess.run([sys.executable, str(root / 'scripts/host.py'), 'install-service'], capture_output=True,
-                                text=True, env={'PATH': os.environ['PATH'], 'HOME': str(root.parent)})
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(len(result.stderr.strip().splitlines()), 1, result.stderr)
-        self.assertIn('example company', result.stderr)
-        self.assertFalse((root.parent / 'Library').exists())
-
-
-class Install(unittest.TestCase):
-    """scripts/deploy.py: which package may become the Coconuts of a Mac."""
-
-    def setUp(self):
-        import deploy
-        self.deploy = deploy
-        self.folder = tempfile.TemporaryDirectory()
-        self.addCleanup(self.folder.cleanup)
-        self.root = Path(self.folder.name)
-
-    def package(self, value):
-        files = {} if value is None else {'company.json': json.dumps(value).encode()}
-        return self.deploy.Package(files=files, hashes={}, package_id='0' * 64)
-
-    def test_a_package_of_the_example_company_never_installs(self):
-        example = company.read(company.EXAMPLE)
-        with self.assertRaisesRegex(self.deploy.DeployError, 'example company'):
-            self.deploy.check_company(self.package(example), self.root)
-
-    def test_a_package_without_a_company_file_is_refused(self):
-        with self.assertRaisesRegex(self.deploy.DeployError, 'no company file'):
-            self.deploy.check_company(self.package(None), self.root)
-
-    def test_a_package_of_a_company_installs_and_updates_its_own_install(self):
-        self.deploy.check_company(self.package(other()), self.root)
-        (self.root / 'company.json').write_text(json.dumps(other()))
-        self.deploy.check_company(self.package(other()), self.root)
-
-    def test_a_package_of_another_company_never_replaces_an_install(self):
-        (self.root / 'company.json').write_text(json.dumps(other()))
-        third = copy.deepcopy(other())
-        third['mac']['label_prefix'] = 'com.initech.work'
-        with self.assertRaisesRegex(self.deploy.DeployError, 'another company'):
-            self.deploy.check_company(self.package(third), self.root)
-
-    def test_a_company_may_move_its_relay_with_an_update(self):
-        (self.root / 'company.json').write_text(json.dumps(other()))
-        moved = copy.deepcopy(other())
-        moved['relay']['url'] = 'https://relay2.globex.test'
-        self.deploy.check_company(self.package(moved), self.root)
-
-    def test_the_company_file_is_a_path_of_the_package(self):
-        for name in ('company.json', 'company.example.json', 'company.schema.json'):
-            self.assertTrue(self.deploy.allowed_path(name), name)
-        self.assertFalse(self.deploy.allowed_path('company.real.json'))
 
 
 class Rendered(unittest.TestCase):
@@ -543,31 +387,6 @@ wait_for service running 900
             self.assertEqual(result.stderr.strip(), 'Coconuts: This is the install script of the example company. Use the '
                              'install command of your company (docs/company.md).')
             self.assertEqual(os.listdir(home), [])
-
-    def test_a_guide_gets_the_values_of_the_company_the_longest_first(self):
-        text = ('curl -fsSL https://coconuts-updates.acme.example/install | bash; com.acme.coconuts.mac, '
-                'com.acme.coconuts.login.service and com.acme.coconuts; team A1B2C3D4E5')
-        self.assertEqual(company.render_text(text, other()),
-                         'curl -fsSL https://updates.globex.test/install | bash; org.globex.work.mac, '
-                         'org.globex.work.run.service and org.globex.work; team Z9Y8X7W6V5')
-        self.assertEqual(company.render_text(text, company.read(company.EXAMPLE)), text)
-
-    def test_the_guides_of_the_repository_name_the_example_install_command(self):
-        example = company.values(company.read(company.EXAMPLE))
-        for name in ('README.md', 'skills/coconut/references/pairing.md', 'docs/install-and-update.md'):
-            self.assertIn(f'curl -fsSL {example["install_url"]} | bash', (ROOT / name).read_text(), name)
-
-    def test_the_helper_of_the_company_log_compiles_the_host_of_the_company(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            paths = company.sources([ROOT / 'scripts/team-helper.swift', ROOT / 'tunnel/TeamLog.swift'], Path(scratch), other())
-            self.assertEqual(paths[0], ROOT / 'scripts/team-helper.swift')
-            self.assertIn('static let webHost = "join.globex.test"', paths[1].read_text())
-            # The file of a server without `links.host`: the helper still compiles, from the committed file.
-            self.assertEqual(company.sources([ROOT / 'tunnel/TeamLog.swift'], Path(scratch), server()), [ROOT / 'tunnel/TeamLog.swift'])
-            hosted = company.sources([ROOT / 'tunnel/TeamLog.swift'], Path(scratch), {**server(), 'links': {'host': 'join.globex.test'}})
-            self.assertIn('static let webHost = "join.globex.test"', hosted[0].read_text())
-            same = company.sources([ROOT / 'tunnel/TeamLog.swift'], Path(scratch), company.read(company.EXAMPLE))
-            self.assertEqual(same[0].read_text(), (ROOT / 'tunnel/TeamLog.swift').read_text())
 
     def test_the_site_gets_the_values_of_the_company_and_the_two_files_of_a_deployment(self):
         import company_site

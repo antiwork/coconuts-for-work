@@ -32,10 +32,6 @@
     },
     "certificate": "-----BEGIN CERTIFICATE-----\nAcme\n-----END CERTIFICATE-----\n"
   },
-  "mac": {
-    "label_prefix": "com.acme.coconuts.login",
-    "sparkle_public_key": "O1D+Zi3fj9qxp8o8yfZUTOx9Zih5Id5ZfP/m940kIuY="
-  },
   "site": {
     "url": "https://www.acme.example",
     "worker": "acme-coconuts-site",

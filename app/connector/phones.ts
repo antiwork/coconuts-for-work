@@ -4,7 +4,7 @@ import { sealNotification } from '../lib/push-envelope';
 import { fromBase64Url, toHex, utf8 } from '../lib/tunnel';
 import { Refused } from './access';
 
-// The message that tells a phone to refresh its Home Screen, as backend/coconut/team_phone_push.py sends it.
+// The message that tells a phone to refresh its Home Screen. A Mac service installed before it was retired sends the same one.
 export interface Relay { fetch(request: Request): Promise<Response> }
 interface Route { route_id: string; send_token: string; public_key: string }
 export interface Phone { token: string; environment: 'fcm' | 'development' | 'production'; widgets: boolean; relay: Route }

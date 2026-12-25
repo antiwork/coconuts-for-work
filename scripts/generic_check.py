@@ -31,7 +31,7 @@ WORDS = ('gumroad', 'antiwork', 'gumclaw', 'slavingia', 'sahil')
 ALLOWED = (
     ('repository', r'antiwork/(?:coconuts-for-work|coconut|exact\w*)(?![\w-])',
      'This repository, under its name of today and its name of before, and the Exact toolchain.',
-     ('.github/pull_request_template.md', 'docs/review-instance.md', 'site/index.html',
+     ('.github/pull_request_template.md', 'site/index.html',
       'skills/coconut/references/app-changes.md')),
     ('code-owner', r'@slavingia',
      'The code owner of the direction (.github/CODEOWNERS).',

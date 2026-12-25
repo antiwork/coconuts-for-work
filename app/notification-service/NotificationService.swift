@@ -4,7 +4,7 @@ import Security
 import UserNotifications
 
 // The notification service of the app (docs/app.md, Notifications). The relay sends a fixed text with the payload that
-// the Mac sealed for this iPhone (backend/coconut/push.py, relay/src/apns.js). This opens the payload and shows its
+// the company sealed for this iPhone (app/connector/phones.ts, relay/src/apns.js). This opens the payload and shows its
 // title and text; the payload's `navigate` is what the app opens on a tap (lib/notify.ts). The key is the item that the
 // app keeps as `coconut-push` (lib/push.ts, lib/notify.ts), which it erases when the phone unpairs. Without the item,
 // or when a check fails, the notification keeps the relay's text. A port of exact/notification-service/.

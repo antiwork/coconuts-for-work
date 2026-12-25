@@ -1,22 +1,14 @@
 # The regression tests of Coconuts, on each pull request and each push to main. They read files and run a scratch
-# service on the runner: no secret, no company file (a clone without one is the made-up company of
+# company on the runner: no secret, no company file (a clone without one is the made-up company of
 # company.example.json), and nothing leaves the runner but the fetch of the packages.
 #
-#   service  The unit tests of the service and of the scripts (scripts/tests), with the end to end tests on the
-#            routes (test_e2e_*.py: a real service process, a stand-in relay, helper, phone and harness), and the
-#            tests of the two Workers (links/, relay/). On Linux, where the `coconuts` command does not build, the
-#            tests of the command skip.
-#   command  On a Mac: builds the `coconuts` command and the real helper of the company log, and runs the end to end
-#            tests again with both, so the tests of the command run (test_e2e_command.py).
-#
+#   service  The unit tests of the scripts (scripts/tests), and the tests of the two Workers (links/, relay/).
 #   expo     The types and the tests of the app (app/).
-#   journey  On a Mac: the web build of the Expo app (app/) pairs with a scratch Mac by a link and by a code, and
-#            shows the widgets that a client makes (app/journey/). web.test.ts and connector.test.ts run with the
-#            Swift tunnel and with the tunnel in TypeScript (app/service/tunnel.ts), one shard for each scratch Mac.
-#   hosted   On Linux: a person starts a company in the app, connects Claude and invites a second person, with no
-#            Mac, no service and no Swift (app/journey/hosted.test.ts). Then a company on this computer keeps its
-#            widgets when its service starts again, and a computer starts Claude Code when a widget is due
-#            (app/journey/local.test.ts).
+#   hosted   On Linux: a person starts a company in the app, connects Claude and invites a second person
+#            (app/journey/hosted.test.ts); a company on this computer keeps its widgets when its server starts again,
+#            and a computer starts Claude Code when a widget is due (app/journey/local.test.ts); people sign in with
+#            GitHub (app/journey/signin.test.ts). Each runs with the companies in a Worker and under Node.js alone.
+#   mac      On a Mac: local.test.ts again, because `refresh on` writes another file on a Mac.
 name: tests
 
 on:
@@ -43,7 +35,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: The unit tests and the end to end tests of the service
+      - name: The unit tests of the scripts
         run: python3 -m unittest discover -s scripts/tests
       - name: The tests of the links Worker
         working-directory: links
@@ -54,33 +46,6 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts --omit=dev
           node --test test/*.test.mjs
-
-  command:
-    # The default image. The tool also builds with the Swift of macos-15 (checked on pull request 754).
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      # The Python of the image can be older than the service needs (3.11).
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.13'
-      - name: Build the coconuts command
-        working-directory: mac
-        run: swift build --product CoconutTool
-      - name: Build the helper of the company log
-        run: python3 scripts/team.py --data-dir "$RUNNER_TEMP/helper" build
-      # COCONUT_E2E_NEED_TOOL makes a missing command a failure, not a skip.
-      - name: The end to end tests, with the command and the real helper
-        env:
-          COCONUT_E2E_NEED_TOOL: '1'
-        run: |
-          set -euo pipefail
-          export COCONUT_E2E_TOOL="$PWD/mac/.build/debug/CoconutTool"
-          export COCONUT_E2E_TEAM_HELPER="$RUNNER_TEMP/helper/team/team-helper"
-          python3 -m unittest discover -s scripts/tests -p 'test_e2e_*.py'
 
   expo:
     runs-on: ubuntu-latest
@@ -99,28 +64,10 @@ jobs:
           npm run typecheck
           npm test
 
-  journey:
-    # The journey of a new member in the web build of the Expo app, against a scratch Mac on the runner: the real
-    # service, the real relay Worker (wrangler dev) and the real Swift tunnel (scripts/app_scratch.py). A Mac for the
-    # Swift; the Chrome of the image drives the page.
+  mac:
+    # The Chrome of the image drives the page.
     runs-on: macos-latest
     timeout-minutes: 15
-    # One scratch company for each shard, side by side. The other journeys need no Mac and run in `hosted`.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: web
-            tunnel: swift
-            tests: journey/web.test.ts
-          - name: web, tunnel in TypeScript
-            tunnel: node
-            tests: journey/web.test.ts
-          # local.test.ts runs here as well as on Linux: `refresh on` writes another file on a Mac.
-          - name: connector and local
-            tunnel: swift
-            tests: journey/connector.test.ts journey/local.test.ts
-            also: journey/connector.test.ts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -136,27 +83,17 @@ jobs:
           set -euo pipefail
           (cd relay && npm ci --ignore-scripts)
           (cd app && npm ci)
-      - name: Pair by a link and by a code, and make, open and order widgets
+      - name: Run app/journey/local.test.ts
         working-directory: app
         env:
           JOURNEY_OUT: ${{ runner.temp }}/journey
-          SCRATCH_TUNNEL: ${{ matrix.tunnel }}
-        run: npx tsx --test --test-concurrency=1 ${{ matrix.tests }}
-      - name: Connect again, with the tunnel in TypeScript
-        if: matrix.also
-        working-directory: app
-        env:
-          JOURNEY_OUT: ${{ runner.temp }}/journey-node
-          SCRATCH_TUNNEL: node
-        run: npx tsx --test ${{ matrix.also }}
+        run: npx tsx --test --test-concurrency=1 journey/local.test.ts
       - name: Keep the screens and the relay log of a failed journey
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: journey-${{ strategy.job-index }}
-          path: |
-            ${{ runner.temp }}/journey
-            ${{ runner.temp }}/journey-node
+          name: journey-mac
+          path: ${{ runner.temp }}/journey
           if-no-files-found: ignore
 
   hosted:

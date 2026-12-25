@@ -1,7 +1,7 @@
 export type PushSubscription = { apple?: { deviceToken: string; appId: string } | null;
   android?: { token: string; appId: string } | null };
 export type PushEnvironment = 'development' | 'production' | 'fcm';
-// GET /v1/push/config: whether the Mac seals notifications for the relay (backend/coconut/push_relay.py).
+// GET /v1/push/config: whether the company seals notifications for the relay.
 export type PushConfig = { configured: boolean; relay_url?: string; sender_public_key?: string; fcm?: boolean };
 export type RelayRoute = { route_id: string; send_token: string; public_key: string };
 type Write = (method: string, path: string, body: unknown) => Promise<unknown>;

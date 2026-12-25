@@ -1,8 +1,8 @@
 # The update feed of the coconuts command. Only static assets: no script, no index page and no folder listing. Any other path
-# answers 404. The Mac release workflow writes public/ (scripts/mac_feed.py) and deploys this Worker. It never deploys
-# the relay.
+# answers 404. The Mac service is retired and no workflow deploys this Worker any more (updates/README.md). It never
+# deploys the relay.
 #
-# The values here are those of the example company (company.example.json). The workflow deploys the file of the
+# The values here are those of the example company (company.example.json). A deploy by hand uses the file of the
 # company: `python3 scripts/company.py render updates/wrangler.toml` writes wrangler.company.toml (docs/company.md).
 name = "acme-coconuts-updates"
 account_id = "00000000000000000000000000000000"

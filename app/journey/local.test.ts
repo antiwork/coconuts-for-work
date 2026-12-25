@@ -20,7 +20,7 @@ function createInterfaceOf(child: { stdout: NodeJS.ReadableStream | null }) {
 // A company on a person's own computer (docs/company.md): its data is in the folder that they name, and nowhere else.
 test('a company on this computer keeps its widgets in its folder when the service starts again', { timeout: 600_000 }, async () => {
   const data = mkdtempSync(join(tmpdir(), 'coconuts-local-'));
-  const start = () => startScratch(false, ['--data', data]);
+  const start = () => startScratch(['--data', data]);
   let service = await start();
   try {
     const send = async (path: string, token?: string, body?: object) => {
@@ -87,7 +87,7 @@ else {
 // What the Mac does with `coconuts agent on`, on any computer: wait with no model, then start the client for one refresh.
 test('a computer of the company starts Claude Code when a widget is due, and only then', { timeout: 600_000 }, async () => {
   const data = mkdtempSync(join(tmpdir(), 'coconuts-local-')), home = mkdtempSync(join(tmpdir(), 'Coconuts computer '));
-  const service = await startScratch(false, ['--data', data]);
+  const service = await startScratch(['--data', data]);
   const bin = join(home, 'bin'), server = join(home, '.coconuts/mcp.cjs'), lock = join(home, '.coconuts/refresh.pid');
   const options = { cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, COCONUTS_SECOND_MS: '100' } };
   const run = (args: string[], input = '') => {

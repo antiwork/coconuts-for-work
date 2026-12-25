@@ -1,17 +1,14 @@
 import { after, before } from 'node:test';
-import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 
 const APP = resolve(import.meta.dirname, '..');
 const RELAY_PORT = Number(process.env.JOURNEY_RELAY_PORT ?? 8797);
-const CONTROL_PORT = Number(process.env.JOURNEY_CONTROL_PORT ?? 8798);
-export const CONTROL = `http://127.0.0.1:${CONTROL_PORT}`;
 const OUT = process.env.JOURNEY_OUT ?? mkdtempSync(join(tmpdir(), 'coconuts-journey-'));
 
 let scratch: ChildProcess | undefined;
@@ -19,8 +16,8 @@ export let folder: string;
 export let browser: Browser | undefined;
 export const site = `http://127.0.0.1:${RELAY_PORT}`;
 
-export function startScratch(mac: boolean, more: string[] = []): Promise<ChildProcess> {
-  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', ...(mac ? [] : ['--no-mac']), '--relay-port', String(RELAY_PORT), '--control-port', String(CONTROL_PORT), ...more], {
+export function startScratch(more: string[] = []): Promise<ChildProcess> {
+  const child = spawn('python3', ['../scripts/app_scratch.py', '--web', '--no-mac', '--relay-port', String(RELAY_PORT), ...more], {
     cwd: APP, stdio: ['ignore', 'pipe', 'inherit'], detached: true,
   });
   return new Promise((done, failed) => {
@@ -46,15 +43,6 @@ export async function stopScratch(child?: ChildProcess): Promise<void> {
     await once(child, 'exit');
   }
 }
-
-export async function control(path: string): Promise<string> {
-  const answer = await fetch(CONTROL + path);
-  const body = await answer.text();
-  assert.equal(answer.status, 200, `${path}: ${body}`);
-  return body.trim();
-}
-
-export const relayLog = () => readFileSync(join(folder, 'relay.log'), 'utf8');
 
 export async function newPage(): Promise<Page> {
   const video = process.env.JOURNEY_VIDEO ? { recordVideo: { dir: process.env.JOURNEY_VIDEO, size: { width: 430, height: 932 } } } : {};
@@ -82,10 +70,10 @@ export async function journey(name: string, steps: (page: Page) => Promise<void>
   }
 }
 
-// Without a Mac, only the Workers and the web app run: no service, no tunnel and no Swift.
-export function useScratch({ mac }: { mac: boolean }): void {
+// The server of the companies and the web app, in a scratch folder.
+export function useScratch(): void {
   before(async () => {
-    scratch = await startScratch(mac);
+    scratch = await startScratch();
     browser = await chromium.launch({ channel: 'chrome', headless: true });
   }, { timeout: 420_000 });
 

@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'backend'))
+sys.path.insert(0, str(ROOT / 'scripts'))
 
-from coconut import mcp  # noqa: E402
+import mcp_spec as mcp  # noqa: E402
 
 
 class HostedTools(unittest.TestCase):
