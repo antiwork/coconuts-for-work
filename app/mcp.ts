@@ -140,7 +140,7 @@ async function refresh(choice?: string) {
     stop = () => { clearTimeout(timer); done(); };
   });
   const end = () => { stopped = true; child?.kill('SIGTERM'); stop(); };
-  process.once('SIGINT', end).once('SIGTERM', end);
+  process.once('SIGINT', end).once('SIGTERM', end).once('SIGHUP', end); // A terminal that closes sends SIGHUP.
   const due = async () => {
     try {
       return await mac.send<{ ready: boolean; key: string | null }>('POST', '/v1/sessions/next', { peek: true });
@@ -155,11 +155,13 @@ async function refresh(choice?: string) {
     // A client that took nothing would start again at once, and again: each start can cost money. So wait longer each time.
     for (let last: string | null = null, idle = 0; !stopped;) {
       const { ready, key } = await due();
+      if (stopped) break; // It was stopped while it asked: start no client.
       if (!ready || key !== last) [last, idle] = [null, 0];
       if (!ready) { await sleep(30 * second); continue; }
       if (last !== null) { // The last start left this widget due.
         await sleep(Math.min(minute * 2 ** idle++, 60 * minute));
-        if (stopped || (await due()).key !== key) continue;
+        const later = stopped ? null : await due();
+        if (stopped || later?.key !== key) continue;
       }
       last = key;
       const args = client.name === 'claude'
@@ -169,7 +171,7 @@ async function refresh(choice?: string) {
       child = started;
       const code = await new Promise<number | null>((done) => started.once('error', () => done(null)).once('exit', done));
       child = undefined;
-      console.log(`${new Date().toISOString()} ${client.title} ${code === 0 ? 'ended' : 'failed'}.`);
+      if (!stopped) console.log(`${new Date().toISOString()} ${client.title} ${code === 0 ? 'ended' : 'failed'}.`);
     }
   } finally {
     rmSync(lock, { force: true });

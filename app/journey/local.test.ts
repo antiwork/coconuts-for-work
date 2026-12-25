@@ -149,7 +149,7 @@ test('a computer of the company starts Claude Code when a widget is due, and onl
     writeFileSync(lock, '999999'); // A job that was killed left its file.
     const next = job();
     assert.match(await createInterfaceOf(next)(), /Claude Code refreshes/);
-    next.kill('SIGINT');
+    next.kill('SIGHUP'); // Its terminal closed.
     await once(next, 'exit');
     assert.ok(!existsSync(lock));
   } finally {
