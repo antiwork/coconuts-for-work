@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.format.DateUtils
@@ -22,6 +23,7 @@ import java.io.File
 import java.text.DateFormat
 import java.time.Instant
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 class CoconutWidgetProvider : AppWidgetProvider() {
@@ -105,7 +107,7 @@ class CoconutWidgetProvider : AppWidgetProvider() {
       views.setViewVisibility(R.id.coconut_widget_words, View.VISIBLE)
       views.setTextViewText(R.id.coconut_widget_title, item.title)
       views.setTextViewText(R.id.coconut_widget_line, item.line)
-      if (width > 0 && height > 0) views.setInt(R.id.coconut_widget_line, "setMaxLines", linesOf(context, item.title, width, height))
+      if (width > 0 && height > 0) views.setInt(R.id.coconut_widget_line, "setMaxLines", linesOf(context, item, width, height))
       val footer = listOf(item.caption, timeOf(context, item)).filter { it.isNotEmpty() }.joinToString("\n")
       views.setTextViewText(R.id.coconut_widget_time, footer)
       val light = pictureOf(context, item, size, "light")
@@ -120,16 +122,25 @@ class CoconutWidgetProvider : AppWidgetProvider() {
     }
 
     // The lines of text that fit below the title of a widget of this size in dp. Without a limit TextView cuts the
-    // last line in half and shows no "…". The numbers are those of res/layout/coconut_widget.xml.
-    private fun linesOf(context: Context, title: String, width: Int, height: Int): Int {
+    // last line in half and shows no "…". The text itself is measured, as a line in Japanese or Arabic is
+    // higher than one in English. The numbers are those of res/layout/coconut_widget.xml.
+    private fun linesOf(context: Context, item: Item, width: Int, height: Int): Int {
       val screen = context.resources.displayMetrics
-      fun paint(sp: Float) = TextPaint().apply { textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, screen) }
-      val bold = paint(16f).apply { typeface = Typeface.DEFAULT_BOLD }
       val inside = max(1, ((width - 32) * screen.density).toInt())
-      val heading = StaticLayout.Builder.obtain(title, 0, title.length, bold, inside).build()
-      val left = (height - 32 - 4 - 24) * screen.density - heading.getLineTop(minOf(3, heading.lineCount))
-      val text = paint(14f).fontMetrics
-      return max(1, ((left - (text.ascent - text.top) - (text.bottom - text.descent)) / (text.descent - text.ascent)).toInt())
+      // The size in whole pixels and the way to break lines are those of TextView.
+      fun paint(sp: Float) = TextPaint().apply { textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, screen).roundToInt().toFloat() }
+      fun layout(text: String, paint: TextPaint) = StaticLayout.Builder.obtain(text, 0, text.length, paint, inside)
+        .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+        .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setUseLineSpacingFromFallbacks(true) }.build()
+      val heading = layout(item.title, paint(16f).apply { typeface = Typeface.DEFAULT_BOLD })
+      val small = paint(14f)
+      val font = small.fontMetricsInt
+      val left = ((height - 32 - 4 - 24) * screen.density).toInt() - heading.getLineTop(minOf(3, heading.lineCount)) - (font.bottom - font.descent)
+      val text = layout(item.line, small)
+      val fit = (0 until text.lineCount).count { text.getLineBottom(it) <= left }
+      // Below a text that fits whole there is room for more lines, if the launcher breaks it at other words.
+      val spare = if (fit < text.lineCount) 0 else (left - text.height) / (font.descent - font.ascent)
+      return max(1, fit + spare)
     }
 
     // The size of the picture that fits the widget best, from its size in dp: as wide as it is high is `small`,
