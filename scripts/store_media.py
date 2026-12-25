@@ -155,7 +155,7 @@ def demo_bar(serial: str, on: bool) -> None:
     """The status bar of a store picture: 9:41, full signal, full battery, no notification."""
     send = ['shell', 'am', 'broadcast', '-a', 'com.android.systemui.demo', '-e', 'command']
     if not on:
-        adb(serial, *send, 'exit', capture_output=True)
+        adb(serial, *send, 'exit', capture_output=True, timeout=30)
         return
     adb(serial, 'shell', 'settings', 'put', 'global', 'sysui_demo_allowed', '1')
     for words in (['enter'], ['clock', '-e', 'hhmm', '0941'], ['notifications', '-e', 'visible', 'false'],
@@ -309,14 +309,15 @@ class Story:
 def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[Path, Path]:
     head = f'appId: {bundle}\n---\n'
     pair = folder / 'pair.yaml'
+    # A busy emulator takes minutes to type the long link, so Android pastes it, as a person does.
+    enter = f'- setClipboard: "{link}"\n- pasteText\n' if kind == 'android' else f'- inputText: "{link}"\n'
     pair.write_text(head + f'''- launchApp:
     clearState: true
 - tapOn:
     text: "Allow"
     optional: true
 - tapOn: "Or paste a pairing link"
-- inputText: "{link}"
-- extendedWaitUntil:
+{enter}- extendedWaitUntil:
     visible: "(?s).*Pull requests to review.*"
     timeout: 60000
 - waitForAnimationToEnd
@@ -474,13 +475,15 @@ def main() -> None:
         print(json.dumps({'video': str(video), 'seconds': round((last - first + 1) * scale / speed, 1), 'speed': round(speed, 2),
                           'screenshots': [str(out / shot.name) for shot in shots]}))
     finally:
-        if recorder is not None:
-            recorder.send_signal(signal.SIGINT)
-        if android:
-            demo_bar(udid, False)
-        else:
-            subprocess.run(['xcrun', 'simctl', 'status_bar', udid, 'clear'], capture_output=True)
-        stack.stop()
+        try:
+            if recorder is not None:
+                recorder.send_signal(signal.SIGINT)
+            if android:
+                demo_bar(udid, False)
+            else:
+                subprocess.run(['xcrun', 'simctl', 'status_bar', udid, 'clear'], capture_output=True)
+        finally:
+            stack.stop()   # also when a busy device does not answer
 
 
 if __name__ == '__main__':
