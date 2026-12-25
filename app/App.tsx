@@ -14,7 +14,7 @@ import { add, loadBento, loadSession, moved, pageOf, pictureOf, putOrder, remove
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, deadline, useInvite } from './lib/invite';
-import { DEVICE, Device, HOSTED, LEAVE, PEOPLE, People, SIGNIN, START, SignIn, Start, hostedFailure, leaving, signedIn } from './lib/hosted';
+import { DEVICE, Device, HOSTED, LEAVE, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, hostedFailure, leaving, signedIn } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message } from './lib/store';
 import { clearWidgets, idOfLink, publish } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -773,7 +773,7 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
   ] }));
   const deviceMenu = () => setMenu(mac.hosted ? { title: mac.name, note: build(), choices: [
     { text: CONNECT, onPress: connect },
-    { text: PEOPLE, onPress: () => setMenu({ title: PEOPLE, choices: [], body: <People mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> }) },
+    { text: INVITE, onPress: () => setMenu({ title: PEOPLE, choices: [], body: <People mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> }) },
     { text: DEVICE, onPress: addDevice }, { text: LEAVE, bad: true, onPress: leave },
   ] } : { title: MAKE, note: [mac.name, build()].filter(Boolean).join(' · '), choices: [
     { text: CONNECT, onPress: connect }, { text: 'Unpair this phone', bad: true, onPress: disconnect },

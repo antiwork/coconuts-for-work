@@ -302,7 +302,7 @@ The person and their list stay, and they are the same person when they come back
 also when nobody has a device any more.
 
 What a check does not do: it does not look at people who came with an invite and no account, and it does not
-stop a [webhook of a widget](mcp.md#a-webhook-for-one-widget). The lead removes a person in **People** or through their
+stop a [webhook of a widget](mcp.md#a-webhook-for-one-widget). The lead removes a person under **Invite people** or through their
 agent for that. A person who signed in and whom the lead removes stays out, also while they are in the organization,
 until the lead invites them again. They come back as the same person. This knows the account only: a person who came
 with an invite and no account can still sign in with one. One person has at most 10 devices

@@ -110,7 +110,7 @@ test('a saved list that names a missing widget still opens and changes', async (
   assert.deepEqual(await shown(), [...starters].reverse());
 });
 
-test('an invite works once, and only the first person invites and removes people', async () => {
+test('an invite works once, everyone invites a new person in the app, and only the first person does the rest', async () => {
   const { call, token, pair } = await company();
   const invited = await call(token, 'POST', '/v1/device/invite', { name: 'Ben' });
   const ben = await pair(invited.phone);
@@ -118,15 +118,25 @@ test('an invite works once, and only the first person invites and removes people
   const agent = await pair(invited.link);
   await call(agent, 'GET', '/v1/bento');
   await call(agent, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
-  await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' }, 403);
   await call(ben, 'POST', '/v1/device/invite', { phone: true });
   const { people, lead } = await call(ben, 'GET', '/v1/people');
   assert.equal(lead, false);
   assert.deepEqual(people.map((one: { name: string; devices: number }) => [one.name, one.devices]), [['Ann', 1], ['Ben', 2]]);
   await call(ben, 'DELETE', '/v1/people/' + people[0].id, {}, 403);
+
+  const eve = await pair((await call(ben, 'POST', '/v1/device/invite', { name: 'Eve' })).phone);
+  const { id } = (await call(eve, 'GET', '/v1/people')).people[2];
+  await call(ben, 'POST', '/v1/device/invite', { member: id }, 403); // It would open the company as Eve.
+  await call(ben, 'POST', '/v1/device/invite', { member: people[0].id }, 403);
+  await call(ben, 'DELETE', '/v1/people/' + id, {}, 403);
+  const { paired } = (await call(token, 'GET', '/v1/people')).people[2];
+  await call(ben, 'DELETE', '/v1/devices/' + paired[0].id, {}, 404);
+  const unused = await call(ben, 'POST', '/v1/device/invite', { name: 'Dan' });
   await call(token, 'DELETE', '/v1/people/' + people[1].id);
   await call(ben, 'GET', '/v1/bento', undefined, 401);
   await call(agent, 'GET', '/v1/bento', undefined, 401);
+  await pair(unused.phone, 401); // A person who is out cannot come back with an invite that they made.
+  await call(eve, 'GET', '/v1/bento');
 });
 
 test('an invite stops after a day', async (context) => {

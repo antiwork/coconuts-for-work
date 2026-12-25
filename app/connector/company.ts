@@ -17,7 +17,8 @@ interface Storage {
 interface Person { id: string; name: string; identity?: string }
 interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
 // `challenge`: the hash of a secret of the phone app that signed in. Only that secret pairs with this invite.
-interface Invite { member: string; code: string; until: number; agent: boolean; challenge?: string; token?: string }
+// `by`: the person who made it.
+interface Invite { member: string; by?: string; code: string; until: number; agent: boolean; challenge?: string; token?: string }
 // `token` asks the provider whether the person still belongs. `checked`: the last time that they did. The answers of the
 // company show whole people, so this is never a part of a Person.
 // `failed`: the first check with no clear answer since the last good one.
@@ -238,7 +239,7 @@ export class Company {
         const { company } = state;
         delete company.accounts![id];
         company.devices = company.devices.filter((one) => one.member !== id);
-        company.invites = company.invites.filter((one) => one.member !== id || (one.token && one.token !== token)); // A new sign-in counts.
+        company.invites = company.invites.filter((one) => (one.member !== id && one.by !== id) || (one.token && one.token !== token)); // A new sign-in counts.
         company.kept = !this.lead(company);
         await this.save(state); // The person and their list stay, for the day that they come back.
       }
@@ -440,7 +441,7 @@ export class Company {
     });
   }
 
-  // The person who can invite and remove people: the first one who still has the app.
+  // The person who can remove people, let them back in and renew an invite: the first one who still has the app.
   private lead = ({ people, devices }: Records) => people.find((one) => devices.some((device) => !device.agent && device.member === one.id));
 
   // `last`: the company is erased when this device leaves.
@@ -459,14 +460,16 @@ export class Company {
     if ('name' in body && 'member' in body) throw new Refused('Send a name for a new person or a member, not both.');
     let person: Person | undefined = me;
     if ('name' in body || 'member' in body) {
-      if (this.lead(company) !== me) throw new Refused(`Ask ${this.lead(company)?.name} to invite people.`, 403);
+      // Everyone invites a new person from the app. A link for a person who is here opens the company as them, so only the lead makes it.
+      if (this.lead(company) !== me && !('name' in body)) throw new Refused(`Ask ${this.lead(company)?.name} for a new invite for this person.`, 403);
+      if (this.lead(company) !== me && device.agent) throw new Refused('Invite people from the app. Only the agent of the lead can invite.', 403);
       if ('name' in body) {
         const name = text(body, 'name', 80);
         // A person whose invite ran out unused leaves the list. One who signed in with an account stays the same person.
         company.people = company.people.filter((one) => one.identity !== undefined || [...company.devices, ...company.invites.filter((invite) => invite.until > Date.now())]
           .some((other) => other.member === one.id) || [...state.widgets.values()].some((widget) => widget.member === one.id));
         company.bentos = Object.fromEntries(Object.entries(company.bentos).filter(([id]) => company.people.some((one) => one.id === id)));
-        if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Remove one first.`, 409);
+        if (company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people. Its lead removes one first.`, 409);
         person = { id: key('person:'), name };
         company.people.push(person);
       } else {
@@ -486,7 +489,7 @@ export class Company {
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     const make = (agent: boolean) => {
       const secret = random(32);
-      company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent });
+      company.invites.push({ member: person.id, by: me.id, code: digest(toBase64Url(secret)), until: until * 1000, agent });
       return setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name });
     };
     const phone = person !== me || body.phone === true ? { phone: make(false) } : {};
@@ -514,7 +517,7 @@ export class Company {
     if (found.member === me.id && !found.agent && company.devices.filter((one) => one.member === me.id && !one.agent).length === 1)
       throw new Refused('This is your last device with the app. Remove it in the app.', 409);
     company.devices = company.devices.filter((one) => one !== found);
-    company.invites = company.invites.filter((one) => one.member !== found.member); // The device could have made one for itself.
+    company.invites = company.invites.filter((one) => one.member !== found.member && one.by !== found.member); // The device could have made one.
     await this.save(state);
     return { removed: id };
   }
@@ -526,7 +529,7 @@ export class Company {
     if (!person) throw new Refused('This company has no such person.', 404);
     if (person.identity) company.removed = [...company.removed ?? [], person].slice(-REMOVED);
     company.devices = company.devices.filter((one) => one.member !== id);
-    company.invites = company.invites.filter((one) => one.member !== id);
+    company.invites = company.invites.filter((one) => one.member !== id && one.by !== id);
     company.people = company.people.filter((one) => one.id !== id);
     delete company.bentos[id];
     const hooks = [...state.widgets.values()].filter((widget) => (widget.member ?? id) === id && widget.webhook); // Everyone could read those of the starters.

@@ -76,7 +76,7 @@ const people = async (page: Page, ...names: string[]) => {
   await page.reload();
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
   await page.getByTestId('company-menu').click();
-  await page.getByTestId('menu-People').click();
+  await page.getByTestId('menu-Invite people').click();
   for (const name of names) await page.getByTestId('people-' + name).waitFor();
   return page.locator('[data-testid^="people-"]:not(input)').count();
 };

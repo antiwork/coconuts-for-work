@@ -26,8 +26,9 @@ The operator of the address must [turn this on](company.md#companies-on-the-serv
 - Or let [your computer](#on-your-computer) start the client: `node ~/.coconuts/mcp.cjs refresh`.
 - `spend` and `record_usage` count the cost, and `company_settings` holds the company’s vision and values. The first
   person of the company changes those two.
-- `people`, `invite` and `remove_access` manage people and devices, so ask your agent to invite Ben or to unpair an old
-  phone. Everyone can pair and remove their own devices. The links that a device made end when it is removed. Only the first person of the company, or their agent, invites and removes people.
+- `people`, `invite` and `remove_access` manage people and devices, so ask your agent to unpair an old
+  phone. Everyone can pair and remove their own devices. The links that a device made end when it is removed. Everyone can invite a new person in the app,
+  and the first person can also ask their agent. Only the first person, or their agent, removes people, lets them back in or makes a new invite for a person of the company.
   An invite is a private link that works once for 24 hours: do not put it in a widget. Your agent cannot remove your
   last device with the app. An agent that is allowed in has these tools with no other question, so ask it to confirm a removal.
   `invite` and `remove_access` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
@@ -217,4 +218,4 @@ that request it. The tools require only `widgets`. Access lasts one hour.
 A refresh rotates both tokens and renews the 30-day lifetime.
 Reusing a spent refresh token invalidates the grant. The Worker
 checks the device on each call. `people` and `remove_access` find and remove the device of a connector, and the
-first person removes a person with all their devices in **People**. The next call fails. The Worker deletes the grant on that refusal or at expiry.
+first person removes a person with all their devices under **Invite people**. The next call fails. The Worker deletes the grant on that refusal or at expiry.

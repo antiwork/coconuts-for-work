@@ -135,9 +135,9 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await list.waitFor({ state: 'detached' });
 
   await page.getByTestId('company-menu').click();
-  await page.getByTestId('menu-People').click();
+  await page.getByTestId('menu-Invite people').click();
   await page.getByTestId('people-name').fill('Ida');
-  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  await page.getByRole('button', { name: 'Invite someone' }).click();
   const invite = await page.getByTestId('people-invite').getByTestId('connect-link').innerText();
   const other = await newPage();
   try {
@@ -146,6 +146,17 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.getByText('This browser is paired.').waitFor({ timeout: 60_000 });
     await other.getByTestId('connector').getByText(site + '/mcp', { exact: true }).waitFor();
     await other.getByRole('button', { name: 'Open my widgets' }).click();
+
+    // Everyone invites a new person, and only the lead changes one who is here.
+    await other.getByTestId('company-menu').click();
+    await other.getByTestId('menu-Invite people').click();
+    await other.getByTestId('people-name').fill('Max');
+    await other.getByRole('button', { name: 'Invite someone' }).click();
+    await other.getByTestId('people-invite').getByText('Invite for Max').waitFor();
+    await other.getByRole('button', { name: 'Back to people' }).click();
+    await other.getByTestId('people-Max').waitFor();
+    assert.equal(await other.getByTestId('people-Max').getAttribute('role'), null);
+    await other.reload();
 
     // The agent of a second person finds the widget and adds it. A widget that is open stays open when it leaves the list.
     const { call: ask } = await connected(other);

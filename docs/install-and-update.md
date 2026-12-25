@@ -9,14 +9,16 @@ on a Mac for the company. A Mac is a client, like a phone.
 
 ## One invite per member
 
-The lead invites a person in the app (the menu of the company, **People**, **Invite**), or asks the agent, which calls
-the MCP tool `invite`. Send the person the private link. It works once for 24 hours.
+Everyone in the company can invite a new person in the app: the menu of the company, **Invite people**, a name, then
+**Invite someone**. The lead can also ask their agent, which calls the MCP tool `invite`. Send the person the private link. It works once for 24 hours.
 
 1. **Get the app**. Open the link in the [phone app](iphone-install.md), or pair a browser with it.
 2. **Connect Claude Code or Codex**. Follow the [computer step](mcp.md#on-your-computer) with Node.js 22 or later, or
    add the server's connector in [Claude or ChatGPT](mcp.md#in-claude-or-chatgpt).
 
-The lead removes a person or one of their devices under **People**, or the agent does with `remove_access`.
+Only the lead makes a new invite for a person who is already in the company, because that link opens the company as them.
+The lead removes a person under **Invite people**, and their agent removes a person or one device with `remove_access`.
+The unused invites of a removed person end too. The people who already joined with one stay.
 
 ## Updates
 

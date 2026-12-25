@@ -116,8 +116,8 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
 PEOPLE_TOOLS = [
     tool('people', 'Read the people of the company and the paired devices you can remove. The lead also sees whom they removed.', {}, company=False),
     tool('invite', 'Only when the person asks, make a private link that works once for 24 hours. With no field, it pairs another '
-         'device of this person. The lead gives name for a new person, or member for a new link to a person, '
-         'also one whom they removed. Give the link to the person who asked. Never put it in a widget.',
+         'device of this person. The agent of the lead gives name for a new person; everyone else invites one in the app. '
+         'Only the lead gives member, for a new link to a person, also one whom they removed. Give the link to the person who asked. Never put it in a widget.',
          {'name': {**STRING, 'maxLength': 80}, 'member': {**STRING, 'description': 'Person ID from people.'}}, company=False),
     tool('remove_access', 'Only when the person asks, and after they confirm the exact name, remove one device, or a person with all '
          'their devices. Only the lead removes other people and their devices. A removed person stays out until the lead invites them again. Widgets stay.',

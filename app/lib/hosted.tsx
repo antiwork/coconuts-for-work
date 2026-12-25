@@ -34,6 +34,7 @@ export const signedIn = (() => {
   return code ? `coconut://pair/${code}` : '';
 })();
 export const PEOPLE = 'People';
+export const INVITE = 'Invite people';
 export const DEVICE = 'Add another device';
 export const LEAVE = 'Remove this device';
 
@@ -185,6 +186,7 @@ export function People({ mac, disconnect, loading }: Panel) {
   const [list, setList] = useState<Listed>();
   const [error, setError] = useState('');
   const [name, setName] = useState('');
+  const field = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [busy, setBusy] = useState(false);
   const [chosen, choose] = useState<{ id: string; confirm?: boolean }>();
   const [pass, setPass] = useState<{ name: string; made: Made }>();
@@ -230,10 +232,22 @@ export function People({ mac, disconnect, loading }: Panel) {
     <Text accessibilityRole="alert" style={{ color: t.bad }}>{error}</Text>
     <Button text="Try again" onPress={() => { setError(''); retry(attempt + 1); }} secondary />
   </View> : <View style={{ alignItems: 'center' }}>{loading}</View>;
-  const leader = list.people.find((person) => person.lead);
-  const name1 = name.trim();
+  const add = () => {
+    const who = name.trim();
+    choose(undefined);
+    if (who) void invite(who, { name: who }); else field.current?.focus();
+  };
+  const alert = error !== '' && <Text accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 21 }}>{error}</Text>;
   return (
     <View testID="people" style={{ gap: 14 }}>
+      <View style={{ gap: 8 }}>
+        <TextInput ref={field} testID="people-name" accessibilityLabel="Name of a new person" placeholder="Name of a new person" placeholderTextColor={t.soft}
+          value={name} onChangeText={setName} maxLength={80} autoCapitalize="words" autoCorrect={false} editable={!busy}
+          returnKeyType="go" onSubmitEditing={add}
+          style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }} />
+        <Button text={busy && !chosen ? 'Inviting…' : 'Invite someone'} onPress={add} disabled={busy} />
+        {!chosen && alert}
+      </View>
       <View>
         {list.people.map((person, index) => {
           const open = chosen?.id === person.id;
@@ -256,18 +270,11 @@ export function People({ mac, disconnect, loading }: Panel) {
                 <View style={{ flex: 1 }}><Button text="New invite" onPress={() => invite(person.name, { member: person.id })} disabled={busy} secondary /></View>
                 <View style={{ flex: 1 }}><Button text="Remove" onPress={() => choose({ id: person.id, confirm: true })} disabled={busy} secondary bad /></View>
               </View>)}
+              {open && alert}
             </View>
           );
         })}
       </View>
-      {list.lead ? <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
-        <TextInput testID="people-name" accessibilityLabel="Name of a new person" placeholder="Name of a new person" placeholderTextColor={t.soft}
-          value={name} onChangeText={setName} maxLength={80} autoCapitalize="words" autoCorrect={false} editable={!busy}
-          returnKeyType="go" onSubmitEditing={() => { if (name1) void invite(name1, { name: name1 }); }}
-          style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }} />
-        <Button text={busy && !chosen ? 'Inviting…' : 'Invite'} onPress={() => invite(name1, { name: name1 })} disabled={busy || !name1} />
-      </View> : leader && <Text style={soft}>{leader.name} invites people.</Text>}
-      {error !== '' && <Text accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 21 }}>{error}</Text>}
       {!!list.removed?.length && <View style={{ borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
         <Text style={soft}>You removed these people. They stay out until you let them back in.</Text>
         {list.removed.map((person) => (
