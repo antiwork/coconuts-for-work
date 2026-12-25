@@ -144,7 +144,7 @@ jobs:
   hosted:
     # The relay Worker, the app and its connector run in wrangler dev. The Chrome of the image drives the page.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -168,6 +168,12 @@ jobs:
       - name: The members of an organization sign in with GitHub and are in one company
         working-directory: app
         run: npx tsx --test journey/signin.test.ts
+      - name: The same three journeys with the companies under Node.js alone
+        working-directory: app
+        env:
+          JOURNEY_OUT: ${{ runner.temp }}/journey
+          SCRATCH_SERVICE: node
+        run: npx tsx --test --test-concurrency=1 journey/hosted.test.ts journey/local.test.ts journey/signin.test.ts
       - name: Keep the screens of a failed journey
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -186,13 +186,18 @@ def settings(found: dict) -> str:
         + (f'\n[[routes]]\npattern = "*.{addresses(found)}/*"\nzone_name = "{addresses(found)}"\n' if own and addresses(found) else ''))
 
 
+def callbacks(found: dict) -> dict:
+    """The address that each AI client of the company file returns to after a person approves it."""
+    config = found['app_updates'].get('connector', {})
+    return {name: config[name.lower()] for name in ('Claude', 'ChatGPT', 'Codex') if config.get(name.lower())}
+
+
 def worker(folder: Path, found: dict, manifests: dict) -> None:
     from connect import bundle
     updates = found['app_updates']
     (folder / 'manifests.json').write_text(json.dumps(manifests))
     config = updates.get('connector', {})
-    callbacks = {name: config[name.lower()] for name in ('Claude', 'ChatGPT', 'Codex') if config.get(name.lower())}
-    bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks, sign_in=config.get('sign_in'))
+    bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks(found), sign_in=config.get('sign_in'))
     (folder / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
     (folder / 'wrangler.toml').write_text(settings(found))
 

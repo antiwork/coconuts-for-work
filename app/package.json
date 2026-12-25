@@ -45,7 +45,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "journey": "tsx --test --test-concurrency=1 journey/*.test.ts",
-    "company": "python3 ../scripts/app_scratch.py --web --no-mac --relay-port 8790 --data ../.runtime/company"
+    "company": "python3 ../scripts/app_scratch.py --web --no-mac --service node --relay-port 8790 --data ../.runtime/company"
   },
   "private": true
 }

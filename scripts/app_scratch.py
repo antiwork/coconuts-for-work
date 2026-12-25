@@ -83,11 +83,11 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
 
 class Stack:
     def __init__(self, relay_port: int, web=False, mac=True, data: Path | None = None, sign_in: str | None = None,
-                 tunnel='swift'):
+                 tunnel='swift', service='worker'):
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
-        self.web, self.mac, self.tunnel = web, mac, tunnel
+        self.web, self.mac, self.tunnel, self.service = web, mac, tunnel, service
         # A second run on the port would take the answers of the first for its own.
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -134,6 +134,11 @@ class Stack:
                            EXPO_PUBLIC_COCONUTS_SIGNIN=','.join(app.sign_ins(self.company)),
                            EXPO_PUBLIC_COCONUTS_ADDRESSES=app.addresses(self.company)))
         connect.build(public, self.relay_url, self.relay_url, self.company)
+        if self.service == 'node':
+            config = self.company['app_updates'].get('connector', {})
+            connect.bundle(folder / 'host.cjs', self.relay_url, self.relay_url, callbacks=app.callbacks(self.company),
+                           sign_in=config.get('sign_in'), host=True)
+            return [str(folder / 'host.cjs'), '--public', str(public)]
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
 export { ConnectorGrant, Company } from './worker.js';
@@ -157,6 +162,12 @@ export default {fetch(request, env) {
         scratch = self.scratch
         # The Workers keep their Durable Objects inside the folder.
         configs = self.build() if self.web else []
+        if self.service == 'node':
+            # Node.js alone: no Worker and no relay. The companies are one file in the folder.
+            self.spawn([shutil.which('node'), *configs, '--data', str(self.base / 'company'), '--port', str(self.relay_port)],
+                       cwd=self.base, log='relay.log', env=dict(os.environ, **({'GITHUB_CLIENT_SECRET': 'scratch'} if self.sign_in else {})))
+            wait_for_health(self.relay_url + '/health')
+            return
         self.spawn(['npx', '--no-install', 'wrangler', 'dev', '--local', *configs, '--ip', '127.0.0.1', '--port', str(self.relay_port),
                     '--persist-to', str(self.base / 'relay')], cwd=ROOT / 'relay', log='relay.log',
                    env=dict(os.environ, WRANGLER_SEND_METRICS='false', CI='1'))
@@ -282,7 +293,11 @@ def main() -> None:
     parser.add_argument('--sign-in', metavar='ADDRESS', help='with --no-mac: people sign in with GitHub, which a test plays at this address')
     parser.add_argument('--tunnel', choices=['swift', 'node'], default=os.environ.get('SCRATCH_TUNNEL', 'swift'),
                         help='the tunnel of the Mac: the Swift one of an installed Mac, or app/service/tunnel.ts')
+    parser.add_argument('--service', choices=['worker', 'node'], default=os.environ.get('SCRATCH_SERVICE', 'worker'),
+                        help='with --no-mac: the companies in a local Worker, or under Node.js alone (app/service/host.ts)')
     args = parser.parse_args()
+    if args.mac:
+        args.service = 'worker'
     if not args.mac and not args.web:
         parser.error('--no-mac needs --web.')
     if args.data and args.mac:
@@ -292,7 +307,7 @@ def main() -> None:
     if shutil.which('npx') is None or args.mac and args.tunnel == 'swift' and shutil.which('swiftc') is None:
         raise SystemExit('The scratch service needs swiftc (the tunnel sidecar) and npx (the relay): a Mac with Xcode and Node.')
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    stack = Stack(args.relay_port, args.web, args.mac, args.data and args.data.expanduser().resolve(), args.sign_in, args.tunnel)
+    stack = Stack(args.relay_port, args.web, args.mac, args.data and args.data.expanduser().resolve(), args.sign_in, args.tunnel, args.service)
     try:
         if not args.mac:
             # The control server speaks to the service of a Mac. Here it runs until the Workers stop.

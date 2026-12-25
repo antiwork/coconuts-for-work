@@ -29,7 +29,9 @@ test('a company on this computer keeps its widgets in its folder when the servic
     const { token, route } = await send('/company', undefined, { name: 'Globex', member: 'Hal', device_name: 'Computer of Hal' });
     const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] };
     const { key } = await send(`/company/${route}/v1/sessions/display`, token, { title: 'Open orders', content, data: { open: 37 } });
-    assert.equal(readdirSync(join(data, 'relay/v3/do')).filter((name) => name.endsWith('-Company')).length, 1);
+    // Under Node.js alone the companies are one file. A local Worker keeps one file for each.
+    if (process.env.SCRATCH_SERVICE === 'node') assert.ok(existsSync(join(data, 'company/companies.sqlite3')) && !existsSync(join(data, 'relay')));
+    else assert.equal(readdirSync(join(data, 'relay/v3/do')).filter((name) => name.endsWith('-Company')).length, 1);
 
     await stopScratch(service);
     await assert.rejects(fetch(site + '/health'));
