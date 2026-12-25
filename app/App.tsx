@@ -5,7 +5,7 @@ import {
   useColorScheme, useWindowDimensions, type HostInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { GestureDetector, GestureHandlerRootView, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
+import { GestureDetector, GestureHandlerRootView, useCompetingGestures, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
 import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle,
   useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -262,6 +262,7 @@ type Drag = ReturnType<typeof useDrag>;
 function useDrag(enabled: boolean, move: (from: string, to: string) => void, hold: (s: Session) => void) {
   const { height } = useWindowDimensions();
   const [lifted, setLifted] = useState<string | null>(null);
+  const [swiped, swipe] = useState<string | null>(null);
   const views = useRef(new Map<string, HostInstance>()).current;
   const rects = useSharedValue<Rect[]>([]);
   const scroller = useAnimatedRef<Animated.ScrollView>();
@@ -306,6 +307,7 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
   });
   const lift = (id: string) => {
     setLifted(id);
+    swipe(null);
     haptic();
     rects.value = Array.from(views, ([key, view]) => {
       const { x, y, width: w, height: h } = view.getBoundingClientRect();
@@ -322,7 +324,7 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
       move(session.id, to);
     }
   };
-  return { enabled, lifted, views, lift, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, target };
+  return { enabled, lifted, swiped, swipe, views, lift, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, target };
 }
 
 const Connection = React.createContext<Mac | null>(null);
@@ -361,21 +363,30 @@ function Working() {
   </View>;
 }
 
+// A swipe to the left moves a widget this far and shows its button behind it, with a gap of 8.
+const SWIPE = 112;
+
 function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: () => void; onHome: () => void; drag: Drag }) {
   const t = useTheme();
   const lifted = drag.lifted === session.id;
   const { id } = session;
-  const { lift, finish, offset, start, finger, target } = drag;
+  const { lift, finish, swipe, offset, start, finger, target } = drag;
+  const swiped = drag.swiped === id;
   const held = useRef(false);
   const begin = () => {
     held.current = true;
     lift(id);
   };
-  const end = (to: string, moved: boolean, canceled: boolean) => finish(session, to, moved, canceled);
+  // The browser sends a click after a gesture. It is not a tap.
+  const release = () => { setTimeout(() => { held.current = false; }, 100); };
+  const end = (to: string, moved: boolean, canceled: boolean) => {
+    release();
+    finish(session, to, moved, canceled);
+  };
   const enabled = drag.enabled;
   const reduced = useReducedMotion();
   // The detector sets these on mount. Gesture Handler reads the config again after a render.
-  const web = { touchAction: 'pan-y', userSelect: drag.lifted === null ? 'auto' : 'none' } as const;
+  const web = { touchAction: 'pan-y', userSelect: 'none' } as const;
   const config: PanGestureConfig & typeof web = {
     touchAction: web.touchAction, userSelect: web.userSelect, enabled, activateAfterLongPress: 450,
     onActivate: (e) => {
@@ -394,6 +405,37 @@ function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: (
     },
   };
   const pan = usePanGesture(config);
+  const x = useSharedValue(0);
+  const from = useSharedValue(0);
+  // Another widget, a tap elsewhere or a lift closes this one.
+  useEffect(() => { if (!swiped) x.value = withTiming(0, { duration: 180 }); }, [swiped, x]);
+  const grab = () => {
+    held.current = true;
+    swipe(id);
+  };
+  const sideways: PanGestureConfig & typeof web = {
+    touchAction: web.touchAction, userSelect: web.userSelect,
+    activeOffsetX: swiped ? [-12, 12] : -12, failOffsetY: [-12, 12],
+    onActivate: () => {
+      'worklet';
+      from.value = x.value;
+      scheduleOnRN(grab);
+    },
+    onUpdate: (e) => {
+      'worklet';
+      x.value = Math.max(-SWIPE, Math.min(0, from.value + e.translationX));
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      const stays = e.canceled ? from.value < 0 : x.value + e.velocityX * 0.1 < -SWIPE / 2;
+      x.value = withTiming(stays ? -SWIPE : 0, { duration: 180 });
+      if (!stays) scheduleOnRN(swipe, null);
+      scheduleOnRN(release);
+    },
+  };
+  const gesture = useCompetingGestures(pan, usePanGesture(sideways));
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  const behind = useAnimatedStyle(() => ({ width: Math.max(0, -x.value - 8) }));
   const movement = useAnimatedStyle(() => ({
     opacity: target.value === id && !lifted ? 0.55 : 1,
     transform: [
@@ -404,7 +446,6 @@ function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: (
   }));
   const answered = !!(session.line || session.display || session.picture);
   return (
-    <GestureDetector gesture={pan} {...web}>
     <Animated.View layout={settle}
       ref={(view: HostInstance | null) => { if (view) drag.views.set(id, view); else drag.views.delete(id); }}
       style={[{
@@ -412,27 +453,33 @@ function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: (
         shadowColor: '#000000', shadowOpacity: lifted ? 0.25 : 0, shadowRadius: 16, shadowOffset: { width: 0, height: 8 },
       }, movement]}
     >
+    <Animated.View aria-hidden={!swiped} style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, borderRadius: 24, overflow: 'hidden', backgroundColor: t.mine }, behind]}>
+      <Pressable testID={`home-${id}`} accessibilityRole="button" accessibilityLabel={`Add ${session.title} to ${PLACE}`} disabled={!swiped} onPress={onHome}
+        style={({ pressed }) => ({ position: 'absolute', top: 0, right: 0, bottom: 0, width: SWIPE - 8, padding: 4, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+        <Text style={{ color: t.onMine, fontSize: 14, fontWeight: '600', lineHeight: 19, textAlign: 'center' }}>{`Add to\n${PLACE}`}</Text>
+      </Pressable>
+    </Animated.View>
+    <GestureDetector gesture={gesture} {...web}>
+    <Animated.View style={slide}>
     <Pressable
-      testID={`widget-${session.id}`} onPressIn={() => { held.current = false; }}
-      onPress={() => { if (!held.current) onOpen(); }}
+      testID={`widget-${session.id}`}
+      onPress={() => { if (held.current) return; if (drag.swiped) swipe(null); else onOpen(); }}
       onLongPress={() => { if (!enabled) drag.hold(session); }}
       accessibilityRole="button" accessibilityHint="Hold to arrange this widget"
+      accessibilityActions={[{ name: 'home', label: HOME }]} onAccessibilityAction={onHome}
       style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 10, opacity: pressed && !lifted ? 0.7 : 1 })}
     >
       <Text numberOfLines={answered ? 2 : 5} style={{ color: answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
       <View style={{ minHeight: 44, justifyContent: 'center', gap: 10 }}>
         {!answered && session.state === 'working' ? <Working /> : <Display session={session} whole={false} />}
       </View>
-      <Text testID="updated" numberOfLines={1} style={{ color: t.soft, fontSize: 12, lineHeight: 30, marginRight: 150 }}>
+      <Text testID="updated" numberOfLines={1} style={{ color: t.soft, fontSize: 12, lineHeight: 16 }}>
         {session.state === 'working' ? (answered ? 'Refreshing…' : '') : updated(session)}
       </Text>
     </Pressable>
-    <Pressable testID={`home-${session.id}`} accessibilityRole="button" accessibilityLabel={`Add ${session.title} to ${PLACE}`} onPress={onHome} hitSlop={8}
-      style={({ pressed }) => ({ position: 'absolute', right: 14, bottom: 16, backgroundColor: t.faint, borderRadius: 16, paddingHorizontal: 12, height: 32, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
-      <Text style={{ color: t.ink, fontSize: 13, fontWeight: '600' }}>{HOME}</Text>
-    </Pressable>
     </Animated.View>
     </GestureDetector>
+    </Animated.View>
   );
 }
 
@@ -806,6 +853,9 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
     setSaving(true);
     act(putOrder(mac, order).finally(() => setSaving(false)));
   }, hold);
+  // A menu or an open widget closes the button that a swipe shows.
+  const { swiped, swipe } = drag;
+  useEffect(() => { if (menu || open) swipe(null); }, [menu, open, swipe]);
 
   const refresh = () => {
     if (request.current < 0) return;
@@ -825,7 +875,8 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
   const cancelUpdate = useUpdates(!open && !menu && !pulling && !drag.lifted ? bento : null);
   return (
     <Connection.Provider value={mac}>
-      <View onTouchStart={cancelUpdate} style={{ flex: 1, backgroundColor: t.ground }}>
+      <View onTouchStart={cancelUpdate} onStartShouldSetResponder={() => swiped !== null} onResponderRelease={() => swipe(null)}
+        style={{ flex: 1, backgroundColor: t.ground }}>
       {failure !== '' && (
         <Pressable testID="band" onPress={changed} style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
           <Text numberOfLines={1} style={{ color: '#ffffff', fontSize: 15 }}>
@@ -835,7 +886,7 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
       )}
       <Animated.ScrollView
         ref={drag.scroller} scrollEnabled={drag.lifted === null} scrollEventThrottle={16}
-        onScroll={drag.onScroll}
+        onScroll={drag.onScroll} onScrollBeginDrag={() => swipe(null)}
         onContentSizeChange={(_, h) => { drag.content.value = h; }}
         onLayout={(e) => { drag.viewport.value = e.nativeEvent.layout.height; }}
         aria-hidden={expanded} importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
@@ -855,7 +906,7 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
             </View>
           </Pressable>
         )}
-        <Pressable testID="space" accessibilityLabel="This phone" style={{ flexGrow: 1, minHeight: 96 + insets.bottom, ...noSelect }}
+        <Pressable testID="space" accessibilityLabel="This phone" style={{ flexGrow: 1, minHeight: 96 + insets.bottom, ...noSelect }} onPress={() => swipe(null)}
           onLongPress={() => { if (Platform.OS === 'web') held.current = true; else deviceMenu(); }}
           onPressOut={() => { if (held.current) deviceMenu(); held.current = false; }} />
       </Animated.ScrollView>

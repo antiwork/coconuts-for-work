@@ -41,7 +41,8 @@ deploys ([company.md](company.md)).
   the requests. A company widget also shows the vision and values. Go back with the control at the top left,
   the Android back button, a swipe from the left edge on iPhone or the browser’s back. The list is where you
   left it.
-- **Add to Home Screen** is on each widget of the list and is the button of the full-size widget
+- Swipe a widget to the left to show **Add to Home Screen** behind it. A tap elsewhere or a swipe back hides it. A
+  screen reader has it as an action of the widget. It is also the button of the full-size widget
   ([Home Screen widgets](#home-screen-widgets)).
 - Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
   list has only the company’s widgets, or hold the empty space at the bottom at any time.
@@ -257,7 +258,7 @@ Each company sets up its own identifiers and permissions.
 
 ## Home Screen widgets
 
-Choose **Add to Home Screen** on a widget of your list or on the full-size widget. The phone controls the
+Swipe a widget of your list to the left, or open it, and choose **Add to Home Screen**. The phone controls the
 frame size and final placement. Tap a Home Screen widget to open it in the app
 (`coconut://widget/<id>`).
 

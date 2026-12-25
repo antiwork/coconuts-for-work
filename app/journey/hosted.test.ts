@@ -49,7 +49,26 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   const widget = page.getByTestId(`widget-${key}`);
   await widget.getByText('37', { exact: true }).waitFor({ timeout: 10_000 });
   await widget.getByTestId('updated').getByText('Updated just now').waitFor();
-  await page.getByTestId(`home-${key}`).click();
+  // A swipe to the left shows the button behind a widget, a tap elsewhere hides it, and only one shows at a time.
+  const home = page.getByTestId(`home-${key}`);
+  const swipe = async (one: typeof widget) => {
+    await one.hover(); // It waits until the list stops moving.
+    const { x, y, width } = (await one.boundingBox())!;
+    await page.mouse.move(x + width - 40, y + 30);
+    await page.mouse.down();
+    await page.mouse.move(x + width - 200, y + 30, { steps: 8 });
+    await page.mouse.up();
+  };
+  assert.equal(await home.isEnabled(), false);
+  await swipe(widget);
+  await page.getByRole('button', { name: 'Add Open orders to Home Screen' }).waitFor();
+  await swipe(finance);
+  await page.locator(`[data-testid="home-${key}"][aria-disabled=true]`).waitFor({ state: 'attached' });
+  await widget.click();
+  await page.locator('[data-testid="home-finance"][aria-disabled=true]').waitFor({ state: 'attached' });
+  assert.equal(await page.getByTestId('full-widget').count(), 0);
+  await swipe(widget);
+  await home.click();
   await page.getByTestId('home-steps').getByText(/Open orders/).first().waitFor();
   await page.getByRole('button', { name: 'Done' }).click();
   await call('save_widget', { key: 'finance', content: { tiles: [{ kind: 'hero', label: 'Revenue', value: '$5' }] } });
