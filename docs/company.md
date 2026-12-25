@@ -271,7 +271,7 @@ Each company is one `Company` SQLite Durable Object of the updates Worker, whose
 a token, and the server keeps only the hash of that token. Replacing `MCP_KEY` makes every such
 company unreadable, for good: there is no copy on a Mac.
 
-The data of a company is erased when its last app device leaves. A connection of Claude or Codex
+The data of a company is erased when a person removes its last app device. A connection of Claude or Codex
 that nobody uses for 30 days ends and leaves the company. Nothing erases a company that nobody opens. Taking `companies` out again
 stops new companies. It does not touch the ones that exist.
 
@@ -290,11 +290,12 @@ their GitHub organization or their Google Workspace domain. It works with or wit
 ```
 
 - **GitHub**: one OAuth app, with the callback `<url>/signin/github/callback`. The server asks for
-  `read:org`, reads who the person is and in which organizations they are an active member, and keeps
-  no token. An organization that limits OAuth apps is not seen until one of its owners approves the app.
-  `server` names a GitHub Enterprise Server.
+  `read:org`, and reads who the person is and in which organizations they are an active member.
+  An organization that limits OAuth apps is not seen until one of its owners approves the app. The person then
+  reads which page of GitHub the owner opens, and can try again from there. `server` names a GitHub Enterprise Server.
 - **Google**: one OAuth client of the type "Web application", with the redirect address
   `<url>/signin/google/callback`. Only a verified account of a Google Workspace comes in, and its domain is its company.
+  Publish the app of the client ("In production"): the tokens of an app in testing end after 7 days, and its people sign in again.
 - The secrets are secrets of the Worker: `GITHUB_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. A deploy keeps them.
 
 ### The address of a company
@@ -310,13 +311,17 @@ for it before anything else.
 3. From then on only the people of that organization or domain sign in at that address. The first one
    who signs in is in the company at once, with no invite.
 
+A person who does not know the address chooses **Find my company** and signs in. They see the companies
+of their own organizations or domain that exist, and choose one. The server remembers the last 20 addresses at
+which people of an organization signed in, and the one with the name of the organization.
+
 `https://<name>.acme.example` opens the app at `app_updates.url` with the company chosen. That address is
 a way in. The app, the sign-in and the connection of an agent stay at `app_updates.url`, which must be
 an address in the zone, for example `https://app.acme.example`. `scripts/app.py update` gives the Worker
 the route `*.<zone>/*`. Add one proxied DNS record for `*` in the zone by hand. A custom domain of
 another Worker in the zone keeps its address. Every other proxied name of the zone now reaches this Worker
 first: a name that can be a company's opens the app, and a name that cannot (`www`, `docs`, `api`, `status`
-and the like, `lib/address.ts`) goes on to what the zone has there. Only the root of an address opens the app.
+and the like, `lib/address.ts`) goes on to what the zone has there. Each path of an address opens the app.
 
 Without `addresses`, there is no first step: the company is the organization or the domain itself, and
 a person of several organizations chooses one. `github.organization` and `google.domain` make a server
@@ -332,9 +337,17 @@ sign-in ends with a link that pairs the device once, in five minutes.
 The phone app has the same buttons. It signs in in the browser of the phone, and the end opens the app.
 The app keeps a secret and gives the server its hash, and the link at the end pairs only with that secret.
 
-The server checks the account when the person signs in, not after. To keep someone out, do both: remove the
-account from the organization or the domain, and let the lead remove the person in **People**, which unpairs
-their devices. A person whom only the lead removes can sign in again. One person has at most 10 devices
+To keep someone out, remove the account from the organization or the domain. The server keeps the token of the
+account, encrypted with the records of the company, and asks GitHub or Google again when a device uses the
+company, at most once an hour for each person. The devices of a person who no longer belongs are unpaired, their
+agent too. So are those of a person who took back the access of the app, or whose organization no longer
+approves it. When GitHub or Google gives no clear answer for 24 hours, the person signs in again.
+The person and their list stay, and they are the same person when they come back. A check never erases a company,
+also when nobody has a device any more.
+
+What a check does not do: it does not look at people who came with an invite and no account, and it does not
+stop a [webhook of a widget](mcp.md#a-webhook-for-one-widget). The lead removes a person in **People** for that. A person whom only the
+lead removes can sign in again. One person has at most 10 devices
 from sign-ins: the oldest leaves when an eleventh comes.
 
 Claude and ChatGPT are not accounts to sign in with here. They connect to a company as its agent
@@ -376,8 +389,9 @@ What the service of a Mac has and this does not have yet:
 - **Phones.** It listens on `127.0.0.1` only, and no relay or tunnel leads to it. The apps of a store and a browser
   on another computer do not reach it.
 - **The `coconuts` command** ([mac/README.md](../mac/README.md)). Manage the company in the app and through `/mcp`.
-- **A refresh that starts by itself.** On a Mac, `coconuts agent on` starts Claude Code or Codex when a widget is
-  due. Here a scheduled task of the client asks with `next_question`.
+- **A refresh that starts with the computer.** On a Mac, `coconuts agent on` starts Claude Code or Codex when a widget
+  is due, also after a restart. Here [`node ~/.coconuts/mcp.cjs refresh`](mcp.md#on-your-computer) does that while its
+  terminal is open.
 - What every [company with no Mac](architecture.md#a-company-with-no-mac) lacks: a picture of an HTML widget for the
   Home Screen.
 

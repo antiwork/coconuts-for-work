@@ -141,6 +141,8 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await other.getByRole('button', { name: 'Add to my widgets' }).click();
     await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
     await other.getByTestId('session-close').click();
+    // The widget closes with an animation, and then the app goes back in the history. A reload before that is cancelled.
+    await other.waitForFunction(() => !window.history.state?.widget);
     await call('save_widget', { key, content, data: { open: 42 } });
     await other.getByTestId(`widget-${key}`).getByText('42', { exact: true }).waitFor({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Back to people' }).click();

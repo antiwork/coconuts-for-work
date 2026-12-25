@@ -67,11 +67,12 @@ from its name and yours. This needs no Mac. Then **Connect Claude Code or Codex*
 The name of the company below the widgets opens **People**, **Add another device** and **Remove this device**.
 
 Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-company), the first screen asks for
-the address of your company and then has **Continue with GitHub**, **Continue with Google** or both. A new address
+the address of your company and then has **Continue with GitHub**, **Continue with Google** or both. **Find my company**
+shows the companies of your organizations when you do not know the address. A new address
 starts the company of your organization. After that each member of the organization comes in with no invite.
 The first person invites and removes people. Add a second device early: a person who loses
 their only device needs an invite from the first person, and the first person has no way back in.
-The data of the company is erased when its last app device leaves.
+The data of the company is erased when a person removes its last app device.
 A company holds 500 widgets. A new one then replaces the oldest widget that is in no list.
 It holds 100 million characters of HTML, and makes room for more in the same way.
 
@@ -90,6 +91,7 @@ Have an invite from `coconuts member invite <name>`? Choose **Scan the QR code**
 The app and computer steps each work once for 24 hours. A paired device can get a new computer link with `POST /v1/device/invite`.
 
 `python3 scripts/app_scratch.py --web` runs the service, local Workers and Swift tunnel for Acme.
+Add `--tunnel node` for the [tunnel in TypeScript](relay-transport.md#the-same-sidecar-in-typescript). For the journeys, set `SCRATCH_TUNNEL=node`.
 Open `http://127.0.0.1:8797` or get a link with `curl '127.0.0.1:8798/link?member=Ann'`.
 
 ## Tests

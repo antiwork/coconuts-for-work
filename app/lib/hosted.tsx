@@ -48,9 +48,10 @@ export function SignIn() {
   const [going, go] = useState<Account>();
   const [company, setCompany] = useState(asked);
   const [chosen, choose] = useState(asked !== '');
+  const [finding, find] = useState(false); // The person does not know the address, so the account comes first.
   const name = company.trim().toLowerCase(), ready = named(name);
   const enter = (account: Account) => {
-    const address = `${appAddress}/signin/${account}?${ZONE ? `company=${name}&` : ''}`;
+    const address = `${appAddress}/signin/${account}?${finding ? 'find=1&' : ZONE ? `company=${name}&` : ''}`;
     if (web) {
       go(account);
       location.assign(address);
@@ -61,7 +62,9 @@ export function SignIn() {
     }
   };
   const title = { color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' } as const, soft = { color: t.soft, fontSize: 16, lineHeight: 22 };
-  if (ZONE && !chosen) return (
+  // A quiet link under the buttons. Its target is 44 px high, and the card keeps its even edge.
+  const quiet = ({ pressed }: { pressed: boolean }) => ({ alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginVertical: -6, opacity: pressed ? 0.65 : 1 }) as const;
+  if (ZONE && !chosen && !finding) return (
     <View testID="sign-in" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
       <Text accessibilityRole="header" style={title}>Your company’s address</Text>
       <Text style={soft}>Sign in to your company, or take a new address to start one.</Text>
@@ -72,17 +75,21 @@ export function SignIn() {
         <Text numberOfLines={1} style={{ color: t.soft, fontSize: 16, flexShrink: 0 }}>.{ZONE}</Text>
       </View>
       <Button text="Continue" onPress={() => choose(true)} disabled={!ready} />
+      <Pressable testID="sign-in-find" accessibilityRole="button" onPress={() => find(true)}
+        style={quiet}>
+        <Text style={{ color: t.soft, fontSize: 15 }}>Find my company</Text>
+      </Pressable>
     </View>
   );
   return (
     <View testID="sign-in" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
-      <Text accessibilityRole="header" style={title}>{ZONE ? `Sign in to ${name}` : 'Sign in'}</Text>
-      <Text style={soft}>{ZONE ? `${name}.${ZONE}` : 'Your company is your GitHub organization or your Google Workspace.'}</Text>
+      <Text accessibilityRole="header" style={title}>{finding ? 'Find your company' : ZONE ? `Sign in to ${name}` : 'Sign in'}</Text>
+      <Text style={soft}>{finding ? 'Sign in to see your companies.' : ZONE ? `${name}.${ZONE}` : 'Your company is your GitHub organization or your Google Workspace.'}</Text>
       {SIGNIN.map((account, index) => <Button key={account} text={going === account ? 'Opening…' : `Continue with ${ACCOUNTS[account]}`} secondary={index > 0}
         disabled={going !== undefined} onPress={() => enter(account)} />)}
-      {ZONE !== '' && <Pressable testID="sign-in-other" accessibilityRole="button" disabled={going !== undefined} onPress={() => choose(false)}
-        style={({ pressed }) => ({ alignSelf: 'center', padding: 6, opacity: pressed ? 0.65 : 1 })}>
-        <Text style={{ color: t.soft, fontSize: 15 }}>Another company</Text>
+      {ZONE !== '' && <Pressable testID="sign-in-other" accessibilityRole="button" disabled={going !== undefined} onPress={() => { choose(false); find(false); }}
+        style={quiet}>
+        <Text style={{ color: t.soft, fontSize: 15 }}>{finding ? 'Back' : 'Another company'}</Text>
       </Pressable>}
     </View>
   );

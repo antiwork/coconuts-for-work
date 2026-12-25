@@ -21,17 +21,28 @@ export function entry(host: string, home: string): string | null | undefined {
 }
 
 // `key` never changes for an organization or a domain. `name` is what people read.
-export interface Home { key: string; name: string }
+// `address`: the company that "Find my company" found.
+export interface Home { key: string; name: string; address?: string }
 // `kept`: why the person cannot take the address that they asked for, when it has no company yet.
-export interface Person { identity: string; name: string; homes: Home[]; kept?: string }
+// `organization`: that address is the name of an organization in which the server does not see the person.
+// `token`: asks the provider later whether the person still belongs (`still`).
+export interface Person { identity: string; name: string; homes: Home[]; token: string; kept?: string; organization?: string }
 export interface Provider {
   authorize(state: string, redirect: string): string;
   who(code: string, redirect: string, secret: string, address?: string): Promise<Person>;
+  // Is this account still in the organization or the domain? It throws when the provider gives no clear answer.
+  still(token: string, identity: string, home: string, secret: string): Promise<boolean>;
+  // The pages where an owner approves the app, and where a member asks for it. For an organization that limits apps.
+  approval?(organization?: string): Approval;
 }
+export interface Approval { owner: string; member: string; organization?: string }
 // The account is real, and it has no company here.
-export class Denied extends Error {}
+export class Denied extends Error {
+  constructor(message: string, readonly organization?: string) { super(message); }
+}
 export const HOMES = 30;
 
+const slow = () => AbortSignal.timeout(5000); // A person waits for a check.
 const answer = async (reply: Response): Promise<Record<string, unknown>> => {
   if (!reply.ok) throw new Error(`${new URL(reply.url).host} answered ${reply.status}`);
   return await reply.json() as Record<string, unknown>;
@@ -42,39 +53,56 @@ const short = (value: unknown, fallback: string) =>
 
 const github = ({ client_id, organization, server }: GitHub): Provider => {
   const web = server ?? 'https://github.com', api = server ? server + '/api/v3' : 'https://api.github.com';
+  const headers = (token: string) => ({ Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts' });
+  // The organizations in which the person is an active member. One that limits OAuth apps is not in the list
+  // until an owner of it approves this app.
+  const homesOf = async (token: string): Promise<Home[] | null> => {
+    const all: { state?: string; organization?: { id?: unknown; login?: unknown } }[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const reply = await fetch(`${api}/user/memberships/orgs?state=active&per_page=100&page=${page}`, { headers: headers(token), signal: slow() });
+      if (reply.status === 401) return null; // The person or GitHub took the token back.
+      const some = await answer(reply) as unknown;
+      if (!Array.isArray(some)) throw new Error('GitHub named no organizations');
+      all.push(...some);
+      if (some.length < 100) break;
+    }
+    return all.filter((one) => one.state === 'active' && Number.isSafeInteger(one.organization?.id) && typeof one.organization?.login === 'string')
+      .map((one) => ({ key: 'github:' + one.organization!.id, name: short(one.organization!.login, '') }));
+  };
   return {
+    // An Enterprise Server has no such limit.
+    approval: server ? undefined : (name) => ({ organization: name, member: `${web}/settings/connections/applications/${encodeURIComponent(client_id)}`,
+      owner: name ? `${web}/organizations/${name}/settings/oauth_application_policy` : `${web}/settings/organizations` }),
+    // The token is the person, so `identity` needs no check.
+    still: async (token, _identity, home) => !!(await homesOf(token))?.some((one) => one.key === home),
     authorize: (state, redirect_uri) => `${web}/login/oauth/authorize?` + new URLSearchParams({ client_id, redirect_uri, scope: 'read:org', state, allow_signup: 'false' }),
     async who(code, redirect_uri, client_secret, address) {
       const { access_token } = await answer(await fetch(`${web}/login/oauth/access_token`, { method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ client_id, client_secret, code, redirect_uri }) }));
       if (typeof access_token !== 'string') throw new Error('GitHub gave no token');
-      const headers = { Authorization: 'Bearer ' + access_token, Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts' };
-      const user = await answer(await fetch(api + '/user', { headers }));
+      const user = await answer(await fetch(api + '/user', { headers: headers(access_token) }));
       if (!Number.isSafeInteger(user.id) || typeof user.login !== 'string') throw new Error('GitHub named no account');
-      // The organizations in which the person is an active member. One that limits OAuth apps is not in the list
-      // until an owner of it approves this app.
-      const listed = await (await fetch(`${api}/user/memberships/orgs?state=active&per_page=100`, { headers })).json().catch(() => null);
-      const homes = (Array.isArray(listed) ? listed as { state?: string; organization?: { id?: unknown; login?: unknown } }[] : [])
-        .filter((one) => one.state === 'active' && Number.isSafeInteger(one.organization?.id) && typeof one.organization?.login === 'string')
-        .map((one) => ({ key: 'github:' + one.organization!.id, name: short(one.organization!.login, '') }))
-        .filter((one) => !organization || one.name.toLowerCase() === organization.toLowerCase());
+      const homes = (await homesOf(access_token) ?? []).filter((one) => !organization || one.name.toLowerCase() === organization.toLowerCase());
       // Nobody takes the address with the name of an organization of other people.
-      let kept: string | undefined;
+      let kept: string | undefined, other = organization;
       if (address && !homes.some((one) => one.name.toLowerCase() === address)) {
-        const found = (await fetch(`${api}/orgs/${address}`, { headers })).status;
+        const found = (await fetch(`${api}/orgs/${address}`, { headers: headers(access_token) })).status;
         if (found !== 404 && found !== 200) throw new Error(`GitHub answered ${found} for the organization`);
-        if (found === 200) kept = `The address ${address} is kept for the organization ${address} on GitHub. Coconuts does not see ${user.login} in it. If you are a member, an owner of it may have to approve Coconuts first.`;
+        if (found === 200) {
+          kept = `The address ${address} is kept for the organization ${address} on GitHub. Coconuts does not see ${user.login} in it.`;
+          other ??= address;
+        }
       }
-      if (!homes.length) throw new Denied(organization ? `${user.login} is not a member of ${organization} on GitHub.`
-        : `${user.login} is in no organization on GitHub that Coconuts can see. An owner of the organization may have to approve Coconuts first.`);
-      return { identity: 'github:' + user.id, name: short(user.name, user.login), homes, kept };
+      if (!homes.length) throw new Denied(organization ? `${user.login} is not a member of ${organization} on GitHub that Coconuts can see.`
+        : `${user.login} is in no organization on GitHub that Coconuts can see.`, other);
+      return { identity: 'github:' + user.id, name: short(user.name, user.login), homes, token: access_token, kept, organization: other };
     },
   };
 };
 
 // What Google says of the person, checked. The token came from Google over TLS, in answer to our secret, so its
 // signature is not checked again (OpenID Connect Core, 3.1.3.7).
-export function googleMember(claims: Record<string, unknown>, client_id: string, domain: string | undefined, now = Date.now(), address?: string): Person {
+export function googleMember(claims: Record<string, unknown>, client_id: string, domain: string | undefined, now = Date.now(), address?: string): Omit<Person, 'token'> {
   const { iss, aud, exp, sub, email, email_verified, hd, name } = claims;
   if ((iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') || aud !== client_id || typeof exp !== 'number' || exp * 1000 <= now
     || typeof sub !== 'string' || !/^\d{1,255}$/.test(sub)) throw new Error('Google named no account');
@@ -88,15 +116,33 @@ export function googleMember(claims: Record<string, unknown>, client_id: string,
   return { identity: 'google:' + sub, name: short(name, email.split('@')[0]), homes: [{ key: 'google:' + hd, name: hd }], kept };
 }
 
+const TOKEN = 'https://oauth2.googleapis.com/token';
+const token = async (reply: Response) => {
+  const { id_token, refresh_token } = await answer(reply), part = typeof id_token === 'string' ? fromBase64Url(id_token.split('.')[1] ?? '') : null;
+  if (!part) throw new Error('Google gave no token');
+  return { claims: JSON.parse(text(part)) as Record<string, unknown>, refresh_token };
+};
+
 const google = ({ client_id, domain }: Google): Provider => ({
   authorize: (state, redirect_uri) => 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-    client_id, redirect_uri, response_type: 'code', scope: 'openid email profile', state, hd: domain ?? '*', prompt: 'select_account' }),
+    client_id, redirect_uri, response_type: 'code', scope: 'openid email profile', state, hd: domain ?? '*',
+    access_type: 'offline', prompt: 'select_account consent' }), // Google gives a token for later only with the consent.
   async who(code, redirect_uri, client_secret, address) {
-    const { id_token } = await answer(await fetch('https://oauth2.googleapis.com/token', { method: 'POST',
+    const { claims, refresh_token } = await token(await fetch(TOKEN, { method: 'POST',
       body: new URLSearchParams({ code, client_id, client_secret, redirect_uri, grant_type: 'authorization_code' }) }));
-    const part = typeof id_token === 'string' ? fromBase64Url(id_token.split('.')[1] ?? '') : null;
-    if (!part) throw new Error('Google gave no token');
-    return googleMember(JSON.parse(text(part)), client_id, domain, Date.now(), address);
+    const person = googleMember(claims, client_id, domain, Date.now(), address);
+    if (typeof refresh_token !== 'string') throw new Error('Google gave no token for later');
+    return { ...person, token: refresh_token };
+  },
+  async still(refresh_token, identity, home, client_secret) {
+    const reply = await fetch(TOKEN, { method: 'POST', signal: slow(),
+      body: new URLSearchParams({ refresh_token, client_id, client_secret, grant_type: 'refresh_token' }) });
+    // The account is gone or suspended, or the person took the token back.
+    if (reply.status === 400 && (await reply.clone().json().catch(() => null) as { error?: string } | null)?.error === 'invalid_grant') return false;
+    const { iss, aud, sub, hd } = (await token(reply)).claims;
+    if ((iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') || aud !== client_id || 'google:' + sub !== identity) throw new Error('Google named another account');
+    if (typeof hd !== 'string') throw new Error('Google named no domain');
+    return 'google:' + hd === home;
   },
 });
 
@@ -105,25 +151,52 @@ export const providers = (): Record<string, Provider | undefined> =>
 
 const escaped = (value: string) => value.replace(/[&<>"']/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
+// The look of the app (lib/theme.ts and the cards of lib/hosted.tsx), light and dark. The policy lets a page style itself and load nothing.
+const STYLE = `<style>:root { color-scheme: light dark; --ground: #F2F2F5; --card: #FFF; --ink: #111113; --soft: #6E6E76; --on: #FFF }
+@media (prefers-color-scheme: dark) { :root { --ground: #000; --card: #1C1C1F; --ink: #F5F5F7; --soft: #9A9AA3; --on: #111113 } }
+body { font: 16px/1.4 system-ui, sans-serif; margin: 0; padding: 12vh 16px 24px; background: var(--ground); color: var(--soft) }
+header, main, body > a { display: flex; justify-content: center; align-items: center; gap: 10px; max-width: 24em; margin: 0 auto 12px }
+header { font-size: 20px } main { display: block; padding: 20px; border-radius: 24px; background: var(--card) }
+h1, b, header, [role=alert] { color: var(--ink); font-weight: 700 } h1 { font-size: 25px; letter-spacing: -.5px }
+h1, p, ul { margin: 12px 0 0; padding: 0; list-style: none } main > :first-child { margin-top: 0 } li + li { margin-top: 8px } [role=alert] { font-size: 17px; font-weight: 600 }
+a { color: inherit; text-underline-offset: 3px } body > a { min-height: 44px; font-size: 15px; text-decoration: none }
+.b { display: block; padding: 13px 14px; border-radius: 16px; background: var(--ground); color: var(--ink); font-weight: 600; text-decoration: none }
+li .b::after { content: "›" / ""; float: right; color: var(--soft) } .t { text-align: center } .m { background: var(--ink); color: var(--on) }
+aside { margin-top: 20px; border-top: 1px solid var(--ground); padding-top: 4px; font-size: 15px } p:has(> .b) { margin-top: 16px }</style>`;
+const BRAND = `<header><svg width="38" height="38" aria-hidden="true"><rect width="38" height="38" rx="11" fill="var(--card)"/><g fill="var(--ink)"><circle cx="13" cy="14" r="4"/><circle cx="25" cy="14" r="4"/><circle cx="20" cy="25" r="4"/></g></svg>Coconuts for Work</header>`;
+
 const sheet = (body: string, status: number, headers: Record<string, string>) => new Response(
-  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Coconuts</title>
-<body style="font: 17px/1.5 system-ui, sans-serif; max-width: 26em; margin: 20vh auto; padding: 0 24px; color-scheme: light dark">
-${body}<p><a href="/">Back to Coconuts</a></p>`,
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Coconuts</title>${STYLE}
+${BRAND}<main>${body}</main><a href="/">Back to Coconuts</a>`,
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     ...headers } });
 
+// An organization that limits OAuth apps looks like one that the person is not in, so each page that ends there says how to open it.
+const approving = ({ owner, member, organization }: Approval) => `<p><b>${organization ? `Are you in ${escaped(organization)}?` : 'Is an organization missing?'}</b> It may limit the apps that its members use.</p>
+<p><b>An owner</b> opens <a href="${escaped(owner)}" target="_blank" rel="noreferrer">${organization ? `the OAuth app policy of ${escaped(organization)}` : 'their organizations on GitHub'}</a>${organization ? '' : ', then Settings, then OAuth app policy (under Third-party Access),'} and approves Coconuts.</p>
+<p><b>A member</b> opens <a href="${escaped(member)}" target="_blank" rel="noreferrer">Coconuts on GitHub</a> and asks for access.</p>`;
+// `again`: begins the same sign-in once more. `approval`: how the server gets to see an organization.
+export interface Help { again?: string; approval?: Approval }
+// After an error, "Try again" is the one thing to do. Under a list that worked (`listed`) it is quiet, apart from the rows, and a line says what it is for.
+const helped = ({ again, approval }: Help, listed = false) => {
+  const help = (approval ? approving(approval) : listed && again ? '<p><b>Is one missing?</b></p>' : '')
+    + (again ? `<p><a class="b t${listed ? '' : ' m'}" href="${escaped(again)}">Try again</a></p>` : '');
+  return listed && help ? `<aside>${help}</aside>` : help;
+};
+
 // What a person reads when the sign-in ends without a company.
-export const page = (line: string, status: number, headers: Record<string, string> = {}) => sheet(`<p role="alert">${escaped(line)}</p>`, status, headers);
+export const page = (line: string, status: number, headers: Record<string, string> = {}, help: Help = {}) =>
+  sheet(`<p role="alert">${escaped(line)}</p>${helped(help)}`, status, headers);
 
 // A person of more than one organization says which company to open. Each address works for this browser, for ten minutes.
-export const choice = (homes: Home[], address: (index: number) => string, title = 'Which company?') => sheet(
-  `<h1 style="font-size: 25px; letter-spacing: -0.5px">${escaped(title)}</h1><ul style="list-style: none; padding: 0">${homes.map((home, index) =>
-    `<li style="margin: 10px 0"><a style="display: block; padding: 13px 16px; border-radius: 16px; border: 1px solid; text-decoration: none; color: inherit; font-weight: 600" href="${escaped(address(index))}">${escaped(home.name)}</a></li>`).join('')}</ul>`,
+export const choice = (homes: Home[], address: (index: number) => string, title = 'Which company?', help: Help = {}) => sheet(
+  `<h1>${escaped(title)}</h1><ul>${homes.map((home, index) =>
+    `<li><a class="b" href="${escaped(address(index))}">${escaped(home.address ? `${home.address}.${zone()}` : home.name)}</a></li>`).join('')}</ul>${helped(help, true)}`,
   200, {});
 
 // The end of a sign-in that the phone app began: the link opens the app and pairs it, once.
 export const opened = (link: string, headers: Record<string, string>) => /^coconut:\/\/pair\/[a-z2-7]+$/.test(link) ? sheet(
-  `<meta http-equiv="refresh" content="0;url=${link}"><h1 style="font-size: 25px; letter-spacing: -0.5px">You are signed in</h1>
-<p><a style="display: block; padding: 13px 16px; border-radius: 16px; border: 1px solid; text-decoration: none; color: inherit; font-weight: 600; text-align: center" href="${link}">Open Coconuts</a></p>`,
+  `<meta http-equiv="refresh" content="0;url=${link}"><h1>You are signed in</h1>
+<p><a class="b t m" href="${link}">Open Coconuts</a></p>`,
   200, headers) : page('The sign-in did not finish. Start again.', 502, headers);

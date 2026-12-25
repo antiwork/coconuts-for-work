@@ -18,6 +18,7 @@ The operator of the address must [turn this on](company.md#companies-with-no-mac
 - For a widget with `refresh_minutes`, make a scheduled task in Claude or Codex that says “Refresh my Coconuts
   widgets”. It calls `next_question`, reads the sources, calls `save_widget` and then `answer`. The company starts
   no AI. A client takes the widgets that its member can edit, when they are in a list.
+- Or let [your computer](#on-your-computer) start the client: `node ~/.coconuts/mcp.cjs refresh`.
 - `spend` and `record_usage` count the cost, and `company_settings` holds the company’s vision and values. The first
   person of the company changes those two.
 
@@ -64,6 +65,18 @@ Both files come from the same host. The computer keeps the server and pairing in
 `~/.coconuts/mcp.cjs` and `~/.coconuts/pairing.json` (0600). It registers the server
 with each installed client for this user. Run `node ~/.coconuts/mcp.cjs check` to
 check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a later client.
+
+For a company with no Mac, this computer can start the client when a widget with `refresh_minutes` is due:
+
+```sh
+node ~/.coconuts/mcp.cjs refresh
+```
+
+The command waits without calling a model and starts Claude Code for one refresh, or Codex when Claude Code is not
+connected. `node ~/.coconuts/mcp.cjs refresh codex` chooses Codex. It runs until Ctrl-C, one at a time on a computer, and
+takes the widgets that you can edit. Each refresh can cost money. Start it in the folder whose settings the client
+should use. When a start leaves the widget due, the next start waits a minute, then two, up to an hour. A company on a
+Mac uses `coconuts agent on` on that Mac.
 
 Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository”
 or “Make a Coconuts widget showing the support mail in Gmail that needs a reply.”

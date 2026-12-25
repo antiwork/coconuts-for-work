@@ -68,6 +68,15 @@ The deploy package carries `tunnel/*.swift`, so the live install can compile the
 
 The sidecar keeps one WebSocket to the relay. When a socket that was up for more than 60 seconds ends, the sidecar connects again at once. When an attempt fails, it waits 1 second, then up to 60 seconds. A network change or a wake from sleep starts a new connection after 0.2 seconds. The sidecar sends a text `ping` after 20 silent seconds, and ends a socket that stays silent for 45 seconds.
 
+### The same sidecar in TypeScript
+
+`app/service/tunnel.ts` does the same work on Node, for a Mac service that needs no Swift. No installed Mac runs it yet. It takes the same `setup` and `run` commands and keeps the same files in `tunnel/`, so either sidecar can take the place of the other and the paired phones stay paired. Run only one at a time on a data folder. Two things differ:
+
+- It looks for a network change every 5 seconds, where the Swift one hears of it at once.
+- It uses the certificate list of Node and no proxy of the system.
+
+From `app/`: `node --import tsx service/tunnel.ts run --data-dir <folder> --backend 127.0.0.1:<port>`.
+
 ### Host socket resets
 
 Cloudflare resets long-lived WebSockets from time to time. It restarts the servers of its network for releases, and a Durable Object restarts for a runtime update or a deploy of the Worker. The sidecar then sees a reset by the peer without a close frame, for example `network_error` with `posix` 54 (`ECONNRESET`) or 96 (`ENODATA`), after a few minutes to about 45 minutes. The relay's own code closes the host socket only with a close frame, which the sidecar logs as `relay_closed`, for example 1000 `replaced`. The text `ping` every 20 silent seconds keeps the socket inside Cloudflare's idle timeout.
