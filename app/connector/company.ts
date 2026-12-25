@@ -17,8 +17,8 @@ interface Storage {
 interface Person { id: string; name: string; identity?: string }
 interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
 // `challenge`: the hash of a secret of the phone app that signed in. Only that secret pairs with this invite.
-// `by`: the person who made it.
-interface Invite { member: string; by?: string; code: string; until: number; agent: boolean; challenge?: string; token?: string }
+// `by`: the person who made it. `from`: the device that they made it with.
+interface Invite { member: string; by?: string; from?: string; code: string; until: number; agent: boolean; challenge?: string; token?: string }
 // `token` asks the provider whether the person still belongs. `checked`: the last time that they did. The answers of the
 // company show whole people, so this is never a part of a Person.
 // `failed`: the first check with no clear answer since the last good one.
@@ -489,7 +489,7 @@ export class Company {
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     const make = (agent: boolean) => {
       const secret = random(32);
-      company.invites.push({ member: person.id, by: me.id, code: digest(toBase64Url(secret)), until: until * 1000, agent });
+      company.invites.push({ member: person.id, by: me.id, from: device.id, code: digest(toBase64Url(secret)), until: until * 1000, agent });
       return setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name });
     };
     const phone = person !== me || body.phone === true ? { phone: make(false) } : {};
@@ -517,7 +517,7 @@ export class Company {
     if (found.member === me.id && !found.agent && company.devices.filter((one) => one.member === me.id && !one.agent).length === 1)
       throw new Refused('This is your last device with the app. Remove it in the app.', 409);
     company.devices = company.devices.filter((one) => one !== found);
-    company.invites = company.invites.filter((one) => one.member !== found.member && one.by !== found.member); // The device could have made one.
+    company.invites = company.invites.filter((one) => one.member !== found.member && (one.from ? one.from !== found.id : one.by !== found.member)); // An invite of an older server names no device.
     await this.save(state);
     return { removed: id };
   }

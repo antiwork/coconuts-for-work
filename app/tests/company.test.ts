@@ -131,6 +131,14 @@ test('an invite works once, everyone invites a new person in the app, and only t
   await call(ben, 'DELETE', '/v1/people/' + id, {}, 403);
   const { paired } = (await call(token, 'GET', '/v1/people')).people[2];
   await call(ben, 'DELETE', '/v1/devices/' + paired[0].id, {}, 404);
+  // Removing a device cancels the invites that it made, and keeps those of the person's other devices.
+  const helper = (await call(token, 'GET', '/v1/people')).people[1].paired.find((one: { agent: boolean }) => one.agent);
+  const kept = await call(ben, 'POST', '/v1/device/invite', { name: 'Fay' });
+  const lost = await call(agent, 'POST', '/v1/device/invite', { phone: true });
+  await call(ben, 'DELETE', '/v1/devices/' + helper.id);
+  await pair(lost.phone, 401);
+  await pair(kept.phone);
+
   const unused = await call(ben, 'POST', '/v1/device/invite', { name: 'Dan' });
   await call(token, 'DELETE', '/v1/people/' + people[1].id);
   await call(ben, 'GET', '/v1/bento', undefined, 401);
