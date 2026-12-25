@@ -144,7 +144,9 @@ export default {fetch(request, env) {
 }};
 """)
         config = folder / 'wrangler.toml'
-        config.write_text(config.read_text().replace('"worker.js"', '"local.js"'))
+        # A test does in seconds what a person does in minutes, so the limit of requests for one address is higher here.
+        config.write_text(config.read_text().replace('"worker.js"', '"local.js"')
+                          .replace('limit = 120, period = 60', 'limit = 1200, period = 60'))
         # The key that locks the records of a company. Without the key of the last run, nothing reads them.
         key = self.base / 'key'
         if not key.is_file():
