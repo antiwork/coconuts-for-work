@@ -43,10 +43,10 @@ xcuserdata/
 *.xcresult/
 *.ipa
 
-# Builds of the coconuts command (scripts/mac_command.py)
+# Builds of the scripts, such as the site (scripts/company_site.py build)
 /build/
 
-# The assets of the update feed, which the Mac release workflow builds
+# The assets of the update feed of the retired Mac service (updates/README.md)
 /updates/public/
 .vercel
 

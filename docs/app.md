@@ -5,7 +5,8 @@ The app is that list. Tap a widget to see it at full size, and go back to the li
 The app never calls a model. A scheduled refresh runs in the Claude Code or Codex of the company.
 Everyone who added the widget gets the same update.
 
-`app/` is the Expo app for iPhone, Android and the web.
+`app/` is the Expo app for iPhone, Android and the web. A company lives on a server, the hosted one or one it
+deploys ([company.md](company.md)). The app has no Mac build: on a Mac, use the web app.
 
 | File | What |
 |---|---|
@@ -13,14 +14,14 @@ Everyone who added the widget gets the same update.
 | `lib/invite.tsx` | The two steps in an invite and the command to pair a computer |
 | `lib/approval.tsx` | Approving a connector on a paired phone or browser |
 | `mcp.ts`, `lib/member.ts`, `../scripts/connect.py` | The member’s MCP server and installer |
-| `connector/` | The hosted MCP endpoint, OAuth, encrypted connector pairings and the companies with no Mac on the updates Worker |
+| `connector/` | The server of the companies on the updates Worker: the companies, the MCP endpoint, OAuth and encrypted connector pairings |
 | `lib/data.ts` | Widget data and requests to the service |
-| `lib/hosted.tsx` | Starting a company with no Mac, its people and devices |
-| `lib/mac.ts` | The pairing and the connection to the Mac through the relay, or to a company with no Mac |
+| `lib/hosted.tsx` | Starting a company, its people and devices |
+| `lib/mac.ts` | The pairing and the connection to the company, or through the relay to a Mac service installed before |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
 | `lib/push.ts`, `lib/push-envelope.ts` | The relay route and the registration with the company; sealing and opening alerts and Home Screen refreshes |
-| `lib/page.tsx`, `lib/page-html.ts` | A widget of HTML in a company with no Mac: what a page can hold, and the closed frame that draws it |
+| `lib/page.tsx`, `lib/page-html.ts` | A widget of HTML: what a page can hold, and the closed frame that draws it |
 | `modules/coconut-attest/` | App Attest (iOS) and Play Integrity (Android), the proof the relay asks for a route |
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
 | `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each widget of the list shows, kept where the widgets read it; the Android widget |
@@ -42,10 +43,10 @@ Everyone who added the widget gets the same update.
   ([Home Screen widgets](#home-screen-widgets)).
 - Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
   list has only the company’s widgets, or hold the empty space at the bottom at any time.
-- Tiles render directly. For HTML, a Mac sends a PNG from `GET /v1/sessions/<id>/picture`. With no Mac, the app
-  reads the page from `GET /v1/sessions/<id>/html` and draws it itself.
+- Tiles render directly. For HTML, the app reads the page from `GET /v1/sessions/<id>/html` and draws it itself. A
+  Mac service installed before sends a PNG from `GET /v1/sessions/<id>/picture`.
   A failed refresh keeps the last good display and its time. Ask the connected client to try again.
-- The app shows your own list. An MCP client or the command shows another member’s widgets and adds one to
+- The app shows your own list. An MCP client shows another member’s widgets and adds one to
   your list (`bento` with `member`, `add_widget`). A widget that is open and is not in your list has
   **Add to my widgets** (`POST /v1/bento` with `add`). Each list has its own order.
 - Hold and drag a widget to move it. The app scrolls at the edges and gives haptic
@@ -62,8 +63,8 @@ company, "Log in" goes to `/app`, a redirect to that address ([company.md](compa
 
 ## Start a company
 
-Where the operator [turned it on](company.md#companies-with-no-mac), the first screen starts a company
-from its name and yours. This needs no Mac. Then **Connect Claude Code or Codex** shows the address for your agent.
+Where the operator [turned it on](company.md#companies-on-the-server), the first screen starts a company
+from its name and yours. Then **Connect Claude Code or Codex** shows the address for your agent.
 The name of the company below the widgets opens **People**, **Add another device** and **Remove this device**.
 
 Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-company), the first screen asks for
@@ -78,43 +79,36 @@ It holds 100 million characters of HTML, and makes room for more in the same way
 
 ## Pair
 
-Where people can start a company, choose **Pair with a Mac** first.
-Choose **Send to my computer** or **Copy**. Paste this message into a coding agent on your Mac.
+An invite from the first person of a company ([install-and-update.md](install-and-update.md#one-invite-per-member)) opens
+the app: choose **Scan the QR code** or paste the link. The app and computer steps each work once for 24 hours. A
+paired device can get a new computer link with `POST /v1/device/invite`.
 
-`Set up Coconuts for me: https://<host>/setup#pair/<code>`
+The first screen still has **Pair with a Mac**, for a Mac service installed before. It gives a message to paste into a
+coding agent on the Mac, `Set up Coconuts for me: https://<host>/setup#pair/<code>`. That installs the last release
+of the retired service from its feed, which gets no updates, and pairs the phone through the relay. Its code works for
+24 hours.
 
-For Terminal, open the link on the Mac and choose **Copy command**. The [command](mcp.md#on-the-companys-mac) pairs the first member.
-Your phone keeps the same code for 24 hours, even when closed. Older relays allow only ten minutes.
-Reopen Coconuts to finish pairing. An unpaired phone replaces a used or expired code automatically.
-
-Have an invite from `coconuts member invite <name>`? Choose **Scan the QR code** or paste the link.
-The app and computer steps each work once for 24 hours. A paired device can get a new computer link with `POST /v1/device/invite`.
-
-`python3 scripts/app_scratch.py --web` runs the service, local Workers and Swift tunnel for Acme.
-Add `--tunnel node` for the [tunnel in TypeScript](relay-transport.md#the-same-sidecar-in-typescript). For the journeys, set `SCRATCH_TUNNEL=node`.
-Open `http://127.0.0.1:8797` or get a link with `curl '127.0.0.1:8798/link?member=Ann'`.
+`python3 scripts/app_scratch.py --web --no-mac` runs the web app and a scratch server of the companies on this
+computer. Open `http://127.0.0.1:8797` and choose **Start**.
 
 ## Tests
 
-In `app/`, run `npm run typecheck` and `npm test`. Build the Mac command with `cd mac && swift build`
-from the repository root. Then run `npm run journey` in `app/`. The journeys check **Send to my computer** and **Copy**,
-run setup with stand-in clients in a temporary home, reopen the phone after the command exits and compare the list on the phone with the one MCP reads.
-They also check member invites, widget order across devices and how quickly `save_widget` reaches
-the list, the open widget and another member’s copy, including WebKit pictures in two sizes.
+In `app/`, run `npm run typecheck` and `npm test`. Then run `npm run journey` in `app/`.
 
-The hosted journey signs in with OAuth, approves a connector on a paired device,
-saves a widget, renews access and checks that removing the device stops the next call.
-The journeys need Xcode, Chrome, Node 22 and
-`npm ci` in `relay/` and `app/`. The journey of a company with no Mac needs no Xcode and runs on Linux:
-`npx tsx --test journey/hosted.test.ts`. `journey/local.test.ts` starts a [company on this computer](company.md#a-company-on-your-own-computer),
+The hosted journey (`journey/hosted.test.ts`) starts a company in the app, connects Claude with OAuth, saves widgets,
+invites and removes people, renews access, approves a ChatGPT connector on a paired device and checks that removing a
+device stops the next call. `journey/signin.test.ts` signs in with a GitHub that the test plays. The journeys need
+Chrome, Node 22, Python 3 and `npm ci` in `relay/` and `app/`, and run on Linux too. `SCRATCH_SERVICE=node` runs the
+companies under Node.js alone in place of a local Worker. `journey/local.test.ts` starts a [company on this computer](company.md#a-company-on-your-own-computer),
 stops the service and reads the widget again, with no browser. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and
 `JOURNEY_VIDEO` for video.
 
 ## Store media
 
 `python3 scripts/store_media.py --out out/store` makes the App Preview video and the screenshots for a store, from the
-scratch company Acme and nothing else. It starts a scratch Mac (`scripts/app_scratch.py`), fills Ann’s list with
-made-up numbers, builds the release app for a simulator and pairs it. Then the simulator records one story, driven by
+scratch company Acme and nothing else. It started a scratch Mac (`scripts/app_scratch.py`), filled Ann’s list with
+made-up numbers, built the release app for a simulator and paired it. With the Mac service retired, the scratch Mac
+is gone and this script does not run until it starts a company on the scratch server instead. Then the simulator records one story, driven by
 Maestro. Ann sees a widget arrive through MCP and opens it as the figures change.
 The video is that recording, cut to the story and sized for an App Preview with a silent sound track. A story longer
 than 30 seconds plays faster by what it takes, and by no more than half. `--kind ipad` does the same on an iPad.
@@ -135,9 +129,8 @@ python3 ../scripts/app.py env     # the relay of the company file, for the bundl
 npx expo start
 ```
 
-With no company file the app reaches no Mac. For work on the screens without a relay, start a scratch service
-(`scripts/tests/e2e_support.py`) and set `COCONUTS_APP_DIRECT="http://127.0.0.1:<tunnel port>|<peer>|<token>"` before
-`app.py env`: the app then talks to that service directly, as that phone.
+With no company file the app is the example company and reaches no server. For work on the screens, run the scratch
+server (`python3 scripts/app_scratch.py --web --no-mac`) and open its web app.
 
 ## Build and update
 
@@ -153,7 +146,7 @@ of that phone, signed with the debug key of the project (a build for Google Play
 over the build that is there. Play Protect may ask to scan the app first: "Don't send" installs it. A phone that has
 a build of the same package signed with another key refuses it: remove that app first.
 
-To try both on a scratch company, with no data of a real one: start `python3 scripts/app_scratch.py`, write a company
+To try both on a scratch company, with no data of a real one: start `python3 scripts/app_scratch.py --web --no-mac`, write a company
 file whose relay is that relay (`http://127.0.0.1:8797`) and whose `app_updates.url` is another port of this Mac
 (`http://127.0.0.1:8799`), with the certificate of a scratch key, and set `COCONUTS_COMPANY` to that file and `COCONUTS_APP_UPDATES_KEY` to the
 key. `android` then allows http in the build and runs `adb reverse` for both ports, and `update` serves the update with
@@ -216,25 +209,25 @@ first, and an older build shows “Update Coconuts to see this widget.” in pla
 
 ## Notifications
 
-An open app uses `/v1/updates`. The Mac wakes its waiting requests when a widget or a list changes.
+An open app uses `/v1/updates`. The company wakes its waiting requests when a widget or a list changes.
 The app reads the latest list, including the widget that’s open, and writes the member’s
 Home Screen snapshot. Dragging pauses these reads until drop.
 
-For a phone with notifications enabled and a Home Screen widget, the Mac also sends a quiet signal.
+For a phone with notifications enabled and a Home Screen widget, the company also sends a quiet signal.
 The app checks the widget selection at launch and on return to the foreground. Open the app after
 adding the first widget. A save, scheduled result or layout change queues one signal per affected
 device, including members who added that widget. A phone that reads its list within the
-first second cancels its pending signal. The Mac checks the pairing again before sending.
+first second cancels its pending signal. The company checks the pairing again before sending.
 
-1. The app gets a device token and the Mac’s sender key and device ID from `GET /v1/push/config`.
+1. The app gets a device token and the company’s sender key and device ID from `GET /v1/push/config`.
    It proves its app and encryption key to the relay with App Attest or Play Integrity and registers
-   its token, route and widget preference with the Mac using `PUT /v1/device/push`. Unpairing clears them.
-2. The Mac seals only a refresh instruction and device ID. The relay sees that it’s a background
+   its token, route and widget preference with the company using `PUT /v1/device/push`. Unpairing clears them.
+2. The company seals only a refresh instruction and device ID. The relay sees that it’s a background
    update. It sends a [background push through APNs](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app)
    or a [normal priority data message through FCM](https://firebase.google.com/docs/cloud-messaging/android/message-priority).
    No widget name, contents or credentials go to either provider.
 3. An [Expo background task](https://docs.expo.dev/push-notifications/what-you-need-to-know/#headless-background-notifications)
-   verifies the sender, device and expiry and fetches the list through the paired tunnel.
+   verifies the sender, device and expiry and fetches the list from the company.
    Widget updates make no sound and show no banner. GitHub alerts still use the iPhone notification
    service extension or the Android notification channel.
 
@@ -272,9 +265,9 @@ frame size and final placement. Tap a Home Screen widget to open it in the app
 - Select **First on my list** to follow the first visible widget. An explicit selection stays put
   through reorders. Use `order` in your MCP client or drag in the app to change the default.
 
-The app owns the tunnel and pairing keys. Whenever the app reads your list, `lib/home-screen.ts` passes a
+The app owns the pairing keys. Whenever the app reads your list, `lib/home-screen.ts` passes a
 snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the last successful update and
-the pictures a Mac drew for selected sizes, both appearances and the screen scale. The app fetches each
+the pictures that a Mac service installed before drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a widget prompts the member to choose another. Unpairing clears the snapshot and images.
 

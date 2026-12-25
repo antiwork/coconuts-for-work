@@ -22,8 +22,8 @@ free for the time of the last update.
 
 ## What changes without AI
 
-Every part of a type that changes with the source is a named value, so `set_data`, a webhook or
-`coconuts widget data` updates it. Each update is free and runs no model. The app shows it at once.
+Every part of a type that changes with the source is a named value, so `set_data` or a webhook
+updates it. Each update is free and runs no model. The app shows it at once.
 
 Three things need the HTML saved again with `save_widget`. They cost no AI either, but someone has to do them:
 
@@ -55,7 +55,7 @@ formatted, as `"$48,210"`: the display shows the text as it comes.
 jq -n --arg share "$percent%" --argjson t "$twentieths" '"IIIIIIIIIIIIIIIIIIII" as $full |
   {share:$share, high:"", unit:"of the limit", used:$full[:$t], rest:$full[$t:], detail:"", note:"",
    name1:"",name2:"",name3:"",name4:"",name5:"", n1:"",n2:"",n3:"",n4:"",n5:"", bar1:"",bar2:"",bar3:"",bar4:"",bar5:""}' |
-  coconuts widget data "$key" --json -
+  curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 
 ## Colours

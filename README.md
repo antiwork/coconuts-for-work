@@ -1,29 +1,47 @@
 # Coconuts for Work
 
-See your work in GitHub and Google Workspace as live widgets on your phone, such as pull requests to review or
-support mail in Gmail. Your agent, Claude Code or Codex, reads both with the access that your company gave it.
+See your work in GitHub and Google Workspace as live widgets, such as pull requests to review or support mail in
+Gmail. Your agent, Claude Code or Codex, reads both with the access that your company gave it.
 
-One Expo app for the web, iPhone and Android. Start a company in it, connect Claude or Codex as its
-agent, and [ask for a widget](docs/mcp.md#with-no-mac). No Mac is needed.
+## How it fits together
 
-You can also run the company on your own Mac. This is optional.
+- **The server.** A company lives on a server: the hosted one of the publisher of the app, or one that the company
+  deploys itself ([company.md](docs/company.md)). The server keeps the company, its people, its widgets and their cost.
+- **The apps.** One Expo app (`app/`) for the web, iPhone and Android. It shows your list of widgets, and a widget can
+  go on the Home Screen of a phone. Start a company in it, or open an invite ([the app](docs/app.md)).
+- **The agent.** Claude Code, Codex, Claude or ChatGPT connects over MCP: at the server's `/mcp` connector, or through
+  `~/.coconuts/mcp.cjs` on a member's computer. `node ~/.coconuts/mcp.cjs refresh on` lets that computer start the
+  agent when a widget is due for a scheduled refresh ([make widgets with your agent](docs/mcp.md)).
+- **A Mac is a client.** Use the web app in its browser, and connect its agent as above. Nothing is installed on a Mac
+  for the company. The Expo project has no Mac build yet, so there is no Coconuts app or desktop widget for macOS.
 
-In [the app](docs/app.md#pair), choose **Send to my computer** or **Copy**. Paste the message into
-a coding agent on the [company’s Mac](docs/install-and-update.md), or open the link and choose **Copy command** for Terminal.
+## Start
 
-`Set up Coconuts for me: https://<host>/setup#pair/<code>`
+1. Open the app on the web, an iPhone or an Android phone, and choose **Start** (where its server lets people start a company).
+2. Connect your agent to the address that the app shows, for example
+   `claude mcp add --transport http coconuts https://<host>/mcp`, and allow it in the app.
+3. Ask it for a widget. Use [named values](docs/mcp.md#named-values) for free updates from a webhook, a script or MCP.
 
-Reopen Coconuts to finish pairing. Restart your agent, then ask it for a widget.
-Use [named values](docs/mcp.md#named-values) for free updates from a webhook, script or MCP.
+Invite the rest of the company from the app or through your agent ([install and update](docs/install-and-update.md)).
 
-## On the company’s Mac
+## A company on your own computer
 
-Setup installs `coconuts` if needed and runs `coconuts member pair <code>` for the first member.
-Invite others with `coconuts member invite <name>`. For a manual install, use your company’s address in place of this [example](docs/company.md).
+To run the server of the companies on your own computer, under Node.js:
 
 ```sh
-curl -fsSL https://coconuts-updates.acme.example/install | bash
+cd relay && npm ci --ignore-scripts
+cd ../app && npm ci
+npm run company
 ```
+
+Open the address that it prints and choose **Start**. The companies stay in `.runtime/company` of the checkout.
+This is a preview ([company.md](docs/company.md#a-company-on-your-own-computer)).
+
+## A Mac service installed before
+
+Coconuts used to run as a service on a company's Mac, with the `coconuts` command. That service is retired and its
+code is no longer in this repository. One that is installed keeps running and its phones stay paired, but it gets no
+updates ([install and update](docs/install-and-update.md#a-mac-service-installed-before)).
 
 ## Direction
 

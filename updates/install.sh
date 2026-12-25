@@ -1,10 +1,11 @@
 #!/bin/bash
-# Install the `coconuts` command on this Mac and start Coconuts. It pairs no phone.
+# Install the `coconuts` command on this Mac and start Coconuts. It pairs no phone. The Mac service is retired: this
+# installs the last release in the feed, which gets no updates (updates/README.md).
 #
 #   curl -fsSL <the address of the updates of your company>/install | bash
 #
-# The three values below are those of the example company (company.example.json). The Worker of the updates serves
-# this script with the values of its company: scripts/mac_feed.py renders it for each release (docs/company.md).
+# The three values below are those of the example company (company.example.json). The app's Worker serves this script
+# with the values of its company: scripts/connect.py renders it (docs/company.md).
 #
 # Tests set COCONUT_FEED_URL, COCONUT_COMMAND_ROOT, and COCONUT_APP_FOLDERS and COCONUT_BIN_FOLDERS as folders
 # separated by colons.

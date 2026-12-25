@@ -13,8 +13,8 @@ Without `app_updates`, the build disables updates. Adding the settings later req
   next time it is open. Only a change of native code needs the cable again.
 - **The web**: the same update puts the app online at the address of its Worker (`app_updates.url`).
 
-After the install, pair the phone with the Mac. See [One invite per member](install-and-update.md#one-invite-per-member).
-An app update does not update the backend. `coconuts update` on the Mac updates the backend.
+After the install, start a company or open an invite. See [One invite per member](install-and-update.md#one-invite-per-member).
+An app update does not update the server of the company.
 
 The earlier app (built with Exact, gone from this repository) gets no new build or update. A phone that installs this
 app pairs again.
@@ -22,6 +22,6 @@ app pairs again.
 ## Notifications
 
 Release builds register production APNs tokens. Development builds register sandbox tokens.
-Coconuts' shared relay holds the Apple push keys. Each Mac encrypts previews before sending them to the relay.
+Coconuts' shared relay holds the Apple push keys. The company's server seals each message before sending it to the relay.
 Users do not need their own Apple Developer account or push key.
 Open an updated app once to register its token.

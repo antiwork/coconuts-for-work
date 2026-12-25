@@ -1,5 +1,5 @@
-// A copy of scripts/push-envelope.swift, because the build refuses links. The Mac's push-encrypt seals with that file,
-// so it stays: change both together.
+// Opens what the company seals (app/lib/push-envelope.ts), and what a Mac service installed before seals with its own
+// copy of this format, which gets no updates: keep the format as it is.
 import Foundation
 import CryptoKit
 

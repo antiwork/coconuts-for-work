@@ -1,5 +1,5 @@
-// The phone's end of the tunnel to the Mac, as docs/relay-transport.md defines it and the Mac's tunnel code (tunnel/)
-// speaks it: a pairing setup, the rendezvous box of a pairing code, Noise IK (IKpsk2 with a pairing secret) as the
+// The phone's end of the tunnel to a Mac service installed before it was retired, as docs/relay-transport.md defines it
+// and that Mac speaks it: a pairing setup, the rendezvous box of a pairing code, Noise IK (IKpsk2 with a pairing secret) as the
 // initiator, the frames of a session, and HTTP requests as streams. It reads no clock and opens no socket: the data
 // module (app.ts) gives it a `Link` to one socket of the relay.
 import { concat, derive, noPause, noiseHkdf, open, publicKeyOf, random, seal, sha256, x25519, type Pause } from './crypto';

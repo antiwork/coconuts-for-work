@@ -1,6 +1,11 @@
 # Make widgets with your agent
 
-## With no Mac
+A company lives on a server: the hosted one, or one that it deploys ([company.md](company.md)). Agents reach it over
+MCP: at the server's `/mcp` connector, or through `~/.coconuts/mcp.cjs` on a member's computer. Nothing is installed
+on a Mac for the company. A Mac service installed before keeps running with no updates
+([install-and-update.md](install-and-update.md#a-mac-service-installed-before)).
+
+## Connect your agent
 
 Open the app on the web, an iPhone or an Android phone and choose **Start**. Then connect your agent
 to the address that the app shows:
@@ -11,7 +16,7 @@ codex mcp add coconuts --url https://<host>/mcp
 ```
 
 In Claude on the web, add the same address as a custom connector. Allow the connection in the app.
-The operator of the address must [turn this on](company.md#companies-with-no-mac).
+The operator of the address must [turn this on](company.md#companies-on-the-server).
 
 - Send tiles or HTML. HTML is a static page here: CSS and SVG, with no script, link, frame or `http-equiv`.
 - For new numbers on a schedule, use [named values](#named-values) with a [webhook](#a-webhook-for-one-widget).
@@ -27,36 +32,9 @@ The operator of the address must [turn this on](company.md#companies-with-no-mac
   last device with the app. An agent that is allowed in has these tools with no other question, so ask it to confirm a removal.
   `invite` and `remove_access` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
 
-## On the company’s Mac
-
-On your phone choose **Send to my computer** or **Copy**. Paste the message into Rex, Claude Code,
-Codex or another agent with a shell. For Terminal, open the link and choose **Copy command**.
-
-`Set up Coconuts for me: https://<host>/setup#pair/<code>`
-
-Setup checks SHA-256 and [installs](install-and-update.md) `coconuts` if needed. Then `coconuts member pair <code>`
-pairs the first member from `coconuts setup company --you`. For several companies, add `--company <company>`.
-A new Mac uses your full name and asks for a company. Without a terminal, pass `--you <name> --company <company>`.
-
-Never print or keep the code. It works once for 24 hours, or ten minutes on older relays. Reopen Coconuts
-to pair even after the command exits. If the code expired, send the current message from the phone.
-Check `coconuts member`, `coconuts status` and that `bento` answers over `coconuts mcp`. Restart your agent.
-
-Pairing registers Claude Code and Codex where installed. Reconnect or disconnect with `coconuts mcp install` or `coconuts mcp remove`.
-
-If a widget needs an AI schedule, its save reply and `coconuts status` tell you when the job is off.
-Run `coconuts agent on`, or run setup again to be asked. Each AI refresh can cost money.
-The job waits locally without calling a model. It starts a client only for a scheduled
-refresh. It uses Claude Code by default if connected, or Codex otherwise. To choose Codex explicitly,
-run `coconuts agent on codex`.
-Use `coconuts status` to check and `coconuts agent off` to stop. Give the client only the read access
-it needs. Only the company’s agent can take a scheduled refresh with `next_question`. It stages
-the display with `save_widget`, then finishes with `answer` and measured usage. Neither the app nor a
-direct save queues a question for this job. Making a widget in your client works with the job off.
-
 ## On your computer
 
-With a link from `coconuts member invite <name>`, scan the QR code, open it in Coconuts or pair a browser.
+With an [invite](install-and-update.md#one-invite-per-member), open it in Coconuts or pair a browser.
 Choose **Send to my computer**, then paste the private sentence into Claude Code or Codex.
 On a computer use **Copy sentence** or **Copy command** for Terminal. Hold the empty space
 below your widgets for a fresh link.
@@ -71,7 +49,7 @@ Both files come from the same host. The computer keeps the server and pairing in
 with each installed client for this user. Run `node ~/.coconuts/mcp.cjs check` to
 check that `bento` answers or `node ~/.coconuts/mcp.cjs install` to register a later client.
 
-For a company with no Mac, this computer can start the client when a widget with `refresh_minutes` is due:
+This computer can start the client when a widget with `refresh_minutes` is due:
 
 ```sh
 node ~/.coconuts/mcp.cjs refresh
@@ -80,8 +58,7 @@ node ~/.coconuts/mcp.cjs refresh
 The command waits without calling a model and starts Claude Code for one refresh, or Codex when Claude Code is not
 connected. `node ~/.coconuts/mcp.cjs refresh codex` chooses Codex. It runs until Ctrl-C, one at a time on a computer, and
 takes the widgets that you can edit. Each refresh can cost money. Start it in the folder whose settings the client
-should use. When a start leaves the widget due, the next start waits a minute, then two, up to an hour. A company on a
-Mac uses `coconuts agent on` on that Mac.
+should use. When a start leaves the widget due, the next start waits a minute, then two, up to an hour.
 
 To have it start each time you sign in to the computer, run this in that folder:
 
@@ -143,19 +120,8 @@ in your widgets automatically.
   `order` puts the given IDs first. The first visible widget is the Home Screen default.
   Your phone controls placement, frame size and any specific choice.
 
-A paired server changes only its member’s list. On the company’s Mac, the server uses
-the member with the name from `setup company --you`. Pair that member before making widgets.
-An operator can start `coconuts mcp --member <ID>` for a specific member. A tool call cannot
-switch that identity. A scheduled refresh can update only the widget it took.
-
-The operator can also use `coconuts member widgets`. For example, to put Finance
-first and change its size for Ann, run
-
-```sh
-coconuts member widgets order Ann finance
-coconuts member widgets resize Ann finance --size large
-coconuts member widgets Ann
-```
+A paired server changes only its member’s list. A tool call cannot switch that identity. A scheduled refresh can
+update only the widget it took.
 
 ## Named values
 
@@ -192,20 +158,13 @@ It only marks late data. Zero clears the deadline. An event-driven feed needs no
 The first switch to named values stops an old AI schedule unless you explicitly keep it with
 `refresh_minutes`. Use one interval at a time. Data updates never start a paid refresh.
 
-Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`. The operator can also
-update a widget on the company’s Mac with the key returned by `save_widget`.
-
-```sh
-printf '%s\n' '{"open":12}' | coconuts widget data "$key" --json -
-coconuts widget data "$key" --json values.json
-```
+Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`.
 
 ## A webhook for one widget
 
-Only when asked, call `webhook` with `{"key":"<key>"}` as the author, or on the company’s Mac run
+Only when asked, call `webhook` with `{"key":"<key>"}` as the author. Then the source sends:
 
 ```sh
-url=$(coconuts widget webhook "$key")
 curl --fail-with-body --json '{"open":12}' "$url"
 ```
 
@@ -215,16 +174,11 @@ Keep it in the source’s secret settings. Keep URLs and bodies out of logs and 
 Send a POST with `Content-Type: application/json` and just the values, up to 16 KiB.
 The company checks the secret and display together. A 200 receipt includes `shown_at` and zero cost.
 
-To replace a leaked address, use `coconuts widget webhook "$key" --rotate` or add
-`"rotate":true` to the tool call. To disable it, use `coconuts widget webhook "$key" --off`
-or `"off":true`. The old URL stops working immediately. Saving a static display disables it too.
+To replace a leaked address, add `"rotate":true` to the tool call. To disable it, add `"off":true`. The old URL stops working immediately. Saving a static display disables it too.
 
-The hosted connector Worker sees the secret URL and this widget’s data in passing.
-It stores and logs neither. It encrypts the request to the Mac through the relay.
-Only the Mac, or the `Company` object of a [company with no Mac](company.md#companies-with-no-mac), keeps the secret and the latest values. The Worker limits requests by
-IP and address, and the relay limits connections to the Mac. On 429 wait a minute.
-If the Mac is disconnected, the POST gets 503. There is no queue. Retry the latest
-values after reconnecting. A lost reply can mean the write already succeeded.
+The `Company` object of the [server](company.md#companies-on-the-server) keeps the secret and the latest values,
+encrypted. The Worker limits requests by IP and address. On 429 wait a minute. There is no queue: retry the latest
+values. A lost reply can mean the write already succeeded.
 
 ## Usage for a report
 
@@ -234,8 +188,6 @@ The answer has `total` (dollars, tokens, runs, runs with no price), `buckets` by
 `sessions`, `models`, `kinds` of token and `agents`. `turns` lists the costliest runs with their model, seconds and
 token counts. A run with no price stays in the counts and is never given a price.
 
-`coconuts member widgets save Ann` reads the same JSON fields as `save_widget` from standard input.
-
 ## What the hosted connector can see
 
 The optional connector runs at `/mcp` on the company’s app updates Worker.
@@ -244,8 +196,8 @@ with JSON responses and [OAuth](https://modelcontextprotocol.io/specification/20
 It speaks the 2026-07-28 protocol and accepts the earlier 2025 handshakes.
 The computer’s stdio server and the hosted server use the same member tools.
 
-A local server opens its own encrypted tunnel. The relay sees routing, timing and sizes.
-The hosted Worker is itself a paired device. It sees the client registration and callback,
+A local server talks to the company over HTTPS as its own paired device.
+The connector is itself a paired device. It sees the client registration and callback,
 the OAuth request and tokens, the one-use pairing link on approval, the device keys,
 and each tool name, argument and reply in the clear. That can include people’s names,
 questions, displays, company spending and anything a client puts in a widget. The client
@@ -256,14 +208,13 @@ the state of sign-in and then the device pairing, client, callback, token genera
 expiry. It encrypts each record with ChaCha20-Poly1305 under a key derived from the
 Worker secret `MCP_KEY`, bound to this deployment and the individual record. Anyone
 with that secret and access to the store could act as a connected member. Keep Worker
-logs, traces and request capture off. The Mac keeps its usual records. For a company with no Mac
-the same Worker also keeps the names, widgets and values, encrypted under the same secret.
+logs, traces and request capture off. The same Worker also keeps the company's names, widgets and values, encrypted
+under the same secret.
 
 Sign-in expires in ten minutes. A code lasts one minute and requires the registering
 client and S256 PKCE. The authorization server advertises `offline_access` for clients
 that request it. The tools require only `widgets`. Access lasts one hour.
 A refresh rotates both tokens and renews the 30-day lifetime.
 Reusing a spent refresh token invalidates the grant. The Worker
-checks the device with the Mac on each call, including on an open tunnel. Run
-`coconuts member` to find the connector device and `coconuts member remove <device-ID>`
-to revoke it. In a company with no Mac, `people` and `remove_access` find and remove the device of a connector, and the first person removes a person with all their devices in **People**. The next call fails. The Worker deletes the grant on that refusal or at expiry.
+checks the device on each call. `people` and `remove_access` find and remove the device of a connector, and the
+first person removes a person with all their devices in **People**. The next call fails. The Worker deletes the grant on that refusal or at expiry.
