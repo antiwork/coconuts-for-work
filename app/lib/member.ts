@@ -1,5 +1,5 @@
 import { add, putOrder, remove, resize, type Size } from './data';
-import { Unpaired, type Mac } from './mac';
+import { inviteLink, Unpaired, type Mac } from './mac';
 import { text } from './tunnel';
 
 interface Tool { name: string; description: string; inputSchema: { required: string[]; properties: Record<string, { type?: string }> } }
@@ -35,6 +35,15 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
     case 'remove_widget': return remove(mac, String(args.key));
     case 'resize_widget': return resize(mac, String(args.key), args.size as Size);
     case 'order': return putOrder(mac, args.order as string[]);
+    case 'people': return mac.get('/v1/people');
+    case 'invite': {
+      const made = await mac.send<{ phone: string; link: string; expires: number }>('POST', '/v1/device/invite', { phone: true, ...args });
+      return { url: inviteLink(made, !Object.keys(args).length), expires: made.expires };
+    }
+    case 'remove_access': {
+      if (!args.person === !args.device) throw new Error('Give a person or a device.');
+      return mac.send('DELETE', args.person ? `/v1/people/${encodeURIComponent(String(args.person))}` : `/v1/devices/${encodeURIComponent(String(args.device))}`, {});
+    }
     case 'spend': {
       const { room } = await mac.member();
       const params = new URLSearchParams({ range: String(args.range ?? 'week') });

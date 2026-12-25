@@ -70,7 +70,7 @@ Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-
 the address of your company and then has **Continue with GitHub**, **Continue with Google** or both. **Find my company**
 shows the companies of your organizations when you do not know the address. A new address
 starts the company of your organization. After that each member of the organization comes in with no invite.
-The first person invites and removes people. Add a second device early: a person who loses
+The first person invites and removes people. A person whom they remove stays out until they choose **Let back in**. Add a second device early: a person who loses
 their only device needs an invite from the first person, and the first person has no way back in.
 The data of the company is erased when a person removes its last app device.
 A company holds 500 widgets. A new one then replaces the oldest widget that is in no list.

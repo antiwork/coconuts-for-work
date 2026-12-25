@@ -90,6 +90,22 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await page.goBack();
   await full.waitFor({ state: 'detached' });
 
+  // The agent invites, lists and removes people and devices. The links that it makes open the app.
+  for (const args of [{ name: 'Kim' }, {}]) {
+    const guest = await newPage();
+    await guest.goto((await call('invite', args)).url);
+    await guest.getByRole('button', { name: 'Pair this browser' }).click();
+    await guest.getByText('This browser is paired.').waitFor({ timeout: 60_000 });
+    const { people: [me, kim] } = await call('people');
+    if (kim) await call('remove_access', { person: kim.id });
+    else await call('remove_access', { device: me.paired.at(-1).id });
+    await guest.context().close();
+  }
+  const { people } = await call('people');
+  assert.deepEqual([people.length, people[0].devices], [1, 2]);
+  assert.equal((await tool('remove_access', { device: people[0].paired[0].id })).isError, true); // The last app of the company.
+  assert.equal((await tool('remove_access')).isError, true);
+
   const { url } = await call('webhook', { key });
   const posted = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ open: 41 }) });
   assert.equal(posted.status, 200);
