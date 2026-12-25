@@ -22,9 +22,10 @@ The operator of the address must [turn this on](company.md#companies-with-no-mac
 - `spend` and `record_usage` count the cost, and `company_settings` holds the company’s vision and values. The first
   person of the company changes those two.
 - `people`, `invite` and `remove_access` manage people and devices, so ask your agent to invite Ben or to unpair an old
-  phone. Everyone can pair and remove their own devices. Only the first person of the company, or their agent, invites and removes people.
+  phone. Everyone can pair and remove their own devices. The links that a device made end when it is removed. Only the first person of the company, or their agent, invites and removes people.
   An invite is a private link that works once for 24 hours: do not put it in a widget. Your agent cannot remove your
   last device with the app. An agent that is allowed in has these tools with no other question, so ask it to confirm a removal.
+  `invite` and `remove_access` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
 
 ## On the company’s Mac
 
