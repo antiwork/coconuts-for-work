@@ -154,7 +154,7 @@ export const onTap = (open: (id: string) => void): (() => void) => {
 export const disconnectPhone = async (mac: Mac): Promise<void> => {
   // A company with no Mac first hears that the device leaves: its last one takes the data along. A device that it
   // already removed, or a company that is gone, answers Unpaired.
-  if (mac.hosted) await mac.send('DELETE', '/v1/device', {}).catch((error) => { if (!(error instanceof Unpaired)) throw error; });
+  if (mac.company) await mac.send('DELETE', '/v1/device', {}).catch((error) => { if (!(error instanceof Unpaired)) throw error; });
   const key = native ? getItem() : null;
   revoked.add(mac);
   try {

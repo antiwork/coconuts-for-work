@@ -77,6 +77,10 @@ The sidecar keeps one WebSocket to the relay. When a socket that was up for more
 
 From `app/`: `node --import tsx service/tunnel.ts run --data-dir <folder> --backend 127.0.0.1:<port>`.
 
+Its backend can be the service from the Expo project in place of the Python one: `app/service/host.ts --mac <folder>
+--tunnel-port <port>` ([company.md](company.md#a-company-on-your-own-computer)). That service writes the ticket of each
+link into `tunnel/tickets`, reads `X-Coconut-Peer` only from the tunnel, and ties the token of a phone to that key.
+
 ### Host socket resets
 
 Cloudflare resets long-lived WebSockets from time to time. It restarts the servers of its network for releases, and a Durable Object restarts for a runtime update or a deploy of the Worker. The sidecar then sees a reset by the peer without a close frame, for example `network_error` with `posix` 54 (`ECONNRESET`) or 96 (`ENODATA`), after a few minutes to about 45 minutes. The relay's own code closes the host socket only with a close frame, which the sidecar logs as `relay_closed`, for example 1000 `replaced`. The text `ping` every 20 silent seconds keeps the socket inside Cloudflare's idle timeout.

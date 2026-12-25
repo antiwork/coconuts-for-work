@@ -139,6 +139,10 @@ class Stack:
             connect.bundle(folder / 'host.cjs', self.relay_url, self.relay_url, callbacks=app.callbacks(self.company),
                            sign_in=config.get('sign_in'), host=True)
             return [str(folder / 'host.cjs'), '--public', str(public)]
+        if self.service == 'mac':
+            config = self.company['app_updates'].get('connector', {})
+            connect.bundle(folder / 'host.cjs', self.relay_url, self.relay_url, callbacks=app.callbacks(self.company),
+                           sign_in=config.get('sign_in'), host=True)
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
 export { ConnectorGrant, Company } from './worker.js';
@@ -178,6 +182,8 @@ export default {fetch(request, env) {
                     '--persist-to', str(self.base / 'relay')], cwd=ROOT / 'relay', log='relay.log',
                    env=dict(os.environ, WRANGLER_SEND_METRICS='false', CI='1'))
         wait_for_health(self.relay_url + '/health')
+        if self.service == 'mac':
+            return self.own_mac()
         if not self.mac:
             return
         if self.tunnel == 'node':
@@ -195,6 +201,25 @@ export default {fetch(request, env) {
         self.home = home
         agent = scratch.mac('POST', '/v1/team/bots', {'name': AGENT, 'home': home})['bot']['id']
         scratch.mac('POST', f'/v1/team/rooms/{self.room}/bots', {'bot_id': agent})
+
+    def own_mac(self) -> None:
+        """A Mac of a company with the service from the Expo project: the companies under Node.js (app/service/host.ts)
+        behind the tunnel of the Mac (app/service/tunnel.ts). No Python and no Swift."""
+        app, data = ROOT / 'app', self.base / 'mac'
+        tunnel = [shutil.which('node'), '--import', (app / 'node_modules/tsx/dist/loader.mjs').as_uri(), str(app / 'service/tunnel.ts')]
+        subprocess.run([*tunnel, 'setup', '--data-dir', str(data), '--relay', self.relay_url], check=True, capture_output=True)
+        ports = []
+        for _ in range(2):
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1', 0))
+                ports.append(probe.getsockname()[1])
+        self.service_url = f'http://127.0.0.1:{ports[0]}'
+        self.spawn([shutil.which('node'), str(self.base / 'worker/host.cjs'), '--data', str(data / 'company'), '--port', str(ports[0]),
+                    '--web', self.relay_url, '--relay', self.relay_url, '--mac', str(data), '--tunnel-port', str(ports[1])],
+                   cwd=self.base, log='service.log', env=dict(os.environ))
+        wait_for_health(self.service_url + '/health')
+        self.spawn([*tunnel, 'run', '--data-dir', str(data), '--backend', f'127.0.0.1:{ports[1]}'], cwd=self.base, log='sidecar.log',
+                   env=dict(os.environ))
 
     def spawn(self, command: list[str], cwd: Path, log: str, env: dict) -> None:
         output = open(self.base / log, 'wb')
@@ -299,8 +324,9 @@ def main() -> None:
     parser.add_argument('--sign-in', metavar='ADDRESS', help='with --no-mac: people sign in with GitHub, which a test plays at this address')
     parser.add_argument('--tunnel', choices=['swift', 'node'], default=os.environ.get('SCRATCH_TUNNEL', 'swift'),
                         help='the tunnel of the Mac: the Swift one of an installed Mac, or app/service/tunnel.ts')
-    parser.add_argument('--service', choices=['worker', 'node'], default=os.environ.get('SCRATCH_SERVICE', 'worker'),
-                        help='with --no-mac: the companies in a local Worker, or under Node.js alone (app/service/host.ts)')
+    parser.add_argument('--service', choices=['worker', 'node', 'mac'], default=os.environ.get('SCRATCH_SERVICE', 'worker'),
+                        help='with --no-mac: the companies in a local Worker, under Node.js alone (app/service/host.ts), or on a Mac '
+                             'of the company that runs that service behind its tunnel (mac)')
     args = parser.parse_args()
     if args.mac:
         args.service = 'worker'
@@ -317,7 +343,8 @@ def main() -> None:
     try:
         if not args.mac:
             # The control server speaks to the service of a Mac. Here it runs until the Workers stop.
-            print(json.dumps({'relay': stack.relay_url, 'folder': str(stack.base)}), flush=True)
+            print(json.dumps({'relay': stack.relay_url, 'folder': str(stack.base),
+                              **({'service': stack.service_url} if args.service == 'mac' else {})}), flush=True)
             raise SystemExit(stack.children[0].wait())
         with serve(stack, args.control_port) as server:
             print(json.dumps({'relay': stack.relay_url, 'control': f'http://127.0.0.1:{args.control_port}',

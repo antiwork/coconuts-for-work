@@ -169,6 +169,10 @@ jobs:
         test: [hosted, local, signin]
         # The companies in a Worker, and under Node.js alone.
         service: [worker, node]
+        # A Mac of the company with the service from the Expo project: Node.js behind the tunnel of the Mac.
+        include:
+          - test: mac
+            service: mac
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

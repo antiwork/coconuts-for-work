@@ -1,6 +1,8 @@
 // The company service on a computer of the company, under Node.js alone. It runs the same code as the hosted server
 // (../connector) and keeps every record in one SQLite file in the folder that the person names (docs/company.md).
 //   node host.cjs --data <folder> --port <port> [--public <folder of the web app>] [--web <address>] [--relay <address>]
+// With `--mac <folder> --tunnel-port <port>` the people of its companies reach it through the tunnel of this Mac
+// (./tunnel.ts, with `--backend 127.0.0.1:<port>` and the same folder), as they reach the service of a Mac today.
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -8,7 +10,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
-export interface Options { data: string; port: number; public?: string; web?: string; relay?: string; secrets?: Record<string, string | undefined> }
+export interface Options { data: string; port: number; public?: string; web?: string; relay?: string; secrets?: Record<string, string | undefined>; mac?: string; tunnelPort?: number }
 interface Kept { fetch(request: Request): Promise<Response> | Response; alarm?(): Promise<void> }
 type Made = new (ctx: unknown, env: unknown) => Kept;
 interface Database {
@@ -147,7 +149,7 @@ async function send(result: Response, response: ServerResponse) {
   Readable.fromWeb(result.body as import('node:stream/web').ReadableStream).on('error', () => response.destroy()).pipe(response);
 }
 
-export async function serve({ data, port, public: folder, web, relay: address, secrets = {} }: Options): Promise<{ server: Server; address: string; close(): Promise<void> }> {
+export async function serve({ data, port, public: folder, web, relay: address, secrets = {}, mac, tunnelPort }: Options): Promise<{ server: Server; address: string; close(): Promise<void> }> {
   mkdirSync(data, { recursive: true, mode: 0o700 });
   const origin = web ?? `http://127.0.0.1:${port}`;
   // The service reads its own address and the address of the relay when it loads.
@@ -165,18 +167,51 @@ export async function serve({ data, port, public: folder, web, relay: address, s
   chmodSync(join(data, 'companies.sqlite3'), 0o600);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;'
     + 'CREATE TABLE IF NOT EXISTS records (kind TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (kind, id, name)) WITHOUT ROWID;'
-    + 'CREATE TABLE IF NOT EXISTS alarms (kind TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID;');
+    + 'CREATE TABLE IF NOT EXISTS alarms (kind TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID;'
+    + 'CREATE TABLE IF NOT EXISTS routes (route TEXT PRIMARY KEY, made INTEGER NOT NULL) WITHOUT ROWID;');
   const open = { limit: async () => ({ success: true }) }; // Only this computer reaches the service.
   const env: Record<string, unknown> = { MCP_KEY: key(data), MCP_LIMIT: open, START_LIMIT: open, RELAY: relay(address), WIDGETS: relay(address), ...secrets };
   const grants = env.GRANTS = new Objects(db, 'grant', ConnectorGrant as unknown as Made, () => env);
   const companies = env.COMPANIES = new Objects(db, 'company', Company as unknown as Made, () => env);
   const file = files(folder);
 
+  // The tunnel of this Mac. It must be registered with the relay first (`tunnel.ts setup`), because a link names its route.
+  let tunnel: Server | undefined;
+  if (mac) {
+    const { Store } = await import('./store');
+    const { fromBase64Url } = await import('../lib/tunnel');
+    const store = new Store(mac), route = store.route();
+    if (!route || !tunnelPort) throw new Error('Register the tunnel of this Mac with the relay first, and give --tunnel-port.');
+    env.MAC = { route: route.route, key: fromBase64Url(route.mac_key)!, ticket: async (secret: Uint8Array, until: number) => store.offer(secret, until),
+      peer: (request: Request) => request.headers.get('x-coconut-peer') ?? undefined };
+    // The tunnel names no company, so each company of this Mac is asked until one knows the device, the code or the webhook.
+    const through = async (request: Request, body?: ArrayBuffer) => {
+      const url = new URL(request.url);
+      if (url.pathname === '/health') return Response.json({ ok: true });
+      if (!url.pathname.startsWith('/v1/')) return Response.json({ error: 'Not found.' }, { status: 404 });
+      let last = Response.json({ error: 'This device is no longer paired.' }, { status: 401 });
+      for (const { route: one } of db.prepare('SELECT route FROM routes ORDER BY made DESC').all()) {
+        last = await companies.get(companies.idFromName(String(one))).fetch(new Request(origin + url.pathname + url.search, { method: request.method, headers: request.headers, body }));
+        if (last.status !== 401 && !(last.status === 404 && url.pathname === '/v1/widget-data')) break;
+      }
+      return last;
+    };
+    tunnel = createServer((incoming, response) => listen(incoming, response, async (request) => through(request, request.body ? await request.arrayBuffer() : undefined), true));
+    await new Promise<void>((done, failed) => tunnel!.once('error', failed).listen(tunnelPort, '127.0.0.1', done));
+  }
+
   const answer = async (request: Request) => {
     const url = new URL(request.url);
     if (url.pathname === '/health') return Response.json({ ok: true });
     const result = await connector(request, env as never);
-    if (result) return result;
+    if (result) {
+      // A company that starts here is one of this computer. The tunnel of a Mac asks each of them.
+      if (url.pathname === '/company' && request.method === 'POST' && result.ok) {
+        const { route } = await result.clone().json() as { route?: string };
+        if (route) db.prepare('INSERT OR IGNORE INTO routes (route, made) VALUES (?, ?)').run(route, Date.now());
+      }
+      return result;
+    }
     if (url.pathname.startsWith('/relay/') && address) return relay(address).fetch(request);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
     if (url.pathname === '/setup') {
@@ -196,27 +231,33 @@ export async function serve({ data, port, public: folder, web, relay: address, s
     return page;
   };
 
-  const server = createServer(async (incoming: IncomingMessage, response: ServerResponse) => {
+  // `vouched`: the request comes from the tunnel, which says whose phone asks. Nobody else says so.
+  async function listen(incoming: IncomingMessage, response: ServerResponse, work: (request: Request) => Promise<Response>, vouched = false) {
     try {
       const headers = new Headers();
       for (const [name, value] of Object.entries(incoming.headers)) for (const one of [value].flat()) if (one !== undefined) headers.append(name, one);
       headers.delete('cf-connecting-ip'); // Nothing in front of this service vouches for an address.
+      if (!vouched) headers.delete('x-coconut-peer');
       const body = incoming.method === 'GET' || incoming.method === 'HEAD' ? undefined : Readable.toWeb(incoming) as ReadableStream;
       // The address that the request names, as a company address is a name of its own (../connector/signin).
-      const host = /^[\w.-]+(:\d+)?$/.test(incoming.headers.host ?? '') ? `${new URL(origin).protocol}//${incoming.headers.host}` : origin;
-      await send(await answer(new Request(host + incoming.url, { method: incoming.method, headers, body, duplex: 'half' } as RequestInit)), response);
+      // On a Mac of the company the service answers that computer alone, as the address of the company's app.
+      const host = !vouched && !mac && /^[\w.-]+(:\d+)?$/.test(incoming.headers.host ?? '') ? `${new URL(origin).protocol}//${incoming.headers.host}` : origin;
+      await send(await work(new Request(host + incoming.url, { method: incoming.method, headers, body, duplex: 'half' } as RequestInit)), response);
     } catch (error) {
       console.error(error instanceof Error ? error.stack : error);
       if (!response.headersSent) response.writeHead(500, { 'Content-Type': 'application/json' });
       response.end('{"error":"temporarily_unavailable"}');
     }
-  });
+  }
+  const server = createServer((incoming, response) => listen(incoming, response, answer));
   await new Promise<void>((done, failed) => server.once('error', failed).listen(port, '127.0.0.1', done));
   return { server, address: origin, close: async () => {
     grants.close();
     companies.close();
-    server.closeAllConnections();
-    await new Promise((done) => server.close(done));
+    for (const one of [server, tunnel]) {
+      one?.closeAllConnections();
+      if (one) await new Promise((done) => one.close(done));
+    }
     db.close();
   } };
 }
@@ -227,12 +268,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href |
   const given = (name: string) => { const at = process.argv.indexOf('--' + name); return at < 0 ? undefined : process.argv[at + 1]; };
   const data = given('data'), port = Number(given('port'));
   if (!data || !Number.isInteger(port) || port < 1 || port > 65535) {
-    console.error('Usage: node host.cjs --data <folder> --port <port> [--public <folder>] [--web <address>] [--relay <address>]');
+    console.error('Usage: node host.cjs --data <folder> --port <port> [--public <folder>] [--web <address>] [--relay <address>] [--mac <folder> --tunnel-port <port>]');
     process.exit(64);
   }
   const secrets = { GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     SCHEDULE_MINUTE_MS: process.env.SCHEDULE_MINUTE_MS };
-  serve({ data, port, public: given('public'), web: given('web'), relay: given('relay'), secrets }).then(({ address, close }) => {
+  serve({ data, port, public: given('public'), web: given('web'), relay: given('relay'), secrets, mac: given('mac'), tunnelPort: Number(given('tunnel-port')) || undefined }).then(({ address, close }) => {
     console.log(JSON.stringify({ address, data: resolve(data) }));
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => close().then(() => process.exit(0)));
   }, (error) => { console.error(error instanceof Error ? error.message : error); process.exit(1); });

@@ -157,7 +157,7 @@ export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale
   for (const [i, s] of bento.sessions.entries()) {
     if (!s.picture) continue;
     const item = items[i];
-    if (mac.hosted) item.pictures = {}; // No Mac draws the page for the Home Screen, so it shows the title and the line.
+    if (mac.company) item.pictures = {}; // Nothing draws the page for the Home Screen, so it shows the title and the line.
     for (const [key, name] of Object.entries(item.pictures)) {
       if (current !== revision) return;
       const [size, appearance] = key.split('-') as [Size, Appearance];

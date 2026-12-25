@@ -2,8 +2,8 @@
 // same shapes, so either one goes on with the phones that the other paired. Only this user can read them.
 import { chmodSync, closeSync, constants, fchmodSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { publicKeyOf, random } from '../lib/crypto';
-import { fromHex, newKeys, toBase64Url, toHex, type Keys } from '../lib/tunnel';
+import { publicKeyOf, random, sha256 } from '../lib/crypto';
+import { fromHex, newKeys, pairingPsk, relayTicket, toBase64Url, toHex, utf8, type Keys } from '../lib/tunnel';
 
 export interface Route { relay: string; route: string; host_token: string; mac_key: string }
 export interface Peer { key: string; token_hash: string; created: string }
@@ -110,6 +110,12 @@ export class Store {
     const value = this.json(`tickets/${hash}.json`) as Partial<Ticket> | undefined;
     return typeof value?.psk === 'string' && HEX64.test(value.psk) && typeof value.expires === 'number' && value.expires > Date.now() / 1000
       ? value as Ticket : undefined;
+  }
+
+  // Lets the phone that has the link of this secret in, once and until the link ends. The tunnel watches the folder.
+  offer(secret: Uint8Array, expires: number): void {
+    // The relay and the tunnel know a ticket by its hash, as backend/coconut/pairing_link.py names the file.
+    writePrivate(join(this.tickets, `${toHex(sha256(utf8(relayTicket(secret))))}.json`), JSON.stringify({ psk: toHex(pairingPsk(secret)), expires }));
   }
 
   // The secret of a ticket, once: a second phone with the same link finds no file.

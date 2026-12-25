@@ -335,15 +335,15 @@ function Picture({ session, whole }: { session: Session; whole: boolean }) {
   useEffect(() => {
     let going = true;
     setFailed(false);
-    (mac.hosted ? pageOf(mac, session.id) : pictureOf(mac, session, size, dark, Math.max(2, widgetScale()))).then((found) => {
+    (mac.company ? pageOf(mac, session.id) : pictureOf(mac, session, size, dark, Math.max(2, widgetScale()))).then((found) => {
       if (going) setPicture({ frame, found });
     }).catch(() => { if (going) setFailed(true); });
     return () => { going = false; };
   }, [mac, frame, session.as_of]);
   if (failed) return <Text style={{ color: t.soft, fontSize: 15 }}>{(!whole && session.line) || 'Picture unavailable'}</Text>;
   return (
-    <View testID={`picture-${session.id}`} style={{ ...(mac.hosted ? { height } : { aspectRatio: 364 / height }), borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
-      {picture?.frame === frame && (mac.hosted ? <Page html={picture.found} dark={dark} title={session.title} />
+    <View testID={`picture-${session.id}`} style={{ ...(mac.company ? { height } : { aspectRatio: 364 / height }), borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
+      {picture?.frame === frame && (mac.company ? <Page html={picture.found} dark={dark} title={session.title} />
         : <Image source={{ uri: picture.found }} fadeDuration={0} resizeMode="cover" style={{ width: '100%', height: '100%' }} />)}
     </View>
   );
@@ -760,7 +760,7 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
   const leave = () => void leaving(mac).then((note) => setMenu({ title: LEAVE + '?', note, strong: true, choices: [
     { text: LEAVE, bad: true, onPress: disconnect }, { text: 'Cancel', onPress: () => undefined },
   ] }));
-  const deviceMenu = () => setMenu(mac.hosted ? { title: mac.name, note: build(), choices: [
+  const deviceMenu = () => setMenu(mac.company ? { title: mac.name, note: build(), choices: [
     { text: CONNECT, onPress: connect },
     { text: PEOPLE, onPress: () => setMenu({ title: PEOPLE, choices: [], body: <People mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> }) },
     { text: DEVICE, onPress: addDevice }, { text: LEAVE, bad: true, onPress: leave },
@@ -835,7 +835,7 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
         {bento?.sessions.map((session) => (
           <Widget key={session.id} session={session} onOpen={() => openSession(session)} onHome={() => home(session)} drag={drag} />
         ))}
-        {mac.hosted && bento !== null && (
+        {mac.company && bento !== null && (
           <Pressable testID="company-menu" accessibilityRole="button" accessibilityLabel={`${mac.name}: people and devices`} onPress={deviceMenu}
             style={({ pressed }) => ({ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16, opacity: pressed ? 0.65 : 1 })}>
             <Text numberOfLines={1} style={{ flexShrink: 1, color: t.soft, fontSize: 15, fontWeight: '600' }}>{mac.name}</Text>

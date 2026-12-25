@@ -122,7 +122,7 @@ const second = Number(process.env.COCONUTS_SECOND_MS) || 1000, minute = 60 * sec
 function refresher(choice?: string) {
   if (choice !== undefined && choice !== 'claude' && choice !== 'codex') throw new Error('Choose claude or codex.');
   const mac = connection();
-  if (!mac.hosted) throw new Error('The Mac of this company starts its own refreshes. On that Mac, run coconuts agent on.');
+  if (!mac.company) throw new Error('The Mac of this company starts its own refreshes. On that Mac, run coconuts agent on.');
   const client = found(() => {}).find(({ name, registered }) => registered && (!choice || name === choice));
   if (!client) throw new Error(`Connect ${choice === 'codex' ? 'Codex' : choice ? 'Claude Code' : 'Claude Code or Codex'} first: node ~/.coconuts/mcp.cjs install`);
   return { mac, client };

@@ -16,6 +16,8 @@ const OUT = process.env.JOURNEY_OUT ?? mkdtempSync(join(tmpdir(), 'coconuts-jour
 
 let scratch: ChildProcess | undefined;
 export let folder: string;
+// With SCRATCH_SERVICE=mac: where the service of the company's Mac answers that computer alone.
+export let service: string | undefined;
 export let browser: Browser | undefined;
 export const site = `http://127.0.0.1:${RELAY_PORT}`;
 
@@ -33,7 +35,7 @@ export function startScratch(mac: boolean, more: string[] = []): Promise<ChildPr
       failed(new Error(`The scratch company stopped with ${code}.`));
     });
     createInterface({ input: child.stdout! }).once('line', (line) => {
-      folder = JSON.parse(line).folder;
+      ({ folder, service } = JSON.parse(line));
       clearTimeout(timer);
       done(child);
     });

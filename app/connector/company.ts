@@ -15,7 +15,12 @@ interface Storage {
 }
 // `identity`: the account that the person signed in with at the server, for example `github:1234`.
 interface Person { id: string; name: string; identity?: string }
-interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
+// `peer`: the key of a phone that paired through the tunnel of a Mac. Only that phone uses the token.
+interface Device { id: string; member: string; name: string; token: string; agent: boolean; peer?: string; phone?: Phone & Pending }
+// A company on a Mac of its own (../service/host). Its people reach it through the tunnel of the Mac, so a link names
+// the route and the key of that tunnel, and `ticket` lets the phone of a link in. `peer` reads the key of the phone
+// that asks, which the tunnel vouches for.
+export interface OwnMac { route: string; key: Uint8Array; ticket(secret: Uint8Array, until: number): Promise<void>; peer(request: Request): string | undefined }
 // `challenge`: the hash of a secret of the phone app that signed in. Only that secret pairs with this invite.
 interface Invite { member: string; code: string; until: number; agent: boolean; challenge?: string; token?: string }
 // `token` asks the provider whether the person still belongs. `checked`: the last time that they did. The answers of the
@@ -101,7 +106,7 @@ export class Company {
   private checks = new Map<string, { at: number; done: Promise<void> }>(); // The last check of each account.
   private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
 
-  constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: { MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string }) {
+  constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: { MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string; MAC?: OwnMac }) {
     this.vault = new Vault(env.MCP_KEY);
   }
 
@@ -201,7 +206,7 @@ export class Company {
   private device(state: State | null, request: Request) {
     const token = /^Bearer ([\w-]{43})$/.exec(request.headers.get('authorization') ?? '')?.[1];
     const found = token && state?.company.devices.find((one) => one.token === digest(token));
-    if (!found) throw new Refused('This device is no longer paired.', 401);
+    if (!found || (found.peer && found.peer !== this.env.MAC?.peer(request))) throw new Refused('This device is no longer paired.', 401);
     return found;
   }
 
@@ -264,7 +269,7 @@ export class Company {
     if (path === '/home') return reply({ home: state?.company.home ?? null });
     if (path === '/addresses') return reply({ addresses: await this.addresses(body) });
     if (!state) throw new Refused('This device is no longer paired.', 401);
-    if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
+    if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body, request));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
     const device = this.device(state, request), me = state.company.people.find((one) => one.id === device.member)!;
     const late = [...state.widgets.values()].filter(({ ask }) => ask && ask.started <= Date.now() - 30 * minute);
@@ -373,10 +378,17 @@ export class Company {
     // A company that nobody pairs with leaves, and its address is free again.
     if (!company.devices.length) await this.ctx.storage.setAlarm(until * 1000 + minute);
     this.state = Promise.resolve(state);
-    return { link: setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name }) };
+    return { link: await this.link(company, secret, until) };
   }
 
-  private async pair({ company, ...rest }: State, body: Fields) {
+  // The link of an invite. On a Mac of the company it leads through the tunnel of that Mac.
+  private async link(company: Records, secret: Uint8Array, until: number) {
+    const mac = this.env.MAC;
+    await mac?.ticket(secret, until);
+    return setupLink({ route: mac?.route ?? company.route, macKey: mac?.key ?? NO_MAC, secret, expires: until, name: company.name });
+  }
+
+  private async pair({ company, ...rest }: State, body: Fields, request: Request) {
     const code = digest(text(body, 'code', 100)), name = text(body, 'device_name', 80);
     company.invites = company.invites.filter((one) => one.until > Date.now());
     const found = company.invites.find((one) => one.code === code);
@@ -391,9 +403,10 @@ export class Company {
     company.invites.splice(company.invites.indexOf(found), 1);
     if (found.token) (company.accounts ??= {})[found.member] = { token: found.token, checked: Date.now() };
     if (!found.agent) company.kept = undefined;
-    company.devices.push({ id: toHex(random(16)), member: found.member, name, token: digest(token), agent: found.agent });
+    company.devices.push({ id: toHex(random(16)), member: found.member, name, token: digest(token), agent: found.agent, peer: this.env.MAC?.peer(request) });
     await this.save({ company, ...rest });
-    return { token };
+    // `service` tells the app that this Mac answers as a company with no Mac does (lib/mac).
+    return { token, ...(this.env.MAC && { service: 'company' }) };
   }
 
   // Notifications
@@ -487,10 +500,10 @@ export class Company {
     const make = (agent: boolean) => {
       const secret = random(32);
       company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent });
-      return setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name });
+      return this.link(company, secret, until);
     };
-    const phone = person !== me || body.phone === true ? { phone: make(false) } : {};
-    const answer = { ...phone, link: make(true), expires: until };
+    const phone = person !== me || body.phone === true ? { phone: await make(false) } : {};
+    const answer = { ...phone, link: await make(true), expires: until };
     await this.save(state);
     return answer;
   }
@@ -824,7 +837,7 @@ export class Company {
     if (!off && !widget.data) throw new Refused(TEMPLATE);
     widget.webhook = off ? undefined : rotate || !widget.webhook ? toHex(random(32)) : widget.webhook;
     await this.save(state, widget);
-    return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${state.company.route}/${toBase64Url(NO_MAC)}/${widget.webhook}` : null };
+    return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${this.env.MAC?.route ?? state.company.route}/${toBase64Url(this.env.MAC?.key ?? NO_MAC)}/${widget.webhook}` : null };
   }
 
   private async webhookData(state: State, request: Request, body: Fields) {

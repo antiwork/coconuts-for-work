@@ -11,8 +11,9 @@ export const RELAY = origin ? `${origin}/relay` : GIVEN;
 const DIRECT = process.env.EXPO_PUBLIC_COCONUTS_DIRECT ?? '';
 const LONG = 45000;
 
+// `service`: a Mac that runs the service of a company with no Mac (service/host). Its people reach it through the tunnel.
 export interface Pairing {
-  route: string; macKey: string; macName: string; token: string; client: string; privateKey: string; publicKey: string;
+  route: string; macKey: string; macName: string; token: string; client: string; privateKey: string; publicKey: string; service?: 'company';
 }
 
 export class Unpaired extends Error {}
@@ -111,13 +112,17 @@ const refusal = ({ status, data }: Answer<Refusal>) =>
 
 export class Mac {
   readonly name: string;
+  // `hosted`: the company has no Mac, and the server of the app answers for it. `company`: the service is that of such
+  // a company, on the server or on a Mac. It has people, invites and refreshes that the other service of a Mac lacks.
   readonly hosted: boolean;
+  readonly company: boolean;
   private pairing: Pairing | null;
   private tunnel: Promise<Open> | null = null;
 
   constructor(pairing: Pairing | null, private readonly socket: Socket = socketOf, private readonly site: Site = siteOf) {
     this.pairing = pairing;
     this.hosted = !!pairing && hosted(pairing.macKey);
+    this.company = this.hosted || pairing?.service === 'company';
     this.name = pairing?.macName ?? 'This Mac';
   }
 
@@ -299,10 +304,10 @@ export const pairDevice = async (setup: Setup, device: string, socket: Socket = 
       utf8(JSON.stringify({ code: setup.code, device_name: device })));
     if (reply.status === 401) throw new InvalidCode('This code no longer works.');
     if (reply.status !== 200) throw new Error(`Your Mac refused the pairing (${reply.status}).`);
-    const made = JSON.parse(text(reply.body)) as { token: string };
+    const made = JSON.parse(text(reply.body)) as { token: string; service?: string };
     return {
       route: setup.route, macKey: toBase64Url(setup.macKey), macName: setup.name, token: made.token, client: clientToken(tunnel.session.handshakeHash),
-      privateKey: toBase64Url(keys.privateKey), publicKey: toBase64Url(keys.publicKey),
+      privateKey: toBase64Url(keys.privateKey), publicKey: toBase64Url(keys.publicKey), ...(made.service === 'company' && { service: 'company' as const }),
     };
   } finally {
     close();

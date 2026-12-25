@@ -6,7 +6,7 @@ interface Tool { name: string; description: string; inputSchema: { required: str
 interface Spec { hello: { protocolVersion: string; serverInfo: object; capabilities: object; instructions: string }; tools: Tool[] }
 declare const MCP: { versions: string[]; mac: Spec; hosted: Spec };
 
-const spec = (mac: Mac) => mac.hosted ? MCP.hosted : MCP.mac;
+const spec = (mac: Mac) => mac.company ? MCP.hosted : MCP.mac;
 
 async function tools(mac: Mac) {
   const { member_name } = await mac.member();

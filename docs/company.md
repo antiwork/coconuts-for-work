@@ -394,8 +394,12 @@ What the service of a Mac has and this does not have yet:
 - **One command to install it.** This runs from a checkout with its packages.
 - **A start with the computer.** It runs while its terminal is open.
 - **Updates.** It runs the code of the checkout. Pull, then start it again.
-- **Phones.** It listens on `127.0.0.1` only, and no relay or tunnel leads to it. The apps of a store and a browser
-  on another computer do not reach it.
+- **Phones, for a person who installs it.** The service can run behind the tunnel of a Mac
+  ([relay-transport.md](relay-transport.md#the-same-sidecar-in-typescript)): `host.ts --mac <folder> --tunnel-port <port>`
+  beside `tunnel.ts run --backend 127.0.0.1:<port>`. A link of such a company names the route and the key of the
+  tunnel, a phone pairs through the relay as with a Mac today, and its token works only with the key of that phone.
+  `journey/mac.test.ts` does this with a browser. No command installs or starts the two yet, and `npm run company`
+  alone still listens on `127.0.0.1` with no tunnel.
 - **The `coconuts` command** ([mac/README.md](../mac/README.md)). Manage the company in the app and through `/mcp`.
 - What every [company with no Mac](architecture.md#a-company-with-no-mac) lacks: a picture of an HTML widget for the
   Home Screen.
