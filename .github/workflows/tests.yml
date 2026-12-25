@@ -14,7 +14,8 @@
 #            shows the widgets that a client makes (app/journey/).
 #   hosted   On Linux: a person starts a company in the app, connects Claude and invites a second person, with no
 #            Mac, no service and no Swift (app/journey/hosted.test.ts). Then a company on this computer keeps its
-#            widgets when its service starts again (app/journey/local.test.ts).
+#            widgets when its service starts again, and a computer starts Claude Code when a widget is due
+#            (app/journey/local.test.ts).
 name: tests
 
 on:

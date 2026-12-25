@@ -376,8 +376,9 @@ What the service of a Mac has and this does not have yet:
 - **Phones.** It listens on `127.0.0.1` only, and no relay or tunnel leads to it. The apps of a store and a browser
   on another computer do not reach it.
 - **The `coconuts` command** ([mac/README.md](../mac/README.md)). Manage the company in the app and through `/mcp`.
-- **A refresh that starts by itself.** On a Mac, `coconuts agent on` starts Claude Code or Codex when a widget is
-  due. Here a scheduled task of the client asks with `next_question`.
+- **A refresh that starts with the computer.** On a Mac, `coconuts agent on` starts Claude Code or Codex when a widget
+  is due, also after a restart. Here [`node ~/.coconuts/mcp.cjs refresh`](mcp.md#on-your-computer) does that while its
+  terminal is open.
 - What every [company with no Mac](architecture.md#a-company-with-no-mac) lacks: a picture of an HTML widget for the
   Home Screen.
 
