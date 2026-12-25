@@ -14,13 +14,16 @@ from coconut.company import URL
 from coconut.mcp import VERSIONS, hello, hosted, widget_tools
 
 
-def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=None) -> None:
+def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=None, host=False) -> None:
+    """The MCP server of a member's computer, or with `callbacks` the service of the companies: for the hosted
+    server, or with `host` for Node.js on a computer of the company (app/service/host.ts)."""
     if not URL.fullmatch(web) or not URL.fullmatch(relay):
         raise ValueError('Give the addresses of the web app and relay.')
     spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 'hosted': hosted()})
+    defines = [f'--define:CALLBACKS={json.dumps(callbacks)}', f'--define:SIGNIN={json.dumps(sign_in)}']
     entry = ['mcp.ts', '--platform=node', '--target=node22'] if callbacks is None else [
-        'connector/worker.ts', '--platform=browser', '--target=es2022', '--format=esm',
-        f'--define:CALLBACKS={json.dumps(callbacks)}', f'--define:SIGNIN={json.dumps(sign_in)}']
+        'service/host.ts', '--platform=node', '--target=node22', '--format=cjs', *defines] if host else [
+        'connector/worker.ts', '--platform=browser', '--target=es2022', '--format=esm', *defines]
     subprocess.run(['node_modules/.bin/esbuild', *entry, '--bundle', '--minify',
                     f'--outfile={destination.resolve()}', f'--define:MCP={spec}',
                     f'--define:process.env.EXPO_PUBLIC_COCONUTS_RELAY={json.dumps(relay)}',

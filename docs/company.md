@@ -365,9 +365,10 @@ cd ../app && npm ci
 npm run company
 ```
 
-The command builds the web app and runs the same Workers and the same `Company` object on this computer, with
-`wrangler dev`. It needs Node 22 and Python 3, and no Mac: Linux runs it too. It prints its address and its folder
-when it is ready, and runs until Ctrl-C:
+The command builds the web app and runs the service of the companies under Node.js alone
+([`app/service/host.ts`](../app/service/host.ts)): the same `Company` object as the hosted server, with no Worker and
+no relay. It needs Node 22.13 or later and Python 3 for the build, and no Mac: Linux runs it too. It prints its address
+and its folder when it is ready, and runs until Ctrl-C:
 
 ```
 {"relay": "http://127.0.0.1:8790", "folder": "<checkout>/.runtime/company"}
@@ -377,11 +378,16 @@ Open the address in a browser of this computer and choose **Start**. The address
 routes under `/company/<route>` and `/mcp`, as the server of a company with no Mac does. People can start a company
 here whatever the company file says, because this run reads only the example company.
 
-The companies stay in the folder: the records in `relay/`, and in `key` the key that locks them. Stop the command
-and start it again, and they are there. Whoever has the folder can read them, so keep it private. Without `key`
-nothing reads the records again. Back up the folder while the command is stopped. Choose another folder or port with
-`npm run company -- --data <folder> --relay-port <port>`. Keep one port for a folder: a browser keeps its device for
-one address, and the address of a webhook names it. Run one command for a folder at a time.
+The companies stay in the folder `company/` inside it: every record in the one file `companies.sqlite3`, and in `key`
+the key that locks them. Stop the command and start it again, and they are there. Whoever has the folder can read
+them, so keep it private. Without `key` nothing reads the records again. Back up the folder while the command is
+stopped. Choose another folder or port with `npm run company -- --data <folder> --relay-port <port>`. Keep one port
+for a folder: a browser keeps its device for one address, and the address of a webhook names it. Run one command for
+a folder at a time.
+
+Before, the command ran the companies in a local Worker with `wrangler dev` and kept them under `relay/` and `key` of
+the folder. `npm run company -- --service worker` still does, and reads such a folder. Nothing moves the companies of
+one kind to the other.
 
 What the service of a Mac has and this does not have yet:
 
@@ -391,9 +397,6 @@ What the service of a Mac has and this does not have yet:
 - **Phones.** It listens on `127.0.0.1` only, and no relay or tunnel leads to it. The apps of a store and a browser
   on another computer do not reach it.
 - **The `coconuts` command** ([mac/README.md](../mac/README.md)). Manage the company in the app and through `/mcp`.
-- **A refresh that starts with the computer.** On a Mac, `coconuts agent on` starts Claude Code or Codex when a widget
-  is due, also after a restart. Here [`node ~/.coconuts/mcp.cjs refresh`](mcp.md#on-your-computer) does that while its
-  terminal is open.
 - What every [company with no Mac](architecture.md#a-company-with-no-mac) lacks: a picture of an HTML widget for the
   Home Screen.
 

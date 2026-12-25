@@ -167,6 +167,8 @@ jobs:
       fail-fast: false
       matrix:
         test: [hosted, local, signin]
+        # The companies in a Worker, and under Node.js alone.
+        service: [worker, node]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -183,11 +185,12 @@ jobs:
         working-directory: app
         env:
           JOURNEY_OUT: ${{ runner.temp }}/journey
+          SCRATCH_SERVICE: ${{ matrix.service }}
         run: npx tsx --test journey/${{ matrix.test }}.test.ts
       - name: Keep the screens of a failed journey
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hosted-${{ matrix.test }}
+          name: hosted-${{ matrix.test }}-${{ matrix.service }}
           path: ${{ runner.temp }}/journey
           if-no-files-found: ignore
