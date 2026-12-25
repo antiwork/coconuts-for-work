@@ -11,8 +11,8 @@
 #
 #   expo     The types and the tests of the app (app/).
 #   journey  On a Mac: the web build of the Expo app (app/) pairs with a scratch Mac by a link and by a code, and
-#            shows the widgets that a client makes (app/journey/). Then the main two journeys run again with the
-#            tunnel in TypeScript (app/service/tunnel.ts) in the place of the Swift one.
+#            shows the widgets that a client makes (app/journey/). web.test.ts and connector.test.ts run with the
+#            Swift tunnel and with the tunnel in TypeScript (app/service/tunnel.ts), one shard for each scratch Mac.
 #   hosted   On Linux: a person starts a company in the app, connects Claude and invites a second person, with no
 #            Mac, no service and no Swift (app/journey/hosted.test.ts). Then a company on this computer keeps its
 #            widgets when its service starts again, and a computer starts Claude Code when a widget is due
@@ -104,7 +104,23 @@ jobs:
     # service, the real relay Worker (wrangler dev) and the real Swift tunnel (scripts/app_scratch.py). A Mac for the
     # Swift; the Chrome of the image drives the page.
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    # One scratch company for each shard, side by side. The other journeys need no Mac and run in `hosted`.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: web
+            tunnel: swift
+            tests: journey/web.test.ts
+          - name: web, tunnel in TypeScript
+            tunnel: node
+            tests: journey/web.test.ts
+          # local.test.ts runs here as well as on Linux: `refresh on` writes another file on a Mac.
+          - name: connector and local
+            tunnel: swift
+            tests: journey/connector.test.ts journey/local.test.ts
+            also: journey/connector.test.ts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -124,18 +140,20 @@ jobs:
         working-directory: app
         env:
           JOURNEY_OUT: ${{ runner.temp }}/journey
-        run: npm run journey
-      - name: Pair and use widgets again, with the tunnel in TypeScript
+          SCRATCH_TUNNEL: ${{ matrix.tunnel }}
+        run: npx tsx --test --test-concurrency=1 ${{ matrix.tests }}
+      - name: Connect again, with the tunnel in TypeScript
+        if: matrix.also
         working-directory: app
         env:
           JOURNEY_OUT: ${{ runner.temp }}/journey-node
           SCRATCH_TUNNEL: node
-        run: npx tsx --test --test-concurrency=1 journey/web.test.ts journey/connector.test.ts
+        run: npx tsx --test ${{ matrix.also }}
       - name: Keep the screens and the relay log of a failed journey
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: journey
+          name: journey-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/journey
             ${{ runner.temp }}/journey-node
@@ -144,7 +162,11 @@ jobs:
   hosted:
     # The relay Worker, the app and its connector run in wrangler dev. The Chrome of the image drives the page.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [hosted, local, signin]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -157,21 +179,15 @@ jobs:
           set -euo pipefail
           (cd relay && npm ci --ignore-scripts)
           (cd app && npm ci)
-      - name: Start a company, connect Claude, share it and update it by a webhook
+      - name: Run app/journey/${{ matrix.test }}.test.ts
         working-directory: app
         env:
           JOURNEY_OUT: ${{ runner.temp }}/journey
-        run: npx tsx --test journey/hosted.test.ts
-      - name: A company on this computer keeps its widgets when its service starts again
-        working-directory: app
-        run: npx tsx --test journey/local.test.ts
-      - name: The members of an organization sign in with GitHub and are in one company
-        working-directory: app
-        run: npx tsx --test journey/signin.test.ts
+        run: npx tsx --test journey/${{ matrix.test }}.test.ts
       - name: Keep the screens of a failed journey
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hosted
+          name: hosted-${{ matrix.test }}
           path: ${{ runner.temp }}/journey
           if-no-files-found: ignore

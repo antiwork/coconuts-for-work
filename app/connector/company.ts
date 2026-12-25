@@ -101,7 +101,7 @@ export class Company {
   private checks = new Map<string, { at: number; done: Promise<void> }>(); // The last check of each account.
   private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
 
-  constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: { MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string }) {
+  constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: { MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string }) {
     this.vault = new Vault(env.MCP_KEY);
   }
 
@@ -598,6 +598,9 @@ export class Company {
     return widget.data ? fill(page, widget.data).html : page;
   }
 
+  // One minute of a refresh schedule. A scratch company sets a shorter one, so that its tests do not wait for the clock.
+  private minute = () => Number(this.env.SCHEDULE_MINUTE_MS) || minute;
+
   private stopped = (widget: Widget) => widget.working !== undefined && widget.working < Date.now() - 30 * minute;
   private busy = (widget: Widget) => !!widget.ask || (widget.working !== undefined && !this.stopped(widget));
 
@@ -697,13 +700,13 @@ export class Company {
   // One save of an agent is in the list from now on.
   private show(widget: Widget, content: Content) {
     const { data, refresh } = content;
-    Object.assign(widget, content, { shown: now(), next: refresh ? Date.now() + refresh * minute : undefined, working: undefined, reason: undefined, ask: undefined });
+    Object.assign(widget, content, { shown: now(), next: refresh ? Date.now() + refresh * this.minute() : undefined, working: undefined, reason: undefined, ask: undefined });
     if (!data) widget.webhook = undefined;
   }
 
   private fail(widget: Widget, reason: string, at: number) {
     if (widget.ask?.saved) this.setPage(widget.ask.saved);
-    Object.assign(widget, { reason, ask: undefined, next: widget.refresh ? at + widget.refresh * minute : undefined });
+    Object.assign(widget, { reason, ask: undefined, next: widget.refresh ? at + widget.refresh * this.minute() : undefined });
   }
 
   // A member's agent takes the refreshes of the widgets that this member can edit. The company starts no agent itself.
@@ -786,7 +789,7 @@ export class Company {
         else this.show(next, made);
       } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'usage', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
         throw new Refused('Give content for a new widget or the fields to change with a key.');
-      else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * minute : undefined });
+      else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * this.minute() : undefined });
     }
     if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
     const gone = this.room(state, next);
