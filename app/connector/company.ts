@@ -16,7 +16,8 @@ interface Storage {
 interface Person { id: string; name: string; identity?: string }
 interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
 // `challenge`: the hash of a secret of the phone app that signed in. Only that secret pairs with this invite.
-interface Invite { member: string; code: string; until: number; agent: boolean; challenge?: string }
+// `signed`: the invite is from a sign-in with an account.
+interface Invite { member: string; code: string; until: number; agent: boolean; challenge?: string; signed?: boolean }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
 // `home`: the GitHub organization or the Google Workspace domain whose people sign in to this company (connector/signin.ts).
 interface Records { route: string; name: string; home?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
@@ -291,13 +292,10 @@ export class Company {
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const person = known ?? { id: key('person:'), name, identity };
     if (!known) company.people.push(person);
-    // One account cannot fill the company with browsers: its oldest ones leave.
-    const mine = company.devices.filter((one) => one.member === person.id && !one.agent);
-    if (mine.length >= SIGNED) company.devices = company.devices.filter((one) => !mine.slice(0, mine.length - SIGNED + 1).includes(one));
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     const challenge = 'challenge' in body ? text(body, 'challenge', 43) : undefined;
-    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge });
+    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, signed: true });
     await this.save(state, ...(found ? [] : state.widgets.values()));
     // A company that nobody pairs with leaves, and its address is free again.
     if (!company.devices.length) await this.ctx.storage.setAlarm(until * 1000 + minute);
@@ -311,6 +309,10 @@ export class Company {
     const found = company.invites.find((one) => one.code === code);
     if (!found) throw new Refused('This code no longer works.', 401);
     if (found.challenge && (typeof body.verifier !== 'string' || digest(body.verifier) !== found.challenge)) throw new Refused('This code no longer works.', 401);
+    // One account cannot fill the company with browsers: its oldest ones leave. Only a new one that pairs does this,
+    // because another site can begin a sign-in.
+    const mine = found.signed ? company.devices.filter((one) => one.member === found.member && !one.agent) : [];
+    if (mine.length >= SIGNED) company.devices = company.devices.filter((one) => !mine.slice(0, mine.length - SIGNED + 1).includes(one));
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const token = toBase64Url(random(32));
     company.invites.splice(company.invites.indexOf(found), 1);

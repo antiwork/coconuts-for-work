@@ -382,6 +382,17 @@ test('the alarm of an address keeps a company with a device or a live invite', a
   await invited.call(await invited.pair(link), 'GET', '/v1/bento');
 });
 
+test('a sign-in takes the place of the oldest of ten devices only when the new one pairs', async () => {
+  const { enter, pair, call } = await address();
+  const first = await pair(await enter('github:1')), second = await pair(await enter('github:1'));
+  for (let i = 0; i < 8; i++) await pair(await enter('github:1'));
+  const link = await enter('github:1'); // Another site can begin a sign-in, but it cannot pair.
+  await call(first, 'GET', '/v1/bento');
+  await pair(link);
+  await call(first, 'GET', '/v1/bento', undefined, 401);
+  await call(second, 'GET', '/v1/bento');
+});
+
 test('a route that this Worker did not make is refused', async () => {
   const { newRoute, ours } = await import('../connector/company');
   const { Vault } = await import('../connector/access');
