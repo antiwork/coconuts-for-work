@@ -318,3 +318,6 @@ of the team in Xcode (Settings, Accounts), or from the App Store Connect API key
 
 The Mac build is Mac Catalyst, a Mac app of its own that this command builds and installs. The iPad app on a Mac with
 Apple silicon comes only from the App Store. There is no store build for the Mac yet.
+
+Not confirmed yet: the build compiles and the app pairs with a company, but nobody has signed it with a team's Mac
+Catalyst profile, so the widget has not been seen in the widget gallery or on a desktop.
