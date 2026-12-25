@@ -1,4 +1,4 @@
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer, request as send, type Server } from 'node:http';
@@ -49,6 +49,9 @@ after(async () => {
   if (service) await stopScratch(service);
   github?.close();
 });
+
+// An open page goes on asking for updates, and the server limits the requests of one address.
+afterEach(() => Promise.all(browser.contexts().map((context) => context.close())));
 
 const hal: Account = { id: 7, login: 'hal', name: 'Hal Jordan', orgs: ['acme'] };
 const ada: Account = { id: 8, login: 'ada', name: null, orgs: ['acme', 'globex'] };
