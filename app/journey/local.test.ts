@@ -128,7 +128,8 @@ test('a computer of the company starts Claude Code when a widget is due, and onl
     assert.equal(search, 'false');
     assert.deepEqual(args.slice(0, 5), ['--no-session-persistence', '--permission-mode', 'dontAsk', '--tools', '']);
     assert.equal(args[6], ['next_question', 'save_widget', 'answer', 'spend', 'bento'].map((name) => 'mcp__coconuts__' + name).join(','));
-    assert.match(args[8], /^Take one scheduled widget refresh with coconuts next_question\./);
+    assert.equal(args[8], ['people', 'invite', 'remove_access'].map((name) => 'mcp__coconuts__' + name).join(','));
+    assert.match(args[10], /^Take one scheduled widget refresh with coconuts next_question\./);
     const widget = (await send(`/company/${route}/v1/bento`, token)).widgets.find((one: { id: string }) => one.id === key);
     assert.deepEqual([widget.line, widget.state], ['Read the contracts', 'ready']);
 
