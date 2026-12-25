@@ -114,6 +114,17 @@ test('a computer of the company starts Claude Code when a widget is due, and onl
 
     const { key } = await send(`/company/${route}/v1/sessions/display`, token, { title: 'Risks', question: 'What can go wrong?', content: '<p>Not read yet</p>', refresh_minutes: 1 });
     const page = async () => (await send(`/company/${route}/v1/sessions/${key}/html`, token)).html;
+    // `refresh on` writes the job that the system starts at sign-in, and `off` takes it away.
+    const tool = process.platform === 'darwin' ? 'launchctl' : 'systemctl', calls = join(home, 'calls');
+    writeFileSync(join(bin, tool), `#!/bin/sh\necho "$*" >> "${calls}"\n`, { mode: 0o700 });
+    const unit = join(home, process.platform === 'darwin' ? 'Library/LaunchAgents/com.coconutsforwork.refresh.plist'
+      : '.config/systemd/user/coconuts-refresh.service');
+    assert.match((await run([server, 'refresh', 'on'])).stdout, /also after you sign in again/);
+    assert.match(readFileSync(unit, 'utf8'), /mcp\.cjs(<\/string><string>|" ")refresh(<\/string><string>|" ")claude/);
+    assert.match(readFileSync(calls, 'utf8'), /bootstrap gui|--user enable --now/);
+    await run([server, 'refresh', 'off']);
+    assert.ok(!existsSync(unit));
+
     first = job();
     const lines = createInterfaceOf(first);
     assert.match(await lines(), /Claude Code refreshes a scheduled widget when it is due\. Each refresh can cost money/);

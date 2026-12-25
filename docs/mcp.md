@@ -83,6 +83,16 @@ takes the widgets that you can edit. Each refresh can cost money. Start it in th
 should use. When a start leaves the widget due, the next start waits a minute, then two, up to an hour. A company on a
 Mac uses `coconuts agent on` on that Mac.
 
+To have it start each time you sign in to the computer, run this in that folder:
+
+```sh
+node ~/.coconuts/mcp.cjs refresh on
+```
+
+`refresh on codex` chooses Codex, and `refresh off` stops it. It works on a Mac and on Linux with systemd. On a Mac its
+log is `~/.coconuts/refresh.log`; on Linux read `journalctl --user -u coconuts-refresh`. It uses the `PATH` of the
+terminal that turned it on, so run `refresh on` again after you move Node.js or the client.
+
 Restart Claude Code or Codex and ask “Make a Coconuts widget showing the open issues in this repository”
 or “Make a Coconuts widget showing the support mail in Gmail that needs a reply.”
 Your client reads GitHub and Google Workspace with its own access, so give it read access to each one first. You sign

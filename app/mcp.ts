@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { call, respond } from './lib/member';
 import { computerLink, inviteOf, Mac, pairDevice, RELAY, setupOfLink, Unpaired, type Pairing } from './lib/mac';
@@ -117,14 +117,20 @@ const TOOLS = ['next_question', 'save_widget', 'answer', 'spend', 'bento'];
 const DENIED = ['people', 'invite', 'remove_access']; // Also when the settings of the person allow them.
 const second = 1000, minute = 60 * second;
 
-// Wait for a widget of this member to come due, with no model. Then start Claude Code or Codex for that one refresh.
-// It runs until it is stopped. Each refresh can cost money.
-async function refresh(choice?: string) {
+// The company and the client of a job that refreshes, or why this computer cannot run one.
+function refresher(choice?: string) {
   if (choice !== undefined && choice !== 'claude' && choice !== 'codex') throw new Error('Choose claude or codex.');
   const mac = connection();
   if (!mac.hosted) throw new Error('The Mac of this company starts its own refreshes. On that Mac, run coconuts agent on.');
   const client = found(() => {}).find(({ name, registered }) => registered && (!choice || name === choice));
   if (!client) throw new Error(`Connect ${choice === 'codex' ? 'Codex' : choice ? 'Claude Code' : 'Claude Code or Codex'} first: node ~/.coconuts/mcp.cjs install`);
+  return { mac, client };
+}
+
+// Wait for a widget of this member to come due, with no model. Then start Claude Code or Codex for that one refresh.
+// It runs until it is stopped. Each refresh can cost money.
+async function refresh(choice?: string) {
+  const { mac, client } = refresher(choice);
   const lock = join(folder, 'refresh.pid');
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
   for (let attempt = 0; ; attempt++) {
@@ -181,7 +187,73 @@ async function refresh(choice?: string) {
   }
 }
 
+const LABEL = 'com.coconutsforwork.refresh', UNIT = 'coconuts-refresh.service';
+
+// Start the job of `refresh` each time the person signs in to this computer: a LaunchAgent on a Mac, a user unit of
+// systemd on Linux. `off` stops it and takes the file away.
+function atSignIn(on: boolean, choice?: string) {
+  const mac = process.platform === 'darwin';
+  if (!mac && process.platform !== 'linux') throw new Error('On this computer, keep node ~/.coconuts/mcp.cjs refresh open in a terminal.');
+  const path = mac ? join(homedir(), 'Library/LaunchAgents', LABEL + '.plist') : join(homedir(), '.config/systemd/user', UNIT);
+  const system = (name: string, ...args: string[]) => spawnSync(name, args, { encoding: 'utf8', timeout: 30_000 });
+  const must = (name: string, ...args: string[]) => {
+    const done = system(name, ...args);
+    if (done.status !== 0) throw new Error(`${name} ${args.join(' ')} failed. ${done.stderr?.trim() ?? ''}`.trim());
+  };
+  const stop = () => mac ? system('launchctl', 'bootout', `gui/${process.getuid!()}/${LABEL}`) : system('systemctl', '--user', 'disable', '--now', UNIT);
+  if (!on) {
+    stop();
+    rmSync(path, { force: true });
+    if (!mac) system('systemctl', '--user', 'daemon-reload');
+    console.log('Scheduled refreshes no longer start on this computer.');
+    return;
+  }
+  const { client } = refresher(choice);
+  // The job gets the PATH and the folder of this terminal, so it finds the client and its settings.
+  const command = [process.execPath, server, 'refresh', client.name], search = process.env.PATH ?? '', log = join(folder, 'refresh.log');
+  const xml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const quoted = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
+  const text = mac ? `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key><array>${command.map((part) => `<string>${xml(part)}</string>`).join('')}</array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(search)}</string></dict>
+  <key>WorkingDirectory</key><string>${xml(process.cwd())}</string>
+  <key>StandardOutPath</key><string>${xml(log)}</string>
+  <key>StandardErrorPath</key><string>${xml(log)}</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>300</integer>
+</dict></plist>
+` : `[Unit]
+Description=Coconuts scheduled widget refreshes
+
+[Service]
+ExecStart=${command.map((part) => quoted(part).replaceAll('$', '$$$$')).join(' ')}
+Environment=${quoted('PATH=' + search)}
+WorkingDirectory=${process.cwd().replaceAll('%', '%%')}
+Restart=on-failure
+RestartSec=300
+
+[Install]
+WantedBy=default.target
+`;
+  stop(); // A second `on` replaces the job.
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text, { mode: 0o600 });
+  if (mac) {
+    must('launchctl', 'bootstrap', `gui/${process.getuid!()}`, path);
+  } else {
+    must('systemctl', '--user', 'daemon-reload');
+    must('systemctl', '--user', 'enable', '--now', UNIT);
+  }
+  console.log(`${client.title} now refreshes a scheduled widget when it is due, also after you sign in again. `
+    + `Each refresh can cost money. Stop with node ~/.coconuts/mcp.cjs refresh off.${mac ? ` Its log is ${log}.` : ''}`);
+}
+
 const action = process.argv[2];
 (action === 'pair' ? install(readFileSync(0, 'utf8').trim()) : action === 'install' ? install() : action === 'check' ? check()
+  : action === 'refresh' && ['on', 'off'].includes(process.argv[3]) ? Promise.resolve().then(() => atSignIn(process.argv[3] === 'on', process.argv[4]))
   : action === 'refresh' ? refresh(process.argv[3]) : serve())
   .catch((error) => { console.error(message(error)); process.exitCode = 1; });
