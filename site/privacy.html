@@ -93,113 +93,95 @@
 
 <main class="wrap" id="main">
 <h1>Privacy</h1>
-<!--start-->
-<p class="muted">Updated December 24, 2026</p>
-<!--/start-->
-<!--no-start:
-<p class="muted">Updated December 17, 2026</p>
-:no-start-->
+<p class="muted">Updated December 27, 2026</p>
 
-<p class="intro">Coconuts lets you watch your business from the app on iPhone, iPad and Android, and in a browser where your company offers it.</p>
+<p class="intro">Coconuts for Work shows widgets about your company on your phone and in your browser. This page says what we keep, what we can read and what deletes it.</p>
 
 <div class="card">
 <section>
-<!--start-->
-<h2>Where your data stays</h2>
-<p>A company runs on our server or on its own Mac. Either one stores widgets, including requests, answers, displays,
-costs and each member’s list. Anyone in the company can see these widgets. It also records what the agent used, and who
-looked at another member’s list and when.</p>
-<p>On our server this data is encrypted with a key that we hold, so we could read it. We erase it when the last app
-device leaves the company.</p>
-<p>A paired device keeps what it needs to connect. The web app keeps it in your browser. Your phone saves a copy of
-your widgets and the pictures of your Home Screen widgets. If you turn on notifications, your company and the relay also
-store the identifiers that deliver them.</p>
-<!--/start-->
-<!--no-start:
-<h2>What stays on your devices</h2>
-<p>The company’s Mac stores widgets, including requests, answers, displays, costs and each member’s list.
-Anyone in the company can see these widgets. It also records what the agent used, and who looked at another member’s
-list and when.</p>
-<p>A paired device keeps what it needs to connect. The web app keeps it in your browser. Your phone saves a copy of
-your widgets and the pictures of your Home Screen widgets. If you turn on notifications, your Mac and the relay also
-store the identifiers that deliver them.</p>
-:no-start-->
+<h2>What our server keeps</h2>
+<p>Coconuts for Work runs on our server, on Cloudflare. It stores the name and address of your company, its
+organization, vision and values, the people and their devices, each person’s list, and the widgets. A widget has its
+title, the request it came from, what it shows, its numbers, its author and its times. The server also records AI
+refreshes: who started each one, when, its model, its tokens and its cost.</p>
+<p>All of this is encrypted with a key that we hold. The server handles it in the clear while it works, so whoever
+runs the server could read it. Everyone in your company can see every widget.</p>
 </section>
 
 <section>
-<h2>What your AI provider receives</h2>
-<!--start-->
-<p>Our server runs no AI. Widgets and scheduled AI refreshes are made in the Claude Code or Codex of your company: on its
-Mac, on a member’s computer or in the cloud of the AI provider. When a client uses an AI model, it may send your request
-and the business data it works on, such as GitHub issues or mail in Gmail, to its AI provider. Each client has the access
-that it was given.</p>
-<!--/start-->
-<!--no-start:
-<p>The company’s Mac stores your widgets and runs scheduled AI refreshes. A member can also make widgets in Claude
-Code or Codex on their own computer. When a client uses an AI model, it may send your request and the business data it
-works on, such as GitHub issues or mail in Gmail, to its AI provider. Each client has the access that it was given.</p>
-:no-start-->
+<h2>Sign-in</h2>
+<p>With GitHub, we ask for permission to read your organizations. We read your account ID, your name and the
+organizations that you belong to. We also check whether GitHub has an organization with the address that you want. We
+do not ask for access to your repositories.</p>
+<p>With Google, we ask for your basic profile and your email address. We use the email address to check that it
+belongs to a Google Workspace, and we do not keep it. If Google gives no name, the part before the @ becomes your
+name. This sign-in gives us no access to Gmail, Calendar or Drive.</p>
+<p>We keep your name, your account ID, your organization and a token from GitHub or Google. When someone uses the
+company, the server uses these tokens to check that its people still belong to the organization, at most once an hour
+for each person. If you have left or took the access back, or if there is no clear answer for a day, it unpairs your
+devices and agents and deletes the token. The token also goes when you have no device left. Your name, list and
+widgets stay in the company.</p>
+<p>To help people find their company, we keep up to 20 company addresses for each organization. Cookies hold a
+sign-in, or the approval of an agent, for at most ten minutes.</p>
 </section>
 
 <section>
-<h2>The relay</h2>
-<!--start-->
-<p>The app connects to a company on its own Mac through a relay on Cloudflare. Your requests and the displays of your
-widgets are encrypted end to end between your device and the Mac. The relay handles routes and delivery, and cannot read
-those requests or displays.</p>
-<!--/start-->
-<!--no-start:
-<p>The app connects to the Mac through a relay on Cloudflare. Your requests and the displays of your widgets are encrypted
-end to end between your device and the Mac. The relay handles routes and delivery, and cannot read those requests or
-displays.</p>
-:no-start-->
+<h2>Devices and invites</h2>
+<p>Sign-in pairs your phone or browser with a link that works once, for five minutes. An invite is for another device
+or agent of your own. It works once, for 24 hours. The server keeps only a hash of the secret in each link, and of the
+key of each device.</p>
+<p>The web app keeps its key in your browser. Your phone keeps its key, a copy of your widgets and the pictures of
+your Home Screen widgets.</p>
 </section>
 
 <section>
-<h2>Hosted connections</h2>
-<!--start-->
-<p>Claude, Codex and webhooks for widgets pass a separate Cloudflare Worker, which is not the relay. A company on its own
-Mac can turn this on. When a hosted client makes or changes a widget, that Worker can read the tool requests and replies.
-For a webhook, it can read the secret address and the values that come in. It keeps encrypted records of authorization
-and pairing. It stores the requests, replies and values only for a company on our server, as said above.</p>
-<!--/start-->
-<!--no-start:
-<p>A company can turn on a hosted connector and webhooks for widgets. They pass a separate Cloudflare Worker, which is
-not the relay. When a hosted client makes or changes a widget, that Worker can read the tool requests and replies. For
-a webhook, it can read the secret address and the values that come in. It keeps encrypted records of authorization
-and pairing, and does not store the requests, replies or values.</p>
-:no-start-->
+<h2>Claude, Codex and other agents</h2>
+<p>Our server runs no AI. Your own Claude Code or Codex reads your sources with the access that you gave it. It may
+send your request and the business data it works on, such as GitHub issues or mail in Gmail, to its AI provider. The
+terms of that provider apply.</p>
+<p>When an agent connects to your company, our server sees each tool request and reply in the clear. It keeps what the
+agent saves, and no log of the requests and replies. It also keeps an encrypted record of the connection, which ends
+after 30 days without use or when you remove the agent.</p>
+</section>
+
+<section>
+<h2>Webhooks</h2>
+<p>A webhook is a secret address that sends new numbers to one widget. Anyone who has the address can change those
+numbers, and cannot read the widget with it. Our server reads the numbers and keeps the newest ones with the widget.
+The author of the widget can replace the address or turn it off.</p>
 </section>
 
 <section>
 <h2>Push notifications</h2>
-<!--start-->
-<p>When you set up push notifications, your phone sends a device ID and a push token to the relay. An iPhone or iPad
-gets the token from Apple. An Android phone gets it from Google’s Firebase Cloud Messaging. The relay checks that the
-request comes from Coconuts. On Android, Google confirms this with Play Integrity. The relay stores the identifiers to
-deliver notifications through Apple Push Notification service or Firebase Cloud Messaging. Your company encrypts the words
-of each notification so only your phone can read them.</p>
+<p>Our relay, also on Cloudflare, delivers push notifications. When you set them up, your phone sends it a device ID
+and a push token. An iPhone or iPad gets the token from Apple. An Android phone gets it from Google’s Firebase Cloud
+Messaging. The relay checks that the request comes from Coconuts. On Android, Google confirms this with Play
+Integrity. Your company and the relay store the identifiers to deliver notifications through Apple Push Notification
+service or Firebase Cloud Messaging. Your company encrypts the words of each notification so only your phone can read
+them.</p>
 <p>You can turn off notifications in the settings of your phone. The app checks its registration when it starts and
-when the push token changes, and renews one that is 30 days old. When you unpair the phone, the app asks the company and
-the relay to delete the registration. The relay also deletes the device ID and push token when Apple or Google rejects
-the token as no longer valid, and after 180 days with no registration and no send that Apple or Google accepted, background updates included.</p>
-<!--/start-->
-<!--no-start:
-<p>When you set up push notifications, your phone sends a device ID and a push token to the relay. An iPhone or iPad
-gets the token from Apple. An Android phone gets it from Google’s Firebase Cloud Messaging. The relay checks that the
-request comes from Coconuts. On Android, Google confirms this with Play Integrity. The relay stores the identifiers to
-deliver notifications through Apple Push Notification service or Firebase Cloud Messaging. Your Mac encrypts the words
-of each notification so only your phone can read them.</p>
-<p>You can turn off notifications in the settings of your phone. The app checks its registration when it starts and
-when the push token changes, and renews one that is 30 days old. When you unpair the phone, the app asks the Mac and
-the relay to delete the registration. The relay also deletes the device ID and push token when Apple or Google rejects
-the token as no longer valid, and after 180 days with no registration and no send that Apple or Google accepted, background updates included.</p>
-:no-start-->
+when the push token changes, and renews one that is 30 days old. When you unpair the phone, the app asks the company
+and the relay to delete the registration. The relay also deletes the device ID and push token when Apple or Google
+rejects the token as no longer valid, and after 180 days with no registration and no send that Apple or Google
+accepted, background updates included.</p>
 </section>
 
 <section>
-<h2>Companies</h2>
-<p>The Macs in a company exchange encrypted membership and agent records through the relay.</p>
+<h2>What deletes data</h2>
+<p>When a person removes the last app device of a company, the server erases the company, with its people, lists and
+widgets. The address can stay in the list of addresses of your organization. If nobody pairs with a new company, the
+server erases it within minutes.</p>
+<p>When you remove a device, its key stops working. When you unpair a phone, the app clears its copy of the widgets.
+When you take a widget out of your list, it stays in the company. A company that is full replaces its oldest widgets
+that are in no list. To ask us to delete anything else, send us an email.</p>
+</section>
+
+<section>
+<h2>The older Mac service</h2>
+<p>Earlier, a company ran Coconuts on its own Mac. Some of these installations still run. Such a Mac stores the data
+of its company. The app reaches it through our relay, and the Macs of a company exchange membership and agent records
+through it. This traffic is encrypted end to end, and the relay cannot read it. If such a company turned on webhooks
+or a hosted connection for agents, those pass our server, which can read them while it passes them on.</p>
 </section>
 
 <section>
@@ -211,12 +193,14 @@ on. This exception applies only to the demo Mac.</p>
 
 <section>
 <h2>Analytics and ads</h2>
-<p>Coconuts has no advertising and no analytics of another company.</p>
+<p>Coconuts has no advertising and no analytics of another company. The app server and the relay keep no request logs.
+The app server and the relay use your IP address to limit how many requests come from one place.</p>
 </section>
 
 <section>
 <h2>Contact</h2>
-<p>For privacy questions or data deletion requests, email <a href="mailto:support@acme.example">support@acme.example</a>.</p>
+<p>For privacy questions or data deletion requests, email <a
+href="mailto:support@acme.example">support@acme.example</a>.</p>
 </section>
 </div>
 </main>

@@ -140,10 +140,10 @@ A plain
 
 The page of `site/` claims no store. As it is committed, and for a company file without `stores`, it names no store,
 has no link to `/iphone` and says nothing of a review or a test: a missing link does not say where an app stands. Its
-first button is "Start a company" where people can start one with no Mac (`app_updates.connector.companies`, the parts
-`start` and `no-start`), and "Set up your Mac" elsewhere. `/iphone` stays as a redirect to `site.iphone_url`, for links that are out already.
+first button opens the app in a browser. `/iphone` stays as a redirect to `site.iphone_url`, for links that are out already.
 
-Add a link on the day that its store shows the app to everyone. Then build and deploy the site again.
+Add a link on the day that its store shows the app to everyone, and only when that app can start or join a company on
+the server at `app_updates.url`. Then build and deploy the site again.
 
 ```json
 "stores": {
@@ -161,25 +161,19 @@ Each link switches alone. The schema checks the shape of a link: an App Store ad
 and a Google Play address with one package. It does not check that the store shows the app. The page has
 no QR code: a picture of one address would send the visitors of each company to one site.
 
-The web app switches in the same way, with `app_updates.url`. The Worker of the updates serves the same app to a
-browser at that address ([docs/app.md](app.md)). With it, the page says "Log in" in its top, in the part for a team
-and in its foot, and "Open in your browser" beside the buttons of the stores. Each one goes to `/app`, a redirect to
-that address. The address must be one that a browser can pair at: HTTPS, a host in small letters, no port and no
-path, and not the site itself. Without `app_updates` the page has no such link and the site has no `/app`, and the
-step "Invite each member" speaks of one pairing link, with no step for the computer of a member. "Log in" makes no account
-and asks for no password: a browser that is not paired shows the pairing screen, and the invite link of a member
-pairs it, as it pairs a phone. The page says so beside the button. The example company has `app_updates`, so the
-committed page has these links.
+The web app switches in the same way, with `app_updates.url`: its Worker serves the app to a browser
+([docs/app.md](app.md)). With it, the first button and "Log in" go to `/app`, a redirect to that address. The address
+must be one that a browser can pair at: HTTPS, a host in small letters, no port and no path, and not the site itself.
+Without `app_updates` the page has no such link, the site has no `/app`, and the first button leads to this guide.
 
-"Start a company" goes to `/start`, a redirect to the same address, where `app_updates.connector.companies` is set.
-Elsewhere the page starts with a Mac.
+The page tells a new person to sign in with GitHub or Google and start a company. So `deploy` refuses a company file
+whose app lets nobody start one: `app_updates.connector` needs `sign_in` or `companies`.
 
 In `site/index.html`, a part is the lines between two marks, and each mark stands on a line of its own. A part that
 the committed page does not show is inside one comment (`<!--app-store:` to `:app-store-->`). A part that it shows
 stands between two comments (`<!--web-app-->` to `<!--/web-app-->`). A part with `no-` before its name
-(`no-app-store`, `no-web-app`, `no-start`) is for a company without the value. The committed page is the page of the example
-company: it has a web app and no store link. `site/privacy.html` has the parts `start` and `no-start` too, so only a
-site where people can start a company says what our server keeps. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
+(`no-app-store`, `no-web-app`) is for a company without the value. The committed page is the page of the example
+company: it has a web app and no store link. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
 page line by line. It fails when a mark is missing, not on its own line, inside another part or crossed with one, and
 when the page that comes out links to a store or to the web app that the company does not have.
 

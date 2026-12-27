@@ -421,7 +421,7 @@ wait_for service running 900
                 page = (site / 'index.html').read_text()
                 # No part is left for a browser to skip, and no mark of one. Each section is still there.
                 for file in ('index.html', 'privacy.html'):
-                    self.assertNotRegex((site / file).read_text(), r'(app-store|google-play|web-app|start)(:|-->)', (name, file))
+                    self.assertNotRegex((site / file).read_text(), r'(app-store|google-play|web-app)(:|-->)', (name, file))
                 self.assertEqual([section for section in sections if page.count(section) != 1], [], name)
                 # Each address of the page leads somewhere: a file, a redirect, a place on the page.
                 redirects = (site / '_redirects').read_text()
@@ -434,32 +434,27 @@ wait_for service running 900
                     self.assertEqual([place for place in sorted(places) if f'id="{place}"' not in text], [], (name, file))
                 return page, redirects
             # The example company has an app in a browser (`app_updates`) and no store link, and so has this company.
-            page, redirects = build('mac', app_updates=web())
-            self.assertIn('Start with a Mac.', page)
-            self.assertNotIn('/start', page + redirects)
-            page, redirects = build('web', app_updates={**web(), 'connector': {'companies': '12002'}})
-            self.assertIn('Start in the app.', page)
-            self.assertIn('/start https://app.globex.test 302', redirects)
+            page, redirects = build('web', app_updates=web())
             self.assertEqual('\n'.join(shown(page)), committed.replace('https://www.acme.example', 'https://work.globex.test'))
             self.assertNotIn('/android', redirects)
             page, redirects = build('none')
             self.assertNotRegex(page, 'App Store|Google Play|/android|/iphone|qr.svg')
-            self.assertEqual(page.count('Read about the app'), 1)
+            self.assertEqual(page.count('Home Screen widgets need the phone app.'), 1)
             self.assertNotIn('/android', redirects)
             page, redirects = build('both', stores=stores())
             self.assertEqual((page.count(app_store), page.count(google_play), page.count('qr.svg')), (2, 2, 0))
-            self.assertNotIn('Read about the app', page)
+            self.assertNotIn('Home Screen widgets need the phone app.', page)
             # /iphone follows the app into the store.
             self.assertEqual(redirects, '/iphone https://apps.apple.com/app/id1122334455 302\n'
                              '/android https://play.google.com/store/apps/details?id=org.globex.work 302\n'
                              '/install https://updates.globex.test/install 302\n')
             page, redirects = build('android', stores={'google_play_url': stores()['google_play_url']})
-            self.assertEqual((page.count(google_play), page.count('Read about the app')), (2, 1))
+            self.assertEqual((page.count(google_play), page.count('Home Screen widgets need the phone app.')), (2, 1))
             self.assertNotRegex(page, 'App Store|/iphone|qr.svg')
             self.assertTrue(redirects.startswith('/iphone https://apps.apple.com/app/id9876543210 302\n/android '))
             page, redirects = build('iphone', stores={'app_store_url': stores()['app_store_url']})
             self.assertEqual((page.count(app_store), page.count('qr.svg')), (2, 0))
-            self.assertNotRegex(page, 'Google Play|/android|Read about the app')
+            self.assertNotRegex(page, 'Google Play|/android|Home Screen widgets need the phone app')
             self.assertNotIn('/android', redirects)
             # A link to the app of another company is refused: Google Play shows an app by its package.
             with self.assertRaisesRegex(company.CompanyError, 'names the package org.other.app'):
@@ -467,7 +462,7 @@ wait_for service running 900
 
     def test_the_site_says_log_in_only_for_a_company_whose_app_runs_in_a_browser(self):
         import company_site
-        log_in, in_browser = 'href="/app">Log in</a>', 'href="/app">Open in your browser</a>'
+        log_in, start = 'href="/app">Log in</a>', '<a class="button" href="/app">Start in your browser</a>'
 
         def shown(page):
             """What a person reads: the page without its comments and without its styles."""
@@ -476,10 +471,10 @@ wait_for service running 900
             # `app_updates.url` is where the Worker of the updates serves the app to a browser (scripts/app.py).
             site = company_site.build(Path(folder) / 'web', {**other(), 'app_updates': web(), 'stores': stores()}).parent
             page = (site / 'index.html').read_text()
-            # "Log in" stands in the top, in the part for a team and in the foot. The button stands beside the stores.
-            self.assertEqual((page.count(log_in), page.count(in_browser)), (3, 1))
+            # "Log in" stands in the top and in the foot. The first button of the page starts in the browser.
+            self.assertEqual((page.count(log_in), page.count(start)), (2, 1))
+            self.assertEqual(re.search(r'<a class="button"[^>]*>[^<]*</a>', page[page.index('<main'):]).group(), start)
             self.assertIn(log_in, page[page.index('<header'):page.index('</header>')])
-            self.assertIn('The app is for iPhone, iPad, Android and the browser.', page)
             # /app follows the app to that address. It stands after the stores and before /install.
             self.assertEqual((site / '_redirects').read_text(), '/iphone https://apps.apple.com/app/id1122334455 302\n'
                              '/android https://play.google.com/store/apps/details?id=org.globex.work 302\n'
@@ -487,20 +482,13 @@ wait_for service running 900
             # A company without `app_updates` has no app in a browser: the page has no such link, and the site no /app.
             site = company_site.build(Path(folder) / 'none', other()).parent
             page = shown((site / 'index.html').read_text())
-            self.assertNotRegex(page, 'Log in|"/app"|[Ii]n your browser|and the browser|Pair this browser')
-            # Such a company gets one pairing code for the app, and no step for the computer of a member.
-            self.assertIn('Make widgets with Claude Code or Codex on the company’s Mac.', page)
-            self.assertNotIn('a second step', page)
-            self.assertIn('The app is for iPhone, iPad and Android.', page)
+            self.assertNotRegex(page, 'Log in|"/app"|Start in your browser')
+            self.assertIn('Run your own server', page)
             self.assertNotRegex((site / '_redirects').read_text(), r'(?m)^/app ')
-        # No account and no password exist: a browser pairs with the invite link of a member. Beside "Log in", the
-        # page promises neither.
+        # The retired Mac service: a new person never meets it, and the privacy page keeps one section for old ones.
         committed = shown((ROOT / 'site/index.html').read_text())
-        self.assertEqual((committed.count(log_in), committed.count(in_browser)), (3, 1))
-        self.assertEqual(re.findall(r'(?i)(?<!no )\b(?:account|password)|sign up', committed), [])
-        # A first visit is no log-in: the page says how a browser gets paired.
-        self.assertIn('Open your private invite and choose Pair this browser.', committed)
-        self.assertIn('a second step that connects Claude Code or Codex', committed)
+        self.assertEqual((committed.count(log_in), committed.count(start)), (2, 1))
+        self.assertNotRegex(committed, r'(?i)\bMac\b|/install|coconuts setup|member invite|bento|relay|resize')
         self.assertEqual(company_site.web_app(company.read(company.EXAMPLE)), 'https://coconuts-app-updates.acme.example')
 
     def test_a_page_that_lost_a_mark_of_a_part_fails_the_build(self):
@@ -537,30 +525,18 @@ wait_for service running 900
         with self.assertRaisesRegex(company.CompanyError, 'has a link to /app outside the parts of web-app'):
             company_site.page_parts(bare, other())
 
-    def test_the_privacy_page_speaks_of_our_server_only_where_a_company_can_start_there(self):
+    def test_the_site_is_not_deployed_with_an_app_where_nobody_can_start(self):
         import company_site
-        committed = (ROOT / 'site/privacy.html').read_text()
-        ours = 'A company runs on our server or on its own Mac.', 'On our server this data is encrypted with a key that we hold'
-        with tempfile.TemporaryDirectory() as folder:
-            def build(name, updates):
-                page = company_site.build(Path(folder) / name, {**other(), 'app_updates': updates}).parent / 'privacy.html'
-                return page.read_text()
-            started = build('start', {**web(), 'connector': {'companies': '12002'}})
-            for words in ours:
-                self.assertIn(words, started)
-            self.assertNotIn('<h2>What stays on your devices</h2>', started)
-            for name, updates in (('mac', web()), ('connector', {**web(), 'connector': {'claude': 'https://claude.ai/callback'}})):
-                page = build(name, updates)
-                self.assertNotRegex(page, 'our server|Our server')
-                self.assertIn('<h2>What stays on your devices</h2>', page)
-                self.assertEqual(page.count('<h2>'), started.count('<h2>'))
-        # A lost mark stops the build: it would publish both texts, or neither.
-        value = {**other(), 'app_updates': web()}
-        for mark in ('<!--start-->\n', '<!--/start-->\n', ':no-start-->\n'):
-            with self.assertRaisesRegex(company.CompanyError, 'site/privacy.html has a part with a mark'):
-                company_site.page_parts(committed.replace(mark, '', 1), value, 'privacy.html')
-        with self.assertRaisesRegex(company.CompanyError, 'site/privacy.html has no part for start'):
-            company_site.page_parts('<p>Privacy</p>\n', value, 'privacy.html')
+        from unittest import mock
+        for connector, code in (({}, 1), ({'claude': 'https://claude.ai/callback'}, 1), ({'companies': '12002'}, 0), ({'sign_in': {'google': {}}}, 0)):
+            value = {**other(), 'app_updates': {**web(), 'connector': connector}}
+            with self.subTest(connector), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(company_site.companies, 'load', return_value=value), \
+                    mock.patch.object(company_site.subprocess, 'run', return_value=mock.Mock(returncode=0)) as run, \
+                    mock.patch('sys.stdout'), mock.patch('sys.stderr') as error:
+                self.assertEqual(company_site.main(['deploy', '--output', folder + '/site']), code)
+                self.assertEqual(run.called, code == 0)
+                self.assertEqual('Nobody can start a company' in str(error.mock_calls), code == 1)
 
     def test_the_web_app_and_the_redirects_take_only_what_works(self):
         import company_site
@@ -579,7 +555,7 @@ wait_for service running 900
         with self.assertRaisesRegex(company.CompanyError, 'two redirects for /app'):
             company_site.redirects('/app https://elsewhere.test 302\n', value)
         self.assertEqual(set(company_site.STORES), {'app-store', 'google-play'})
-        self.assertEqual(company_site.PARTS, ('app-store', 'google-play', 'web-app', 'start'))
+        self.assertEqual(company_site.PARTS, ('app-store', 'google-play', 'web-app'))
         with self.assertRaisesRegex(company.CompanyError, 'no rule that Cloudflare takes'):
             company_site.redirects('/iphone https://apps.apple.com/app/id1?' + 'a' * 1000 + ' 302\n', value)
 
