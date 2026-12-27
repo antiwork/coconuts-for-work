@@ -48,6 +48,10 @@ Coconuts used to run as a service on a company's Mac, with the `coconuts` comman
 code is no longer in this repository. One that is installed keeps running and its phones stay paired, but it gets no
 updates ([install and update](docs/install-and-update.md#a-mac-service-installed-before)).
 
+## Report a problem
+
+Email the address in the footer of [the site](https://coconutsforwork.com), or tell your agent.
+
 ## Direction
 
 Coconuts is the app to run your business on GitHub and Google Workspace, in a natural way, with an agent built in. Next comes a GitHub alternative for businesses: code, accounting and support. It is not a consumer tool.

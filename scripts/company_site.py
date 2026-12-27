@@ -40,7 +40,7 @@ ROOT = companies.ROOT
 SITE = ROOT / 'site'
 # The text files, and the values of the example company that they hold, by their name in company.values().
 TEXT = {
-    'index.html': ('site_url',),
+    'index.html': ('site_url', 'support_email'),
     'privacy.html': ('support_email',),
     '_redirects': ('iphone_url',),
 }
