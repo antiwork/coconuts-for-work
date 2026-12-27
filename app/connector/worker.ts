@@ -3,7 +3,7 @@ import { respond } from '../lib/member';
 import { connect, fromBase64Url, hosted, newKeys, text, utf8 } from '../lib/tunnel';
 import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
-import { failed, homeRoute, newRoute, ours } from './company';
+import { active, failed, homeRoute, newRoute, ours } from './company';
 import * as enters from './signin';
 
 export { Company } from './company';
@@ -18,6 +18,7 @@ interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   GRANTS: { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
   COMPANIES: Env['GRANTS'];
+  COUNT_KEY?: string;
 }
 interface Context {
   id: { toString(): string };
@@ -152,6 +153,10 @@ async function companies(request: Request, env: Env, url: URL) {
   const slow = () => reply({ error: 'Too many requests. Try again in a minute.' }, 429, { 'Retry-After': '60' });
   if (url.pathname !== '/company') {
     if (!(await env.MCP_LIMIT.limit({ key: 'company:' + ip })).success) return slow();
+    if (url.pathname === '/company/active' && env.COUNT_KEY) { // Only for the operator, and only the total.
+      if (!matches('Bearer ' + env.COUNT_KEY, request.headers.get('authorization') ?? '')) throw new Refused('access_denied', 401);
+      return request.method === 'GET' ? reply(await active(env.COMPANIES)) : reply(null, 405, { Allow: 'GET' });
+    }
     return company(env, request);
   }
   if (!env.START_LIMIT) return reply({ error: 'This server starts no companies.' }, 404);

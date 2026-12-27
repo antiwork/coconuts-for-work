@@ -277,6 +277,23 @@ Without `addresses`, there is no first step: the company is the organization or 
 a person of several organizations chooses one. `github.organization` and `google.domain` make a server
 of one company: nobody else comes in.
 
+### Count the active companies
+
+The operator can read how many companies people use. It is off until the Worker has the secret `COUNT_KEY`:
+
+```bash
+curl -H "Authorization: Bearer $COUNT_KEY" https://app.acme.example/company/active   # {"active":12}
+```
+
+A company is active when, in the last 7 days, an agent made or changed a widget, or a person opened a widget on a
+phone, in the app or in its browser. A refresh on a schedule, a webhook, `set_data`, a browser on a computer and a Home
+Screen widget that updates by itself do not count: they go on when nobody uses the company. The answer is only the
+total. The server keeps a hash of each company and the time in one encrypted list, and a company is in it at most
+7 days after its last use, plus the time until the next change or read of the list.
+
+The secret `UNCOUNTED` leaves out the companies of the operator. It is a list with spaces between: the organization or
+the domain (`github:<id>`, `google:<domain>`), the address (`acme`) or the route of a company.
+
 ### What the server keeps, and who stays
 
 The server keeps the account as `github:<id>` or `google:<id>` with the person, and the name of the

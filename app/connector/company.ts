@@ -38,6 +38,12 @@ interface Widget extends Content {
 type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
+type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
+interface Env {
+  MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
+  // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
+  COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string;
+}
 
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
 const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
@@ -90,6 +96,14 @@ export const ours = (vault: Vault, route: string) => /^[a-f0-9]{64}$/.test(route
 export const failed = (error: unknown) => error instanceof Refused ? reply({ error: error.error }, error.status)
   : reply({ error: 'Coconuts could not do this now. Try again.' }, 503);
 
+// How many companies a person used in the last 7 days. With `id`, that company is one of them from now on.
+export async function active(companies: Objects, id?: string) {
+  const answer = await companies.get(companies.idFromName('active companies')).fetch(new Request(issuer + '/active', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }));
+  if (!answer.ok) throw new Refused('temporarily_unavailable', 503);
+  return await answer.json() as { active: number };
+}
+
 export class Company {
   private vault: Vault;
   private state?: Promise<State | null>;
@@ -99,8 +113,9 @@ export class Company {
   private runs?: Promise<Run[]>;
   private checks = new Map<string, { at: number; done: Promise<void> }>(); // The last check of each account.
   private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
+  private counted = 0; // The last time that this company told the count that a person used it.
 
-  constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: { MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string }) {
+  constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: Env) {
     this.vault = new Vault(env.MCP_KEY);
   }
 
@@ -278,6 +293,7 @@ export class Company {
     if (path === '/enter') return reply(await this.enter(state, body));
     if (path === '/home') return reply({ home: state?.company.home ?? null });
     if (path === '/addresses') return reply({ addresses: await this.addresses(body) });
+    if (path === '/active') return reply({ active: await this.active(body) });
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
@@ -319,6 +335,7 @@ export class Company {
     if (path === `/v1/team/rooms/${route}/settings` && ['GET', 'PUT'].includes(method)) return reply({ settings: await this.words(state, me, body) });
     if (method === 'GET' && parts.length === 2 && parts[0] === 'sessions') {
       const widget = this.view(state, this.widget(state, parts[1]), await this.history(state));
+      if (!device.agent && /iPhone|iPad|Android/.test(device.name + ' ' + request.headers.get('user-agent'))) this.used(state);
       return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
     }
     if (method === 'GET' && parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'html') return reply({ html: await this.html(this.widget(state, parts[1])) });
@@ -361,6 +378,26 @@ export class Company {
     const address = text(body, 'address', 39), next = [address, ...list.filter((one) => one !== address)].slice(0, 20);
     if (list[0] !== address) await this.ctx.storage.put({ [name]: await this.vault.lock(this.ctx.id + '/' + name, { list: next }) });
     return next;
+  }
+
+  // One object holds only this list: a hash for each company and the last time that a person used it. No name, and
+  // nothing of a widget. One value of the storage takes about 20,000 companies.
+  private async active(body: Fields) {
+    const name = '~active', [stored] = [...(await this.ctx.storage.get([name])).values()];
+    const { seen } = stored ? await this.clear<{ seen: Record<string, number> }>(name, stored) : { seen: {} };
+    const next = Object.fromEntries(Object.entries(seen).filter(([, at]) => at > Date.now() - 7 * day));
+    if ('id' in body) next[text(body, 'id', 43)] = Date.now();
+    await this.ctx.storage.put({ [name]: await this.vault.lock(this.ctx.id + '/' + name, { seen: next }) });
+    return Object.keys(next).length;
+  }
+
+  // A person made or changed a widget with their agent, or opened one on a phone. The company tells the count at most
+  // once an hour. The person never waits for the count, and nothing fails with it.
+  private used({ company: { route, home, address } }: State) {
+    const { COMPANIES, COUNT_KEY, UNCOUNTED = '' } = this.env, out = UNCOUNTED.split(/\s+/);
+    if (!COMPANIES || !COUNT_KEY || this.counted > Date.now() - hour || [route, home, address].some((one) => one && out.includes(one))) return;
+    this.counted = Date.now();
+    active(COMPANIES, digest(this.ctx.id.toString())).catch(() => { this.counted = 0; });
   }
 
   // A person who signed in at the server with an account of the company. The Worker checked the account. The first
@@ -785,6 +822,7 @@ export class Company {
     if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
     if (!this.busy(next)) this.tell(state, next);
     await this.save(state, next);
+    if (device.agent && !working && !next.ask) this.used(state); // A refresh on a schedule needs no person.
     const { id, state: status, shown_at, due_at, overdue, cost } = this.view(state, next, await this.history(state));
     return { id, key: id, member: next.member ?? null, shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
   }
