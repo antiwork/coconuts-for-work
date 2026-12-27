@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parseSetup } from '../lib/tunnel';
 import { serve } from '../service/host';
 
 const PORT = 8795;
@@ -43,6 +44,72 @@ test('a company under Node.js keeps its widgets in its folder when the service s
     assert.equal(list.name, 'Globex');
     const widget = list.widgets.find((one: { id: string }) => one.id === key);
     assert.deepEqual([widget.title, widget.display.tiles[0].value], ['Open orders', '37']);
+  } finally {
+    await service.close();
+    await assert.rejects(fetch(service.address + '/health')); // No later test gets this connection.
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('the operator reads how many companies a person used in the last 7 days, and nothing else of them', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const data = mkdtempSync(join(tmpdir(), 'coconuts-host-')), secrets: Record<string, string | undefined> = { COUNT_KEY: 'count' };
+  let service = await serve({ data, port: PORT, secrets });
+  try {
+    const send = async (path: string, token?: string, body?: object, agent = 'node') => {
+      const answer = await fetch(service.address + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', 'User-Agent': agent, ...(token && { Authorization: 'Bearer ' + token }) } });
+      return { status: answer.status, body: await answer.json() };
+    };
+    const stop = async () => { await service.close(); await assert.rejects(fetch(service.address + '/health')); };
+    const count = async () => (await send('/company/active', 'count')).body;
+    const start = async (device_name: string) => {
+      const { token, route } = (await send('/company', undefined, { name: 'Globex', member: 'Hal', device_name })).body;
+      return { token, route, at: `/company/${route}/v1` };
+    };
+    const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] }, widget = { title: 'Open orders', content, data: { open: 37 } };
+    assert.equal((await send('/company/active')).status, 401);
+    assert.equal((await send('/company/active', 'wrong')).status, 401);
+    assert.deepEqual(await count(), { active: 0 });
+
+    // A browser on a computer, a list that a phone reads by itself and new numbers from a webhook do not count.
+    const web = await start('Coconuts on the web'), phone = await start('Coconuts on iPhone');
+    const { key } = (await send(web.at + '/sessions/display', web.token, widget)).body;
+    await send(`${web.at}/sessions/${key}`, web.token);
+    await send(phone.at + '/bento', phone.token);
+    const { url } = (await send(web.at + '/sessions/webhook', web.token, { key })).body;
+    assert.equal((await send(new URL(url).pathname, undefined, { open: 38 })).status, 200);
+    assert.deepEqual(await count(), { active: 0 });
+
+    // A phone counts once, with the app or in its browser.
+    for (let i = 0; i < 2; i++) assert.equal((await send(phone.at + '/sessions/finance', phone.token)).status, 200);
+    assert.deepEqual(await count(), { active: 1 });
+    await send(`${web.at}/sessions/${key}`, web.token, undefined, 'Mozilla/5.0 (Linux; Android 16) Mobile');
+    assert.deepEqual(await count(), { active: 2 });
+
+    // After 7 days they leave. An agent counts when it changes a widget, and not when it answers a refresh on a schedule.
+    t.mock.timers.tick(7 * 86_400_000);
+    assert.deepEqual(await count(), { active: 0 });
+    const { link } = (await send(web.at + '/device/invite', web.token, {})).body;
+    const code = Buffer.from(parseSetup(link)!.secret).toString('base64url');
+    const { token: agent } = (await send(web.at + '/pair', undefined, { code, device_name: 'Claude Code' })).body;
+    await send(web.at + '/sessions/display', web.token, { key, refresh_minutes: 60 });
+    t.mock.timers.tick(3_600_000);
+    const { id } = (await send(web.at + '/sessions/next', agent, {})).body;
+    assert.equal((await send(web.at + '/sessions/display', agent, { key, content, data: { open: 39 } })).status, 200);
+    assert.equal((await send(web.at + '/sessions/answer', agent, { id, text: 'Done.' })).status, 200);
+    assert.deepEqual(await count(), { active: 0 });
+    assert.equal((await send(web.at + '/sessions/display', agent, { ...widget, title: 'Late orders' })).status, 200);
+    assert.deepEqual(await count(), { active: 1 });
+
+    // The operator leaves out its own companies, and with no key there is no count.
+    await stop();
+    service = await serve({ data, port: PORT, secrets: { ...secrets, UNCOUNTED: `github:1 ${phone.route}` } });
+    await send(phone.at + '/sessions/finance', phone.token);
+    assert.deepEqual(await count(), { active: 1 });
+    await stop();
+    service = await serve({ data, port: PORT });
+    assert.equal((await send('/company/active', 'count')).status, 404);
   } finally {
     await service.close();
     rmSync(data, { recursive: true, force: true });

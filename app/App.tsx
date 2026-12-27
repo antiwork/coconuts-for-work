@@ -601,8 +601,7 @@ function Expanded({ mac, bento, session: opened, onAdd, onHome, onClose }: {
   const mine = !!listed || session.pinned;
 
   useEffect(() => {
-    if (!by) return;
-    let current = true;
+    let current = true; // Also for a widget of the company itself: the server counts that a person opened one.
     loadSession(mac, id).then((found) => { if (current) setDetail(found); }).catch(() => undefined);
     return () => { current = false; };
   }, [mac, id, by?.member, listed?.state, listed?.as_of, listed ? null : bento]);
