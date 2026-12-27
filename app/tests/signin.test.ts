@@ -52,7 +52,7 @@ test('Google: an account belongs while its token gives the same account in the s
     assert.deepEqual(Object.fromEntries(init.body as URLSearchParams), { refresh_token: 'later-1', client_id: 'client-1', client_secret: 'secret', grant_type: 'refresh_token' });
     return reply();
   });
-  const still = () => google.still('later-1', 'google:1234567890', 'google:globex.test', 'secret');
+  const still = () => google.still('later-1', 'google:1234567890', 'google:globex.test', 'secret', async () => assert.fail('Google keeps its token.'));
   const says = (change: object) => () => Response.json({ id_token: `a.${Buffer.from(JSON.stringify({ ...claims, ...change })).toString('base64url')}.b` });
   reply = says({});
   assert.equal(await still(), true);
@@ -65,6 +65,56 @@ test('Google: an account belongs while its token gives the same account in the s
     reply = fault;
     await assert.rejects(still());
   }
+});
+
+test('GitHub: a sign-in outlives its access token of 8 hours, and only a refused refresh token ends it', async (t) => {
+  const { providers } = await import('../connector/signin'), scope = globalThis as { SIGNIN?: unknown }, before = scope.SIGNIN;
+  scope.SIGNIN = { github: { client_id: 'client-1' } };
+  t.after(() => { scope.SIGNIN = before; });
+  const github = providers().github!, told = { client_id: 'client-1', client_secret: 'secret' };
+  let live = 'access-1', log: unknown[] = [], next: () => Response;
+  const pair = (n: number) => () => Response.json({ access_token: 'access-' + n, expires_in: 28800, refresh_token: 'refresh-' + n, refresh_token_expires_in: 15897600 });
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === 'https://github.com/login/oauth/access_token') { log.push(JSON.parse(init.body as string)); return next(); }
+    const token = (init.headers as Record<string, string>).Authorization.replace('Bearer ', '');
+    log.push(token);
+    if (token !== live) return new Response('{}', { status: 401 });
+    return Response.json(url.endsWith('/user') ? { id: 7, login: 'hal' } : [{ state: 'active', organization: { id: 1, login: 'acme' } }]);
+  });
+  const still = (token: string, home = 'github:1') => {
+    log = [];
+    return github.still(token, 'github:7', home, 'secret', async (token) => { log.push({ keeps: token }); });
+  };
+
+  next = pair(1);
+  const { token } = await github.who('code-1', 'https://app.example.com/signin/github/callback', 'secret');
+  assert.deepEqual(log[0], { ...told, code: 'code-1', redirect_uri: 'https://app.example.com/signin/github/callback' });
+  assert.equal(await still(token), true);
+  assert.deepEqual(log, ['access-1']); // Nothing to renew yet.
+
+  // 8 hours later. The old pair stops with the answer, so the new one is kept before it is used.
+  live = 'access-2', next = pair(2);
+  assert.equal(await still(token), true);
+  const renewed = [{ ...told, refresh_token: 'refresh-1', grant_type: 'refresh_token' }, { keeps: 'access-2 refresh-2' }, 'access-2'];
+  assert.deepEqual(log, ['access-1', ...renewed]);
+  assert.equal(await still(token, 'github:2'), false); // The new token still says who left.
+  assert.deepEqual(log, ['access-1', ...renewed]);
+
+  next = () => Response.json({ error: 'bad_refresh_token', error_description: 'The refresh token passed is incorrect or expired.' });
+  assert.equal(await still(token), false);
+  // A fault of the server or of GitHub is no answer.
+  for (const fault of [() => Response.json({ error: 'incorrect_client_credentials' }), () => new Response('', { status: 503 }), pair(3)]) {
+    next = fault;
+    await assert.rejects(still(token));
+  }
+  assert.deepEqual(log.slice(-2), [{ keeps: 'access-3 refresh-3' }, 'access-3']); // Kept, though GitHub does not know it yet.
+
+  // An app whose tokens do not end, and an Enterprise Server, give no refresh token.
+  live = 'access-1', next = () => Response.json({ access_token: 'access-1' });
+  assert.equal((await github.who('code-1', 'https://app.example.com/signin/github/callback', 'secret')).token, 'access-1');
+  live = '';
+  assert.equal(await still('access-1'), false);
+  assert.deepEqual(log, ['access-1']);
 });
 
 test('GitHub: a person reads where an owner approves the app, and an Enterprise Server has no such page', async () => {

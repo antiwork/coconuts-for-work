@@ -516,12 +516,18 @@ test('the alarm of an address keeps a company with a device or a live invite', a
 });
 
 // A company of a GitHub organization. `said` is what GitHub answers for a token: the numbers of the organizations of its
-// account, or a status.
+// account, or a status. `gives` is the pair that it gives for a refresh token, once.
 async function membership(t: test.TestContext) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
   (globalThis as { SIGNIN?: unknown }).SIGNIN = { addresses: 'work.test', github: { client_id: 'client-1' } };
-  const said: Record<string, number[] | number> = { Ann: [1], Ben: [2, 1] }, asked: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+  const said: Record<string, number[] | number> = { Ann: [1], Ben: [2, 1] }, asked: string[] = [], gives: Record<string, [string, string] | Promise<[string, string]>> = {};
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/login/oauth/access_token')) {
+      const { refresh_token } = JSON.parse(init.body as string), given = gives[refresh_token];
+      delete gives[refresh_token];
+      const [access, refresh] = await given ?? [];
+      return Response.json(access ? { access_token: 'token-of-' + access, refresh_token: refresh } : { error: 'bad_refresh_token' });
+    }
     const who = (init.headers as Record<string, string>).Authorization.replace('Bearer token-of-', ''), answer = said[who];
     asked.push(who);
     return typeof answer === 'number' ? new Response('{}', { status: answer })
@@ -530,7 +536,7 @@ async function membership(t: test.TestContext) {
   const made = await address();
   const ann = await made.pair(await made.enter('github:1')), ben = await made.pair(await made.enter('github:1', 200, 'Ben'));
   const names = async (token: string) => (await made.call(token, 'GET', '/v1/people')).people.map((one: { name: string; devices: number }) => [one.name, one.devices]);
-  return { ...made, said, asked, ann, ben, names };
+  return { ...made, said, asked, gives, ann, ben, names };
 }
 
 test('a person who left the organization loses their devices at the first request after an hour', async (t) => {
@@ -579,6 +585,51 @@ test('no clear answer for a day is a no, and one check in five minutes asks', as
     await call(ben, 'GET', '/v1/bento', undefined, status);
   }
   await call(ann, 'GET', '/v1/bento');
+});
+
+test('a sign-in stays when its token ends after 8 hours, for as long as GitHub gives the next one', async (t) => {
+  const { call, said, asked, gives, ben, enter, pair, stored, restart } = await membership(t);
+  const cat = await pair(await enter('github:1', 200, 'Cat', 'token-of-Cat1 refresh-1'));
+  const hours = async (count: number, status = 200) => {
+    t.mock.timers.tick(count * 60 * 60_000);
+    restart(); // Only what the storage keeps goes on.
+    asked.length = 0;
+    await call(cat, 'GET', '/v1/bento', undefined, status);
+    await setImmediate();
+    return asked.filter((one) => one.startsWith('Cat'));
+  };
+  said.Cat1 = [1];
+  assert.deepEqual(await hours(1), ['Cat1']);
+  // Its last good answer counts from here. GitHub has a fault just after it gave the new token, and the server keeps that token.
+  Object.assign(said, { Cat1: 401, Cat2: 503 });
+  gives['refresh-1'] = ['Cat2', 'refresh-2'];
+  assert.deepEqual(await hours(7), ['Cat1', 'Cat2']);
+  said.Cat2 = [1];
+  assert.deepEqual(await hours(1), ['Cat2']);
+  Object.assign(said, { Cat2: 401, Cat3: [1] });
+  gives['refresh-2'] = ['Cat3', 'refresh-3'];
+  assert.deepEqual(await hours(8), ['Cat2', 'Cat3']);
+  assert.ok(![...stored.values()].join().includes('refresh-'));
+  said.Cat3 = 401; // She took the access of the app back.
+  assert.deepEqual(await hours(1, 401), ['Cat3']);
+  await call(ben, 'GET', '/v1/bento');
+});
+
+test('a new sign-in while GitHub renews the old token wins', async (t) => {
+  const { call, said, asked, gives, enter, pair } = await membership(t);
+  const cat = await pair(await enter('github:1', 200, 'Cat', 'token-of-Cat1 refresh-1'));
+  let answer!: (pair: [string, string]) => void;
+  gives['refresh-1'] = new Promise((resolve) => { answer = resolve; });
+  Object.assign(said, { Cat1: 401, Cat2: [1], New: [1] });
+  t.mock.timers.tick(60 * 60_000);
+  const waits = call(cat, 'GET', '/v1/bento');
+  const phone = await pair(await enter('github:1', 200, 'Cat', 'token-of-New refresh-9'));
+  answer(['Cat2', 'refresh-2']);
+  await waits;
+  t.mock.timers.tick(60 * 60_000);
+  asked.length = 0;
+  await call(phone, 'GET', '/v1/bento');
+  assert.deepEqual(asked, ['New']);
 });
 
 test('the invites of a person count: an old one is still checked, and a new sign-in outlives the check of the old token', async (t) => {

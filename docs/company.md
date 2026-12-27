@@ -243,6 +243,7 @@ their GitHub organization or their Google Workspace domain. It works with or wit
   `read:org`, and reads who the person is and in which organizations they are an active member.
   An organization that limits OAuth apps is not seen until one of its owners approves the app. The person then
   reads which page of GitHub the owner opens, and can try again from there. `server` names a GitHub Enterprise Server.
+  The app can have "Token expiration" on, as each new OAuth app has: its tokens end after 8 hours, and the server renews them.
 - **Google**: one OAuth client of the type "Web application", with the redirect address
   `<url>/signin/google/callback`. Only a verified account of a Google Workspace comes in, and its domain is its company.
   Publish the app of the client ("In production"): the tokens of an app in testing end after 7 days, and its people sign in again.
@@ -327,7 +328,8 @@ To keep someone out, remove the account from the organization or the domain. The
 account, encrypted with the records of the company, and asks GitHub or Google again when a device uses the
 company, at most once an hour for each person. The devices of a person who no longer belongs are unpaired, their
 agent too. So are those of a person who took back the access of the app, or whose organization no longer
-approves it. When GitHub or Google gives no clear answer for 24 hours, the person signs in again.
+approves it. When GitHub or Google gives no clear answer for 24 hours, the person signs in again. Where the
+tokens of GitHub end after 8 hours, they also sign in again when no device used the company for 6 months.
 The person and their list stay, and they are the same person when they come back. A check never erases a company,
 also when nobody has a device any more.
 
