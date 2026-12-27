@@ -14,8 +14,8 @@ There are two kinds of settings, and they are apart:
 
 ## Vision and values
 
-Call `company_settings` over MCP with `vision`, `values` or both. Call it without those fields to read the
-settings. The first person of the company changes them.
+Call `set_company_settings` over MCP with `vision`, `values` or both, and `company_settings` to read them.
+The first person of the company changes them.
 
 Use plain text, up to 1,000 characters per field. An empty string clears that field. An omitted field
 stays as it is. The company keeps both in its own record. Everyone in the

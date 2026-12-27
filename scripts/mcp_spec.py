@@ -124,12 +124,44 @@ PEOPLE_TOOLS = [
 ]
 
 
+# The title a client shows for each tool, and what the tool does to what is there: `reads` changes nothing, `adds` only
+# adds, and `changes` can replace or remove something. A client may ask the person before it runs a tool that changes.
+LABELS = {
+    'save_widget': ('Save a widget', 'changes'), 'set_data': ('Set the data of a widget', 'changes'),
+    'webhook': ('Get or change the webhook of a widget', 'changes'), 'bento': ('Read widgets', 'reads'),
+    'add_widget': ('Add a widget to your list', 'adds'), 'remove_widget': ('Remove a widget from your list', 'changes'),
+    'order': ('Order your widgets', 'changes'), 'resize_widget': ('Resize a widget', 'changes'),
+    'spend': ('Read AI spending', 'reads'), 'record_usage': ('Record the usage of a run', 'adds'),
+    'company_settings': ('Read the company settings', 'reads'),
+    'set_company_settings': ('Set the vision and values', 'changes'),
+    'next_question': ('Take the next widget refresh', 'adds'), 'answer': ('Finish a widget refresh', 'changes'),
+    'people': ('Read people and devices', 'reads'), 'invite': ('Invite your own device', 'adds'),
+    'remove_access': ('Remove one of your devices', 'changes'),
+}
+
+
+def labeled(item):
+    """The tool with its title and its annotations. No tool reaches a service outside the company."""
+    title, does = LABELS[item['name']]
+    return {**item, 'title': title, 'annotations': {'title': title, 'readOnlyHint': does == 'reads',
+                                                  'destructiveHint': does == 'changes', 'openWorldHint': False}}
+
+
+def settings_tools(item):
+    """One tool that reads the company settings and one that sets them, so a client can allow the first with no question."""
+    return [{**item, 'description': 'Read the vision and values of the company.', 'inputSchema': {**item['inputSchema'], 'properties': {}}},
+            {**item, 'name': 'set_company_settings', 'description': 'Only on request, set the vision or values shown to everyone. '
+             'Omit a field to keep it or send empty text to clear it.'}]
+
+
 def hosted():
     """The introduction and the tools of a company with no Mac."""
     tools = [tool(name, item['description'], {key: value for key, value in schema['properties'].items() if key not in ('company', 'wait')},
                   schema['required'], company=False)
              for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])]]
-    text = json.dumps({'hello': hello(), 'tools': tools + widget_tools(paired=True) + PEOPLE_TOOLS}, ensure_ascii=False)
+    tools = [one for item in tools for one in (settings_tools(item) if item['name'] == 'company_settings' else [item])]
+    tools = [labeled(item) for item in tools + widget_tools(paired=True) + PEOPLE_TOOLS]
+    text = json.dumps({'hello': hello(), 'tools': tools}, ensure_ascii=False)
     for old, new in NO_MAC.items():
         if old not in text:
             raise ValueError(f'No tool says: {old}')

@@ -14,11 +14,18 @@ class HostedTools(unittest.TestCase):
     def test_a_company_with_no_mac_gets_tools_that_name_no_mac(self):
         spec = mcp.hosted()
         paired = [tool['name'] for tool in mcp.widget_tools(paired=True)]
-        self.assertEqual([tool['name'] for tool in spec['tools']], ['record_usage', 'company_settings', 'next_question', 'answer', *paired, 'people', 'invite', 'remove_access'])
+        self.assertEqual([tool['name'] for tool in spec['tools']], ['record_usage', 'company_settings', 'set_company_settings', 'next_question', 'answer', *paired, 'people', 'invite', 'remove_access'])
         for word in 'Mac', '`coconuts', 'command':
             self.assertNotIn(word, json.dumps(spec))
         for tool in spec['tools']:
             self.assertFalse({'company', 'wait'} & set(tool['inputSchema']['properties']), tool['name'])
+
+    def test_each_tool_says_what_it_does_to_the_data(self):
+        tools = mcp.hosted()['tools']
+        self.assertEqual({tool['name'] for tool in tools if tool['annotations']['readOnlyHint']}, {'bento', 'spend', 'people', 'company_settings'})
+        for tool in tools:
+            self.assertTrue(tool['title'], tool['name'])
+            self.assertFalse(tool['annotations']['readOnlyHint'] and tool['annotations']['destructiveHint'], tool['name'])
 
 
 if __name__ == '__main__':

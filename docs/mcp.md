@@ -24,8 +24,10 @@ The operator of the address must [turn this on](company.md#companies-on-the-serv
   widgets”. It calls `next_question`, reads the sources, calls `save_widget` and then `answer`. The company starts
   no AI. A client takes the widgets that its member can edit, when they are in a list.
 - Or let [your computer](#on-your-computer) start the client: `node ~/.coconuts/mcp.cjs refresh`.
-- `spend` and `record_usage` count the cost, and `company_settings` holds the company’s vision and values. The first
-  person of the company changes those two.
+- `spend` and `record_usage` count the cost, `company_settings` reads the company’s vision and
+  values, and `set_company_settings` sets them. The first
+  person of the company changes both.
+- Each tool has a title and says if it only reads, adds, or changes what is there (`LABELS` in `scripts/mcp_spec.py`).
 - `people` lists the company. `invite` and `remove_access` pair and unpair your own devices and agents, so ask your
   agent to unpair an old phone. The links that a device made end when it is removed.
   An invite is a private link that works once for 24 hours: do not put it in a widget. Your agent cannot remove your
