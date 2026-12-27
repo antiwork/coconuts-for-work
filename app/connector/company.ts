@@ -258,7 +258,14 @@ export class Company {
     const kind = home.split(':')[0], provider = providers()[kind], secret = kind === 'github' ? this.env.GITHUB_CLIENT_SECRET : this.env.GOOGLE_CLIENT_SECRET;
     const demo = home === DEMO; // Its account lasts as long as its password.
     if (!demo && (!provider || !secret || !identity)) return; // The operator turned this sign-in off.
-    const still = demo ? token === digest(this.env.DEMO_PASSWORD_HASH ?? '') : await provider!.still(token, identity!, home, secret!).catch(() => undefined);
+    // The old token stops when the provider gives the new one, so the storage has the new one before anything uses it.
+    const renewed = (next: string) => this.next(async () => {
+      const state = await this.load(), account = state?.company.accounts?.[id];
+      if (!state || account?.token !== token) return; // The person signed in again or left.
+      account.token = token = next;
+      await this.write(state);
+    });
+    const still = demo ? token === digest(this.env.DEMO_PASSWORD_HASH ?? '') : await provider!.still(token, identity!, home, secret!, renewed).catch(() => undefined);
     await this.next(async () => {
       const state = await this.load(), account = state?.company.accounts?.[id];
       if (!state || account?.token !== token) return; // The person signed in again or left.
@@ -422,7 +429,7 @@ export class Company {
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     const challenge = 'challenge' in body ? text(body, 'challenge', 43) : undefined;
-    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, token: text(body, 'token', 1024) });
+    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, token: text(body, 'token', 2048) });
     await this.save(state, ...(found ? [] : state.widgets.values()));
     // A company that nobody pairs with leaves, and its address is free again.
     if (!company.devices.length) await this.ctx.storage.setAlarm(until * 1000 + minute);

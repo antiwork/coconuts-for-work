@@ -25,13 +25,14 @@ export function entry(host: string, home: string): string | null | undefined {
 export interface Home { key: string; name: string; address?: string }
 // `kept`: why the person cannot take the address that they asked for, when it has no company yet.
 // `organization`: that address is the name of an organization in which the server does not see the person.
-// `token`: asks the provider later whether the person still belongs (`still`).
+// `token`: asks the provider later whether the person still belongs (`still`). Only the provider reads it.
 export interface Person { identity: string; name: string; homes: Home[]; token: string; kept?: string; organization?: string }
 export interface Provider {
   authorize(state: string, redirect: string): string;
   who(code: string, redirect: string, secret: string, address?: string): Promise<Person>;
   // Is this account still in the organization or the domain? It throws when the provider gives no clear answer.
-  still(token: string, identity: string, home: string, secret: string): Promise<boolean>;
+  // `renewed` keeps the token that takes the place of this one.
+  still(token: string, identity: string, home: string, secret: string, renewed: (token: string) => Promise<void>): Promise<boolean>;
   // The pages where an owner approves the app, and where a member asks for it. For an organization that limits apps.
   approval?(organization?: string): Approval;
 }
@@ -53,14 +54,21 @@ const short = (value: unknown, fallback: string) =>
 
 const github = ({ client_id, organization, server }: GitHub): Provider => {
   const web = server ?? 'https://github.com', api = server ? server + '/api/v3' : 'https://api.github.com';
-  const headers = (token: string) => ({ Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts' });
+  // A token of GitHub is its access token. Where that ends after 8 hours ("Token expiration" of the OAuth app), a space and the refresh token follow it.
+  const headers = (token: string) => ({ Authorization: 'Bearer ' + token.split(' ')[0], Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts' });
+  const grant = async (fields: Record<string, string>, signal?: AbortSignal) => answer(await fetch(`${web}/login/oauth/access_token`, { method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ client_id, ...fields }) }));
+  const given = ({ access_token, refresh_token }: Record<string, unknown>) => {
+    if (typeof access_token !== 'string') throw new Error('GitHub gave no token');
+    return typeof refresh_token === 'string' ? `${access_token} ${refresh_token}` : access_token;
+  };
   // The organizations in which the person is an active member. One that limits OAuth apps is not in the list
   // until an owner of it approves this app.
   const homesOf = async (token: string): Promise<Home[] | null> => {
     const all: { state?: string; organization?: { id?: unknown; login?: unknown } }[] = [];
     for (let page = 1; page <= 10; page++) {
       const reply = await fetch(`${api}/user/memberships/orgs?state=active&per_page=100&page=${page}`, { headers: headers(token), signal: slow() });
-      if (reply.status === 401) return null; // The person or GitHub took the token back.
+      if (reply.status === 401) return null; // The token ended, or the person or GitHub took it back.
       const some = await answer(reply) as unknown;
       if (!Array.isArray(some)) throw new Error('GitHub named no organizations');
       all.push(...some);
@@ -74,19 +82,29 @@ const github = ({ client_id, organization, server }: GitHub): Provider => {
     approval: server ? undefined : (name) => ({ organization: name, member: `${web}/settings/connections/applications/${encodeURIComponent(client_id)}`,
       owner: name ? `${web}/organizations/${name}/settings/oauth_application_policy` : `${web}/settings/organizations` }),
     // The token is the person, so `identity` needs no check.
-    still: async (token, _identity, home) => !!(await homesOf(token))?.some((one) => one.key === home),
+    async still(token, _identity, home, client_secret, renewed) {
+      let homes = await homesOf(token);
+      const refresh_token = token.split(' ')[1];
+      if (!homes && refresh_token) {
+        // It works once, and an answer that comes too late loses the next one. So this waits longer than a check.
+        const next = await grant({ client_secret, refresh_token, grant_type: 'refresh_token' }, AbortSignal.timeout(20_000));
+        if (next.error === 'bad_refresh_token') return false; // The person or GitHub took it back, or nobody used it for 6 months.
+        await renewed(token = given(next));
+        homes = await homesOf(token);
+        if (!homes) throw new Error('GitHub refused its new token');
+      }
+      return !!homes?.some((one) => one.key === home);
+    },
     authorize: (state, redirect_uri) => `${web}/login/oauth/authorize?` + new URLSearchParams({ client_id, redirect_uri, scope: 'read:org', state, allow_signup: 'false' }),
     async who(code, redirect_uri, client_secret, address) {
-      const { access_token } = await answer(await fetch(`${web}/login/oauth/access_token`, { method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ client_id, client_secret, code, redirect_uri }) }));
-      if (typeof access_token !== 'string') throw new Error('GitHub gave no token');
-      const user = await answer(await fetch(api + '/user', { headers: headers(access_token) }));
+      const token = given(await grant({ client_secret, code, redirect_uri }));
+      const user = await answer(await fetch(api + '/user', { headers: headers(token) }));
       if (!Number.isSafeInteger(user.id) || typeof user.login !== 'string') throw new Error('GitHub named no account');
-      const homes = (await homesOf(access_token) ?? []).filter((one) => !organization || one.name.toLowerCase() === organization.toLowerCase());
+      const homes = (await homesOf(token) ?? []).filter((one) => !organization || one.name.toLowerCase() === organization.toLowerCase());
       // Nobody takes the address with the name of an organization of other people.
       let kept: string | undefined, other = organization;
       if (address && !homes.some((one) => one.name.toLowerCase() === address)) {
-        const found = (await fetch(`${api}/orgs/${address}`, { headers: headers(access_token) })).status;
+        const found = (await fetch(`${api}/orgs/${address}`, { headers: headers(token) })).status;
         if (found !== 404 && found !== 200) throw new Error(`GitHub answered ${found} for the organization`);
         if (found === 200) {
           kept = `The address ${address} is kept for the organization ${address} on GitHub. Coconuts does not see ${user.login} in it.`;
@@ -95,7 +113,7 @@ const github = ({ client_id, organization, server }: GitHub): Provider => {
       }
       if (!homes.length) throw new Denied(organization ? `${user.login} is not a member of ${organization} on GitHub that Coconuts can see.`
         : `${user.login} is in no organization on GitHub that Coconuts can see.`, other);
-      return { identity: 'github:' + user.id, name: short(user.name, user.login), homes, token: access_token, kept, organization: other };
+      return { identity: 'github:' + user.id, name: short(user.name, user.login), homes, token, kept, organization: other };
     },
   };
 };
