@@ -1,9 +1,10 @@
 import { Mac, pairDevice, RELAY, setupOfLink, socketLink, Unpaired, type Pairing, type Site, type Socket } from '../lib/mac';
 import { respond } from '../lib/member';
-import { connect, fromBase64Url, hosted, newKeys, text, utf8 } from '../lib/tunnel';
+import { sha256 } from '../lib/crypto';
+import { connect, fromBase64Url, hosted, newKeys, text, toHex, utf8 } from '../lib/tunnel';
 import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
-import { active, failed, homeRoute, newRoute, ours } from './company';
+import { active, DEMO, failed, homeRoute, newRoute, ours } from './company';
 import * as enters from './signin';
 
 export { Company } from './company';
@@ -19,6 +20,7 @@ interface Env {
   GRANTS: { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
   COMPANIES: Env['GRANTS'];
   COUNT_KEY?: string;
+  DEMO_PASSWORD_HASH?: string;
 }
 interface Context {
   id: { toString(): string };
@@ -270,12 +272,35 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, ...gone, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
 }
 
+// The one demo company, for a person who reviews Coconuts and has no organization here. It is off without the secret
+// `DEMO_PASSWORD_HASH`, the SHA-256 of a long random password. A new password signs out everyone who used the old one.
+async function demo(request: Request, env: Env, url: URL): Promise<Response> {
+  const hash = env.DEMO_PASSWORD_HASH ?? '';
+  if (!/^[a-f0-9]{64}$/.test(hash)) return reply({ error: 'This server has no such sign-in.' }, 404);
+  if (url.origin !== issuer) throw new Refused('access_denied', 403);
+  if (request.method === 'GET') return enters.demo();
+  if (request.method !== 'POST') return reply(null, 405, { Allow: 'GET, POST' });
+  if (request.headers.get('origin') !== issuer) throw new Refused('access_denied', 403);
+  if (!(await env.MCP_LIMIT.limit({ key: 'signin:' + (request.headers.get('cf-connecting-ip') ?? 'unknown') })).success)
+    return enters.page('Too many tries. Wait a minute and sign in again.', 429);
+  const { login = '', password = '' } = fields(new URLSearchParams(await read(request, 'application/x-www-form-urlencoded', 1024)));
+  if (login.trim().toLowerCase() !== 'demo' || !matches(toHex(sha256(utf8(password.trim()))), hash)) return enters.demo(true);
+  const route = homeRoute(new Vault(env.MCP_KEY), DEMO);
+  const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ route, name: 'Demo company', home: DEMO, identity: 'demo:reviewer', member: 'Reviewer', token: digest(hash) }) }));
+  const { link, error } = await made.json() as { link?: string; error?: string };
+  if (!made.ok || !link) return enters.page(error ?? 'The company did not answer.', made.ok ? 502 : made.status, {}, { again: '/signin/demo' });
+  return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+}
+
 export async function connector(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url), path = url.pathname;
   // The address of a company is its way in: it opens the app with the company chosen.
   const company = enters.entry(url.hostname, new URL(issuer).hostname);
   // A name that is no company's (www, docs) goes on to whatever else the zone has there.
   if (company !== undefined) return company ? reply(null, 302, { Location: `${issuer}/#company/${company}` }) : fetch(request);
+  if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);

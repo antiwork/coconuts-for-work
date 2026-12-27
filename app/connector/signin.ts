@@ -162,6 +162,8 @@ h1, p, ul { margin: 12px 0 0; padding: 0; list-style: none } main > :first-child
 a { color: inherit; text-underline-offset: 3px } body > a { min-height: 44px; font-size: 15px; text-decoration: none }
 .b { display: block; padding: 13px 14px; border-radius: 16px; background: var(--ground); color: var(--ink); font-weight: 600; text-decoration: none }
 li .b::after { content: "›" / ""; float: right; color: var(--soft) } .t { text-align: center } .m { background: var(--ink); color: var(--on) }
+label { display: block; margin-top: 14px; font-size: 15px } input, button { box-sizing: border-box; width: 100%; font: inherit; border: 0 }
+input { display: block; margin-top: 6px; padding: 12px 13px; border: 1px solid var(--soft); border-radius: 16px; background: var(--ground); color: var(--ink) } button { margin-top: 20px; cursor: pointer }
 aside { margin-top: 20px; border-top: 1px solid var(--ground); padding-top: 4px; font-size: 15px } p:has(> .b) { margin-top: 16px }</style>`;
 const BRAND = `<header><svg width="38" height="38" aria-hidden="true"><rect width="38" height="38" rx="11" fill="var(--card)"/><g fill="var(--ink)"><circle cx="13" cy="14" r="4"/><circle cx="25" cy="14" r="4"/><circle cx="20" cy="25" r="4"/></g></svg>Coconuts for Work</header>`;
 
@@ -194,6 +196,14 @@ export const choice = (homes: Home[], address: (index: number) => string, title 
   `<h1>${escaped(title)}</h1><ul>${homes.map((home, index) =>
     `<li><a class="b" href="${escaped(address(index))}">${escaped(home.address ? `${home.address}.${zone()}` : home.name)}</a></li>`).join('')}</ul>${helped(help, true)}`,
   200, {});
+
+// The sign-in of the demo company (docs/company.md, "A demo company for a reviewer"). A form sends no `Origin` under
+// `no-referrer`, and the server asks for it.
+export const demo = (wrong = false) => sheet(
+  `<h1>Open the demo company</h1><p>Use the login and password you were given. The company has sample data.</p>
+${wrong ? '<p role="alert">The login or the password is wrong.</p>' : ''}<form method="post"><label>Login<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="b t m">Sign in</button></form>`,
+  wrong ? 403 : 200, { 'Referrer-Policy': 'same-origin' });
 
 // The end of a sign-in that the phone app began: the link opens the app and pairs it, once.
 export const opened = (link: string, headers: Record<string, string>) => /^coconut:\/\/pair\/[a-z2-7]+$/.test(link) ? sheet(

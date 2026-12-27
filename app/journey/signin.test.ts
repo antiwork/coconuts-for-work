@@ -40,6 +40,7 @@ before(async () => {
     if (url.pathname.startsWith('/api/v3/orgs/')) return ORGS.includes(url.pathname.slice(13)) ? answer(200, {}) : answer(404, {});
     answer(404, {});
   }).listen(8796, '127.0.0.1');
+  process.env.DEMO_PASSWORD_HASH = createHash('sha256').update('sample data').digest('hex');
   service = await startScratch(['--sign-in', GITHUB]);
   browser = await chromium.launch({ channel: 'chrome', headless: true });
 }, { timeout: 420_000 });
@@ -209,4 +210,19 @@ test('a made-up answer, an unknown account kind and a sign-in with no address ar
   assert.equal((await fetch(site + '/signin/github?company=acme&app=1', { redirect: 'manual' })).status, 400);
   // Chrome on Android says `cross-site` for the address that the phone app opens.
   assert.equal((await fetch(`${site}/signin/github?company=acme&app=${'a'.repeat(43)}`, { redirect: 'manual', headers: { 'sec-fetch-site': 'cross-site' } })).status, 302);
+});
+
+test('a reviewer opens the demo company with a login and a password', { timeout: 300_000 }, async () => {
+  const page = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+  await page.goto(site + '/signin/demo');
+  await page.getByLabel('Login').fill('demo');
+  await page.getByLabel('Password').fill('wrong');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByText('The login or the password is wrong.').waitFor();
+  await page.getByLabel('Login').fill('demo');
+  await page.getByLabel('Password').fill('sample data');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  assert.equal(new URL(page.url()).hash, '');
+  assert.equal(await people(page, 'Reviewer'), 1);
 });

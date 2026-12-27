@@ -277,6 +277,25 @@ Without `addresses`, there is no first step: the company is the organization or 
 a person of several organizations chooses one. `github.organization` and `google.domain` make a server
 of one company: nobody else comes in.
 
+### A demo company for a reviewer
+
+A store or a directory that reviews Coconuts asks for a login and a password, and its reviewer has no organization
+here. `<url>/signin/demo` opens one demo company for them, and no other company. It is off until the Worker has the
+secret `DEMO_PASSWORD_HASH`, the SHA-256 of a long random password:
+
+```bash
+password=$(openssl rand -hex 16) && echo "$password"   # keep it in your password manager
+printf %s "$password" | shasum -a 256 | cut -d ' ' -f 1 | npx wrangler secret put DEMO_PASSWORD_HASH --name <worker>
+```
+
+- The login is `demo`. Nothing in the app leads to the page: give the reviewer its address. To connect Claude or
+  ChatGPT, they sign in there first and then connect in the same browser.
+- Everyone who has the password shares the company and can change it, so put only sample data in it.
+- Sign in yourself and fill it. The company stays when its last device leaves, so the next reviewer finds the data.
+- A new password ends the sign-ins of the old one, and the agents that they connected, within about an hour of use. It
+  keeps the data. Without the secret the page is gone and the sign-ins end the same way.
+- The demo company does not count as an active company.
+
 ### Count the active companies
 
 The operator can read how many companies people use. It is off until the Worker has the secret `COUNT_KEY`:
