@@ -65,9 +65,9 @@ async function company(route = 'a'.repeat(64)) {
 
 test('the hosted company draws the tiles that the Mac draws', async () => {
   const { prepared } = await import('../connector/tiles');
-  for (const { name, content, data, display } of JSON.parse(readFileSync(resolve(import.meta.dirname, 'tiles.json'), 'utf8'))) {
+  for (const { name, content, first_view, data, display } of JSON.parse(readFileSync(resolve(import.meta.dirname, 'tiles.json'), 'utf8'))) {
     let got = null;
-    try { const { html, display } = prepared({ content, data }); got = display ?? { html }; } catch (error) { assert.ok('status' in (error as object), `${name}: ${error}`); }
+    try { const { html, display, first } = prepared({ content, first_view, data }); got = display ?? { html, ...(first && { first }) }; } catch (error) { assert.ok('status' in (error as object), `${name}: ${error}`); }
     assert.deepEqual(got, display, name);
   }
 });
@@ -213,6 +213,52 @@ test('a page of HTML takes new values, and its records leave with it', async () 
   const refused = new Request('https://company/v1/sessions/display', { method: 'POST', headers: { Authorization: 'Bearer ' + 'x'.repeat(43) }, body: '{}' });
   assert.equal((await fetch(refused)).status, 401);
   assert.ok(refused.bodyUsed); // An unread body can break the next request on the connection.
+});
+
+test('a page has a first view, and both take the same new values', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { call, token, pair, restart } = await company();
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  const save = (body: object, status = 200) => call(agent, 'POST', '/v1/sessions/display', body, status);
+  const shown = async (key: string) => {
+    const { widgets } = await call(token, 'GET', '/v1/bento');
+    const { first_view, size, picture } = widgets.find((one: { id: string }) => one.id === key);
+    return [first_view?.tiles[0].value, first_view?.tiles[0].bars, size, picture];
+  };
+  const content = '<p>{{open}} of {{all}}</p>', first_view = { tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}', bars: '{{days}}' }] };
+  const { key } = await save({ title: 'Orders', content, first_view, data: { open: 3, all: 9, days: [1, 3] } });
+  assert.deepEqual(await shown(key), ['3', [1, 3], 'medium', true]);
+  await call(agent, 'POST', '/v1/sessions/set_data', { key, data: { open: 4, all: 9 } }, 400); // The first view names the days.
+  await call(agent, 'POST', '/v1/sessions/set_data', { key, data: { open: 4, all: 9, days: [3, 4] } });
+  restart();
+  assert.deepEqual(await shown(key), ['4', [3, 4], 'medium', true]);
+  assert.equal((await call(token, 'GET', `/v1/sessions/${key}/html`)).html, '<p>4 of 9</p>');
+  await save({ key, first_view }, 400);
+
+  // The agent of a scheduled refresh reads the first view that it replaces. New content without one removes it.
+  await save({ key, content: '<p>5</p>', first_view: { tiles: [{ label: 'Open', value: 5 }] }, refresh_minutes: 60 });
+  assert.deepEqual(await shown(key), ['5', undefined, 'small', true]);
+  t.mock.timers.tick(3600_000);
+  const due = await call(agent, 'POST', '/v1/sessions/next');
+  assert.deepEqual([due.display, due.first_view.tiles[0].value], [{ html: '<p>5</p>' }, '5']);
+  await save({ key, content: '<p>6</p>' });
+  assert.equal((await shown(key))[0], '5');
+  await call(agent, 'POST', '/v1/sessions/answer', { id: due.id, text: 'Six' });
+  assert.deepEqual(await shown(key), [undefined, undefined, 'large', true]);
+});
+
+test('a member reads the list of another member, and people with widgets of their own come first', async () => {
+  const { call, token, join } = await duo();
+  const [ben, cy] = [await join('Ben'), await join('Cy')];
+  const made = await call(cy, 'POST', '/v1/sessions/display', { title: 'Prints', content: { tiles: [{ label: 'Sold', value: 7 }] } });
+  const { people, widgets } = await call(token, 'GET', '/v1/bento');
+  assert.deepEqual(people.map((one: { name: string }) => one.name), ['Cy', 'Ben']);
+  assert.equal(widgets.length, 4);
+  const his = await call(token, 'GET', '/v1/bento?member=' + people[0].id);
+  assert.deepEqual([his.member_name, his.me.name, his.widgets.length, his.widgets[0].id], ['Cy', 'Ann', 5, made.key]);
+  assert.deepEqual((await call(ben, 'GET', '/v1/bento')).people.map((one: { name: string }) => one.name), ['Cy', 'Ann']);
+  await call(token, 'GET', '/v1/bento?member=nobody', undefined, 404);
+  await call('', 'GET', '/v1/bento?member=' + people[0].id, undefined, 401);
 });
 
 test('the agent of a member takes a due refresh once, and its save shows with the answer', async (t) => {

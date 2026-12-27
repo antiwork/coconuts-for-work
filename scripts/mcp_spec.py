@@ -56,7 +56,7 @@ def hello(version=None):
             'instructions': INSTRUCTIONS}
 
 
-def widget_tools(*, paired):
+def widget_tools(*, paired, display=DISPLAY):
     def widget(name, description, properties, required=()):
         if not paired and name not in ('bento', 'spend'):
             properties = {'member': {**MEMBER, 'description': 'Optional check. Must match the member of this server.'}, **properties}
@@ -67,7 +67,7 @@ def widget_tools(*, paired):
         widget('save_widget', 'Make a widget with title and content or working=true. Send key and just the fields to change. '
                'Use self-contained HTML up to 1 MB or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                + DATA_FIRST + ' Report only measured usage.' + ('' if paired else ' For next_question give line and usage to answer.'),
-               DISPLAY),
+               display),
         widget('set_data', 'Replace all named values for your widget with one JSON object. Free, no AI. Use the tool bento to see current data.',
                {**key, 'data': {'type': 'object'}}, ['key', 'data']),
         widget('webhook', 'Only on request, get the secret URL to POST this widget’s data. Keep it private. '
@@ -109,8 +109,20 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
           'Report only measured usage.': 'Report only measured usage. For next_question give line and usage to answer. Use record_usage for a run outside a widget.',
           'Zero stops scheduled AI refreshes.': 'The company starts no AI. Schedule a task in this client that calls next_question. Zero stops it.',
           'The hosted Worker sees the data in transit and keeps none.': 'The company keeps the data encrypted.',
-          'Without it, the clock of the Mac.': 'Without it, UTC.'}
+          'Without it, the clock of the Mac.': 'Without it, UTC.',
+          'delta, rows or HTML text.': 'delta, rows, bars or HTML text.',
+          'Fit the main number in 170 × 170 points. Medium is': 'The list shows only the first view of a widget, as the Home Screen of a phone does, and a tap opens the full widget. '
+          'Put the main number first, with bars when it has a history, and fit it in 170 × 170 points. Medium is'}
 
+# What a tile can have, and the first view of a page.
+TILES = {'type': 'object', 'required': ['tiles'], 'properties': {
+    'accent': {'type': 'string', 'enum': ['green', 'blue', 'violet', 'orange', 'teal', 'pink']},
+    'tiles': {'type': 'array', 'minItems': 1, 'items': {'type': 'object', 'description':
+        'A label and a kind of hero, stat or list. A hero or a stat takes value, unit, note, tone (good, bad, calm, alt or warm), '
+        'delta as an object with text, up (true when it is good) and rise (true when the number rose), and bars, up to 30 numbers '
+        'with the newest last. A list takes rows with title and detail.'}}}}
+FIRST_VIEW = {**TILES, 'description': 'Only with HTML content: the tiles that the list shows in place of the page. Send it again each time you send '
+              'the page. With tiles as content, the first of them are the first view.'}
 
 # Only for a company with no Mac. On a Mac, the command does this.
 PEOPLE_TOOLS = [
@@ -160,7 +172,8 @@ def hosted():
                   schema['required'], company=False)
              for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])]]
     tools = [one for item in tools for one in (settings_tools(item) if item['name'] == 'company_settings' else [item])]
-    tools = [labeled(item) for item in tools + widget_tools(paired=True) + PEOPLE_TOOLS]
+    display = {**DISPLAY, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW}
+    tools = [labeled(item) for item in tools + widget_tools(paired=True, display=display) + PEOPLE_TOOLS]
     text = json.dumps({'hello': hello(), 'tools': tools}, ensure_ascii=False)
     for old, new in NO_MAC.items():
         if old not in text:

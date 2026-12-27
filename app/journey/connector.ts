@@ -122,6 +122,25 @@ export async function client(site: string, app = 'claude', method = 'none', scop
   return { resource, authorization, grant, rpc, exchange, begin, redirect_uri };
 }
 
+// The tools of an MCP client that the person of this browser lets in.
+export async function connected(page: Page, site: string, company: string) {
+  const { begin, grant, rpc, redirect_uri } = await client(site);
+  const approval = await page.context().newPage();
+  await begin(approval);
+  await approval.getByText(`Let Claude make widgets for you in ${company}?`).waitFor();
+  await approval.getByRole('button', { name: 'Allow' }).click();
+  await approval.waitForURL(redirect_uri + '?*');
+  const { access_token } = await grant(approval.url());
+  await approval.close();
+  const tool = async (name: string, args = {}) => (await rpc(access_token, 'tools/call', { name, arguments: args })).result;
+  const call = async (name: string, args = {}) => {
+    const result = await tool(name, args);
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  return { tool, call };
+}
+
 // A client of another computer asks, and the person approves it on the phone (ChatGPT). A second client is refused.
 export async function handoff(page: Page, site: string, company: string) {
   const basic = await client(site, 'chatgpt', 'client_secret_basic', 'offline_access widgets');

@@ -1,7 +1,7 @@
 # The app
 
 Make widgets in [Claude Code or Codex](mcp.md). They appear in your list as the agent works.
-The app is that list. Tap a widget to see it at full size, and go back to the list. Put a widget on your Home Screen with **Add to Home Screen**.
+The app is that list, and a swipe to the side shows the list of the next person in your company. A tile shows the first view of a widget. Tap it to see the widget at full size, and go back to the list. Put a widget on your Home Screen with **Add to Home Screen**.
 The app never calls a model. A scheduled refresh runs in the Claude Code or Codex of the company.
 Everyone who added the widget gets the same update.
 
@@ -11,7 +11,9 @@ deploys ([company.md](company.md)).
 
 | File | What |
 |---|---|
-| `App.tsx` | Pairing, the list of widgets, the full-size widget, drag and the juggling loader |
+| `App.tsx` | Pairing, the lists of widgets, the full-size widget, drag and the juggling loader |
+| `lib/grid.ts`, `lib/tiles.tsx` | Where each tile goes in the grid; the first view of a widget on its tile, and the tiles of a full-size one |
+| `lib/pager.tsx` | The lists of a company beside each other, and which one shows |
 | `lib/invite.tsx` | The two steps in an invite and the command to pair a computer |
 | `lib/approval.tsx` | Approving a connector on a paired phone or browser |
 | `mcp.ts`, `lib/member.ts`, `../scripts/connect.py` | The member’s MCP server and installer |
@@ -33,31 +35,37 @@ deploys ([company.md](company.md)).
 
 ## What it shows
 
-- `GET /v1/bento` reads the member’s widgets in order. The app shows them as one list, one column, each at
-  full width. Each widget says when it last updated. Pull down to refresh. Finance, Product, Support and
+- `GET /v1/bento` reads a member’s widgets in order. The app shows them as tiles in the three sizes of a Home
+  Screen widget: small, medium and large. A phone is two small tiles wide, and a wide window four or six.
+  Each widget says when it last updated. Pull down to refresh. Finance, Product, Support and
   Marketing are company widgets. You ask your agent for every other widget.
   Tap the red band to retry a lost connection.
+- A tile shows only the [first view](mcp.md#the-first-view) of its widget. What does not fit is left out, and nothing scrolls.
+- Your own list comes first. Swipe to the side for the next person, those with widgets of their own first. The title
+  says whose list it is and the dots at the bottom say which one of them. With more than nine people, a count such as
+  “3 of 24” between two arrows stands in place of the dots. A tap on a dot or an arrow opens its list, and in a browser
+  the left and right arrow keys do the same as a swipe. The app reads the list of a person when it comes near
+  (`GET /v1/bento?member=<id>`). A person has a page when they have a device with the app.
 - Tap a widget to open it at full size (`GET /v1/sessions/<id>`): the display, when it updated, who asked and
   the requests. A company widget also shows the vision and values. Go back with the control at the top left,
   the Android back button, a swipe from the left edge on iPhone or the browser’s back. The list is where you
   left it.
-- Swipe a widget to the left to show **Add to Home Screen** behind it. A tap elsewhere or a swipe back hides it. A
-  screen reader has it as an action of the widget. It is also the button of the full-size widget
-  ([Home Screen widgets](#home-screen-widgets)).
+- **Add to Home Screen** is the button of the full-size widget and the first choice of the menu that a long press on a
+  tile opens. A screen reader has it as an action of the tile ([Home Screen widgets](#home-screen-widgets)).
 - Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
   list has only the company’s widgets, or hold the empty space at the bottom at any time.
 - Tiles render directly. For HTML, the app reads the page from `GET /v1/sessions/<id>/html` and draws it itself. A
   Mac service installed before sends a PNG from `GET /v1/sessions/<id>/picture`.
   A failed refresh keeps the last good display and its time. Ask the connected client to try again.
-- The app shows your own list. An MCP client shows another member’s widgets and adds one to
-  your list (`bento` with `member`, `add_widget`). A widget that is open and is not in your list has
-  **Add to my widgets** (`POST /v1/bento` with `add`). Each list has its own order.
-- Hold and drag a widget to move it. The app scrolls at the edges and gives haptic
+- A widget in the list of another person that is not in yours has **Add to my widgets** in the same two places
+  (`POST /v1/bento` with `add`). An MCP client does it with `bento` and `member`, then `add_widget`.
+  Each list has its own order, and only its member changes it.
+- Hold and drag a widget of your list to move it. The app scrolls at the edges and gives haptic
   feedback on the phone. `PUT /v1/bento` saves the order across devices. A long press without a
   drag opens the menu: add to Home Screen, move to the top, or remove one you added
   (`DELETE /v1/bento/<id>`). Company widgets stay.
-- The app has no size control. A size set with `resize_widget` decides how much of a widget the list shows:
-  a large one shows its whole display.
+- The app has no size control. A size set with `resize_widget` decides the size of the tile. Without one, the first
+  view decides it: a hero or bars make it medium, a list or a page with no first view large, and any other small.
 - Hold the empty space below the widgets to connect Claude Code or Codex, see the build or unpair the phone.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
@@ -258,7 +266,7 @@ Each company sets up its own identifiers and permissions.
 
 ## Home Screen widgets
 
-Swipe a widget of your list to the left, or open it, and choose **Add to Home Screen**. The phone controls the
+Open a widget of your list, or hold its tile, and choose **Add to Home Screen**. The phone controls the
 frame size and final placement. Tap a Home Screen widget to open it in the app
 (`coconut://widget/<id>`).
 
@@ -302,9 +310,9 @@ opens it. It is the iPhone app built with [Mac Catalyst](https://developer.apple
 widget extension, so macOS 14 or later shows its widget on the desktop and in Notification Center. Sign in, start a
 company or paste the link of an invite, as on a phone.
 
-- **Add to Desktop** on a widget of the list shows the steps: Control-click the desktop and choose **Edit Widgets**,
-  find Coconuts, choose a size and drag it to the desktop or to Notification Center. Control-click the widget and
-  choose **Edit "Coconuts"** to set what it shows.
+- Hold a widget of your list, or open it, and choose **Add to Desktop** for the steps: Control-click the desktop and
+  choose **Edit Widgets**, find Coconuts, choose a size and drag it to the desktop or to Notification Center.
+  Control-click the widget and choose **Edit "Coconuts"** to set what it shows.
 - The widget shows what the app last read. It changes when the app reads the list, so keep Coconuts open or open it.
 - The Mac gets no notifications: the relay asks for App Attest, and a Mac has none. There is no camera either, as
   expo-camera does not build for Mac Catalyst. Paste the link of an invite.

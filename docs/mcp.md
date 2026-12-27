@@ -108,8 +108,8 @@ in your widgets automatically.
 
 ## Member tools
 
-- `save_widget` takes a title and `content` as tiles or self-contained HTML up to 1 MB. Fit the main
-  number in 170 × 170 points. Medium is 364 × 170 and large is 364 × 382. Start with
+- `save_widget` takes a title and `content` as tiles or self-contained HTML up to 1 MB. Make the
+  [first view](#the-first-view) say the main thing. Start with
   `title`, the original `question` and `working: true` before gathering data so people can see progress.
   Finish with the returned `key`, content, a short `line` and measured `usage` when known.
   To change the title, line, display or schedule, send the key and just the fields to change.
@@ -125,6 +125,46 @@ in your widgets automatically.
 A paired server changes only its member’s list. A tool call cannot switch that identity. A scheduled refresh can
 update only the widget it took.
 
+## The first view
+
+The app lists widgets as tiles, in the sizes of a Home Screen widget. A tile shows only the first view and never
+scrolls, and a tap opens the full widget. So put the main thing first.
+
+```json
+{"title":"Sales","content":{"accent":"green","tiles":[
+  {"kind":"hero","label":"Sales · 7 days","value":"{{total}}","delta":"{{change}}","bars":"{{days}}"},
+  {"kind":"list","label":"Best sellers","rows":"{{best}}"}]},
+ "data":{"total":"$4.2K","change":{"text":"12%","up":true},"days":[3,5,4,6,8,7,9],"best":[{"title":"Field notes","detail":"$1.1K"}]}}
+```
+
+| Size | A tile with bars | A tile with no bars |
+|---|---|---|
+| Small | The number, its change or its note, and the newest 14 bars | The number, its change or its note, and one more number or row |
+| Medium | The number, its change or its note, and up to 30 bars | The number, and the next 3 numbers or rows |
+| Large | The number, its change, up to 30 bars, and the next 4 numbers or 2 rows | The number, and the next 5 rows |
+
+A percentage up to 100 with no bars has a gauge. A narrow phone fits less. What does not fit is left out, so keep a
+label under 25 characters, a note under 30 and the title of a row under 22. A small tile has room for a second number
+or a row only when each label is under 18 characters and the note under 22. The other charts and the notes of rows show
+only in the full widget.
+
+| Field of a tile | What it takes |
+|---|---|
+| `kind` | `hero` for the main number, `stat` for another number, `list` for rows |
+| `label`, `value`, `unit`, `note` | Text of up to 80 characters. A shorter one stays larger in a tile |
+| `delta` | How the number changed: `text`, `up` (true when it is good), and optional `rise` (true when the number rose) and `label`. Without `up` it shows as bad |
+| `bars` | Up to 30 numbers, the newest last |
+| `tone`, `note_tone` | `good` or `bad`. `tone` also takes `calm`, `alt` and `warm`, which only choose a colour |
+| `rows`, `empty` | The [rows](#named-values) of a list, and the text when there are none |
+
+`accent`, beside `tiles`, colours the whole widget: `green`, `blue`, `violet`, `orange`, `teal` or `pink`. The `tone`
+of the first tile wins over it. A widget with neither gets a colour of its own from the app.
+
+HTML is drawn in the same sizes: 170 × 170 points for small, 364 × 170 for medium and 364 × 382 for large. The full
+widget draws the large size. Nothing shows below its edge, so keep the page inside 382 points and put the main thing at
+the top. To show tiles in the list in place of the page, send `first_view` with the page: an object with `tiles`, as
+above. Its values can be named too. Send it again each time you send the page. Without it, the list shows the page.
+
 ## Named values
 
 Make the display once with `save_widget`. Supply the initial values in `data`.
@@ -139,11 +179,12 @@ Make the display once with `save_widget`. Supply the initial values in `data`.
 - `value` and `label` take text or a finite number, including zero.
 - `delta` takes an object like `{"text":"5%","up":true,"rise":false,"label":"since Monday"}`.
   Only `text` is required. The flags say whether the change is good and whether the number rose.
+- `bars` takes an array of numbers, such as the last 30 days with today last. A longer one keeps the newest 30.
 - A list’s `rows` takes an array like `[{"title":"Fix receipts","detail":"#18","urgent":true}]`.
   Only `title` is required. Use `[]` to empty it. A list counts every row and keeps the first 25.
-  The list and the Home Screen show the first few. The expanded widget shows them all.
+  The first view shows the first few. The full widget shows them all.
   A row can have a `note` of up to 240 characters, such as the last comment, and an `url` that starts with
-  `https://`. Both show in the expanded widget, and a tap on a row with an address opens it.
+  `https://`. Both show in the full widget, and a tap on a row with an address opens it.
   The address is printable ASCII, so encode other characters with `%`. The whole data object stays under 16 KiB:
   with many rows, keep the notes short.
 - HTML accepts up to 128 placeholders in text, as in `<strong>{{open}}</strong> open`.

@@ -125,17 +125,25 @@ A scheduled task of your client does this for the widgets that your member can e
 ## Make the display
 
 Use tiles or self-contained HTML. Avoid external assets, scripts and interactions: the server
-refuses them. Keep the most important information visible at the top in both light and dark appearances.
-For an HTML display, start from one of the [widget types](references/widget-types.md): nine ready pages whose
-numbers, bars, states and rows are all named values.
+refuses them. For an HTML display, start from one of the [widget types](references/widget-types.md): nine ready
+pages whose numbers, bars, states and rows are all named values.
+
+The app lists each widget as a small tile, like one on the Home Screen of a phone. The tile shows only the
+[first view](../../docs/mcp.md#the-first-view), and a tap opens the rest. Choose the one thing that a person wants to
+know at a glance and put it first, as a `hero` with a short label:
 
 ```json
-{"tiles":[{"kind":"hero","label":"Open support issues","value":"{{open}}"},{"kind":"stat","label":"Oldest","value":"{{age}}"}]}
+{"tiles":[{"kind":"hero","label":"Open support issues","value":"{{open}}","bars":"{{days}}"},{"kind":"stat","label":"Oldest","value":"{{age}}"}]}
 ```
 
-A list tile has `kind` set to `list`, a `label` and `rows` with `title` and optional `detail`.
-Use short labels. A list keeps up to 25 rows and shows the first few; the expanded widget shows them all.
-Give a row a `note` (the last comment, 240 characters) and an `url` (https) so that a tap opens the source.
+- Give the number its `bars` when the source has a history: up to 30 real numbers, the newest last. Never invent one.
+- Give it a `delta` when a change says more than the number.
+- A list tile has `kind` set to `list`, a `label` and `rows` with `title` and optional `detail`. It keeps up to 25
+  rows. The tile shows the first few, so put the one that matters most at the top. The full widget shows them all.
+- Give a row a `note` (the last comment, 240 characters) and an `url` (https) so that a tap in the full widget opens
+  the source.
+- When an HTML page says too much for a tile, send `first_view` with it: the tiles that the list shows in its place.
+- Look at the result in the list. Choose `small`, `medium` or `large` with `resize_widget`: the smallest that says the main thing.
 
 When a person needs to act, use a GitHub issue assigned to them. Put the detail, choices and replies
 there. Identify the issue on the widget.

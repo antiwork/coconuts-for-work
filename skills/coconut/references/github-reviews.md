@@ -26,7 +26,8 @@ Use `save_widget` with the real account and initial values. Use your key to fini
 
 Only if the person asks, call `webhook` with the widget key and keep its URL in `WEBHOOK`. Write this for the
 company’s scheduler, for example a GitHub workflow, to run every 15 minutes as the approved login. The count includes
-every item; the list shows the four that waited longest. If a read fails, the last good display stays: report the failure.
+every item. The full widget shows the four that waited longest, and its tile the first three. If a read fails, the last
+good display stays: report the failure.
 
 ```sh
 { gh search prs --review-requested=@me --state=open --limit 100 --json repository,number,title,author,isDraft,updatedAt |

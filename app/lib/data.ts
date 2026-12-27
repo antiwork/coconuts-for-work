@@ -2,9 +2,12 @@ import type { Mac } from './mac';
 
 export interface Tile {
   id: string; kind: 'hero' | 'stat' | 'list'; label: string; value?: string; unit?: string; note?: string; aside?: string;
-  tone?: string; delta?: { text: string; up: boolean; rise: boolean }; bars?: number[]; count?: number; empty?: string;
+  tone?: string; note_tone?: string; delta?: { text: string; up: boolean; rise: boolean; label?: string }; bars?: number[];
+  count?: number; empty?: string;
   rows?: { title: string; detail: string; urgent: boolean; note?: string; url?: string }[];
 }
+
+export interface Display { accent?: string; tiles: Tile[] }
 
 export interface Person { id: string; name: string }
 
@@ -16,8 +19,9 @@ export interface Session {
   title: string;
   question?: string;
   line?: string;
-  display?: { tiles: Tile[] } | null;
+  display?: Display | null;
   picture?: boolean;
+  first_view?: Display; // What the list shows in place of the page.
   state: 'working' | 'ready' | 'failed';
   reason?: string;
   pinned: boolean;
@@ -29,24 +33,24 @@ export interface Session {
 
 export interface Bento {
   vision?: string; values?: string;
-  companyId: string; company: string; agent: Person | null; me: Person; sessions: Session[];
+  companyId: string; company: string; agent: Person | null; me: Person; people: Person[]; sessions: Session[];
 }
 
 interface Snapshot {
   vision?: string; values?: string;
-  room: string; name: string; agent: Person | null; me: Person; widgets: Session[];
+  room: string; name: string; agent: Person | null; me: Person; people?: Person[]; widgets: Session[];
 }
 
 const enc = encodeURIComponent;
 const pathOf = (id: string) => `/v1/sessions/${enc(id)}`;
 
-// The member's own list. Another member's is for Claude Code or Codex, through MCP.
-export const loadBento = async (mac: Mac): Promise<Bento> => {
-  const found = await mac.get<Snapshot>('/v1/bento');
-  const { me, agent, widgets } = found;
+// The member's own list, or the list of another member of the company. `people` is everybody else who has a list.
+export const loadBento = async (mac: Mac, member?: string): Promise<Bento> => {
+  const found = await mac.get<Snapshot>('/v1/bento' + (member ? `?member=${enc(member)}` : ''));
+  const { me, agent, widgets, people = [] } = found;
   return {
     vision: found.vision, values: found.values,
-    companyId: found.room, company: found.name, agent, me, sessions: widgets,
+    companyId: found.room, company: found.name, agent, me, people, sessions: widgets,
   };
 };
 

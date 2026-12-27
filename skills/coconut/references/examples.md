@@ -25,6 +25,7 @@ For a richer display, take one of the nine [widget types](widget-types.md) in pl
 ## Make your own
 
 1. **The display.** Tiles, or one HTML file of [widget-types/](widget-types/). Write `{{name}}` where a value changes.
+   The first tile is what the list shows: the main number, with `bars` when the source has a history.
 2. **The script.** Anything that prints one JSON object with those names: `gh`, `curl`, `psql`, Apps Script, a workflow.
    What the widget covers is in the script: one repository, several, an organization, or a source outside GitHub.
 3. **The delivery.** POST it to the widget's webhook.
