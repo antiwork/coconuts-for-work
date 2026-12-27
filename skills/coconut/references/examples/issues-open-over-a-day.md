@@ -39,7 +39,7 @@ gh api graphql -f q="repo:acme/shop repo:acme/site is:issue is:open created:<$si
 
 - Name the repositories that matter in the query, each as `repo:owner/name`. For all of an organization, write `org:acme`.
 - Another age: change `24 hours` in both `date` forms. Another kind of work: add `label:support`.
-- The number counts every issue. The list holds the 25 oldest: the list of widgets shows the first few, and the
-  expanded widget shows them all with the note. A row is red after seven days.
+- The number counts every issue. The list holds the 25 oldest: the tile shows the first few, and the
+  full widget shows them all with the note. A row is red after seven days.
 - The data of a widget stays under 16 KiB. When the notes would pass that, the script sends the rows without them.
 - The last comment of a private repository is shown to everyone in the company. Leave `note` out where that is wrong.

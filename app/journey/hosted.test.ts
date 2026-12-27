@@ -3,32 +3,13 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import type { Page } from 'playwright-core';
-import { client, handoff, protocol } from './connector';
+import { connected, handoff, protocol } from './connector';
 import { journey, newPage, site, useScratch } from './scratch';
 
 process.env.SCRATCH_MINUTE_MS = '6000'; // The scheduled refresh below is due in 6 seconds, not 60.
 useScratch();
 
 // A company from the first tap to an agent, a second person and a webhook. Its browsers open no tunnel to a Mac.
-// The tools of an MCP client that the person of this browser lets in.
-async function connected(page: Page) {
-  const { begin, grant, rpc, redirect_uri } = await client(site);
-  const approval = await page.context().newPage();
-  await begin(approval);
-  await approval.getByText('Let Claude make widgets for you in Globex?').waitFor();
-  await approval.getByRole('button', { name: 'Allow' }).click();
-  await approval.waitForURL(redirect_uri + '?*');
-  const { access_token } = await grant(approval.url());
-  await approval.close();
-  const tool = async (name: string, args = {}) => (await rpc(access_token, 'tools/call', { name, arguments: args })).result;
-  const call = async (name: string, args = {}) => {
-    const result = await tool(name, args);
-    assert.equal(result.isError, false, result.content[0].text);
-    return JSON.parse(result.content[0].text);
-  };
-  return { tool, call };
-}
-
 test('start a company, connect Claude, share it and update it by a webhook, with no Mac', { timeout: 300_000 }, () => journey('hosted', async (page) => {
   const tunnels: string[] = [];
   page.on('websocket', (socket) => tunnels.push(socket.url()));
@@ -43,34 +24,26 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await page.reload();
   await finance.waitFor({ timeout: 60_000 });
 
-  const { tool, call } = await connected(page);
+  const { tool, call } = await connected(page, site, 'Globex');
   const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] };
   const { key } = await call('save_widget', { title: 'Open orders', content, data: { open: 37 } });
   const widget = page.getByTestId(`widget-${key}`);
   await widget.getByText('37', { exact: true }).waitFor({ timeout: 10_000 });
   await widget.getByTestId('updated').getByText('Updated just now').waitFor();
-  // A swipe to the left shows the button behind a widget, a tap elsewhere hides it, and only one shows at a time.
-  const home = page.getByTestId(`home-${key}`);
-  const swipe = async (one: typeof widget) => {
-    await one.hover(); // It waits until the list stops moving.
-    const { x, y, width } = (await one.boundingBox())!;
-    await page.mouse.move(x + width - 40, y + 30);
-    await page.mouse.down();
-    await page.mouse.move(x + width - 200, y + 30, { steps: 8 });
-    await page.mouse.up();
+  // The Home Screen of the phone is one choice away: hold the tile, or open the widget.
+  const steps = async () => {
+    await page.getByTestId('home-steps').getByText(/Open orders/).first().waitFor();
+    await page.getByRole('button', { name: 'Done' }).click();
   };
-  assert.equal(await home.isEnabled(), false);
-  await swipe(widget);
-  await page.getByRole('button', { name: 'Add Open orders to Home Screen' }).waitFor();
-  await swipe(finance);
-  await page.locator(`[data-testid="home-${key}"][aria-disabled=true]`).waitFor({ state: 'attached' });
+  await widget.click({ delay: 600 });
+  await page.getByTestId('menu-Add to Home Screen').click();
+  await steps();
   await widget.click();
-  await page.locator('[data-testid="home-finance"][aria-disabled=true]').waitFor({ state: 'attached' });
-  assert.equal(await page.getByTestId('full-widget').count(), 0);
-  await swipe(widget);
-  await home.click();
-  await page.getByTestId('home-steps').getByText(/Open orders/).first().waitFor();
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByTestId('full-widget').getByText('37', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Add to Home Screen', exact: true }).click();
+  await steps();
+  await page.getByTestId('session-close').click();
+  await page.getByTestId('full-widget').waitFor({ state: 'detached' });
   await call('save_widget', { key: 'finance', content: { tiles: [{ kind: 'hero', label: 'Revenue', value: '$5' }] } });
   await finance.getByText('$5', { exact: true }).waitFor({ timeout: 10_000 });
 
@@ -107,6 +80,15 @@ test('start a company, connect Claude, share it and update it by a webhook, with
     await page.setViewportSize({ width, height: 844 });
     assert.equal(Math.round((await full.locator('iframe').boundingBox())!.height), 382);
   }
+  await page.goBack();
+  await full.waitFor({ state: 'detached' });
+  // With a first view, the list shows its tiles, and a tap opens the page.
+  await call('save_widget', { key: drawn.key, content: html, data: { total: 190 }, first_view: { tiles: [{ kind: 'hero', label: 'Orders', value: '{{total}}' }] } });
+  const tile = page.getByTestId(`widget-${drawn.key}`);
+  await tile.getByText('190', { exact: true }).waitFor({ timeout: 10_000 });
+  assert.equal(await tile.locator('iframe').count(), 0);
+  await tile.click();
+  await full.frameLocator('iframe').getByText('190', { exact: true }).waitFor();
   await page.goBack();
   await full.waitFor({ state: 'detached' });
 

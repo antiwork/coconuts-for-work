@@ -9,7 +9,7 @@ const session = (fields: Partial<Session> & Pick<Session, 'id' | 'title'>): Sess
   state: 'ready', pinned: false, as_of: '2026-12-16T10:00:00Z', ...fields,
 });
 const me = { id: 'm1', name: 'Juno' };
-const bento = (sessions: Session[]): Bento => ({ companyId: 'acme', company: 'Acme', agent: null, me, sessions });
+const bento = (sessions: Session[]): Bento => ({ companyId: 'acme', company: 'Acme', agent: null, me, people: [], sessions });
 
 test('a link of a widget gives back its id, and other links give none', () => {
   assert.equal(linkOf('ask:t 1/x'), 'coconut://widget/ask%3At%201%2Fx');
@@ -31,6 +31,7 @@ test('each thing of the bento becomes an item, a display with a picture name for
   assert.deepEqual(items[1].pictures, {});
   assert.notEqual(pictureName(growth, 'small', 'light'), pictureName({ ...growth, as_of: '2026-12-16T11:00:00Z' }, 'small', 'light'));
   assert.equal(lineOf(session({ id: 'x', title: 't', line: 'w'.repeat(400) })).length, 280);
+  assert.equal(lineOf({ ...growth, first_view: { tiles: [{ id: 'a', kind: 'hero', label: 'Signups', value: '37', note: 'this week' }] } }), 'Signups: 37\nthis week');
 });
 
 test('the Home Screen lets the total and repository counts wrap together, including zero', () => {

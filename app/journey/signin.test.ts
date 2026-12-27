@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import type { ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { fromBase32, toBase64Url, toHex } from '../lib/tunnel';
+import { connected } from './connector';
 import { site, startScratch, stopScratch } from './scratch';
 
 // People sign in at the server with GitHub (docs/company.md): first the address of the company, then the account. A
@@ -75,7 +76,7 @@ const signIn = async (who: Account, company: string, page?: Page): Promise<Page>
 };
 const people = async (page: Page, ...names: string[]) => {
   await page.reload();
-  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   await page.getByTestId('company-menu').click();
   await page.getByTestId('menu-Invite people').click();
   for (const name of names) await page.getByTestId('people-' + name).waitFor();
@@ -98,20 +99,46 @@ test('a person takes an address for their organization, and its members sign in 
     await first.getByTestId('sign-in-other').click();
   }
   await signIn(hal, 'acme', first);
-  await first.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await first.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   assert.deepEqual(seen, { redirect_uri: site + '/signin/github/callback', scope: 'read:org', secret: 'scratch' });
   assert.equal(new URL(first.url()).hash, '', 'the code that paired this browser stays in the address');
 
   // A second member comes into the same company, with the name of the account when it has no display name.
-  await (await signIn(ada, 'acme')).getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  const second = await signIn(ada, 'acme');
+  await second.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   assert.equal(await people(first, 'ada', 'Hal Jordan'), 2);
   // Members need no invite, so the sheet gives the address of the company and asks for no name.
   await first.getByTestId('join-address').getByText('https://acme.companies.example').waitFor();
   assert.equal(await first.getByTestId('people-name').count(), 0);
 
   // The same account on another browser is the same person, not a third one.
-  await (await signIn(hal, 'acme')).getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await (await signIn(hal, 'acme')).getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   assert.equal(await people(first, 'ada', 'Hal Jordan'), 2);
+
+  // A swipe to the left goes from your own list to the list of the next person. A widget of that list can go in yours.
+  const { call } = await connected(second, site, 'acme');
+  const { key } = await call('save_widget', { title: 'Open orders', content: { tiles: [{ kind: 'hero', label: 'Orders', value: 37 }] } });
+  await first.reload();
+  const mine = first.locator('[data-testid^="list-"]').first(), theirs = first.locator('[data-testid^="list-"]').nth(1);
+  await theirs.getByTestId(`widget-${key}`).waitFor({ state: 'attached', timeout: 60_000 });
+  assert.equal(await mine.getByTestId(`widget-${key}`).count(), 0);
+  const orders = first.getByRole('button', { name: /^Open orders/ }); // By its role: a list out of view has none.
+  assert.equal(await orders.count(), 0);
+  await first.getByTestId('lists').hover();
+  await first.mouse.wheel(430, 0);
+  await orders.waitFor();
+  // The same list stays in view when the window gets wider and narrower.
+  const { width, height } = first.viewportSize()!;
+  for (const wide of [1200, width]) {
+    await first.setViewportSize({ width: wide, height });
+    await first.waitForFunction(([page, wide]) => { const { x, width } = (page as Element).getBoundingClientRect(); return Math.abs(x) < 1 && width === wide; },
+      [await theirs.elementHandle(), wide] as const);
+  }
+  await orders.click();
+  await first.getByRole('button', { name: 'Add to my widgets' }).click();
+  await first.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
+  await first.getByTestId('session-close').click();
+  await mine.getByTestId(`widget-${key}`).waitFor({ state: 'attached' });
 });
 
 test('a new address asks a person of two organizations which one it is, and then takes only its members', { timeout: 300_000 }, async () => {
@@ -119,7 +146,7 @@ test('a new address asks a person of two organizations which one it is, and then
   await page.getByText('Which organization is newco?').waitFor();
   if (process.env.JOURNEY_SHOTS) await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/which-light.png` });
   await page.getByRole('link', { name: 'globex' }).click();
-  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   assert.equal(await people(page, 'ada'), 1);
 
   const other = await signIn(hal, 'newco');
@@ -133,7 +160,7 @@ test('nobody takes the address of an organization of other people, and an accoun
   // An owner let the app in, or the person was asked to join. The same sign-in goes on, with the same address.
   account = { ...outside, orgs: ['initech', 'globex'] };
   await eve.getByRole('link', { name: 'Try again' }).click();
-  await eve.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await eve.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   const alone = await signIn({ id: 10, login: 'sol', name: 'Sol', orgs: [] }, 'solo');
   await alone.getByText('sol is in no organization on GitHub that Coconuts can see.', { exact: false }).waitFor();
   await alone.getByRole('link', { name: 'Back to Coconuts' }).click();
@@ -155,7 +182,7 @@ test('a person who does not know the address finds the companies of their organi
   if (process.env.JOURNEY_SHOTS) await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/companies-light.png` });
   assert.deepEqual((await names(page)).sort(), ['acme.companies.example', 'globex.companies.example', 'newco.companies.example']);
   await page.getByRole('link', { name: 'newco.companies.example' }).click();
-  await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
+  await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   assert.equal(await people(page, 'ada'), 1); // The person who started it, not a second one.
 
   const one = await find(hal);

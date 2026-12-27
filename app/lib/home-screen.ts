@@ -87,7 +87,7 @@ const breakdownLine = (total: Tile, list?: Tile): string | undefined => {
 
 // What a widget shows of a session when it has no picture: the words of the answer, or the first tiles.
 export const lineOf = (s: Session): string => {
-  const tiles = s.display?.tiles ?? [];
+  const tiles = (s.first_view ?? s.display)?.tiles ?? [];
   const limit = s.size === 'small' ? 1 : s.size === 'large' ? 4 : 3;
   const lines: string[] = [];
   for (let i = 0; i < tiles.length && i < limit; i++) {

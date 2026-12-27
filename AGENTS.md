@@ -103,15 +103,17 @@ Use the current words for new work.
 - Keep a company's people, repositories, agent and widgets out of the code. Read deployment values
   such as IDs, hosts and keys from the [company file](docs/company.md) through `scripts/company.py`.
   The company's vision and values are its configuration. The app shows them.
-- Build each view as a widget. The app is the member's one list of widgets, in one column. A tap opens the
-  widget at full size, and back returns to the list. Adding a widget to the Home Screen is the main action.
-  Each widget says when it last refreshed. Add no other kind of screen and no row of choices above the list.
-  Manage the company in a widget or with the command. Add no Settings screen.
+- Build each view as a widget. The app shows a member's list as a grid of tiles in the three sizes of a Home
+  Screen widget, one page for each member, their own first. A swipe to the side goes to the list of the next
+  member. A tile shows only the first view of its widget: one main thing, with nothing cut and nothing to
+  scroll. A tap opens the widget at full size, and back returns to the list. Adding a widget to the Home
+  Screen is the main action. Each widget says when it last refreshed. Add no other kind of screen and no row
+  of choices above the list. Manage the company in a widget or with the command. Add no Settings screen.
 - The company starts with Finance, Product, Support and Marketing. A member can move a widget the company gives
   them and it stays in every list. The service keeps each member's order.
-- Any member can see another member's widgets, requests and answers through MCP and the command, and add the
-  same widget to their own list. The app shows only the member's own list. Keep one widget when it appears in
-  several lists. Removing a widget from one leaves the others intact. Keep access within the company.
+- Any member can see another member's widgets, requests and answers in the app, through MCP and with the
+  command, and add the same widget to their own list. Only its member arranges a list. Keep one widget when it
+  appears in several lists. Removing a widget from one leaves the others intact. Keep access within the company.
 - Record usage once for each run, including refreshes. The app shows no cost. An agent reads the usage
   with `spend` through MCP and reports it. Keep unpriced work visible and never invent a price.
 - A new kind of widget is a guide in `skills/`. Describe the sources, display and refresh there.

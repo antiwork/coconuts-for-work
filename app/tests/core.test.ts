@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as c from '../lib/crypto';
 import { loadBento, moved, updated, type Session } from '../lib/data';
+import { gridOf } from '../lib/grid';
 import type { Mac } from '../lib/mac';
 import * as t from '../lib/tunnel';
 
@@ -63,6 +64,12 @@ test('a widget says when it was last updated', () => {
     ['Updated just now', 'Updated 5m ago', 'Updated 2h ago', 'No update yet']);
   // A failed refresh keeps the time of the display that still shows.
   assert.equal(updated({ ...at(5), shown_at: new Date(Date.now() - 3 * 86400000).toISOString() }), 'Updated 3d ago');
+});
+
+test('the tiles of a list lie as on a Home Screen, and a later small one fills a gap', () => {
+  const boxes = (room: number) => gridOf(room, ['small', 'medium', 'small', 'large']).boxes.map(({ left, top, width, height }) => [left, top, width, height]);
+  assert.deepEqual(boxes(390), [[0, 0, 172, 172], [0, 224, 358, 172], [186, 0, 172, 172], [0, 448, 358, 396]]);
+  assert.deepEqual(boxes(820), [[0, 0, 186, 186], [200, 0, 386, 186], [600, 0, 186, 186], [0, 238, 386, 424]]);
 });
 
 test('a session dragged onto another takes its place', () => {

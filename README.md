@@ -10,8 +10,9 @@ both with the access that your company gave it.
 
 - **The server.** A company lives on a server: the hosted one of the publisher of the app, or one that the company
   deploys itself ([company.md](docs/company.md)). The server keeps the company, its people, its widgets and their cost.
-- **The apps.** One Expo app (`app/`) for the web, iPhone and Android. It shows your list of widgets, and a widget can
-  go on the Home Screen of a phone. Start a company in it, or open an invite ([the app](docs/app.md)).
+- **The apps.** One Expo app (`app/`) for the web, iPhone and Android. It shows your widgets as tiles, a swipe shows
+  the widgets of the next person, and a widget can go on the Home Screen of a phone. Start a company in it, or open an
+  invite ([the app](docs/app.md)).
 - **The agent.** Claude Code, Codex, Claude or ChatGPT connects over MCP: at the server's `/mcp` connector, or through
   `~/.coconuts/mcp.cjs` on a member's computer. `node ~/.coconuts/mcp.cjs refresh on` lets that computer start the
   agent when a widget is due for a scheduled refresh ([make widgets with your agent](docs/mcp.md)).

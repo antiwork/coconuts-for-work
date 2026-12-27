@@ -49,29 +49,39 @@ ANDROID_PACKAGE = 'com.acme.coconuts.media'   # its own package: the run clears 
 
 BARS = [38, 41, 36, 44, 47, 43, 52, 49, 55, 58, 54, 61, 66, 63]
 SEED = [
-    ({'key': 'finance'}, 'Updated a minute ago.', [
+    ({'key': 'finance'}, 'medium', 'Updated a minute ago.', [
         {'kind': 'hero', 'label': 'GMV · 30 days', 'value': '$184,200', 'bars': BARS,
          'delta': {'text': '12% on the 30 days before', 'up': True}},
         {'label': 'GMV · 365 days', 'value': '$1.9M'},
         {'label': 'Revenue', 'value': '$22,104', 'delta': {'text': '9%', 'up': True}},
         {'label': 'Net income', 'value': '$8,410', 'tone': 'good'}]),
-    ({'key': 'support'}, 'Two tickets wait longer than a day.', [
+    ({'key': 'support'}, 'small', 'Two tickets wait longer than a day.', [
         {'kind': 'hero', 'label': 'Incoming · 7 days', 'value': '212', 'bars': [31, 28, 35, 22, 30, 37, 29],
          'delta': {'text': '8% on the week before', 'up': True, 'rise': False}},
         {'label': 'Open', 'value': '14'},
         {'label': 'Unassigned', 'value': '2', 'tone': 'warm'},
         {'label': 'Closed · 24 hours', 'value': '36', 'tone': 'good'}]),
-    ({'key': 'product'}, 'The release of Thursday is on time.', [
+    ({'key': 'product'}, 'small', 'The release of Thursday is on time.', [
         {'kind': 'hero', 'label': 'Waiting on a person', 'value': '3'},
         {'label': 'To-dos', 'value': '17'},
         {'label': 'Releases', 'value': '4', 'note': 'this week'}]),
-    ({'key': 'marketing'}, 'The launch post is the best of the month.', [
+    ({'key': 'marketing'}, 'medium', 'The launch post is the best of the month.', [
         {'kind': 'hero', 'label': 'Visitors · 7 days', 'value': '18,430', 'bars': [22, 25, 24, 28, 31, 27, 33],
          'delta': {'text': '6% on the week before', 'up': True}},
         {'label': 'Signups', 'value': '412'},
         {'label': 'Emails sent', 'value': '3'},
         {'label': 'Posts', 'value': '5'}]),
-    ({'title': 'Pull requests to review'}, 'From acme/shop and acme/site.', [
+    ({'title': 'This week'}, 'medium', 'From the calendar of the shop.', [
+        {'kind': 'list', 'label': 'On the calendar', 'rows': [
+            {'title': 'The summer sale starts', 'detail': 'Tuesday'},
+            {'title': 'Newsletter to every customer', 'detail': 'Thursday'},
+            {'title': 'Photos of the new shirts', 'detail': 'Friday'}]}]),
+    ({'title': 'Issues'}, 'small', 'From acme/shop and acme/site.', [
+        {'kind': 'hero', 'label': 'Open', 'value': '12', 'bars': [21, 19, 20, 17, 16, 14, 12],
+         'delta': {'text': '9 in a week', 'up': True, 'rise': False}}]),
+    ({'title': 'Checkout'}, 'small', 'Of the carts of the last hour.', [
+        {'kind': 'hero', 'label': 'Paid', 'value': '72%', 'delta': {'text': '4 points', 'up': True}}]),
+    ({'title': 'Pull requests to review'}, 'medium', 'From acme/shop and acme/site.', [
         {'kind': 'list', 'label': 'Waiting for a review', 'rows': [
             {'title': 'Checkout: keep the cart after sign-in', 'detail': 'acme/shop · 2 days', 'urgent': True},
             {'title': 'Faster search on the home page', 'detail': 'acme/site · 5 hours'},
@@ -241,8 +251,11 @@ class Agent:
         return self.ask('POST', f'/company/{self.route}{path}', body, {'Authorization': 'Bearer ' + self.device})
 
     def invite(self) -> str:
-        """The link that pairs one more device of Ann: the simulator joins Acme with it."""
-        return self.company('/v1/device/invite', {'phone': True})['phone']
+        """The address of an invite of Ann: the simulator joins Acme with it. The app joins as soon as the typed text
+        reads as an invite, and by then the first link of the address, the one it uses, is complete."""
+        made = self.company('/v1/device/invite', {'phone': True})
+        phone, link = (made[part].removeprefix('coconut://pair/') for part in ('phone', 'link'))
+        return f'{self.site}/setup#invite/{phone}/{link}'
 
     def call(self, name: str, arguments: dict) -> dict:
         with self.lock:
@@ -261,8 +274,9 @@ class Agent:
 
 
 def seed(agent: Agent) -> None:
-    for where, line, tiles in SEED:
-        agent.call('save_widget', {**where, 'content': {'tiles': tiles}, 'line': line, 'usage': {'cost_usd': 0.04}})
+    for where, size, line, tiles in SEED:
+        saved = agent.call('save_widget', {**where, 'content': {'tiles': tiles}, 'line': line, 'usage': {'cost_usd': 0.04}})
+        agent.call('resize_widget', {'key': saved['key'], 'size': size})
 
 
 class Story:
@@ -343,7 +357,9 @@ def flows(folder: Path, bundle: str, link: str, mark: str, kind: str) -> tuple[P
     start: "50%, 30%"
     end: "50%, 80%"
     duration: 400
-{step('start')}{wait % 'Sales today'}- takeScreenshot: {kind}-3-working
+{step('start')}{wait % 'Sales today'}- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: {kind}-3-working
 {beat}{step('first')}{wait % ANSWERS[0][1]}{beat}- tapOn: "(?s)Sales today.*"
 - extendedWaitUntil:
     visible:

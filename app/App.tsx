@@ -1,27 +1,29 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AppState, BackHandler, Dimensions, Image, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
-  useColorScheme, useWindowDimensions, type HostInstance,
+  AppState, BackHandler, Dimensions, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  useWindowDimensions, type HostInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { GestureDetector, GestureHandlerRootView, useCompetingGestures, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
+import { GestureDetector, GestureHandlerRootView, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
 import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle,
   useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, loadBento, loadSession, moved, pageOf, pictureOf, putOrder, remove, toTop, updated, type Bento, type Session, type Size, type Tile } from './lib/data';
+import { add, loadBento, loadSession, moved, putOrder, remove, toTop, updated, type Bento, type Session } from './lib/data';
+import { LABEL, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, deadline, useInvite } from './lib/invite';
 import { DEVICE, Device, HOSTED, LEAVE, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, hostedFailure, leaving, signedIn } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message } from './lib/store';
-import { clearWidgets, idOfLink, publish } from './lib/home-screen';
+import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { homeScreen } from './modules/coconut-widgets';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
-import { Page } from './lib/page';
-import { useTheme, type Theme } from './lib/theme';
+import { Pager, type Shown } from './lib/pager';
+import { useTheme } from './lib/theme';
+import { Connection, Face, LARGEST, Picture, Tiles } from './lib/tiles';
 import { BOX, MARK, holes } from './lib/juggle';
 import { hosted, type Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
@@ -186,72 +188,10 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
   );
 }
 
-const toneOf = (t: Theme, tone?: string): string => (tone === 'good' ? t.good : tone === 'bad' ? t.bad : t.ink);
-
-// The bars of a tile, the newest last and the strongest: each as high as its share of the highest.
-function Bars({ bars }: { bars: number[] }) {
-  const t = useTheme();
-  const top = Math.max(...bars, 0);
-  return (
-    <View testID="bars" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 36, marginTop: 10 }}>
-      {bars.map((bar, i) => (
-        <View key={i} style={{ flex: 1, height: Math.max(2, top > 0 ? Math.round((36 * Math.max(bar, 0)) / top) : 2), borderRadius: 3, backgroundColor: i === bars.length - 1 ? t.ink : t.faint }} />
-      ))}
-    </View>
-  );
-}
-
-function Tiles({ tiles, size }: { tiles: Tile[]; size?: Size }) {
-  const whole = !size;
-  const small = size === 'small';
-  const large = size === 'large';
-  const t = useTheme();
-  const numbers = tiles.filter((tile) => tile.kind !== 'list');
-  const lists = tiles.filter((tile) => tile.kind === 'list' && (whole || !numbers.length || (tile.rows ?? []).length > 0));
-  const primary = numbers.length === 1 || numbers[0]?.kind === 'hero';
-  const medium = size === 'medium';
-  return (
-    <View style={{ gap: 14 }}>
-      {numbers.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 }}>
-        {(whole ? numbers : numbers.slice(0, small ? 1 : large ? 6 : 2)).map((tile, i) => (
-          <View key={tile.id} style={{ width: small || numbers.length === 1 || (!medium && primary && i === 0) ? '100%' : '50%', paddingRight: small ? 0 : 8 }}>
-            <Text numberOfLines={whole ? undefined : 2} adjustsFontSizeToFit minimumFontScale={0.6}
-              style={{ color: toneOf(t, tile.tone), fontSize: small ? 27 : medium && numbers.length > 1 ? 25 : primary && i === 0 ? (large ? 44 : 34) : 24, fontWeight: '700' }}>
-              {tile.value ?? '—'}<Text style={{ fontSize: 14, fontWeight: '500', color: t.soft }}>{tile.unit ? ` ${tile.unit}` : ''}</Text>
-            </Text>
-            <Text numberOfLines={2} style={{ color: t.soft, fontSize: 13 }}>{tile.label}</Text>
-            {(whole || large) && tile.note && <Text style={{ color: t.soft, fontSize: 13, marginTop: 3 }}>{tile.note}</Text>}
-            {tile.delta && <Text numberOfLines={small || medium ? 1 : undefined} style={{ color: tile.delta.up ? t.good : t.bad, fontSize: 13 }}>{tile.delta.rise ? '↑' : '↓'} {tile.delta.text}</Text>}
-            {tile.kind === 'hero' && i === 0 && (tile.bars ?? []).some((bar) => bar > 0) && <Bars bars={tile.bars ?? []} />}
-          </View>
-        ))}
-      </View>}
-      {(whole ? lists : lists.slice(0, numbers.length && !large ? 0 : 1)).map((tile) => (
-        <View key={tile.id} style={{ gap: 6 }}>
-          <Text style={{ color: t.soft, fontSize: 13, fontWeight: '600' }}>{tile.label}{tile.count ? ` · ${tile.count}` : ''}</Text>
-          {(tile.rows ?? []).length === 0 && <Text style={{ color: t.soft, fontSize: 15 }}>{tile.empty ?? 'Nothing yet'}</Text>}
-          {(tile.rows ?? []).slice(0, whole ? 25 : large ? 6 : small ? 2 : 3).map((row, i) => {
-            const line = (
-              <Text numberOfLines={whole ? 3 : 1} style={{ color: row.urgent ? t.bad : t.ink, fontSize: 15 }}>
-                {row.title}<Text style={{ color: t.soft }}>{row.detail ? `  ${row.detail}` : ''}{whole && row.url ? '  ↗' : ''}</Text>
-              </Text>
-            );
-            // In the expanded widget a row shows its note, and a row with an address opens it.
-            if (!whole) return <View key={i}>{line}</View>;
-            const body = <>{line}{!!row.note && <Text numberOfLines={4} style={{ color: t.soft, fontSize: 13, marginTop: 2 }}>{row.note}</Text>}</>;
-            return row.url
-              ? <Pressable key={i} testID={`row-${tile.id}-${i}`} accessibilityRole="link" accessibilityLabel={[row.title, row.detail, row.note, 'Opens the link.'].filter(Boolean).join('. ')}
-                  onPress={() => { if (row.url!.startsWith('https://')) Linking.openURL(row.url!).catch(() => undefined); }}
-                  style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed ? 0.6 : 1 })}>{body}</Pressable>
-              : <View key={i} style={{ paddingVertical: 6 }}>{body}</View>;
-          })}
-        </View>
-      ))}
-    </View>
-  );
-}
-
 const settle = LinearTransition.duration(180);
+// A browser sends a click this soon after a hold or a drag. It is not a tap, and it would close a menu.
+const CLICK = 100;
+const afterClick = (open: () => void) => { if (Platform.OS === 'web') setTimeout(open, CLICK); else open(); };
 const haptic = () => {
   if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => undefined);
 };
@@ -262,7 +202,6 @@ type Drag = ReturnType<typeof useDrag>;
 function useDrag(enabled: boolean, move: (from: string, to: string) => void, hold: (s: Session) => void) {
   const { height } = useWindowDimensions();
   const [lifted, setLifted] = useState<string | null>(null);
-  const [swiped, swipe] = useState<string | null>(null);
   const views = useRef(new Map<string, HostInstance>()).current;
   const rects = useSharedValue<Rect[]>([]);
   const scroller = useAnimatedRef<Animated.ScrollView>();
@@ -307,7 +246,6 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
   });
   const lift = (id: string) => {
     setLifted(id);
-    swipe(null);
     haptic();
     rects.value = Array.from(views, ([key, view]) => {
       const { x, y, width: w, height: h } = view.getBoundingClientRect();
@@ -318,42 +256,13 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
     setLifted(null);
     rects.value = [];
     if (canceled) return;
-    if (!moved) return hold(session);
+    if (!moved) return afterClick(() => hold(session));
     if (to && session.id !== to) {
       haptic();
       move(session.id, to);
     }
   };
-  return { enabled, lifted, swiped, swipe, views, lift, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, target };
-}
-
-const Connection = React.createContext<Mac | null>(null);
-
-// The Mac draws a picture of a page. With no Mac, this device draws the page itself, at the same height on each screen.
-function Picture({ session, whole }: { session: Session; whole: boolean }) {
-  const size = whole || session.size === 'large' ? 'large' : 'medium';
-  const t = useTheme();
-  const dark = useColorScheme() === 'dark';
-  const mac = React.useContext(Connection)!;
-  const height = size === 'large' ? 382 : 170;
-  const frame = `${session.id}/${size}/${dark}`;
-  const [picture, setPicture] = useState<{ frame: string; found: string } | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let going = true;
-    setFailed(false);
-    (mac.hosted ? pageOf(mac, session.id) : pictureOf(mac, session, size, dark, Math.max(2, widgetScale()))).then((found) => {
-      if (going) setPicture({ frame, found });
-    }).catch(() => { if (going) setFailed(true); });
-    return () => { going = false; };
-  }, [mac, frame, session.as_of]);
-  if (failed) return <Text style={{ color: t.soft, fontSize: 15 }}>{(!whole && session.line) || 'Picture unavailable'}</Text>;
-  return (
-    <View testID={`picture-${session.id}`} style={{ ...(mac.hosted ? { height } : { aspectRatio: 364 / height }), borderRadius: 14, overflow: 'hidden', backgroundColor: t.faint }}>
-      {picture?.frame === frame && (mac.hosted ? <Page html={picture.found} dark={dark} title={session.title} />
-        : <Image source={{ uri: picture.found }} fadeDuration={0} resizeMode="cover" style={{ width: '100%', height: '100%' }} />)}
-    </View>
-  );
+  return { enabled, lifted, views, lift, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, target };
 }
 
 function Working() {
@@ -363,30 +272,58 @@ function Working() {
   </View>;
 }
 
-// A swipe to the left moves a widget this far and shows its button behind it, with a gap of 8.
-const SWIPE = 112;
+// A long press opens a menu. In a browser it opens after the release.
+function useHold(open: () => void) {
+  const held = useRef<(() => void) | null>(null);
+  return {
+    onLongPress: () => { if (Platform.OS === 'web') held.current = open; else open(); },
+    onPressOut: () => { if (held.current) afterClick(held.current); held.current = null; },
+  };
+}
 
-function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: () => void; onHome: () => void; drag: Drag }) {
+interface Act { text: string; onPress: () => void }
+
+// One widget of a list: the first view on its tile, and below it the name and when it last refreshed. A tap opens all of it.
+function Widget({ session, box, hint, act, lifted = false, onOpen, onHold }: {
+  session: Session; box: Box; hint?: string; act: Act; lifted?: boolean; onOpen: () => void; onHold: () => void;
+}) {
   const t = useTheme();
+  const { id, title, state } = session;
+  const answered = !!(session.line || session.display || session.picture);
+  const when = state === 'working' ? (answered ? 'Refreshing…' : 'Working…') : state === 'failed' && answered ? 'Update failed' : updated(session);
+  return (
+    <Pressable testID={`widget-${id}`} onPress={onOpen} {...useHold(onHold)}
+      accessibilityRole="button" accessibilityLabel={[...new Set([title, lineOf(session), when])].filter(Boolean).join('. ')} accessibilityHint={hint}
+      accessibilityActions={[{ name: 'act', label: act.text }]} onAccessibilityAction={act.onPress}
+      style={({ pressed }) => ({ width: box.width, opacity: pressed && !lifted ? 0.7 : 1, ...noSelect })}>
+      <View style={{ borderRadius: 24, boxShadow: lifted ? '0 8px 24px rgba(0,0,0,0.25)' : 'none' }}>
+        <Face session={session} width={box.width} height={box.height} working={<Juggle size={12} />} />
+      </View>
+      <View style={{ height: LABEL, paddingTop: 6, alignItems: 'center' }}>
+        <Text maxFontSizeMultiplier={LARGEST} numberOfLines={1} style={{ color: t.ink, fontSize: 13, lineHeight: 17, fontWeight: '500' }}>{title}</Text>
+        <Text testID="updated" maxFontSizeMultiplier={LARGEST} numberOfLines={1} style={{ color: t.soft, fontSize: 11, lineHeight: 14 }}>{when}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+// On the member's own list a hold lifts a widget, and it goes to the place where the finger leaves it.
+function Movable({ session, box, act, onOpen, drag }: { session: Session; box: Box; act: Act; onOpen: () => void; drag: Drag }) {
   const lifted = drag.lifted === session.id;
   const { id } = session;
-  const { lift, finish, swipe, offset, start, finger, target } = drag;
-  const swiped = drag.swiped === id;
+  const { enabled, lift, finish, offset, start, finger, target } = drag;
   const held = useRef(false);
   const begin = () => {
     held.current = true;
     lift(id);
   };
-  // The browser sends a click after a gesture. It is not a tap.
-  const release = () => { setTimeout(() => { held.current = false; }, 100); };
   const end = (to: string, moved: boolean, canceled: boolean) => {
-    release();
+    setTimeout(() => { held.current = false; }, CLICK);
     finish(session, to, moved, canceled);
   };
-  const enabled = drag.enabled;
   const reduced = useReducedMotion();
   // The detector sets these on mount. Gesture Handler reads the config again after a render.
-  const web = { touchAction: 'pan-y', userSelect: 'none' } as const;
+  const web = { touchAction: 'manipulation', userSelect: 'none' } as const;
   const config: PanGestureConfig & typeof web = {
     touchAction: web.touchAction, userSelect: web.userSelect, enabled, activateAfterLongPress: 450,
     onActivate: (e) => {
@@ -405,37 +342,6 @@ function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: (
     },
   };
   const pan = usePanGesture(config);
-  const x = useSharedValue(0);
-  const from = useSharedValue(0);
-  // Another widget, a tap elsewhere or a lift closes this one.
-  useEffect(() => { if (!swiped) x.value = withTiming(0, { duration: 180 }); }, [swiped, x]);
-  const grab = () => {
-    held.current = true;
-    swipe(id);
-  };
-  const sideways: PanGestureConfig & typeof web = {
-    touchAction: web.touchAction, userSelect: web.userSelect,
-    activeOffsetX: swiped ? [-12, 12] : -12, failOffsetY: [-12, 12],
-    onActivate: () => {
-      'worklet';
-      from.value = x.value;
-      scheduleOnRN(grab);
-    },
-    onUpdate: (e) => {
-      'worklet';
-      x.value = Math.max(-SWIPE, Math.min(0, from.value + e.translationX));
-    },
-    onDeactivate: (e) => {
-      'worklet';
-      const stays = e.canceled ? from.value < 0 : x.value + e.velocityX * 0.1 < -SWIPE / 2;
-      x.value = withTiming(stays ? -SWIPE : 0, { duration: 180 });
-      if (!stays) scheduleOnRN(swipe, null);
-      scheduleOnRN(release);
-    },
-  };
-  const gesture = useCompetingGestures(pan, usePanGesture(sideways));
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
-  const behind = useAnimatedStyle(() => ({ width: Math.max(0, -x.value - 8) }));
   const movement = useAnimatedStyle(() => ({
     opacity: target.value === id && !lifted ? 0.55 : 1,
     transform: [
@@ -444,55 +350,83 @@ function Widget({ session, onOpen, onHome, drag }: { session: Session; onOpen: (
       { scale: withTiming(lifted && !reduced ? 1.035 : 1, { duration: 130 }) },
     ],
   }));
-  const answered = !!(session.line || session.display || session.picture);
   return (
-    <Animated.View layout={settle}
-      ref={(view: HostInstance | null) => { if (view) drag.views.set(id, view); else drag.views.delete(id); }}
-      style={[{
-        zIndex: lifted ? 10 : 0, elevation: lifted ? 10 : 0, borderRadius: 24,
-        shadowColor: '#000000', shadowOpacity: lifted ? 0.25 : 0, shadowRadius: 16, shadowOffset: { width: 0, height: 8 },
-      }, movement]}
-    >
-    <Animated.View aria-hidden={!swiped} style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, borderRadius: 24, overflow: 'hidden', backgroundColor: t.mine }, behind]}>
-      <Pressable testID={`home-${id}`} accessibilityRole="button" accessibilityLabel={`Add ${session.title} to ${PLACE}`} disabled={!swiped} onPress={onHome}
-        style={({ pressed }) => ({ position: 'absolute', top: 0, right: 0, bottom: 0, width: SWIPE - 8, padding: 4, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
-        <Text style={{ color: t.onMine, fontSize: 14, fontWeight: '600', lineHeight: 19, textAlign: 'center' }}>{`Add to\n${PLACE}`}</Text>
-      </Pressable>
-    </Animated.View>
-    <GestureDetector gesture={gesture} {...web}>
-    <Animated.View style={slide}>
-    <Pressable
-      testID={`widget-${session.id}`}
-      onPress={() => { if (held.current) return; if (drag.swiped) swipe(null); else onOpen(); }}
-      onLongPress={() => { if (!enabled) drag.hold(session); }}
-      accessibilityRole="button" accessibilityHint="Hold to arrange this widget"
-      accessibilityActions={[{ name: 'home', label: HOME }]} onAccessibilityAction={onHome}
-      style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 24, padding: 18, gap: 10, opacity: pressed && !lifted ? 0.7 : 1 })}
-    >
-      <Text numberOfLines={answered ? 2 : 5} style={{ color: answered ? t.soft : t.ink, fontSize: answered ? 13 : 17, fontWeight: '600', lineHeight: answered ? 17 : 22 }}>{session.title}</Text>
-      <View style={{ minHeight: 44, justifyContent: 'center', gap: 10 }}>
-        {!answered && session.state === 'working' ? <Working /> : <Display session={session} whole={false} />}
-      </View>
-      <Text testID="updated" numberOfLines={1} style={{ color: t.soft, fontSize: 12, lineHeight: 16 }}>
-        {session.state === 'working' ? (answered ? 'Refreshing…' : '') : updated(session)}
-      </Text>
-    </Pressable>
-    </Animated.View>
-    </GestureDetector>
+    <Animated.View layout={settle} style={[{ position: 'absolute', left: box.left, top: box.top, zIndex: lifted ? 10 : 0 }, movement]}
+      ref={(view: HostInstance | null) => { if (view) drag.views.set(id, view); else drag.views.delete(id); }}>
+      <GestureDetector gesture={pan} {...web}>
+        <View>
+          <Widget session={session} box={box} hint="Hold to arrange this widget" act={act} lifted={lifted}
+            onOpen={() => { if (!held.current) onOpen(); }} onHold={() => { if (!enabled) drag.hold(session); }} />
+        </View>
+      </GestureDetector>
     </Animated.View>
   );
 }
 
-function Display({ session, whole }: { session: Session; whole: boolean }) {
+// One page of the pager: whose list it is, its widgets in a grid, and what comes below them.
+function List({ page, top, sessions, tile, pulling, onRefresh, children, ...scroll }: {
+  page: Shown; top: number; sessions: Session[]; tile: (session: Session, box: Box) => React.ReactNode;
+  pulling: boolean; onRefresh: () => void; children?: React.ReactNode;
+} & Pick<React.ComponentProps<typeof Animated.ScrollView>, 'ref' | 'scrollEnabled' | 'onScroll' | 'onContentSizeChange' | 'onLayout'>) {
+  const t = useTheme();
+  const { boxes, width, height } = gridOf(page.width, sessions.map((session) => session.size ?? 'medium'));
+  const grown = Math.min(1.6, useWindowDimensions().fontScale); // The name grows this much at most with the text size of the phone.
+  const name = page.at === 0 ? 'My widgets' : page.person.name;
+  const size = Math.max(24, fit(name, width / grown, 34));
+  return (
+    <Animated.ScrollView {...scroll} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingBottom: page.at === 0 ? 0 : page.foot, alignItems: 'center' }}
+      refreshControl={<RefreshControl refreshing={pulling} onRefresh={onRefresh} />}>
+      {/* A smaller name takes the height of a full one, so the grid does not jump during a swipe. */}
+      <View style={{ width, minHeight: 41 * grown + 12, justifyContent: 'flex-end', paddingBottom: 12 }}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} numberOfLines={3} style={{ color: t.ink, fontSize: size, lineHeight: Math.round(size * 1.2), fontWeight: '700' }}>{name}</Text>
+      </View>
+      <View style={{ width, height }}>{sessions.map((session, i) => tile(session, boxes[i]))}</View>
+      {children}
+    </Animated.ScrollView>
+  );
+}
+
+// The list of another member, read when its page comes near and again after a change. Only its owner can arrange it.
+function Theirs({ mac, page, top, change, tile, disconnect }: {
+  mac: Mac; page: Shown; top: number; change: number; tile: (session: Session, box: Box) => React.ReactNode; disconnect: () => void;
+}) {
+  const t = useTheme();
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [failure, setFailure] = useState('');
+  const [pulling, setPulling] = useState(false);
+  const read = useRef(-1), turn = useRef(0);
+  const load = () => {
+    const current = ++turn.current;
+    read.current = change;
+    loadBento(mac, page.person.id).then((found) => {
+      if (current !== turn.current) return;
+      setSessions(found.sessions);
+      setFailure('');
+    }).catch((error) => {
+      if (current !== turn.current) return;
+      if (error instanceof Unpaired) disconnect();
+      else setFailure(failureOf(error, mac.hosted));
+    }).finally(() => { if (current === turn.current) setPulling(false); });
+  };
+  useEffect(() => { if (page.active ? read.current !== change : page.near && read.current < 0) load(); });
+  if (!page.near) return null;
+  return (
+    <List page={page} top={top} sessions={sessions ?? []} tile={tile} pulling={pulling} onRefresh={() => { setPulling(true); load(); }}>
+      {sessions === null && (failure === '' ? <Juggle fill />
+        : <Pressable accessibilityRole="button" onPress={load} style={{ padding: 28 }}><Text style={{ color: t.soft, fontSize: 15, textAlign: 'center' }}>{`${failure} Tap to try again.`}</Text></Pressable>)}
+    </List>
+  );
+}
+
+// All that a widget shows, at full size.
+function Display({ session }: { session: Session }) {
   const t = useTheme();
   const { display, picture, line, state, reason } = session;
   return (
     <>
-      {display && <Tiles tiles={display.tiles} size={whole ? undefined : session.size ?? 'medium'} />}
-      {picture && <Picture session={session} whole={whole} />}
-      {!!line && (whole || session.size === 'large' || (!picture && !display)) && (
-        <Text selectable={whole} numberOfLines={whole ? undefined : session.size === 'small' ? 3 : 8} style={{ color: t.ink, fontSize: whole ? 18 : 16, lineHeight: whole ? 25 : 22 }}>{line}</Text>
-      )}
+      {display && <Tiles session={session} />}
+      {picture && <Picture session={session} />}
+      {!!line && <Text selectable style={{ color: t.ink, fontSize: 18, lineHeight: 25 }}>{line}</Text>}
       {state === 'failed' && <Text style={{ color: t.bad, fontSize: 15 }}>{reason || 'The last update failed.'}</Text>}
     </>
   );
@@ -505,6 +439,7 @@ const noSelect = Platform.OS === 'web' ? { userSelect: 'none', WebkitTouchCallou
 
 const PLACE = MAC ? 'Desktop' : 'Home Screen';
 const HOME = `Add to ${PLACE}`;
+const ADD = 'Add to my widgets';
 
 function HomeSteps({ title, request }: { title: string; request?: Promise<boolean> }) {
   const t = useTheme();
@@ -574,7 +509,7 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
             </Pressable>}
             {menu.choices.length > 0 && <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>{menu.choices.map((choice, index) => (
               <Pressable key={index} accessibilityRole="button" testID={choice.testID ?? `menu-${choice.text}`} onPress={() => { onClose(); choice.onPress(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
-                <Text style={{ color: choice.bad ? t.bad : t.ink, fontSize: 17, fontWeight: '600' }}>{choice.text}</Text>
+                <Text style={{ color: choice.bad ? t.bad : t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{choice.text}</Text>
               </Pressable>
             ))}</ScrollView>}
           </View>
@@ -639,7 +574,7 @@ function Expanded({ mac, bento, session: opened, onAdd, onHome, onClose }: {
   const screen = (
     <Animated.View style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: t.ground }, slide]}>
       <View style={{ ...column, paddingTop: insets.top + 4, paddingHorizontal: 8 }}>
-        <Pressable testID="session-close" accessibilityRole="button" accessibilityLabel="Back to your widgets" onPress={back} hitSlop={8}
+        <Pressable testID="session-close" accessibilityRole="button" accessibilityLabel="Back to widgets" onPress={back} hitSlop={8}
           style={({ pressed }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, paddingHorizontal: 8, opacity: pressed ? 0.6 : 1 })}>
           <Text style={{ color: t.ink, fontSize: 30, lineHeight: 32, marginTop: -4 }}>‹</Text>
           <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Widgets</Text>
@@ -648,7 +583,7 @@ function Expanded({ mac, bento, session: opened, onAdd, onHome, onClose }: {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ ...column, padding: 12, paddingTop: 4 }}>
         <View testID="full-widget" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 16 }}>
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 22, fontWeight: '700' }}>{title}</Text>
-          <Display session={session} whole />
+          <Display session={session} />
           {state === 'working' && <Working />}
           {session.pinned && [['Vision', bento.vision], ['Values', bento.values]].map(([label, words]) => words ? (
             <View key={label} style={{ gap: 5 }}>
@@ -670,7 +605,7 @@ function Expanded({ mac, bento, session: opened, onAdd, onHome, onClose }: {
       <View style={{ ...column, padding: 12, paddingBottom: insets.bottom + 12 }}>
         <Pressable accessibilityRole="button" onPress={mine ? () => onHome(session) : onAdd}
           style={({ pressed }) => ({ backgroundColor: t.mine, borderRadius: 24, padding: 14, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
-          <Text style={{ color: t.onMine, fontSize: 16, fontWeight: '600' }}>{mine ? HOME : 'Add to my widgets'}</Text>
+          <Text style={{ color: t.onMine, fontSize: 16, fontWeight: '600' }}>{mine ? HOME : ADD}</Text>
         </Pressable>
       </View>
     </Animated.View>
@@ -687,6 +622,8 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
   const [change, setChange] = useState(0);
   const [pulling, setPulling] = useState(false);
   const [menu, setMenu] = useState<MenuOf | null>(null);
+  const [invited, setInvited] = useState(0); // The height of the block that says how to make widgets.
+  const [shown, show] = useState<string | null>(null); // The member whose list is in view. Null is this one.
 
   const openSession = useCallback((session: Session) => {
     setMenu(null);
@@ -812,7 +749,6 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
 
   const connect = () => setMenu({ title: CONNECT, choices: [],
     body: mac.hosted ? <Connector /> : <Connect mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
-  const held = useRef(false);
   const addDevice = () => setMenu({ title: DEVICE, choices: [], body: <Device mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
   const leave = () => void leaving(mac).then((note) => setMenu({ title: LEAVE + '?', note, strong: true, choices: [
     { text: LEAVE, bad: true, onPress: disconnect }, { text: 'Cancel', onPress: () => undefined },
@@ -838,8 +774,13 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
   const [saving, setSaving] = useState(false);
   const home = (session: Session) => setMenu({ title: HOME, choices: [],
     body: <HomeSteps title={session.title} request={homeScreen?.pin?.(session.id).catch(() => false)} /> });
+  const adopt = (session: Session) => act(add(mac, session.id).then(() => setMenu({ title: session.title, note: 'It is in your widgets.',
+    choices: [{ text: HOME, onPress: () => home(session) }] })));
+  // What a person can do with a widget from any list: it goes to the Home Screen from the member's own list.
+  const next = (session: Session): Act => bento?.sessions.some(({ id }) => id === session.id)
+    ? { text: HOME, onPress: () => home(session) } : { text: ADD, onPress: () => adopt(session) };
   const hold = (session: Session): void => setMenu({ title: session.title, choices: [
-    { text: HOME, onPress: () => home(session) },
+    next(session),
     { text: 'Move to the top', onPress: () => { if (bento) act(toTop(mac, bento, session.id)); } },
     ...(session.pinned ? [] : [{ text: 'Remove from my widgets', testID: 'menu-Remove from my bento', bad: true, onPress: () => act(remove(mac, session.id)) }]),
   ] });
@@ -852,9 +793,6 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
     setSaving(true);
     act(putOrder(mac, order).finally(() => setSaving(false)));
   }, hold);
-  // A menu or an open widget closes the button that a swipe shows.
-  const { swiped, swipe } = drag;
-  useEffect(() => { if (menu || open) swipe(null); }, [menu, open, swipe]);
 
   const refresh = () => {
     if (request.current < 0) return;
@@ -871,31 +809,19 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
     return () => { if (request.current >= 0) request.current++; };
   }, [read, change, drag.lifted, saving]);
 
-  const cancelUpdate = useUpdates(!open && !menu && !pulling && !drag.lifted ? bento : null);
-  return (
-    <Connection.Provider value={mac}>
-      <View onTouchStart={cancelUpdate} onStartShouldSetResponder={() => swiped !== null} onResponderRelease={() => swipe(null)}
-        style={{ flex: 1, backgroundColor: t.ground }}>
-      {failure !== '' && (
-        <Pressable testID="band" onPress={changed} style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
-          <Text numberOfLines={1} style={{ color: '#ffffff', fontSize: 15 }}>
-            <Text style={{ fontWeight: '700' }}>Not connected</Text>{`  ${failure}`}
-          </Text>
-        </Pressable>
-      )}
-      <Animated.ScrollView
-        ref={drag.scroller} scrollEnabled={drag.lifted === null} scrollEventThrottle={16}
-        onScroll={drag.onScroll} onScrollBeginDrag={() => swipe(null)}
-        onContentSizeChange={(_, h) => { drag.content.value = h; }}
-        onLayout={(e) => { drag.viewport.value = e.nativeEvent.layout.height; }}
-        aria-hidden={expanded} importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}
-        style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: 12, paddingTop: failure !== '' ? 12 : insets.top + 12, gap: 12, width: '100%', maxWidth: 720, alignSelf: 'center' }}
-        refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
-      >
+  const people = bento ? [bento.me, ...bento.people] : [{ id: '', name: '' }];
+  const away = people.findIndex(({ id }) => id === shown) > 0;
+  const cancelUpdate = useUpdates(!open && !menu && !pulling && !drag.lifted && !away ? bento : null);
+  const top = failure !== '' ? 12 : insets.top + 12;
+  const space = useHold(deviceMenu);
+  const alone = !!bento && bento.sessions.every((s) => s.pinned);
+  const mine = (page: Shown) => (
+    <View style={{ flex: 1 }}>
+      <List page={page} top={top} sessions={bento?.sessions ?? []} pulling={pulling} onRefresh={refresh}
+        tile={(session, box) => <Movable key={session.id} session={session} box={box} act={next(session)} onOpen={() => openSession(session)} drag={drag} />}
+        ref={drag.scroller} scrollEnabled={drag.lifted === null} onScroll={drag.onScroll}
+        onContentSizeChange={(_, h) => { drag.content.value = h; }} onLayout={(e) => { drag.viewport.value = e.nativeEvent.layout.height; }}>
         {bento === null && failure === '' && <Juggle fill />}
-        {bento?.sessions.map((session) => (
-          <Widget key={session.id} session={session} onOpen={() => openSession(session)} onHome={() => home(session)} drag={drag} />
-        ))}
         {mac.hosted && bento !== null && (
           <Pressable testID="company-menu" accessibilityRole="button" accessibilityLabel={`${mac.name}: people and devices`} onPress={deviceMenu}
             style={({ pressed }) => ({ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16, opacity: pressed ? 0.65 : 1 })}>
@@ -905,12 +831,11 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
             </View>
           </Pressable>
         )}
-        <Pressable testID="space" accessibilityLabel="This phone" style={{ flexGrow: 1, minHeight: 96 + insets.bottom, ...noSelect }} onPress={() => swipe(null)}
-          onLongPress={() => { if (Platform.OS === 'web') held.current = true; else deviceMenu(); }}
-          onPressOut={() => { if (held.current) deviceMenu(); held.current = false; }} />
-      </Animated.ScrollView>
-      {bento && bento.sessions.every((s) => s.pinned) && (
-        <View style={{ paddingBottom: insets.bottom + 12, paddingHorizontal: 16, paddingTop: 12, gap: 12, alignItems: 'center' }}>
+        <Pressable testID="space" accessibilityLabel="This phone" style={{ alignSelf: 'stretch', flexGrow: 1, minHeight: 48 + (alone ? invited : page.foot), ...noSelect }} {...space} />
+      </List>
+      {alone && (
+        <View pointerEvents="box-none" onLayout={(e) => setInvited(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: page.foot + 4, paddingHorizontal: 16,
+          paddingTop: 44, gap: 12, alignItems: 'center', backgroundImage: `linear-gradient(${t.ground}00, ${t.ground} 32px)` }}>
           <Text style={{ color: t.soft, fontSize: 15, textAlign: 'center' }}>{MAKE}</Text>
           <Pressable accessibilityRole="button" onPress={connect} style={({ pressed }) => ({ backgroundColor: t.mine,
             borderRadius: 24, paddingVertical: 14, paddingHorizontal: 20, opacity: pressed ? 0.7 : 1 })}>
@@ -918,6 +843,31 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
           </Pressable>
         </View>
       )}
+    </View>
+  );
+  const theirs = (session: Session, box: Box) => {
+    const act = next(session);
+    return (
+      <View key={session.id} style={{ position: 'absolute', left: box.left, top: box.top }}>
+        <Widget session={session} box={box} act={act} onOpen={() => openSession(session)} onHold={() => setMenu({ title: session.title, choices: [act] })} />
+      </View>
+    );
+  };
+  return (
+    <Connection.Provider value={mac}>
+      <View onTouchStart={cancelUpdate} style={{ flex: 1, backgroundColor: t.ground }}>
+      {failure !== '' && (
+        <Pressable testID="band" onPress={changed} style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
+          <Text numberOfLines={1} style={{ color: '#ffffff', fontSize: 15 }}>
+            <Text style={{ fontWeight: '700' }}>Not connected</Text>{`  ${failure}`}
+          </Text>
+        </Pressable>
+      )}
+      <View aria-hidden={expanded} {...Platform.OS === 'web' && { inert: expanded }} style={{ flex: 1 }}>
+        <Pager people={people} shown={shown} onShow={show} locked={drag.lifted !== null} busy={expanded || menu !== null}>
+          {(page) => page.at === 0 ? mine(page) : <Theirs mac={mac} page={page} top={top} change={change} tile={theirs} disconnect={disconnect} />}
+        </Pager>
+      </View>
       {open !== null && bento !== null && (
         <Expanded key={open.id} mac={mac} bento={bento} session={open} onAdd={() => act(add(mac, open.id))} onHome={home} onClose={close} />
       )}

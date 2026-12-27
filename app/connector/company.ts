@@ -30,7 +30,8 @@ interface Records { route: string; name: string; home?: string; address?: string
   runs?: number; vision?: string; values?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
-interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; data?: Fields; minutes: number; refresh?: number }
+// The list shows `first` in place of the page, and `first_template` is its template.
+interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; first?: Display; first_template?: unknown; data?: Fields; minutes: number; refresh?: number }
 interface Widget extends Content {
   question: string; member?: string; asked: string; shown?: string; line?: string; webhook?: string; working?: number; reason?: string;
   next?: number; ask?: { id: string; by: string; started: number; saved?: Content };
@@ -63,7 +64,7 @@ const STARTERS = {
   Marketing: ['Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'],
 };
 const FIXED = Object.keys(STARTERS).map((title) => title.toLowerCase());
-const SAVE = ['key', 'data', 'title', 'question', 'content', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
+const SAVE = ['key', 'data', 'title', 'question', 'content', 'first_view', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
 
 const now = () => new Date().toISOString();
 const key = (kind: string) => kind + toHex(random(16));
@@ -618,7 +619,7 @@ export class Company {
   private async html(widget: Widget) {
     if (!widget.page) throw new Refused('This widget has no page.', 404);
     const page = await this.template(widget);
-    return widget.data ? fill(page, widget.data).html : page;
+    return widget.data ? fill(page, widget.data, widget.first_template).html : page;
   }
 
   // One minute of a refresh schedule. A scratch company sets a shorter one, so that its tests do not wait for the clock.
@@ -628,11 +629,11 @@ export class Company {
   private busy = (widget: Widget) => !!widget.ask || (widget.working !== undefined && !this.stopped(widget));
 
   private view({ company }: State, widget: Widget, runs: Run[]) {
-    const { id, title, question, line, display, page, member, minutes, data, refresh } = widget, first = display?.tiles[0];
+    const { id, title, question, line, display, first, page, member, minutes, data, refresh } = widget, lead = (first ?? display)?.tiles[0];
     const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || page || line ? undefined : NO_ANSWER);
     const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
-    const size: Size = page || first?.kind === 'list' ? 'large' : first?.kind === 'hero' || first?.bars ? 'medium' : 'small';
-    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
+    const size: Size = (page && !first) || lead?.kind === 'list' ? 'large' : lead?.kind === 'hero' || lead?.bars ? 'medium' : 'small';
+    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, ...(first && { first_view: first }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
       ...(this.busy(widget) ? { state: 'working' } : reason ? { state: 'failed', reason } : { state: 'ready' }),
       as_of: widget.shown ?? widget.asked, shown_at: widget.shown ?? null, asked_at: widget.asked,
       ...(member && { by: { member, name: company.people.find((one) => one.id === member)?.name ?? 'Former member' } }), ...(data && { data }),
@@ -647,9 +648,11 @@ export class Company {
     if (!of) throw new Refused('This company has no such person.', 404);
     const sizes = company.bentos[id]?.sizes ?? {}, runs = await this.history(state);
     const widgets = this.ids(state, id).map((one) => this.view(state, this.widget(state, one), runs)).map((one) => ({ ...one, size: sizes[one.id] ?? one.size }));
+    // The app turns from list to list in this order, so people with widgets of their own come first.
+    const own = (one: Person) => Number(this.ids(state, one.id).some((id) => !FIXED.includes(id)));
     return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: now(), view_seconds: 60, vision: company.vision, values: company.values, widgets,
       me, agent: null,
-      people: company.people.filter((one) => one !== me && company.devices.some((device) => device.member === one.id)) };
+      people: company.people.filter((one) => one !== me && company.devices.some((device) => device.member === one.id)).sort((a, b) => own(b) - own(a)) };
   }
 
   // A saved list can name a widget that the company does not have.
@@ -744,10 +747,10 @@ export class Company {
     if (!widget) return { question: null };
     widget.ask = { id: toHex(random(16)), by: device.token, started: Date.now() };
     await this.save(state, widget);
-    const { id, title, question, refresh, page, display } = widget;
+    const { id, title, question, refresh, page, display, first } = widget;
     return { id: widget.ask.id, key: id, session: title, question: question || title, asked_by: widget.member ? me.name : null,
-      original: question, refresh: true, refresh_minutes: refresh, history: [], display: page ? { html: await this.html(widget) } : display ?? null,
-      rules: `Update this widget with save_widget using the key \`${id}\`. Then call answer with the question id and a short line. On failure call answer with failed true and the reason.` };
+      original: question, refresh: true, refresh_minutes: refresh, history: [], display: page ? { html: await this.html(widget) } : display ?? null, ...(first && { first_view: first }),
+      rules: `Update this widget with save_widget using the key \`${id}\`.${first ? ' Send first_view again with the page.' : ''} Then call answer with the question id and a short line. On failure call answer with failed true and the reason.` };
   }
 
   private async finish(state: State, device: Device, body: Fields) {
@@ -778,6 +781,7 @@ export class Company {
     const { working = false } = body;
     if (typeof working !== 'boolean') throw new Refused('Give working as true or false.');
     if ('data' in body && !('content' in body)) throw new Refused('Use set_data to update values without changing the display.');
+    if ('first_view' in body && !('content' in body)) throw new Refused('Send first_view with HTML content.');
     let widget: Widget;
     if ('key' in body) {
       if ('question' in body) throw new Refused('Give the original question only when making the widget.');
@@ -805,8 +809,8 @@ export class Company {
       if (ask && ('line' in body || 'usage' in body)) throw new Refused('Give the line and usage to answer for this refresh.');
       if ('line' in body) next.line = body.line === '' ? '' : text(body, 'line', 500);
       if (content) {
-        const { html, display, template, data } = prepared(body);
-        const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, data, page: ask ? ask.saved?.page : widget.page };
+        const { html, display, first, template, first_template, data } = prepared(body);
+        const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, first, first_template, data, page: ask ? ask.saved?.page : widget.page };
         this.setPage(made, html && (data ? body.content as string : html));
         if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The list shows it with the answer.
         else this.show(next, made);
@@ -834,8 +838,8 @@ export class Company {
   private async setData(state: State, widget: Widget, data: unknown) {
     if (!widget.data) throw new Refused(TEMPLATE);
     if (this.busy(widget)) throw new Refused('This widget is being edited. Try again when it is ready.', 409);
-    const { display } = fill(await this.template(widget), data), shown = now();
-    Object.assign(widget, { display, data, shown, reason: undefined, working: undefined });
+    const { display, first } = fill(await this.template(widget), data, widget.first_template), shown = now();
+    Object.assign(widget, { display, first, data, shown, reason: undefined, working: undefined });
     this.tell(state, widget);
     await this.save(state, widget);
     return { key: widget.id, shown_at: shown, cost_usd: 0, message: 'Data updated for free. No AI used.' };

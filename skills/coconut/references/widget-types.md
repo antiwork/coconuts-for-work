@@ -17,8 +17,8 @@ Use tiles for a plain number, a few numbers side by side or a short list: they n
 | [Comparison](#comparison) | This period against the last, plan against actual, one option against another | [comparison.html](widget-types/comparison.html) |
 
 Each file is one self-contained page with no script and no outside asset. The same page serves the three sizes
-(small 170 × 170, medium 364 × 170, large 364 × 382 points) and both appearances. The lowest 34 points stay
-free for the time of the last update.
+(small 170 × 170, medium 364 × 170, large 364 × 382 points) and both appearances, so it needs no `first_view`: in the
+list it is a tile, and a small one shows less, as each type says below.
 
 ## What changes without AI
 
@@ -49,7 +49,7 @@ formatted, as `"$48,210"`: the display shows the text as it comes.
 2. Call `save_widget` with the HTML as `content`, the first real values as `data`, and `data_minutes` when a
    source sends on a schedule.
 3. Wire the source as in [Keep a widget current](../SKILL.md#keep-a-widget-current).
-4. Look at the widget in all three sizes with `resize_widget`, in light and dark.
+4. Look at its tile in all three sizes with `resize_widget`, in light and dark, and keep the smallest that says enough.
 
 ```sh
 jq -n --arg share "$percent%" --argjson t "$twentieths" '"IIIIIIIIIIIIIIIIIIII" as $full |
