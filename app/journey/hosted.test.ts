@@ -185,7 +185,9 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   const now = Date.now() / 1000;
   await call('record_usage', { run: 'fix-1', client: 'Claude Code', model: 'claude-opus-5-5', started_at: now - 60, ended_at: now, cost_usd: 2 });
   assert.equal((await call('spend', { range: 'day' })).total.known_usd, 3.25);
-  await call('company_settings', { vision: 'Every shop sells online.' });
+  await call('set_company_settings', { vision: 'Every shop sells online.' });
+  assert.equal((await call('company_settings')).settings.vision, 'Every shop sells online.');
+  assert.equal((await tool('company_settings', { vision: 'No.' })).isError, true); // The tool that reads changes nothing.
   await page.goto(site);
   await finance.click();
   await page.getByText('Every shop sells online.').waitFor({ timeout: 10_000 });
