@@ -14,13 +14,10 @@ with the values of the company (docs/company.md) and adds what only a deployment
                  to that page. With `stores.google_play_url` it says "Get it on Google Play" and /android goes there.
                  Without a link the page names no store and says nothing of where an app stands, and site/ is
                  committed like that (STORES).
-  web app        the links "Log in" and "Open in your browser" of a company whose app runs in a browser
-                 (`app_updates.url` of the company file): /app goes to that address. Without it the page has no
-                 such link and the site has no /app. The example company has it, so site/ is committed with the
-                 links (WEB_APP).
-  start          the ways to start a company with no Mac, where `app_updates.connector.companies` turns that on: /start
-                 goes to the app. Without it the page starts with a Mac, and the privacy page says nothing of a
-                 company on our server (START).
+  web app        the buttons that start in a browser, and "Log in" (`app_updates.url` of the company file): /app goes
+                 to that address. Without it the page has no such link and the site has no /app. The example company
+                 has it, so site/ is committed with the links (WEB_APP). A deploy refuses an app where nobody can start
+                 (STARTS).
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
@@ -62,10 +59,10 @@ TEXT = {
 # part is not inside a comment and a no-web-app part is. A switch needs a part for a company with the value, and may
 # have none for a company without it.
 STORES = {'app-store': 'app_store_url', 'google-play': 'google_play_url'}
-WEB_APP, START = 'web-app', 'start'
-PARTS = (*STORES, WEB_APP, START)
-# The pages with parts, and the parts that each one needs.
-PAGES = {'index.html': PARTS, 'privacy.html': (START,)}
+WEB_APP = 'web-app'
+PARTS = (*STORES, WEB_APP)
+# The settings of `app_updates.connector` that let a new person start a company in the app.
+STARTS = ('sign_in', 'companies')
 # The Wrangler version of the relay (relay/package.json).
 WRANGLER = 'wrangler@4.130.0'
 
@@ -86,15 +83,10 @@ def store_links(company: dict) -> dict[str, str]:
 
 # The address of the page that each switch of PARTS puts in the page. A page for a company without the value has no
 # link to it, and a page for a company with the value has one.
-LINKS = {'app-store': '/iphone', 'google-play': '/android', WEB_APP: '/app', START: '/start'}
+LINKS = {'app-store': '/iphone', 'google-play': '/android', WEB_APP: '/app'}
 HOST = re.compile(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+')
 # The longest rule that Cloudflare takes in _redirects.
 LONGEST_RULE = 1000
-
-
-def starts(company: dict) -> bool:
-    """Can a person start a company with no Mac in the app (`app_updates.connector.companies`)?"""
-    return bool(web_app(company) and (company['app_updates'].get('connector') or {}).get('companies'))
 
 
 def web_app(company: dict) -> str | None:
@@ -124,7 +116,7 @@ def web_app(company: dict) -> str | None:
 
 def switched(company: dict) -> set[str]:
     """The names of PARTS that the company has a value for."""
-    return set(store_links(company)) | ({WEB_APP} if web_app(company) else set()) | ({START} if starts(company) else set())
+    return set(store_links(company)) | ({WEB_APP} if web_app(company) else set())
 
 
 def _marks() -> dict[str, tuple[str, str, str]]:
@@ -140,16 +132,16 @@ def _marks() -> dict[str, tuple[str, str, str]]:
     return marks
 
 
-def page_parts(text: str, company: dict, name: str = 'index.html') -> str:
-    """A page of PAGES with the parts for what the company has (a store link, a web app), and without the parts for a
+def page_parts(text: str, company: dict) -> str:
+    """index.html with the parts for what the company has (a store link, a web app), and without the parts for a
     company that has none. It reads the page line by line and fails when a mark is missing, not on its own line,
     inside another part or crossed with one, so an edit of the page cannot drop a store or the web app, or cut what
     stands between two parts, without a word. It also fails when the page that comes out links to a store or to the
-    web app that the company does not have, or index.html has no link to one that it has."""
+    web app that the company does not have, or has no link to one that it has."""
     on, marks = switched(company), _marks()
 
     def wrong(what: str) -> companies.CompanyError:
-        return companies.CompanyError(f'site/{name} has a part with a mark that is missing or misplaced: {what} '
+        return companies.CompanyError(f'site/index.html has a part with a mark that is missing or misplaced: {what} '
                                       '(PARTS of scripts/company_site.py).')
     kept, open_part, seen = [], None, set()
     for number, line in enumerate(text.splitlines(keepends=True), 1):
@@ -177,11 +169,11 @@ def page_parts(text: str, company: dict, name: str = 'index.html') -> str:
         raise wrong(f'{open_part[0]} is never closed')
     page = ''.join(kept)
     for part in PARTS:
-        if part in PAGES[name] and part not in seen:
-            raise companies.CompanyError(f'site/{name} has no part for {part} (PARTS of scripts/company_site.py).')
+        if part not in seen:
+            raise companies.CompanyError(f'site/index.html has no part for {part} (PARTS of scripts/company_site.py).')
         linked = f'href="{LINKS[part]}"' in page
-        if linked != (part in on) and (linked or name == 'index.html'):
-            raise companies.CompanyError(f'site/{name} {"has no" if part in on else "has a"} link to '
+        if linked != (part in on):
+            raise companies.CompanyError(f'site/index.html {"has no" if part in on else "has a"} link to '
                                          f'{LINKS[part]} outside the parts of {part} (PARTS of scripts/company_site.py).')
     return page
 
@@ -193,10 +185,8 @@ def redirects(text: str, company: dict) -> str:
     if 'google-play' in store_links(company):
         rules.append(f'/android {store_links(company)["google-play"]} 302')
     if web_app(company):
-        # "Log in" and "Open in your browser" of the page: the app of the company in a browser.
+        # The buttons that start, and "Log in": the app of the company in a browser.
         rules.append(f'/app {web_app(company)} 302')
-    if starts(company):
-        rules.append(f'/start {web_app(company)} 302')
     rules.append(f'/install {companies.values(company)["install_url"]} 302')
     paths = [rule.split()[0] for rule in rules]
     for rule, path in zip(rules, paths):
@@ -235,7 +225,7 @@ def build(output: Path, company: dict) -> Path:
     shutil.copytree(SITE, output)
     for name in TEXT:
         text = render(name, (SITE / name).read_text(encoding='utf-8'), company)
-        (output / name).write_text(page_parts(text, company, name) if name in PAGES else text, encoding='utf-8')
+        (output / name).write_text(page_parts(text, company) if name == 'index.html' else text, encoding='utf-8')
     rules = output / '_redirects'
     rules.write_text(redirects(rules.read_text(encoding='utf-8'), company), encoding='utf-8')
     (output / 'server.json').write_text(server_file(company), encoding='utf-8')
@@ -253,6 +243,11 @@ def main(arguments: list[str]) -> int:
         company = companies.load(publisher=True)
         if options.command == 'deploy':
             companies.refuse_example(company, 'A deploy of the site')
+            connector = (company.get('app_updates') or {}).get('connector') or {}
+            if web_app(company) and not any(connector.get(key) for key in STARTS):
+                raise companies.CompanyError(f'Nobody can start a company at {web_app(company)}: '
+                                             f'app_updates.connector has no {" and no ".join(STARTS)}. The first button of '
+                                             'the site goes there. Is this the company file of the hosted server?')
         config = build(options.output.resolve(), company)
     except companies.CompanyError as error:
         print(f'company: {error}', file=sys.stderr)

@@ -1,7 +1,10 @@
 # Coconuts for Work
 
-See your work in GitHub and Google Workspace as live widgets, such as pull requests to review or support mail in
-Gmail. Your agent, Claude Code or Codex, reads both with the access that your company gave it.
+Make a widget in Claude Code or Codex. Add it to your Home Screen. It updates by itself.
+
+Coconuts is an app that shows widgets about your company on your phone. See your work in GitHub and Google Workspace
+as live widgets, such as pull requests to review or support mail in Gmail. Your agent, Claude Code or Codex, reads
+both with the access that your company gave it.
 
 ## How it fits together
 
@@ -18,7 +21,8 @@ Gmail. Your agent, Claude Code or Codex, reads both with the access that your co
 
 ## Start
 
-1. Open the app on the web, an iPhone or an Android phone, and choose **Start** (where its server lets people start a company).
+1. Open https://app.coconutsforwork.com in a browser, take an address for your company, and sign in with GitHub or
+   Google. It needs a GitHub organization or a Google Workspace account.
 2. Connect your agent to the address that the app shows, for example
    `claude mcp add --transport http coconuts https://<host>/mcp`, and allow it in the app.
 3. Ask it for a widget. Use [named values](docs/mcp.md#named-values) for free updates from a webhook, a script or MCP.
