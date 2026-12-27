@@ -42,7 +42,7 @@ type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(r
 interface Env {
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
-  COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string;
+  COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
 }
 
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
@@ -85,6 +85,8 @@ export const newRoute = (vault: Vault) => {
   const id = toHex(random(16));
   return id + proof(vault, id);
 };
+// The `home` of the demo company. No provider has this name, so no organization or domain can be it.
+export const DEMO = 'demo:company';
 // The company of a GitHub organization or a Google Workspace domain (`key` of connector/signin.ts) at this server.
 export const homeRoute = (vault: Vault, key: string) => {
   const id = toHex(fromBase64Url(vault.proof('company-of', key))!.slice(0, 16));
@@ -253,8 +255,9 @@ export class Company {
   private async check(id: string, token: string) {
     const { company } = (await this.load())!, { home = '' } = company, identity = company.people.find((one) => one.id === id)?.identity;
     const kind = home.split(':')[0], provider = providers()[kind], secret = kind === 'github' ? this.env.GITHUB_CLIENT_SECRET : this.env.GOOGLE_CLIENT_SECRET;
-    if (!provider || !secret || !identity) return; // The operator turned this sign-in off.
-    const still = await provider.still(token, identity, home, secret).catch(() => undefined);
+    const demo = home === DEMO; // Its account lasts as long as its password.
+    if (!demo && (!provider || !secret || !identity)) return; // The operator turned this sign-in off.
+    const still = demo ? token === digest(this.env.DEMO_PASSWORD_HASH ?? '') : await provider!.still(token, identity!, home, secret!).catch(() => undefined);
     await this.next(async () => {
       const state = await this.load(), account = state?.company.accounts?.[id];
       if (!state || account?.token !== token) return; // The person signed in again or left.
@@ -395,7 +398,7 @@ export class Company {
   // once an hour. The person never waits for the count, and nothing fails with it.
   private used({ company: { route, home, address } }: State) {
     const { COMPANIES, COUNT_KEY, UNCOUNTED = '' } = this.env, out = UNCOUNTED.split(/\s+/);
-    if (!COMPANIES || !COUNT_KEY || this.counted > Date.now() - hour || [route, home, address].some((one) => one && out.includes(one))) return;
+    if (!COMPANIES || !COUNT_KEY || this.counted > Date.now() - hour || home === DEMO || [route, home, address].some((one) => one && out.includes(one))) return;
     this.counted = Date.now();
     active(COMPANIES, digest(this.ctx.id.toString())).catch(() => { this.counted = 0; });
   }
@@ -533,6 +536,7 @@ export class Company {
   private async leave(state: State, device: Device) {
     const { company } = state;
     company.devices = company.devices.filter((one) => one !== device);
+    if (company.home === DEMO) company.kept = !this.lead(company); // The next reviewer finds the sample data.
     if (this.lead(company) || company.kept) await this.save(state);
     else {
       await this.ctx.storage.deleteAll(); // Nobody can open the company any more.

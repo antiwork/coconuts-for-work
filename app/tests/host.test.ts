@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -110,6 +111,75 @@ test('the operator reads how many companies a person used in the last 7 days, an
     await stop();
     service = await serve({ data, port: PORT });
     assert.equal((await send('/company/active', 'count')).status, 404);
+  } finally {
+    await service.close();
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('a login and a password open the one demo company, until the operator changes the password', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const hash = (password: string) => createHash('sha256').update(password).digest('hex');
+  const data = mkdtempSync(join(tmpdir(), 'coconuts-host-')), secrets = { COUNT_KEY: 'count', DEMO_PASSWORD_HASH: hash('sample data 1') };
+  let service = await serve({ data, port: PORT });
+  try {
+    const stop = async () => { await service.close(); await assert.rejects(fetch(service.address + '/health')); };
+    const send = async (path: string, token?: string, body?: object) => {
+      const answer = await fetch(service.address + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) } });
+      return { status: answer.status, body: await answer.json() };
+    };
+    const enter = (login: string, password: string, Origin = service.address) => fetch(service.address + '/signin/demo',
+      { method: 'POST', redirect: 'manual', headers: { Origin }, body: new URLSearchParams({ login, password }) });
+    // The link in the answer pairs one device.
+    const pair = async (answer: Response) => {
+      assert.equal(answer.status, 302);
+      const setup = parseSetup('coconut://pair/' + answer.headers.get('location')!.split('/#signed/')[1])!;
+      const code = Buffer.from(setup.secret).toString('base64url'), route = setup.route;
+      const { token } = (await send(`/company/${route}/v1/pair`, undefined, { code, device_name: 'Coconuts on iPhone' })).body;
+      return { token, at: `/company/${route}/v1` };
+    };
+
+    assert.equal((await fetch(service.address + '/signin/demo')).status, 404); // Without the secret there is no such sign-in.
+    assert.equal((await enter('demo', '')).status, 404);
+    await stop();
+    service = await serve({ data, port: PORT, secrets });
+    const form = await fetch(service.address + '/signin/demo');
+    assert.deepEqual([form.status, form.headers.get('referrer-policy')], [200, 'same-origin']);
+    assert.equal((await enter('demo', 'wrong')).status, 403);
+    assert.equal((await enter('demo', secrets.DEMO_PASSWORD_HASH)).status, 403);
+    assert.equal((await enter('admin', 'sample data 1')).status, 403);
+    assert.equal((await enter('demo', 'sample data 1', 'https://evil.example')).status, 403);
+
+    const first = await pair(await enter('demo', 'sample data 1')), second = await pair(await enter('Demo ', 'sample data 1'));
+    assert.equal(first.at, second.at);
+    const list = (await send(first.at + '/bento', first.token)).body;
+    assert.deepEqual([list.name, list.widgets.length], ['Demo company', 4]);
+    assert.equal((await send(first.at + '/sessions/finance', first.token)).status, 200);
+    assert.deepEqual((await send('/company/active', 'count')).body, { active: 0 }); // A reviewer is no active company.
+
+    const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] };
+    const { key } = (await send(first.at + '/sessions/display', first.token, { title: 'Open orders', content, data: { open: 37 } })).body;
+
+    // The same password still opens it after an hour. A new one ends the old sign-ins and keeps the data.
+    t.mock.timers.tick(61 * 60_000);
+    for (let i = 0; i < 2; i++) assert.equal((await send(first.at + '/bento', first.token)).status, 200);
+    await stop();
+    service = await serve({ data, port: PORT, secrets: { ...secrets, DEMO_PASSWORD_HASH: hash('sample data 2') } });
+    t.mock.timers.tick(61 * 60_000);
+    let status = 200;
+    for (let i = 0; i < 20 && status === 200; i++) ({ status } = await send(first.at + '/bento', first.token));
+    assert.equal(status, 401);
+    assert.equal((await enter('demo', 'sample data 1')).status, 403);
+    const third = await pair(await enter('demo', 'sample data 2'));
+    assert.equal((await send(`${third.at}/sessions/${key}`, third.token)).body.title, 'Open orders');
+
+    // The last device that leaves does not erase the sample data.
+    const gone = await fetch(service.address + third.at + '/device', { method: 'DELETE', body: '{}',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + third.token } });
+    assert.deepEqual(await gone.json(), { left: true });
+    const fourth = await pair(await enter('demo', 'sample data 2'));
+    assert.equal((await send(`${fourth.at}/sessions/${key}`, fourth.token)).body.title, 'Open orders');
   } finally {
     await service.close();
     rmSync(data, { recursive: true, force: true });

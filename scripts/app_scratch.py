@@ -120,7 +120,8 @@ export default {fetch(request, env) {
             key.touch(mode=0o600)
             key.write_text(secrets.token_hex(32) + '\n')
         (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ('GITHUB_CLIENT_SECRET=scratch\n' if self.sign_in else '')
-                                          + (f'SCHEDULE_MINUTE_MS={minute}\n' if (minute := os.environ.get('SCRATCH_MINUTE_MS')) else ''))
+                                          + (f'SCHEDULE_MINUTE_MS={minute}\n' if (minute := os.environ.get('SCRATCH_MINUTE_MS')) else '')
+                                          + (f'DEMO_PASSWORD_HASH={demo}\n' if (demo := os.environ.get('DEMO_PASSWORD_HASH')) else ''))
         return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
 
     def start(self) -> None:
