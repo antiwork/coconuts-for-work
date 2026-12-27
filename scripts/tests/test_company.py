@@ -395,6 +395,7 @@ wait_for service running 900
             site = config.parent
             self.assertEqual(tomllib.loads(config.read_text())['name'], 'globex-site')
             self.assertIn('mailto:help@globex.test', (site / 'privacy.html').read_text())
+            self.assertIn('mailto:help@globex.test', (site / 'index.html').read_text())
             self.assertIn('https://work.globex.test/og.jpg', (site / 'index.html').read_text())
             self.assertEqual((site / '_redirects').read_text(), '/iphone https://apps.apple.com/app/id9876543210 302\n'
                              '/install https://updates.globex.test/install 302\n')
@@ -435,7 +436,7 @@ wait_for service running 900
                 return page, redirects
             # The example company has an app in a browser (`app_updates`) and no store link, and so has this company.
             page, redirects = build('web', app_updates=web())
-            self.assertEqual('\n'.join(shown(page)), committed.replace('https://www.acme.example', 'https://work.globex.test'))
+            self.assertEqual('\n'.join(shown(page)), committed.replace('https://www.acme.example', 'https://work.globex.test').replace('support@acme.example', 'help@globex.test'))
             self.assertNotIn('/android', redirects)
             page, redirects = build('none')
             self.assertNotRegex(page, 'App Store|Google Play|/android|/iphone|qr.svg')
