@@ -53,7 +53,7 @@ with no updates, and this repository no longer builds it. Only `relay.url` is re
 | `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company](#companies-on-the-server). See [the connector](#hosted-connector). `sign_in` lets people [sign in with an account of the company](#sign-in-with-an-account-of-the-company). |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
-| `monthly_price_per_user` | Optional. What a user costs for a month on your server, such as `$9`. The site names a price only with it ("The store links of the site"). |
+| `monthly_price_per_user` | Optional. The price for each user and month on your server, such as `$9`. The site names a price only with this key ("The store links of the site"). |
 | `cloudflare_account_id` | The account of the Workers. |
 
 
@@ -167,9 +167,9 @@ The web app switches in the same way, with `app_updates.url`: its Worker serves 
 must be one that a browser can pair at: HTTPS, a host in small letters, no port and no path, and not the site itself.
 Without `app_updates` the page has no such link, the site has no `/app`, and the first button leads to this guide.
 
-The price switches in the same way, with `monthly_price_per_user`. With it, the page says what a user costs for a month
-on your server, and that a company pays nothing on a server of its own. Without it, the page says that Coconuts charges
-nothing today. The key only changes the page: it charges nobody.
+The price switches in the same way, with `monthly_price_per_user`. With it, the page gives the price for each user and
+month on your server, and says that Coconuts is free on a server of your own. Without it, the page says that Coconuts
+charges nothing today. The key only changes the page: it charges nobody.
 
 The page tells a new person to sign in with GitHub or Google and start a company. So `deploy` refuses a company file
 whose app lets nobody start one: `app_updates.connector` needs `sign_in` or `companies`.

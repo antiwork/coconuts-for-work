@@ -509,7 +509,7 @@ wait_for service running 900
                 return (company_site.build(Path(folder) / 'site', {**other(), **more}).parent / 'index.html').read_text()
         priced, bare = built(monthly_price_per_user='€9.50'), built()
         price = ('<h3>€9.50 per user per month on&nbsp;our&nbsp;server.</h3>\n'
-                 '      <p>On your own server it is free, under the MIT license. ')
+                 '      <p>Coconuts is free on your own server, under the MIT license. ')
         none = '<h3>Coconuts charges nothing today.</h3>\n      <p>'
         # The price stands in the place of the other words, and no more of the page differs.
         self.assertEqual((bare.count(none), 'per user' in bare), (1, False))
