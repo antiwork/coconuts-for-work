@@ -364,9 +364,9 @@
 <body>
 <a class="skip" href="#main">Skip to the content</a>
 <!-- Parts: scripts/company_site.py keeps a part "name" only for a company file with that value (a store link, a web
-     app), and a part "no-name" only for one without it. A part stands inside one comment ("name: … :name") or
+     app, a price), and a part "no-name" only for one without it. A part stands inside one comment ("name: … :name") or
      between two ("name" … "/name"): the page as it is committed is the one of the example company, which has a web
-     app and no store link (docs/company.md, "The store links of the site"). -->
+     app, no store link and no price (docs/company.md, "The store links of the site"). -->
 <header class="wrap top">
   <a class="brand" href="/"><img src="/coconut.png" width="38" height="38" alt="">Coconuts for Work</a>
   <nav aria-label="On this page">
@@ -601,8 +601,14 @@
     </div>
     <div class="k sun">
       <p class="label">What it costs</p>
+<!--price:
+      <h3>{price} per user per month on&nbsp;our&nbsp;server.</h3>
+      <p>On your own server it is free, under the MIT license. Your AI provider may charge for the work of your agent.</p>
+:price-->
+<!--no-price-->
       <h3>Coconuts charges nothing today.</h3>
       <p>Your AI provider may charge for the work of your agent.</p>
+<!--/no-price-->
       <ul class="bill">
         <li>New numbers from a script or a webhook <b>No AI run</b></li>
         <li>An AI refresh on a schedule <b>Can cost money</b></li>

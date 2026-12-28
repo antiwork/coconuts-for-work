@@ -151,6 +151,13 @@ class Schema(unittest.TestCase):
         self.assertEqual(self.problems(lambda value: value.update(stores={'other_url': 'https://store.globex.test'})),
                          ['company.stores.other_url is not a known key'])
 
+    def test_a_price_is_a_currency_and_an_amount(self):
+        for price in ('$9', '€9.50', 'CHF 9', 'R$ 9,90'):
+            self.assertEqual(self.problems(lambda value: value.update(monthly_price_per_user=price)), [], price)
+        # The page says "per user per month" after it, and takes it as it is.
+        for price in ('9', 'free', '$9/month', '<b>$9</b>', '$9\n', 9):
+            self.assertTrue(self.problems(lambda value: value.update(monthly_price_per_user=price)), price)
+
     def test_a_scratch_company_has_its_relay_on_this_mac_and_makes_no_release(self):
         value = other()
         value['relay']['url'] = 'http://127.0.0.1:8797'
@@ -424,7 +431,7 @@ wait_for service running 900
                 page = (site / 'index.html').read_text()
                 # No part is left for a browser to skip, and no mark of one. Each section is still there.
                 for file in ('index.html', 'privacy.html', 'terms.html'):
-                    self.assertNotRegex((site / file).read_text(), r'(app-store|google-play|web-app)(:|-->)', (name, file))
+                    self.assertNotRegex((site / file).read_text(), r'(app-store|google-play|web-app|price)(:|-->)', (name, file))
                 self.assertEqual([section for section in sections if page.count(section) != 1], [], name)
                 # Each address of the page leads somewhere: a file, a redirect, a place on the page.
                 redirects = (site / '_redirects').read_text()
@@ -494,11 +501,25 @@ wait_for service running 900
         self.assertNotRegex(committed, r'(?i)\bMac\b|/install|coconuts setup|member invite|bento|relay|resize')
         self.assertEqual(company_site.web_app(company.read(company.EXAMPLE)), 'https://coconuts-app-updates.acme.example')
 
+    def test_the_site_names_a_price_only_for_a_company_with_one(self):
+        import company_site
+
+        def built(**more):
+            with tempfile.TemporaryDirectory() as folder:
+                return (company_site.build(Path(folder) / 'site', {**other(), **more}).parent / 'index.html').read_text()
+        priced, bare = built(monthly_price_per_user='€9.50'), built()
+        price = ('<h3>€9.50 per user per month on&nbsp;our&nbsp;server.</h3>\n'
+                 '      <p>On your own server it is free, under the MIT license. ')
+        none = '<h3>Coconuts charges nothing today.</h3>\n      <p>'
+        # The price stands in the place of the other words, and no more of the page differs.
+        self.assertEqual((bare.count(none), 'per user' in bare), (1, False))
+        self.assertEqual(priced, bare.replace(none, price))
+
     def test_a_page_that_lost_a_mark_of_a_part_fails_the_build(self):
         import company_site
         page = (ROOT / 'site/index.html').read_text()
         # A page with no part for a switch: each of its parts is gone, marks and lines.
-        for name in ('google-play', 'web-app'):
+        for name in ('google-play', 'web-app', 'price'):
             gone = re.sub(rf'(?ms)^<!--{name}(:|-->)\n.*?^(:{name}-->|<!--/{name}-->)\n', '', page)
             with self.assertRaisesRegex(company.CompanyError, f'has no part for {name}'):
                 company_site.page_parts(gone, other())
@@ -525,8 +546,14 @@ wait_for service running 900
         # A link that lost both marks would stay for a company without the web app.
         first = page.index('<!--web-app-->\n')
         bare = page[:first] + page[first:].replace('<!--web-app-->\n', '', 1).replace('<!--/web-app-->\n', '', 1)
-        with self.assertRaisesRegex(company.CompanyError, 'has a link to /app outside the parts of web-app'):
+        with self.assertRaisesRegex(company.CompanyError, 'has href="/app" outside the parts of web-app'):
             company_site.page_parts(bare, other())
+        # So would the place of a price, for a company without one. A price in the words of the page is not the one of
+        # the company.
+        with self.assertRaisesRegex(company.CompanyError, 'has {price} outside the parts of price'):
+            company_site.page_parts(page + '{price}', other())
+        with self.assertRaisesRegex(company.CompanyError, 'has no {price} in the parts of price'):
+            company_site.page_parts(page.replace('{price}', '€7'), {**other(), 'monthly_price_per_user': '€9.50'})
 
     def test_the_site_is_not_deployed_with_an_app_where_nobody_can_start(self):
         import company_site
@@ -558,7 +585,7 @@ wait_for service running 900
         with self.assertRaisesRegex(company.CompanyError, 'two redirects for /app'):
             company_site.redirects('/app https://elsewhere.test 302\n', value)
         self.assertEqual(set(company_site.STORES), {'app-store', 'google-play'})
-        self.assertEqual(company_site.PARTS, ('app-store', 'google-play', 'web-app'))
+        self.assertEqual(company_site.PARTS, ('app-store', 'google-play', 'web-app', 'price'))
         with self.assertRaisesRegex(company.CompanyError, 'no rule that Cloudflare takes'):
             company_site.redirects('/iphone https://apps.apple.com/app/id1?' + 'a' * 1000 + ' 302\n', value)
 
