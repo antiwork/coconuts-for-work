@@ -28,7 +28,6 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   accounts?: Record<string, Account>; kept?: boolean;
-  purchases?: Record<string, Purchase>; // What the company bought at the store, by license key.
   runs?: number; vision?: string; values?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
@@ -219,7 +218,7 @@ export class Company {
       const page = url.pathname === '/v1/sessions/display';
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
       const body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
-      if (this.sells && ['/paid', '/v1/plan', '/v1/people'].includes(url.pathname)) {
+      if (this.sells && ['/paid', '/v1/plan'].includes(url.pathname)) {
         if (url.pathname !== '/paid') this.device(await this.load(), request); // Nobody else starts a question to the store.
         await this.look('sale' in body ? text(body, 'sale', 100) : undefined);
       }
@@ -313,7 +312,7 @@ export class Company {
     if (path === '/home') return reply({ home: state?.company.home ?? null });
     if (path === '/addresses') return reply({ addresses: await this.addresses(body) });
     if (path === '/active') return reply({ active: await this.active(body) });
-    if (path === '/paid') return reply({}, state ? 200 : 503); // The company can leave while it asks.
+    if (path === '/paid') return reply({});
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
@@ -348,7 +347,7 @@ export class Company {
       case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
       case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
       case 'GET /v1/people': return reply(this.people(state, device, me));
-      case 'GET /v1/plan': case 'POST /v1/plan': if (!this.sells || !state.company.home) break; return reply(this.plan(state, device));
+      case 'GET /v1/plan': case 'POST /v1/plan': if (!this.sells || !state.company.home) break; return reply(await this.plan(state, device));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
     }
     if (path === `/v1/team/rooms/${route}/spend` && method === 'GET')
@@ -484,18 +483,10 @@ export class Company {
   }
 
   async alarm() {
-    const company = (await this.load())?.company;
-    if (company && this.sells && !this.lead(company)) await this.look();
     const sent = await this.next(async () => {
       const waiting = await this.load();
       if (waiting && !waiting.company.kept && !this.lead(waiting.company) && !waiting.company.invites.some((one) => one.until > Date.now())) {
-        if (this.renews(waiting.company)) {
-          await this.ctx.storage.setAlarm(Date.now() + day); // Its people left, and its plan still renews.
-          return [];
-        }
-        await this.ctx.storage.deleteAll(); // Somebody signed in for this company and nobody paired.
-        this.state = this.runs = undefined;
-        this.changed();
+        await this.erase(); // Somebody signed in for this company and nobody paired.
         return [];
       }
       const state = waiting, due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
@@ -522,8 +513,17 @@ export class Company {
 
   private get sells() { return !!price() && !!this.env.CHECKOUT_TOKEN; }
   // How a checkout names this company. Everybody in the company knows the route, and only the lead gets the ticket.
-  private ticket = ({ route }: Records) => `${route}.${this.vault.proof('plan', route)}`;
-  private renews = ({ purchases = {} }: Records) => Object.values(purchases).some((one) => one.seats && !one.until);
+  // After a company is erased, another organization can take its route.
+  private ticket = ({ route, home }: Records) => `${route}.${this.vault.proof('plan', `${route}/${home}`)}`;
+
+  // What was bought for this route at the store, by license key. It is no part of the company, because its payer can pay
+  // while the company is erased.
+  private async purchases(): Promise<Record<string, Purchase>> {
+    const [stored] = [...(await this.ctx.storage.get(['~plan'])).values()];
+    return stored ? this.clear<Record<string, Purchase>>('~plan', stored) : {};
+  }
+
+  private locked = async (purchases: Record<string, Purchase>) => ({ '~plan': await this.vault.lock(this.ctx.id + '/~plan', purchases) });
 
   // Asks the store what is paid, at most once in ten seconds, and always for a new sale. The other requests go on
   // meanwhile. When the store does not answer, what the company knows stays true.
@@ -535,28 +535,23 @@ export class Company {
   }
 
   private async ask(sale?: string) {
-    const company = (await this.load())?.company, { home, purchases = {} } = company ?? {};
-    if (sale && !home) throw new Refused('There is no such company.', company ? 404 : 503); // Its people can sign in again.
-    const made = sale ? await bought(sale, this.ticket(company!), this.env.CHECKOUT_TOKEN!) : {};
-    const found = Object.fromEntries(await Promise.all(Object.entries({ ...made, ...purchases }).map(async ([license, one]) =>
-      [license, await paid(license, one).catch((error) => { if (!purchases[license]) throw error; return one; })] as const)));
-    if (JSON.stringify(found) === JSON.stringify(purchases)) return;
-    await this.next(async () => {
-      const state = await this.load();
-      if (!state || state.company.home !== home) return; // The last app left meanwhile.
-      state.company.purchases = found;
-      await this.save(state);
-    });
+    const company = (await this.load())?.company, known = await this.purchases();
+    const made = sale ? await bought(sale, this.env.CHECKOUT_TOKEN!) : {};
+    if (company && Object.values(made).some((one) => !matches(one.ticket, this.ticket(company))))
+      throw new Refused('This purchase is not of this company.', 404);
+    const found = Object.fromEntries(await Promise.all(Object.entries({ ...made, ...known }).map(async ([license, one]) =>
+      [license, await paid(license, one).catch((error) => { if (!known[license]) throw error; return one; })] as const)));
+    if (JSON.stringify(found) !== JSON.stringify(known)) await this.next(async () => this.ctx.storage.put(await this.locked(found)));
   }
 
   // A seat is for a person with the app on a device. Agents need none. Only the lead gets the way to the store, so two
   // people do not pay for the same company, and an agent never gets it.
-  private plan({ company }: State, device: Device) {
-    const live = Object.values(company.purchases ?? {}).filter((one) => one.seats), renews = this.renews(company);
+  private async plan({ company }: State, device: Device) {
+    const ticket = this.ticket(company), live = Object.values(await this.purchases()).filter((one) => one.seats && matches(one.ticket, ticket));
     const people = company.people.filter(({ id }) => company.devices.some((one) => !one.agent && one.member === id)).length;
     return { price: price(), people, seats: live.reduce((sum, one) => sum + one.seats, 0),
-      ...(live.length && !renews && { until: Math.max(...live.map((one) => one.until!)) }),
-      ...(!device.agent && this.lead(company)?.id === device.member && links(this.ticket(company), people, live.find((one) => !one.until) ?? live[0])) };
+      ...(live.length && live.every((one) => one.until) && { until: Math.max(...live.map((one) => one.until!)) }),
+      ...(!device.agent && this.lead(company)?.id === device.member && links(ticket, people, live.find((one) => !one.until) ?? live[0])) };
   }
 
   // The first person who still has the app.
@@ -574,7 +569,7 @@ export class Company {
   // `last`: the company is erased when this device leaves.
   private people({ company }: State, device: Device, me: Person) {
     const lead = this.lead(company), join = this.join(company);
-    return { ...(join && { join }), lead: lead?.id === me.id, last: !this.renews(company) && !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => {
+    return { ...(join && { join }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => {
       const devices = company.devices.filter((one) => one.member === id);
       return { id, name, me: id === me.id, lead: id === lead?.id, devices: devices.length,
         ...(id === me.id && { paired: devices.map((one) => ({ id: one.id, name: one.name, agent: one.agent, this: one === device })) }) };
@@ -604,15 +599,17 @@ export class Company {
     company.devices = company.devices.filter((one) => one !== device);
     if (company.home === DEMO) company.kept = !this.lead(company); // The next reviewer finds the sample data.
     if (this.lead(company) || company.kept) await this.save(state);
-    else if (this.renews(company)) { // Nobody pays for a company that is gone. The alarm erases it when the plan ends.
-      await this.save(state);
-      await this.ctx.storage.setAlarm(Date.now() + day);
-    } else {
-      await this.ctx.storage.deleteAll(); // Nobody can open the company any more.
-      this.state = this.runs = undefined;
-      this.changed();
-    }
+    else await this.erase(); // Nobody can open the company any more.
     return { left: true };
+  }
+
+  // Only a membership that renews stays: its people have their seats when they come back.
+  private async erase() {
+    const renews = Object.entries(await this.purchases()).filter(([, one]) => one.seats && !one.until);
+    const { storage } = this.ctx, plan = renews.length ? await this.locked(Object.fromEntries(renews)) : undefined;
+    await Promise.all([storage.deleteAll(), plan && storage.put(plan)]);
+    this.state = this.runs = undefined;
+    this.changed();
   }
 
   private async removeDevice(state: State, me: Person, id: string) {

@@ -925,7 +925,7 @@ async function store(t: test.TestContext) {
     assert.deepEqual([pathname, init.method, form.get('product_id'), form.get('increment_uses_count')], ['/api/v2/licenses/verify', 'POST', 'product-1', 'false']);
     return Response.json(purchase ? { success: true, purchase } : { success: false }, { status: purchase ? 200 : 404 });
   });
-  const ticket = (company = route) => `${company}.${new Vault(env.MCP_KEY).proof('plan', company)}`;
+  const ticket = (company = route, home = 'github:1') => `${company}.${new Vault(env.MCP_KEY).proof('plan', `${company}/${home}`)}`;
   const buy = (people: number) => `https://shop.example/checkout?product=abc&option=t%3D%3D&recurrence=monthly&quantity=${people}&company=${ticket()}`;
   // A company buys a number of seats. `more` changes what the store says of the sale.
   const sell = (sale: string, quantity: number, company = ticket(), more = {}) => {
@@ -1036,37 +1036,26 @@ test('a slow store holds only the request that asks it', async (t) => {
   assert.equal((await waits).seats, 4);
 });
 
-test('a company that pays stays when its last device leaves, until its plan ends', async (t) => {
-  const { sell, members, asked, shop } = await store(t), { call, token, pair, enter, home, stored, alarm } = await duo();
-  const last = async (one: string) => (await call(one, 'GET', '/v1/people')).last;
-  const tomorrow = async () => { t.mock.timers.tick(24 * 3600_000); return alarm(); };
-  const cancel = () => { members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 3600_000).toISOString(); };
-  sell('one', 1);
+test('a membership that renews outlives its company, and only its organization finds the seats', async (t) => {
+  const { sell, buy, members, ticket } = await store(t), { call, token, pair, enter, stored } = await duo();
+  const plan = async (home: string) => { // Somebody signs in, reads the plan and leaves.
+    const one = await pair(await enter(home)), found = await call(one, 'GET', '/v1/plan');
+    await call(one, 'DELETE', '/v1/device');
+    return found;
+  };
+  sell('one', 2);
   await call(token, 'POST', '/v1/plan', { sale: 'one' });
-  await pair((await call(token, 'POST', '/v1/device/invite', {})).link); // An agent holds no company.
-  assert.equal(await last(token), false);
+  assert.equal((await call(token, 'GET', '/v1/people')).last, true);
   await call(token, 'DELETE', '/v1/device');
-  // Nobody is left, so the company asks the store each day.
-  const before = asked.length;
-  assert.deepEqual([await tomorrow(), await home(), asked.length], [true, 'github:1', before + 1]);
-  shop.down = true;
-  assert.deepEqual([await tomorrow(), await home()], [true, 'github:1']);
-  shop.down = false;
-  const again = await pair(await enter('github:1'));
-  assert.deepEqual(await call(again, 'GET', '/v1/plan'), { price: '$4', people: 1, seats: 1, manage: manage('one') });
-  assert.deepEqual([await tomorrow(), await alarm()], [true, false]);
-  await call(again, 'DELETE', '/v1/device');
-  cancel();
-  assert.deepEqual([await tomorrow(), await home(), stored.size], [true, null, 0]);
-  // A person who cancels first hears that the company goes with the last device.
-  const { call: ask, token: other, stored: records } = await duo();
-  members['KEY-one'].subscription_cancelled_at = null;
-  await ask(other, 'POST', '/v1/plan', { sale: 'one' });
-  cancel();
+  assert.deepEqual([...stored.keys()], ['~plan']);
+  assert.deepEqual(await plan('github:1'), { price: '$4', people: 1, seats: 2, manage: manage('one') });
+  assert.deepEqual(await plan('github:2'), { price: '$4', people: 1, seats: 0, buy: buy(1).replace(ticket(), ticket(route, 'github:2')) });
+  assert.equal((await plan('github:1')).seats, 2);
+  // A membership that the payer cancelled goes with the company.
+  members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 3600_000).toISOString();
   t.mock.timers.tick(10_000);
-  assert.equal((await ask(other, 'GET', '/v1/people')).last, true);
-  await ask(other, 'DELETE', '/v1/device');
-  assert.equal(records.size, 0);
+  assert.equal((await plan('github:1')).seats, 2);
+  assert.equal(stored.size, 0);
 });
 
 test('there is no plan without a store, without its token, or for a company with no sign-in', async (t) => {
@@ -1104,10 +1093,10 @@ test('the store tells a company of a sale, and the company believes only what it
   assert.equal((await connector(new Request('https://app.example.com/webhook/sale'), hosted as never))?.status, 405);
   // A sale of something else, and a company that this Worker did not make. Nobody asks the store.
   assert.deepEqual([await ping({ sale_id: 'one' }), await ping(about('one', ticket())), asked], [200, 200, []]);
-  // The store sends it again after a 503. The last person left during the checkout, and signs in again.
+  // The store sends it again after a 503.
+  const enter = async () => pair((await call('', 'POST', '/enter', { route: made, name: 'Acme', home: 'github:1', identity: 'github:1:Ann', member: 'Ann', token: 'token-of-Ann' })).link);
   await call(token, 'DELETE', '/v1/device');
-  assert.equal(await ping(about('one')), 503);
-  const ann = await pair((await call('', 'POST', '/enter', { route: made, name: 'Acme', home: 'github:1', identity: 'github:1:Ann', member: 'Ann', token: 'token-of-Ann' })).link);
+  const ann = await enter();
   assert.equal(await ping(about('one')), 503);
   sell('one', 2, ticket(made));
   shop.down = true;
@@ -1122,6 +1111,11 @@ test('the store tells a company of a sale, and the company believes only what it
   sell('two', 9, made); // The words of a ping prove nothing.
   assert.equal(await ping(about('two')), 200);
   assert.equal((await call(ann, 'GET', '/v1/plan')).seats, 2);
+  // The last person leaves during a checkout, and still pays.
+  await call(ann, 'DELETE', '/v1/device');
+  sell('three', 1, ticket(made));
+  assert.equal(await ping(about('three')), 200);
+  assert.equal((await call(await enter(), 'GET', '/v1/plan')).seats, 3);
   // Without the token of the store there is no such address.
   assert.notEqual(await ping(about('one'), { CHECKOUT_TOKEN: '' }), 200);
 });

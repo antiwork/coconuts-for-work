@@ -357,8 +357,8 @@ person, and `manage` opens the membership, where the payer changes the seats, th
   and buy with the link.
 - A refund alone does not end a membership. Cancel it too.
 - Only a company with a sign-in has a plan, because its people can always come back to it.
-- A company with a membership that renews stays when its last device leaves, so its people can come back. It then asks the
-  store each day, and it is erased when the membership ends or the payer cancels it. Cancel first to erase it at once.
+- A company is erased when its last device leaves, also with a plan, and the store charges until the payer cancels. Then the
+  server keeps only the membership, so the people of the same organization find their seats at the same address.
 - [A company on your own computer](#a-company-on-your-own-computer) has no plan.
 
 ### What the server keeps, and who stays
