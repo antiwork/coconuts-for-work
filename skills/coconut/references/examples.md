@@ -17,6 +17,11 @@ then change an example or make a new widget in the same three parts.
 | [Stale pull requests](examples/stale-pull-requests.md) | Open work that nobody touched for a week | GitHub, a whole organization |
 | [Unread support mail](examples/unread-support-mail.md) | The count of an inbox | Gmail, with Apps Script |
 | [A number from any command](examples/a-number-from-any-command.md) | Sales, sign-ups, a balance | Any command or address |
+| [Waiting on me](examples/waiting-on-me.md) | Issues, reviews and own pull requests in one list, the oldest first | GitHub, a whole organization |
+| [What shipped](examples/latest-releases.md) | The last release, how many in a day, and which | GitHub releases |
+| [Production health](examples/production-health.md) | Errors, speed, database and traffic of the last 5 minutes | Amazon CloudWatch |
+| [Job queue](examples/job-queue.md) | The longest wait and the jobs in each queue | Sidekiq, from Redis |
+| [AWS cost](examples/aws-cost.md) | Yesterday, 30 days of bars, and the change from last week | AWS Cost Explorer |
 | [Agent spend](examples/agent-spend.md) | What the agents cost in seven days | Coconuts, through the agent's tool `spend` |
 
 [From a GitHub workflow](examples/from-a-github-workflow.md) sends the data of any of them on a schedule.
