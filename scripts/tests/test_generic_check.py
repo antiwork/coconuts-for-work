@@ -23,7 +23,8 @@ class GenericCheck(unittest.TestCase):
     def test_a_structural_use_passes(self):
         for line in ('https://github.com/antiwork/coconuts-for-work/pull/1 and antiwork/coconut#2',
                      '/VISION.md @slavingia',
-                     'Copyright (c) Gumroad, Inc.'):
+                     'Copyright (c) Gumroad, Inc.',
+                     'Your Gumroad account sells it at https://gumroad.com/checkout?product=abc'):
             self.assertEqual(self.flagged(line), [], line)
 
     def test_no_value_of_a_deployment_is_an_allowed_use(self):

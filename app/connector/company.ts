@@ -2,6 +2,7 @@ import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
+import { bought, links, paid, price, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { fill, prepared, type Display } from './tiles';
@@ -27,6 +28,7 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   accounts?: Record<string, Account>; kept?: boolean;
+  purchases?: Record<string, Purchase>; // What the company bought at the store, by license key.
   runs?: number; vision?: string; values?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
@@ -44,6 +46,7 @@ interface Env {
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
+  CHECKOUT_TOKEN?: string; // Reads the sales of the store (connector/plan.ts).
 }
 
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
@@ -117,6 +120,7 @@ export class Company {
   private checks = new Map<string, { at: number; done: Promise<void> }>(); // The last check of each account.
   private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
   private counted = 0; // The last time that this company told the count that a person used it.
+  private asked = { at: 0, done: Promise.resolve() }; // The last question to the store.
 
   constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: Env) {
     this.vault = new Vault(env.MCP_KEY);
@@ -215,6 +219,10 @@ export class Company {
       const page = url.pathname === '/v1/sessions/display';
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
       const body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
+      if (this.sells && ['/paid', '/v1/plan'].includes(url.pathname)) {
+        if (url.pathname !== '/paid') this.device(await this.load(), request); // Nobody else starts a question to the store.
+        await this.look('sale' in body ? text(body, 'sale', 100) : undefined);
+      }
       return await this.next(() => this.answer(request, url, body));
     } catch (error) {
       await drain(request);
@@ -305,6 +313,7 @@ export class Company {
     if (path === '/home') return reply({ home: state?.company.home ?? null });
     if (path === '/addresses') return reply({ addresses: await this.addresses(body) });
     if (path === '/active') return reply({ active: await this.active(body) });
+    if (path === '/paid') return reply({});
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
@@ -339,6 +348,7 @@ export class Company {
       case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
       case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
       case 'GET /v1/people': return reply(this.people(state, device, me));
+      case 'GET /v1/plan': case 'POST /v1/plan': if (!this.sells || !state.company.home) break; return reply(this.plan(state, device));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
     }
     if (path === `/v1/team/rooms/${route}/spend` && method === 'GET')
@@ -502,6 +512,45 @@ export class Company {
     });
   }
 
+  // The plan. Only the people of an organization can come back to a company, so only its company has one.
+
+  private get sells() { return !!price() && !!this.env.CHECKOUT_TOKEN; }
+  private renews = ({ purchases = {} }: Records) => Object.values(purchases).some((one) => one.seats && !one.until);
+
+  // Asks the store what is paid, at most once in ten seconds, and always for a new sale. The other requests go on
+  // meanwhile. When the store does not answer, what the company knows stays true.
+  private look(sale?: string) {
+    if (!sale && this.asked.at > Date.now() - 10_000) return this.asked.done;
+    const done = this.asked.done.then(() => this.ask(sale));
+    this.asked = { at: Date.now(), done: done.catch(() => undefined) };
+    return done;
+  }
+
+  private async ask(sale?: string) {
+    const { home, route, purchases = {} } = (await this.load())?.company ?? {};
+    if (!home && sale) throw new Refused('There is no such company.', 404);
+    const made = sale ? await bought(sale, route!, this.env.CHECKOUT_TOKEN!) : {};
+    const found = Object.fromEntries(await Promise.all(Object.entries({ ...made, ...purchases }).map(async ([license, one]) =>
+      [license, await paid(license, one).catch((error) => { if (!purchases[license]) throw error; return one; })] as const)));
+    if (JSON.stringify(found) === JSON.stringify(purchases)) return;
+    await this.next(async () => {
+      const state = await this.load();
+      if (!state || state.company.home !== home) return; // The last app left meanwhile.
+      state.company.purchases = found;
+      await this.save(state);
+    });
+  }
+
+  // A seat is for a person with the app on a device. Agents need none. Only the lead gets the way to the store, so two
+  // people do not pay for the same company, and an agent never gets it.
+  private plan({ company }: State, device: Device) {
+    const live = Object.values(company.purchases ?? {}).filter((one) => one.seats), renews = this.renews(company);
+    const people = company.people.filter(({ id }) => company.devices.some((one) => !one.agent && one.member === id)).length;
+    return { price: price(), people, seats: live.reduce((sum, one) => sum + one.seats, 0),
+      ...(live.length && !renews && { until: Math.max(...live.map((one) => one.until!)) }),
+      ...(!device.agent && this.lead(company)?.id === device.member && links(company.route, people, live.find((one) => !one.until) ?? live[0])) };
+  }
+
   // The first person who still has the app.
   private lead = ({ people, devices }: Records) => people.find((one) => devices.some((device) => !device.agent && device.member === one.id));
 
@@ -517,7 +566,7 @@ export class Company {
   // `last`: the company is erased when this device leaves.
   private people({ company }: State, device: Device, me: Person) {
     const lead = this.lead(company), join = this.join(company);
-    return { ...(join && { join }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => {
+    return { ...(join && { join }), lead: lead?.id === me.id, last: !this.renews(company) && !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => {
       const devices = company.devices.filter((one) => one.member === id);
       return { id, name, me: id === me.id, lead: id === lead?.id, devices: devices.length,
         ...(id === me.id && { paired: devices.map((one) => ({ id: one.id, name: one.name, agent: one.agent, this: one === device })) }) };
@@ -545,7 +594,8 @@ export class Company {
   private async leave(state: State, device: Device) {
     const { company } = state;
     company.devices = company.devices.filter((one) => one !== device);
-    if (company.home === DEMO) company.kept = !this.lead(company); // The next reviewer finds the sample data.
+    // The next reviewer finds the sample data, and nobody pays for a company that is gone.
+    if (company.home === DEMO || this.renews(company)) company.kept = !this.lead(company);
     if (this.lead(company) || company.kept) await this.save(state);
     else {
       await this.ctx.storage.deleteAll(); // Nobody can open the company any more.

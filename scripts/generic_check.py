@@ -42,6 +42,9 @@ ALLOWED = (
     ('rule', r'specific to Gumroad or Antiwork',
      'The sentence of CONTRIBUTING.md and AGENTS.md that states this rule.',
      ('AGENTS.md', 'CONTRIBUTING.md')),
+    ('store', r'https://gumroad\.com/checkout|Gumroad (?:account|membership)',
+     'The store that can sell the plan of a server, as GitHub and Google are its sign-ins.',
+     ('docs/company.md',)),
 )
 
 # Files that the check does not read: the check and its test name the words.

@@ -5,6 +5,7 @@ import { connect, fromBase64Url, hosted, newKeys, text, toHex, utf8 } from '../l
 import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
 import { active, DEMO, failed, homeRoute, newRoute, ours } from './company';
+import { price } from './plan';
 import * as enters from './signin';
 
 export { Company } from './company';
@@ -21,6 +22,7 @@ interface Env {
   COMPANIES: Env['GRANTS'];
   COUNT_KEY?: string;
   DEMO_PASSWORD_HASH?: string;
+  CHECKOUT_TOKEN?: string;
   OPENAI_APPS_CHALLENGE?: string;
 }
 interface Context {
@@ -143,6 +145,20 @@ async function webhook(request: Request, env: Env, url: URL) {
     const response = await tunnel.request('POST', '/v1/widget-data', { Authorization: 'Webhook ' + secret }, utf8(body), 5000);
     return reply(JSON.parse(text(response.body)), response.status);
   } finally { close(); }
+}
+
+// The store says that it sold something. Anybody can send this, so it proves nothing: the company named in it asks the
+// store. The store sends it again after a 503, and never after a 200.
+async function sold(request: Request, env: Env) {
+  if (request.method !== 'POST') return reply(null, 405, { Allow: 'POST' });
+  const form = new URLSearchParams(await read(request, 'application/x-www-form-urlencoded', 65536));
+  const sale = form.get('sale_id'), route = form.get('url_params[company]') ?? '';
+  if (!sale || !ours(new Vault(env.MCP_KEY), route)) return reply({}); // A sale of something else.
+  const { success } = await env.MCP_LIMIT.limit({ key: 'sale:' + route });
+  const answer = success && await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/paid', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sale }) }));
+  if (!answer || answer.status >= 500) throw new Refused('temporarily_unavailable', 503);
+  return reply({});
 }
 
 // Passes a request to the company with no Mac that its path names.
@@ -319,6 +335,7 @@ export async function connector(request: Request, env: Env): Promise<Response | 
     return new Response(env.OPENAI_APPS_CHALLENGE, { headers: { 'Content-Type': 'text/plain' } });
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
+  if (path === '/webhook/sale' && price() && env.CHECKOUT_TOKEN) return sold(request, env).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);
   if (path !== '/mcp' && !path.startsWith('/.well-known/oauth-') && !path.startsWith('/oauth/')) return null;

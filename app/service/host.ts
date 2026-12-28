@@ -158,6 +158,7 @@ export async function serve({ data, port, public: folder, web, relay: address, s
   const names = globalThis as Record<string, unknown>;
   if (typeof CALLBACKS === 'undefined') names.CALLBACKS = {};
   if (typeof SIGNIN === 'undefined') names.SIGNIN = null;
+  if (typeof PLAN === 'undefined') names.PLAN = null;
   const { DatabaseSync } = await import('node:sqlite');
   const { connector, ConnectorGrant, Company } = await import('../connector/worker');
 
@@ -221,7 +222,7 @@ export async function serve({ data, port, public: folder, web, relay: address, s
   } };
 }
 
-declare const CALLBACKS: unknown, SIGNIN: unknown;
+declare const CALLBACKS: unknown, SIGNIN: unknown, PLAN: unknown;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href || typeof require !== 'undefined' && require.main === module) {
   const given = (name: string) => { const at = process.argv.indexOf('--' + name); return at < 0 ? undefined : process.argv[at + 1]; };

@@ -158,6 +158,14 @@ class Schema(unittest.TestCase):
         for price in ('9', 'free', '$9/month', '<b>$9</b>', '$9\n', 9):
             self.assertTrue(self.problems(lambda value: value.update(monthly_price_per_user=price)), price)
 
+    def test_a_checkout_names_one_product(self):
+        for url in ('https://store.globex.test/checkout?product=abc',
+                    'https://store.globex.test/checkout?product=a-b_1&option=t1%3D%3D&recurrence=monthly'):
+            self.assertEqual(self.problems(lambda value: value.update(checkout_url=url)), [], url)
+        for url in ('https://store.globex.test/l/abc', 'https://store.globex.test/checkout', 'http://store.globex.test/checkout?product=abc',
+                    'https://store.globex.test/checkout?product=abc&option=<b>', 'https://store.globex.test/checkout?product=abc\n', 9):
+            self.assertTrue(self.problems(lambda value: value.update(checkout_url=url)), url)
+
     def test_a_scratch_company_has_its_relay_on_this_mac_and_makes_no_release(self):
         value = other()
         value['relay']['url'] = 'http://127.0.0.1:8797'

@@ -54,6 +54,7 @@ with no updates, and this repository no longer builds it. Only `relay.url` is re
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
 | `monthly_price_per_user` | Optional. The price for each user and month on your server, such as `$9`. The site names a price only with this key ("The store links of the site"). |
+| `checkout_url` | Optional. The checkout that sells [a plan for the server](#a-plan-for-the-server) at `monthly_price_per_user`. Without it the server asks nobody to pay. |
 | `cloudflare_account_id` | The account of the Workers. |
 
 
@@ -327,6 +328,37 @@ total. The server keeps a hash of each company and the time in one encrypted lis
 The secret `UNCOUNTED` leaves out the companies of the operator. It is a list with spaces between: the organization or
 the domain (`github:<id>`, `google:<domain>`), the address (`acme`) or the route of a company.
 
+### A plan for the server
+
+The operator can sell a plan: a company pays `monthly_price_per_user` each month for each of its people. It is off until
+the company file has `checkout_url` and the Worker has the secret `CHECKOUT_TOKEN`. A plan closes nothing: a company that
+does not pay keeps all that it has.
+
+A Gumroad account sells it:
+
+1. Make a monthly Gumroad membership with one tier at the price, and turn on its license keys and seats.
+2. Set `checkout_url` to `https://gumroad.com/checkout?product=<permalink>&option=<id of the tier>&recurrence=monthly`.
+3. Make an access token of the account with the scope `view_sales`, and set it as a secret of the Worker:
+
+   ```bash
+   printf %s "<token>" | npx wrangler secret put CHECKOUT_TOKEN --name <worker>
+   ```
+
+4. Set `<url>/webhook/sale` as the ping address of the account. It tells the company about a sale at once.
+
+`GET /company/<route>/v1/plan` tells an app of the company the price, how many people need a seat, how many seats are paid,
+and `until`, the end of the paid time after the payer cancelled. A person needs a seat while they have the app on a device,
+and an agent needs none. The first person of the company also gets a link: `buy` opens the checkout with a seat for each
+person, and `manage` opens the membership, where the payer changes the seats, the card or cancels.
+
+- The company believes only the store. It asks again each time that an app reads the plan, and when the store does not
+  answer it keeps what it knows.
+- The link `buy` names the company. A purchase without this link belongs to no company: refund it, and buy with the link.
+- A refund alone does not end a membership. Cancel it too.
+- Only a company with a sign-in has a plan, because its people can always come back to it.
+- A company with a membership that renews stays when its last device leaves. Cancel the membership first to erase it.
+- [A company on your own computer](#a-company-on-your-own-computer) has no plan.
+
 ### What the server keeps, and who stays
 
 The server keeps the account as `github:<id>` or `google:<id>` with the person, and the name of the
@@ -345,6 +377,9 @@ approves it. When GitHub or Google gives no clear answer for 24 hours, the perso
 tokens of GitHub end after 8 hours, they also sign in again when no device used the company for 6 months.
 The person and their list stay, and they are the same person when they come back. A check never erases a company,
 also when nobody has a device any more.
+
+A company with [a plan](#a-plan-for-the-server) also keeps the license key and the seats of its membership, encrypted with
+its other records. It keeps nothing of the card or the address of the payer: the store has them.
 
 A check does not stop a [webhook of a widget](mcp.md#a-webhook-for-one-widget). One person has at most 10 devices
 from sign-ins: the oldest leaves when an eleventh comes.
