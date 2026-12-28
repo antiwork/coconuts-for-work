@@ -80,7 +80,9 @@ async function authorize(url: URL, env: Env, vault: Vault) {
   clientName(form.redirect_uri);
   if (form.response_type !== 'code' || form.code_challenge_method !== 'S256' || !valid(form.code_challenge) ||
     form.state?.length > 4096) throw new Refused('invalid_request');
-  if (form.resource !== resource) throw new Refused('invalid_target');
+  // This server has one resource, so a request that names none means it (RFC 8707). The ChatGPT directory
+  // portal names none.
+  if (form.resource !== undefined && form.resource !== resource) throw new Refused('invalid_target');
   return run(env, id(), { op: 'begin', grant: { phase: 'consent', scope: scopes(form.scope), until: Date.now() + 10 * minute,
     client: form.client_id, redirect: form.redirect_uri, challenge: form.code_challenge, state: form.state } });
 }
@@ -89,7 +91,7 @@ async function exchange(request: Request, env: Env, vault: Vault) {
   const form = fields(new URLSearchParams(await read(request, 'application/x-www-form-urlencoded')));
   const name = await authenticate(request, vault, form);
   const requested = form.scope === undefined ? undefined : scopes(form.scope);
-  if (form.resource !== resource && !(form.grant_type === 'refresh_token' && form.resource === undefined)) throw new Refused('invalid_target');
+  if (form.resource !== undefined && form.resource !== resource) throw new Refused('invalid_target');
   if (form.grant_type === 'refresh_token') {
     const token = parse(vault, 'refresh', form.refresh_token);
     if (!token) throw grantError();

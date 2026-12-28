@@ -194,6 +194,9 @@ export async function protocol(page: Page, site: string, company: string) {
   const { authorization, resource, grant, rpc, exchange, begin, redirect_uri } = await client(site);
   await expect(fetch(authorization({ code_challenge_method: 'plain' }), { redirect: 'manual' }), 400);
   await expect(fetch(authorization({ resource: site + '/other' }), { redirect: 'manual' }), 400);
+  const unnamed = new URL(authorization());
+  unnamed.searchParams.delete('resource'); // The ChatGPT directory portal sends none.
+  await expect(fetch(unnamed, { redirect: 'manual' }), 303);
   await expect(fetch(authorization({ scope: 'widgets admin' }), { redirect: 'manual' }), 400);
   await expect(fetch(authorization({ redirect_uri: site + '/other' }), { redirect: 'manual' }), 400);
   const approval = await page.context().newPage();
