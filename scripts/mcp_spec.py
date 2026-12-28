@@ -120,7 +120,7 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
 # On the hosted server the introduction says how to work, and this only says what the tool does. A client can warn the person
 # about a description that gives orders.
 SAVE_WIDGET = ('Make a widget, or change one by its key. A new widget needs a title and content, or working set to true to show it '
-               'before the content is ready. With a key, send only the fields that change. Content is HTML up to 1 MB with CSS and SVG '
+               'before the content is ready. With a key, a field that is left out stays as it is. Content is HTML up to 1 MB with CSS and SVG '
                '(no script, link, frame or http-equiv), or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                'A name like {{open}} shows the value from data, which set_data or a webhook can update later with no AI. '
                'refresh_minutes is the time between AI refreshes, which cost money. The company starts no AI, so a scheduled task in this '

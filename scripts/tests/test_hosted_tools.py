@@ -33,7 +33,7 @@ class HostedTools(unittest.TestCase):
         for order in 'Wire the source', 'Offer a private webhook', 'Report only measured usage', 'Get the permission of the person':
             self.assertNotIn(order, saves)
             self.assertIn(order, spec['hello']['instructions'])
-        for order in 'with permission', 'Never guess':
+        for order in 'with permission', 'Never guess', 'send only':
             self.assertNotIn(order, saves)
         for fact in 'no script', 'cost money', 'costs money', 'The company starts no AI', 'Everyone in the company':
             self.assertIn(fact, saves)
