@@ -425,6 +425,7 @@ export class Company {
     if (!known && company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people.`, 409);
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const person = known ?? { id: key('person:'), name, identity };
+    person.name = name; // Each sign-in says how the person is called now.
     if (!known) company.people.push(person);
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);

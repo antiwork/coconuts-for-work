@@ -105,6 +105,8 @@ TOOLS = [
 
 # A company with no Mac has the same tools. These parts of the text are different there.
 NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
+          # ChatGPT warned on this: it read "Free, no AI" as an attempt to make the change look harmless.
+          ' Free, no AI. Use the tool bento to see current data.': ' The tool bento shows the current data.',
           'Report only measured usage.': 'Report only measured usage. For next_question give line and usage to answer. Use record_usage for a run outside a widget.',
           'Paid AI for repeated judgment only, with permission. Zero stops scheduled AI refreshes.': 'Minutes between AI refreshes, each of which costs money. '
           'The company starts no AI, so this needs a scheduled task in this client that calls next_question. Zero stops it.',
