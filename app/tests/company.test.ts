@@ -905,17 +905,19 @@ test('a company of an organization shares its address, and an invite is for one 
 });
 
 // A store that sells the plan at $4: its sales, its memberships by license key, and what the server asked it. `down` is
-// the time without an answer.
+// the time without an answer, and `slow` is a wait before the next answers.
 async function store(t: test.TestContext) {
   const { Vault } = await import('../connector/access');
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
   build.PLAN = { price: '$4', checkout: 'https://shop.example/checkout?product=abc&option=t%3D%3D&recurrence=monthly' };
   t.after(() => { build.PLAN = null; });
-  const shop = { sales: {} as Record<string, object>, members: {} as Record<string, Record<string, unknown>>, asked: [] as string[], down: false };
+  const shop = { sales: {} as Record<string, object>, members: {} as Record<string, Record<string, unknown>>, asked: [] as string[], down: false, slow: undefined as Promise<void> | undefined };
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const { origin, pathname } = new URL(url), [, id] = /^\/api\/v2\/sales\/(\w+)$/.exec(pathname) ?? [];
     assert.equal(origin, 'https://shop.example');
     shop.asked.push(id ?? pathname);
+    const { slow } = shop;
+    if (slow) await slow;
     if (shop.down) return new Response('<html>', { status: 502 });
     if (id) {
       assert.equal((init.headers as Record<string, string>).Authorization, 'Bearer secret');
@@ -959,11 +961,12 @@ test('a company takes no purchase of another company or product, and takes a sal
   const { sell, ticket, buy, shop } = await store(t), { call, token } = await duo();
   const none = { price: '$4', people: 1, seats: 0, buy: buy(1) };
   sell('foreign', 5, ticket('b'.repeat(64)));
-  sell('guessed', 5, route); // Everybody in the company knows the route.
   sell('other', 5, ticket(), { product_permalink: 'xyz' });
   sell('bare', 5, ticket(), { url_params: undefined });
   sell('once', 5, ticket(), { subscription_id: undefined });
-  for (const sale of ['foreign', 'guessed', 'other', 'bare', 'once']) await call(token, 'POST', '/v1/plan', { sale }, 404);
+  for (const sale of ['foreign', 'other', 'bare', 'once']) await call(token, 'POST', '/v1/plan', { sale }, 404);
+  sell('guessed', 5, route + '.'); // Everybody in the company knows the route, and it does not make a ticket.
+  assert.deepEqual(await call(token, 'POST', '/v1/plan', { sale: 'guessed' }), none);
   await call(token, 'POST', '/v1/plan', { sale: 7 }, 400);
   await call(token, 'POST', '/v1/plan', { sale: 'early' }, 503);
   shop.down = true;
@@ -995,8 +998,10 @@ test('the seats follow the store, which a company asks at most once in ten secon
   members['KEY-one'].subscription_cancelled_at = new Date(until).toISOString();
   later();
   assert.deepEqual(await plan(), { price: '$4', people: 1, seats: 3, until, manage: manage('one') });
+  shop.down = true; // This end needs no answer of the store.
   t.mock.timers.tick(3600_000);
   assert.deepEqual(await plan(), { price: '$4', people: 1, seats: 0, buy: buy(1) });
+  shop.down = false;
   // The payer takes the cancel back.
   members['KEY-one'].subscription_cancelled_at = null;
   later();
@@ -1056,6 +1061,37 @@ test('a membership that renews outlives its company, and only its organization f
   t.mock.timers.tick(10_000);
   assert.equal((await plan('github:1')).seats, 2);
   assert.equal(stored.size, 0);
+  // Its people leave during a checkout, and the next organization has the address when they pay.
+  const next = await pair(await enter('github:2'));
+  sell('two', 3);
+  assert.equal((await call(next, 'POST', '/v1/plan', { sale: 'two' })).seats, 0);
+  await call(next, 'DELETE', '/v1/device');
+  assert.equal((await plan('github:1')).seats, 3);
+});
+
+test('an answer of the store brings nothing back to a company that was erased meanwhile', async (t) => {
+  const { sell, members, shop, asked, later } = await store(t), { call, token: first, pair, enter, stored } = await duo();
+  await call(first, 'DELETE', '/v1/device');
+  // The payer cancelled. The company knows it, or the late answer says it. In the end the next company has the address.
+  for (const [known, next] of [[true, false], [false, false], [true, true]]) {
+    const token = await pair(await enter('github:1'));
+    sell('one', 1);
+    await call(token, 'POST', '/v1/plan', { sale: 'one' });
+    members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 3600_000).toISOString();
+    later();
+    if (known) assert.equal((await call(token, 'GET', '/v1/plan')).seats, 1);
+    later();
+    let answer = () => {};
+    shop.slow = new Promise<void>((done) => { answer = done; });
+    members['KEY-one'].quantity = 2;
+    const before = asked.length, late = call(token, 'GET', '/v1/plan', undefined, 401);
+    while (asked.length === before) await setImmediate();
+    await call(token, 'DELETE', '/v1/device');
+    if (next) await enter('github:2');
+    answer();
+    await late;
+    assert.deepEqual([stored.has('~plan'), !!stored.size], [false, next]);
+  }
 });
 
 test('there is no plan without a store, without its token, or for a company with no sign-in', async (t) => {

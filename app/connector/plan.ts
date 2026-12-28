@@ -24,12 +24,12 @@ async function ask(path: string, init: RequestInit) {
   return answer;
 }
 
-// The purchase of one sale. A buyer can change the address of the checkout, so the ticket is what the buyer says.
-export async function bought(sale: string, token: string): Promise<Record<string, Purchase>> {
+// The purchase of one sale for a route. A buyer can change the address of the checkout, so the ticket is what the buyer says.
+export async function bought(sale: string, route: string, token: string): Promise<Record<string, Purchase>> {
   const { sale: made } = await ask('sales/' + encodeURIComponent(sale), { headers: { Authorization: 'Bearer ' + token } });
   if (!made) throw new Error('The store has no such sale now.');
   const ticket = made.url_params?.company;
-  if (!ticket || made.product_permalink !== shop().searchParams.get('product') || !made.license_key || !made.subscription_id)
+  if (!ticket?.startsWith(route + '.') || made.product_permalink !== shop().searchParams.get('product') || !made.license_key || !made.subscription_id)
     throw new Refused('This purchase is not of this company.', 404);
   return { [made.license_key]: { ticket, product: made.product_id, subscription: made.subscription_id, seats: 0 } };
 }

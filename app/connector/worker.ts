@@ -156,7 +156,7 @@ async function sold(request: Request, env: Env) {
   if (!sale || !ours(new Vault(env.MCP_KEY), route)) return reply({}); // A sale of something else.
   const { success } = await env.MCP_LIMIT.limit({ key: 'sale:' + route });
   const answer = success && await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/paid', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sale }) }));
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, sale }) }));
   if (!answer || answer.status >= 500) throw new Refused('temporarily_unavailable', 503);
   return reply({});
 }
