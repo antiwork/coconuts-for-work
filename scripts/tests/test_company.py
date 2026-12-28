@@ -395,13 +395,15 @@ wait_for service running 900
             site = config.parent
             self.assertEqual(tomllib.loads(config.read_text())['name'], 'globex-site')
             self.assertIn('mailto:help@globex.test', (site / 'privacy.html').read_text())
+            self.assertIn('mailto:help@globex.test', (site / 'terms.html').read_text())
+            self.assertIn(f'between you and {other()["publisher"]} for', (site / 'terms.html').read_text())
             self.assertIn('mailto:help@globex.test', (site / 'index.html').read_text())
             self.assertIn('https://work.globex.test/og.jpg', (site / 'index.html').read_text())
             self.assertEqual((site / '_redirects').read_text(), '/iphone https://apps.apple.com/app/id9876543210 302\n'
                              '/install https://updates.globex.test/install 302\n')
             self.assertEqual(json.loads((site / 'server.json').read_text()), {**server(), 'links': {'host': 'join.globex.test'}})
             self.assertEqual(company.read(site / 'server.json')['relay'], server()['relay'])
-            for name in ('index.html', 'privacy.html', '_redirects', 'server.json', 'wrangler.toml'):
+            for name in ('index.html', 'privacy.html', 'terms.html', '_redirects', 'server.json', 'wrangler.toml'):
                 self.assertNotIn('acme', (site / name).read_text().lower().replace('acme.workcoconut', ''), name)
 
     def test_the_site_shows_a_store_only_for_a_company_with_its_link(self):
@@ -421,13 +423,13 @@ wait_for service running 900
                 site = company_site.build(Path(folder) / name, {**other(), **more}).parent
                 page = (site / 'index.html').read_text()
                 # No part is left for a browser to skip, and no mark of one. Each section is still there.
-                for file in ('index.html', 'privacy.html'):
+                for file in ('index.html', 'privacy.html', 'terms.html'):
                     self.assertNotRegex((site / file).read_text(), r'(app-store|google-play|web-app)(:|-->)', (name, file))
                 self.assertEqual([section for section in sections if page.count(section) != 1], [], name)
                 # Each address of the page leads somewhere: a file, a redirect, a place on the page.
                 redirects = (site / '_redirects').read_text()
-                routes = {'/', '/privacy'} | {line.split()[0] for line in redirects.splitlines()}
-                for file in ('index.html', 'privacy.html'):
+                routes = {'/', '/privacy', '/terms'} | {line.split()[0] for line in redirects.splitlines()}
+                for file in ('index.html', 'privacy.html', 'terms.html'):
                     text = (site / file).read_text()
                     named = set(re.findall(r'(?:src|href|poster)="(/[^"#]*)"', text)) - routes
                     self.assertEqual([path for path in sorted(named) if not (site / path[1:]).is_file()], [], (name, file))

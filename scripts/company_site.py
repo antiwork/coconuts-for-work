@@ -2,8 +2,9 @@
 """Build and deploy the public site of a deployment (site/) with the values of its company file.
 
 The files of site/ hold the example company (company.example.json): the address of the site, the mail address of the
-privacy page, where /iphone goes, and the account and the name of the Worker. This script writes a copy of the folder
-with the values of the company (docs/company.md) and adds what only a deployment has:
+privacy page, the legal name (`publisher`) on the page with the terms, where /iphone goes, and the account and the name
+of the Worker. This script writes a copy of the folder with the values of the company (docs/company.md) and adds what
+only a deployment has:
 
   /install       a redirect to the install script of its updates, so `curl -fsSL <site>/install | bash` is its one-line
                  install of the coconuts command
@@ -42,6 +43,7 @@ SITE = ROOT / 'site'
 TEXT = {
     'index.html': ('site_url', 'support_email'),
     'privacy.html': ('support_email',),
+    'terms.html': ('publisher', 'support_email'),
     '_redirects': ('iphone_url',),
 }
 # The parts of index.html that a value of the company file switches, by their name in the page: a store by its link in

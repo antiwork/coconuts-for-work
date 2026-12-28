@@ -43,13 +43,13 @@ with no updates, and this repository no longer builds it. Only `relay.url` is re
 
 | Key | What it is |
 |---|---|
-| `publisher`, `apple_team_id` | The legal name in the Developer ID certificate, and the Apple team that signs the apps. |
+| `publisher`, `apple_team_id` | The legal name in the Developer ID certificate, which the terms page of the site also names, and the Apple team that signs the apps. |
 | `bundle_ids.phone`, `bundle_ids.exact`, `bundle_ids.mac` | The iPhone app of the App Store; the app of `app/` (a cable build, Android); the retired `coconuts` command (the bundle id of its last release, which the links Worker and the installer name). |
 | `updates.url`, `updates.worker` | The update feed of the retired `coconuts` command (`updates/`). It keeps serving the last release and the install script at `/install`. |
 | `app_updates.url`, `app_updates.worker`, `app_updates.certificate` | The over-the-air updates of the Expo app (`scripts/app.py`): the address and the name of their Worker, and the certificate of the key that signs each update. Optional: without it the app takes no updates. The same app runs in a browser at `app_updates.url`, and the site says "Log in" only with it ("The store links of the site"). |
 | `links.zone`, `links.worker` | The invite links (`links/`): the zone of `links.host`, which is an associated domain of the apps, and the name of the Worker. |
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |
-| `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page and of the site's Report a problem link, and where `/iphone` sends a person for the iPhone app. |
+| `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, the terms page and the site's Report a problem link, and where `/iphone` sends a person for the iPhone app. Read `site/terms.html` before your first deploy: its age, liability and law are the choices of this publisher, and only the name and the mail address change with your file. |
 | `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company](#companies-on-the-server). See [the connector](#hosted-connector). `sign_in` lets people [sign in with an account of the company](#sign-in-with-an-account-of-the-company). |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
