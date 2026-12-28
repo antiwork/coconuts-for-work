@@ -19,6 +19,8 @@ only a deployment has:
                  to that address. Without it the page has no such link and the site has no /app. The example company
                  has it, so site/ is committed with the links (WEB_APP). A deploy refuses an app where nobody can start
                  (STARTS).
+  price          what a user costs for a month on the server of the company (`monthly_price_per_user` of the company
+                 file). Without it the page names no price, and site/ is committed like that (PRICE).
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
@@ -47,8 +49,8 @@ TEXT = {
     '_redirects': ('iphone_url',),
 }
 # The parts of index.html that a value of the company file switches, by their name in the page: a store by its link in
-# `stores` (STORES names the key), and the web app by `app_updates.url`. A part is the lines between two marks, each
-# mark on a line of its own. It stands in the page in one of two ways:
+# `stores` (STORES names the key), the web app by `app_updates.url`, and the price by `monthly_price_per_user`. A part
+# is the lines between two marks, each mark on a line of its own. It stands in the page in one of two ways:
 #     <!--app-store:                                   inside one comment: the committed page does not show it
 #       <a href="/iphone">Download on the App Store</a>
 #     :app-store-->
@@ -57,12 +59,13 @@ TEXT = {
 #     <!--/web-app-->
 # A part with the name of a switch (app-store) is for a company with the value, and a part with "no-" before the name
 # (no-app-store) is for a company without it. The committed page is the page of the example company, which has no
-# store link and has a web app: so a store part is inside a comment and a no-app-store part is not, and a web-app
+# store link, no price and a web app: so a store part is inside a comment and a no-app-store part is not, and a web-app
 # part is not inside a comment and a no-web-app part is. A switch needs a part for a company with the value, and may
 # have none for a company without it.
 STORES = {'app-store': 'app_store_url', 'google-play': 'google_play_url'}
 WEB_APP = 'web-app'
-PARTS = (*STORES, WEB_APP)
+PRICE = 'price'
+PARTS = (*STORES, WEB_APP, PRICE)
 # The settings of `app_updates.connector` that let a new person start a company in the app.
 STARTS = ('sign_in', 'companies')
 # The Wrangler version of the relay (relay/package.json).
@@ -83,9 +86,9 @@ def store_links(company: dict) -> dict[str, str]:
     return links
 
 
-# The address of the page that each switch of PARTS puts in the page. A page for a company without the value has no
-# link to it, and a page for a company with the value has one.
-LINKS = {'app-store': '/iphone', 'google-play': '/android', WEB_APP: '/app'}
+# What each switch of PARTS puts in the page: a link, or the place of the price. A page for a company without the value
+# does not have it, and a page for a company with the value does.
+PUTS = {'app-store': 'href="/iphone"', 'google-play': 'href="/android"', WEB_APP: 'href="/app"', PRICE: '{price}'}
 HOST = re.compile(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+')
 # The longest rule that Cloudflare takes in _redirects.
 LONGEST_RULE = 1000
@@ -118,7 +121,8 @@ def web_app(company: dict) -> str | None:
 
 def switched(company: dict) -> set[str]:
     """The names of PARTS that the company has a value for."""
-    return set(store_links(company)) | ({WEB_APP} if web_app(company) else set())
+    return (set(store_links(company)) | ({WEB_APP} if web_app(company) else set())
+            | ({PRICE} if company.get('monthly_price_per_user') else set()))
 
 
 def _marks() -> dict[str, tuple[str, str, str]]:
@@ -135,11 +139,11 @@ def _marks() -> dict[str, tuple[str, str, str]]:
 
 
 def page_parts(text: str, company: dict) -> str:
-    """index.html with the parts for what the company has (a store link, a web app), and without the parts for a
-    company that has none. It reads the page line by line and fails when a mark is missing, not on its own line,
-    inside another part or crossed with one, so an edit of the page cannot drop a store or the web app, or cut what
-    stands between two parts, without a word. It also fails when the page that comes out links to a store or to the
-    web app that the company does not have, or has no link to one that it has."""
+    """index.html with the parts for what the company has (a store link, a web app, a price), and without the parts
+    for a company that has none. The price goes in its place. It reads the page line by line and fails when a mark is
+    missing, not on its own line, inside another part or crossed with one, so an edit of the page cannot drop a store
+    or the web app, or cut what stands between two parts, without a word. It also fails when the page that comes out
+    has a link or a price (PUTS) that the company does not have, or lacks one that it has."""
     on, marks = switched(company), _marks()
 
     def wrong(what: str) -> companies.CompanyError:
@@ -173,11 +177,11 @@ def page_parts(text: str, company: dict) -> str:
     for part in PARTS:
         if part not in seen:
             raise companies.CompanyError(f'site/index.html has no part for {part} (PARTS of scripts/company_site.py).')
-        linked = f'href="{LINKS[part]}"' in page
-        if linked != (part in on):
-            raise companies.CompanyError(f'site/index.html {"has no" if part in on else "has a"} link to '
-                                         f'{LINKS[part]} outside the parts of {part} (PARTS of scripts/company_site.py).')
-    return page
+        if (PUTS[part] in page) != (part in on):
+            found = 'has no {} in' if part in on else 'has {} outside'
+            raise companies.CompanyError(f'site/index.html {found.format(PUTS[part])} the parts of {part} '
+                                         '(PARTS of scripts/company_site.py).')
+    return page.replace(PUTS[PRICE], company.get('monthly_price_per_user', ''))
 
 
 def redirects(text: str, company: dict) -> str:

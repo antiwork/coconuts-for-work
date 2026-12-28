@@ -53,6 +53,7 @@ with no updates, and this repository no longer builds it. Only `relay.url` is re
 | `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company](#companies-on-the-server). See [the connector](#hosted-connector). `sign_in` lets people [sign in with an account of the company](#sign-in-with-an-account-of-the-company). |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
+| `monthly_price_per_user` | Optional. The price for each user and month on your server, such as `$9`. The site names a price only with this key ("The store links of the site"). |
 | `cloudflare_account_id` | The account of the Workers. |
 
 
@@ -166,16 +167,20 @@ The web app switches in the same way, with `app_updates.url`: its Worker serves 
 must be one that a browser can pair at: HTTPS, a host in small letters, no port and no path, and not the site itself.
 Without `app_updates` the page has no such link, the site has no `/app`, and the first button leads to this guide.
 
+The price switches in the same way, with `monthly_price_per_user`. With it, the page gives the price for each user and
+month on your server, and says that Coconuts is free on a server of your own. Without it, the page says that Coconuts
+charges nothing today. The key only changes the page: it charges nobody.
+
 The page tells a new person to sign in with GitHub or Google and start a company. So `deploy` refuses a company file
 whose app lets nobody start one: `app_updates.connector` needs `sign_in` or `companies`.
 
 In `site/index.html`, a part is the lines between two marks, and each mark stands on a line of its own. A part that
 the committed page does not show is inside one comment (`<!--app-store:` to `:app-store-->`). A part that it shows
 stands between two comments (`<!--web-app-->` to `<!--/web-app-->`). A part with `no-` before its name
-(`no-app-store`, `no-web-app`) is for a company without the value. The committed page is the page of the example
-company: it has a web app and no store link. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
+(`no-app-store`, `no-price`) is for a company without the value. The committed page is the page of the example
+company: it has a web app, no store link and no price. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
 page line by line. It fails when a mark is missing, not on its own line, inside another part or crossed with one, and
-when the page that comes out links to a store or to the web app that the company does not have.
+when the page that comes out has a link or a price that the company does not have.
 
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
 `COMPANY_APPLE_TEAM_ID` and `COMPANY_DEVELOPER_ID` from the step.
