@@ -299,7 +299,7 @@ async function demo(request: Request, env: Env, url: URL): Promise<Response> {
   const route = homeRoute(new Vault(env.MCP_KEY), DEMO);
   const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ route, name: 'Demo company', home: DEMO, identity: 'demo:reviewer', member: 'Reviewer', token: digest(hash) }) }));
+    body: JSON.stringify({ route, name: 'Demo company', home: DEMO, identity: 'demo:reviewer', member: 'Sam', token: digest(hash) }) }));
   const { link, error } = await made.json() as { link?: string; error?: string };
   if (!made.ok || !link) return enters.page(error ?? 'The company did not answer.', made.ok ? 502 : made.status, {}, { again: '/signin/demo' });
   return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });

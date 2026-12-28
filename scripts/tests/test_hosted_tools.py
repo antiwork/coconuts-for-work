@@ -38,6 +38,11 @@ class HostedTools(unittest.TestCase):
         for fact in 'no script', 'cost money', 'costs money', 'The company starts no AI', 'Everyone in the company':
             self.assertIn(fact, saves)
 
+    def test_set_data_does_not_say_how_harmless_it_is(self):
+        told = next(tool for tool in mcp.hosted()['tools'] if tool['name'] == 'set_data')['description']
+        self.assertNotIn('Free', told)
+        self.assertNotIn('Use the tool', told)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -251,5 +251,5 @@ test('a reviewer opens the demo company with a login and a password', { timeout:
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
   assert.equal(new URL(page.url()).hash, '');
-  assert.equal(await people(page, 'Reviewer'), 1);
+  assert.equal(await people(page, 'Sam'), 1);
 });
