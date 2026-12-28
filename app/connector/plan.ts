@@ -1,4 +1,4 @@
-import { Refused } from './access';
+import { matches, Refused } from './access';
 
 // The plan of a server that sells one: a company pays each month for its people. A store has the money and the
 // memberships, and the company asks it what is paid. A server without `checkout_url` in the company file sells none.
@@ -24,11 +24,12 @@ async function ask(path: string, init: RequestInit) {
   return answer;
 }
 
-// The purchase of one sale. The checkout carries the company, so nobody can give a purchase to another one.
-export async function bought(sale: string, route: string, token: string): Promise<Record<string, Purchase>> {
+// The purchase of one sale. The checkout carries the ticket of the company, which only its lead gets: a buyer can change
+// the address of the checkout, and nobody can give a purchase to another company.
+export async function bought(sale: string, ticket: string, token: string): Promise<Record<string, Purchase>> {
   const { sale: made } = await ask('sales/' + encodeURIComponent(sale), { headers: { Authorization: 'Bearer ' + token } });
   if (!made) throw new Error('The store has no such sale now.');
-  if (made.url_params?.company !== route || made.product_permalink !== shop().searchParams.get('product') || !made.license_key || !made.subscription_id)
+  if (!matches(made.url_params?.company ?? '', ticket) || made.product_permalink !== shop().searchParams.get('product') || !made.license_key || !made.subscription_id)
     throw new Refused('This purchase is not of this company.', 404);
   return { [made.license_key]: { product: made.product_id, subscription: made.subscription_id, seats: 0 } };
 }
@@ -43,10 +44,10 @@ export async function paid(license: string, { product, subscription }: Purchase)
 }
 
 // The way of the payer to the store: to the membership of the company, or to the checkout with a seat for each person.
-export function links(route: string, people: number, live?: Purchase) {
+export function links(ticket: string, people: number, live?: Purchase) {
   const buy = shop();
   if (live) return { manage: `${buy.origin}/subscriptions/${encodeURIComponent(live.subscription)}/manage` };
   buy.searchParams.set('quantity', String(people));
-  buy.searchParams.set('company', route);
+  buy.searchParams.set('company', ticket);
   return { buy: buy.href };
 }

@@ -152,7 +152,7 @@ async function webhook(request: Request, env: Env, url: URL) {
 async function sold(request: Request, env: Env) {
   if (request.method !== 'POST') return reply(null, 405, { Allow: 'POST' });
   const form = new URLSearchParams(await read(request, 'application/x-www-form-urlencoded', 65536));
-  const sale = form.get('sale_id'), route = form.get('url_params[company]') ?? '';
+  const sale = form.get('sale_id'), [route] = (form.get('url_params[company]') ?? '').split('.');
   if (!sale || !ours(new Vault(env.MCP_KEY), route)) return reply({}); // A sale of something else.
   const { success } = await env.MCP_LIMIT.limit({ key: 'sale:' + route });
   const answer = success && await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/paid', {

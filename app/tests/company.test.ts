@@ -907,6 +907,7 @@ test('a company of an organization shares its address, and an invite is for one 
 // A store that sells the plan at $4: its sales, its memberships by license key, and what the server asked it. `down` is
 // the time without an answer.
 async function store(t: test.TestContext) {
+  const { Vault } = await import('../connector/access');
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
   build.PLAN = { price: '$4', checkout: 'https://shop.example/checkout?product=abc&option=t%3D%3D&recurrence=monthly' };
   t.after(() => { build.PLAN = null; });
@@ -924,19 +925,19 @@ async function store(t: test.TestContext) {
     assert.deepEqual([pathname, init.method, form.get('product_id'), form.get('increment_uses_count')], ['/api/v2/licenses/verify', 'POST', 'product-1', 'false']);
     return Response.json(purchase ? { success: true, purchase } : { success: false }, { status: purchase ? 200 : 404 });
   });
+  const ticket = (company = route) => `${company}.${new Vault(env.MCP_KEY).proof('plan', company)}`;
+  const buy = (people: number) => `https://shop.example/checkout?product=abc&option=t%3D%3D&recurrence=monthly&quantity=${people}&company=${ticket()}`;
   // A company buys a number of seats. `more` changes what the store says of the sale.
-  const sell = (sale: string, quantity: number, company = route, more = {}) => {
+  const sell = (sale: string, quantity: number, company = ticket(), more = {}) => {
     shop.members['KEY-' + sale] = { quantity };
     shop.sales[sale] = { product_id: 'product-1', product_permalink: 'abc', subscription_id: 'sub-' + sale, license_key: 'KEY-' + sale, url_params: { company }, ...more };
   };
-  return { ...shop, shop, sell, later: () => t.mock.timers.tick(10_000) };
+  return { ...shop, shop, sell, ticket, buy, later: () => t.mock.timers.tick(10_000) };
 }
-const buy = (people: number, company = route) =>
-  `https://shop.example/checkout?product=abc&option=t%3D%3D&recurrence=monthly&quantity=${people}&company=${company}`;
 const manage = (sale: string) => `https://shop.example/subscriptions/sub-${sale}/manage`;
 
 test('the lead buys a seat for each person with the app, and the company learns it from the store', async (t) => {
-  const { sell, asked, later } = await store(t), { call, token, pair, join, stored, restart } = await duo();
+  const { sell, buy, asked, later } = await store(t), { call, token, pair, join, stored, restart } = await duo();
   const ben = await join('Ben'), agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
   assert.deepEqual(await call(token, 'GET', '/v1/plan'), { price: '$4', people: 2, seats: 0, buy: buy(2) });
   // Only the lead gets the way to the store, and an agent never does.
@@ -955,13 +956,14 @@ test('the lead buys a seat for each person with the app, and the company learns 
 });
 
 test('a company takes no purchase of another company or product, and takes a sale that the store shows later', async (t) => {
-  const { sell, shop } = await store(t), { call, token } = await duo();
+  const { sell, ticket, buy, shop } = await store(t), { call, token } = await duo();
   const none = { price: '$4', people: 1, seats: 0, buy: buy(1) };
-  sell('foreign', 5, 'b'.repeat(64));
-  sell('other', 5, route, { product_permalink: 'xyz' });
-  sell('bare', 5, route, { url_params: undefined });
-  sell('once', 5, route, { subscription_id: undefined });
-  for (const sale of ['foreign', 'other', 'bare', 'once']) await call(token, 'POST', '/v1/plan', { sale }, 404);
+  sell('foreign', 5, ticket('b'.repeat(64)));
+  sell('guessed', 5, route); // Everybody in the company knows the route.
+  sell('other', 5, ticket(), { product_permalink: 'xyz' });
+  sell('bare', 5, ticket(), { url_params: undefined });
+  sell('once', 5, ticket(), { subscription_id: undefined });
+  for (const sale of ['foreign', 'guessed', 'other', 'bare', 'once']) await call(token, 'POST', '/v1/plan', { sale }, 404);
   await call(token, 'POST', '/v1/plan', { sale: 7 }, 400);
   await call(token, 'POST', '/v1/plan', { sale: 'early' }, 503);
   shop.down = true;
@@ -974,7 +976,7 @@ test('a company takes no purchase of another company or product, and takes a sal
 });
 
 test('the seats follow the store, which a company asks at most once in ten seconds', async (t) => {
-  const { sell, members, asked, shop, later } = await store(t), { call, token } = await duo();
+  const { sell, buy, members, asked, shop, later } = await store(t), { call, token } = await duo();
   const plan = () => call(token, 'GET', '/v1/plan');
   sell('one', 1);
   await call(token, 'POST', '/v1/plan', { sale: 'one' });
@@ -1034,22 +1036,37 @@ test('a slow store holds only the request that asks it', async (t) => {
   assert.equal((await waits).seats, 4);
 });
 
-test('a company that pays stays when its last device leaves', async (t) => {
-  const { sell, members, later } = await store(t), { call, token, pair, enter, home, stored } = await duo();
+test('a company that pays stays when its last device leaves, until its plan ends', async (t) => {
+  const { sell, members, asked, shop } = await store(t), { call, token, pair, enter, home, stored, alarm } = await duo();
+  const last = async (one: string) => (await call(one, 'GET', '/v1/people')).last;
+  const tomorrow = async () => { t.mock.timers.tick(24 * 3600_000); return alarm(); };
+  const cancel = () => { members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 3600_000).toISOString(); };
   sell('one', 1);
   await call(token, 'POST', '/v1/plan', { sale: 'one' });
-  assert.equal((await call(token, 'GET', '/v1/people')).last, false);
+  await pair((await call(token, 'POST', '/v1/device/invite', {})).link); // An agent holds no company.
+  assert.equal(await last(token), false);
   await call(token, 'DELETE', '/v1/device');
-  assert.equal(await home(), 'github:1');
+  // Nobody is left, so the company asks the store each day.
+  const before = asked.length;
+  assert.deepEqual([await tomorrow(), await home(), asked.length], [true, 'github:1', before + 1]);
+  shop.down = true;
+  assert.deepEqual([await tomorrow(), await home()], [true, 'github:1']);
+  shop.down = false;
   const again = await pair(await enter('github:1'));
   assert.deepEqual(await call(again, 'GET', '/v1/plan'), { price: '$4', people: 1, seats: 1, manage: manage('one') });
-  // A membership that ends holds nothing.
-  members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 3600_000).toISOString();
-  later();
-  await call(again, 'GET', '/v1/plan');
-  assert.equal((await call(again, 'GET', '/v1/people')).last, true);
+  assert.deepEqual([await tomorrow(), await alarm()], [true, false]);
   await call(again, 'DELETE', '/v1/device');
-  assert.equal(stored.size, 0);
+  cancel();
+  assert.deepEqual([await tomorrow(), await home(), stored.size], [true, null, 0]);
+  // A person who cancels first hears that the company goes with the last device.
+  const { call: ask, token: other, stored: records } = await duo();
+  members['KEY-one'].subscription_cancelled_at = null;
+  await ask(other, 'POST', '/v1/plan', { sale: 'one' });
+  cancel();
+  t.mock.timers.tick(10_000);
+  assert.equal((await ask(other, 'GET', '/v1/people')).last, true);
+  await ask(other, 'DELETE', '/v1/device');
+  assert.equal(records.size, 0);
 });
 
 test('there is no plan without a store, without its token, or for a company with no sign-in', async (t) => {
@@ -1073,25 +1090,26 @@ test('there is no plan without a store, without its token, or for a company with
 });
 
 test('the store tells a company of a sale, and the company believes only what it asks the store', async (t) => {
-  const { sell, asked, shop } = await store(t);
+  const { sell, ticket, asked, shop } = await store(t);
   const { newRoute } = await import('../connector/company');
   const { Vault } = await import('../connector/access');
   Object.assign(globalThis, { MCP: { versions: [], hosted: { hello: {}, tools: [] } } }); // The build sets it.
   const { connector } = await import('../connector/worker');
   const made = newRoute(new Vault(env.MCP_KEY)), { call, token, pair, fetch } = await company(made);
-  await call(token, 'DELETE', '/v1/device');
-  const ann = await pair((await call('', 'POST', '/enter', { route: made, name: 'Acme', home: 'github:1', identity: 'github:1:Ann', member: 'Ann', token: 'token-of-Ann' })).link);
   const limit = { success: true };
   const hosted = { ...env, COMPANIES: { idFromName: (name: string) => name, get: () => ({ fetch }) }, MCP_LIMIT: { limit: async () => limit } };
   const ping = async (sale: Record<string, string>, more = {}) =>
     (await connector(new Request('https://app.example.com/webhook/sale', { method: 'POST', body: new URLSearchParams(sale) }), { ...hosted, ...more } as never))?.status;
-  const about = (sale_id: string, company = made) => ({ sale_id, 'url_params[company]': company });
+  const about = (sale_id: string, company = ticket(made)) => ({ sale_id, 'url_params[company]': company });
   assert.equal((await connector(new Request('https://app.example.com/webhook/sale'), hosted as never))?.status, 405);
   // A sale of something else, and a company that this Worker did not make. Nobody asks the store.
-  assert.deepEqual([await ping({ sale_id: 'one' }), await ping(about('one', route)), asked], [200, 200, []]);
-  // The store sends it again after a 503.
+  assert.deepEqual([await ping({ sale_id: 'one' }), await ping(about('one', ticket())), asked], [200, 200, []]);
+  // The store sends it again after a 503. The last person left during the checkout, and signs in again.
+  await call(token, 'DELETE', '/v1/device');
   assert.equal(await ping(about('one')), 503);
-  sell('one', 2, made);
+  const ann = await pair((await call('', 'POST', '/enter', { route: made, name: 'Acme', home: 'github:1', identity: 'github:1:Ann', member: 'Ann', token: 'token-of-Ann' })).link);
+  assert.equal(await ping(about('one')), 503);
+  sell('one', 2, ticket(made));
   shop.down = true;
   assert.equal(await ping(about('one')), 503);
   shop.down = false;
@@ -1101,7 +1119,7 @@ test('the store tells a company of a sale, and the company believes only what it
   assert.equal((await call(ann, 'GET', '/v1/plan')).seats, 0);
   assert.equal(await ping(about('one')), 200);
   assert.equal((await call(ann, 'GET', '/v1/plan')).seats, 2);
-  sell('two', 9, route); // The words of a ping prove nothing.
+  sell('two', 9, made); // The words of a ping prove nothing.
   assert.equal(await ping(about('two')), 200);
   assert.equal((await call(ann, 'GET', '/v1/plan')).seats, 2);
   // Without the token of the store there is no such address.

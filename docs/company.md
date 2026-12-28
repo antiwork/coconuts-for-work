@@ -353,10 +353,12 @@ person, and `manage` opens the membership, where the payer changes the seats, th
 
 - The company believes only the store. It asks again each time that an app reads the plan, and when the store does not
   answer it keeps what it knows.
-- The link `buy` names the company. A purchase without this link belongs to no company: refund it, and buy with the link.
+- The link `buy` names the company with a signed ticket. A purchase without this link belongs to no company: refund it,
+  and buy with the link.
 - A refund alone does not end a membership. Cancel it too.
 - Only a company with a sign-in has a plan, because its people can always come back to it.
-- A company with a membership that renews stays when its last device leaves. Cancel the membership first to erase it.
+- A company with a membership that renews stays when its last device leaves, so its people can come back. It then asks the
+  store each day, and it is erased when the membership ends or the payer cancels it. Cancel first to erase it at once.
 - [A company on your own computer](#a-company-on-your-own-computer) has no plan.
 
 ### What the server keeps, and who stays
