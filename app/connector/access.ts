@@ -103,6 +103,8 @@ declare const CALLBACKS: Record<string, string>;
 export const clientName = (redirect: string) => {
   const found = Object.entries(CALLBACKS).find(([, url]) => url && url === redirect);
   if (found && redirect.startsWith('https://')) return found[0];
+  // ChatGPT also gives a connection its own return address. Only ChatGPT reads what arrives there.
+  if (CALLBACKS.ChatGPT && /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/.test(redirect)) return 'ChatGPT';
   if (/^http:\/\/(?:127\.0\.0\.1|\[::1\]|localhost):[1-9][0-9]{0,4}\/callback$/.test(redirect)) {
     try { if (Number(new URL(redirect).port) >= 1024) return 'a local app'; } catch {}
   }

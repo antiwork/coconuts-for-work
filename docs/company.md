@@ -198,7 +198,8 @@ for [Claude](https://claude.com/docs/connectors/building) and
 [ChatGPT](https://developers.openai.com/plugins/build/auth) in `app_updates.connector`.
 The example uses their public callbacks. Check them against the registration screens
 before release. Local clients may use a loopback callback with a high port and `/callback`.
-A registration label never decides which app the approval names.
+A registration label never decides which app the approval names. With `chatgpt` set, the service
+also accepts `https://chatgpt.com/connector/oauth/<id>`, the address that ChatGPT gives one connection.
 
 Set `MCP_KEY` as a **secret** on `app_updates.worker`. Generate 32 random bytes as
 64 lowercase hex digits and send them privately to the secret store. Keep this value
