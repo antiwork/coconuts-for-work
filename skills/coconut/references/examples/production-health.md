@@ -28,11 +28,13 @@ aws cloudwatch get-metric-data --output json \
     [web("requests"; "RequestCount"; "Sum"), web("app"; "HTTPCode_Target_5XX_Count"; "Sum"),
      web("balancer"; "HTTPCode_ELB_5XX_Count"; "Sum"), web("p95"; "TargetResponseTime"; "p95"),
      ask("cpu"; "AWS/RDS"; "CPUUtilization"; "DBInstanceIdentifier"; $database; "Average")]')" |
-  jq --argjson end "$END" '(.MetricDataResults | map({(.Id): .Values[0]}) | add) as $now
-    | if $now.requests and $now.p95 and $now.cpu then . else error("CloudWatch has no numbers yet") end
-    | {errors: "\((($now.app // 0) + ($now.balancer // 0)) / $now.requests * 100000 | round / 1000)%",
-       p95: "\($now.p95 * 100 | round / 100) s", cpu: "\($now.cpu | round)%", rpm: ($now.requests / 5 | round),
-       measured: ($end | strftime("%H:%M"))}' |
+  jq --argjson to "$END" '(.MetricDataResults | map({(.Id): .Values[0]}) | add) as $now
+    | (($now.app // 0) + ($now.balancer // 0)) as $bad
+    | if $now.cpu and (($now.requests and $now.p95) or $bad > 0) then . else error("CloudWatch has no numbers yet") end
+    | {errors: "\($bad / ([$now.requests // 0, $bad] | max) * 100000 | round / 1000)%",
+       p95: (if $now.p95 then "\($now.p95 * 100 | round / 100) s" else "–" end),
+       cpu: "\($now.cpu | round)%", rpm: (($now.requests // 0) / 5 | round),
+       measured: ($to | strftime("%H:%M"))}' |
   curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 
@@ -44,8 +46,9 @@ aws cloudwatch get-metric-data --output json \
 
 ## Change it
 
-- CloudWatch sends no number for an error count of zero, so the script reads a missing one as 0. When the requests, the
-  speed or the CPU are missing it sends nothing, and the widget shows Overdue.
+- CloudWatch sends no number for an error count of zero, so the script reads a missing one as 0. With no CPU, or with no
+  traffic and no errors, it sends nothing, and the widget shows Overdue.
+- When the load balancer finds no server, the widget shows the errors, and – for the speed.
 - A read-only key is enough: the permission `cloudwatch:GetMetricData`.
 - A medium widget shows the first four numbers. Put what you check first at the top.
 - Several load balancers: ask for each one, add the requests and the errors, and keep the slowest p95.

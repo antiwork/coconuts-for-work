@@ -1,4 +1,4 @@
-# Everything on GitHub that waits for you
+# Everything in your GitHub organization that waits for you
 
 For a member with work in many repositories. Issues, reviews and your own pull requests in one place, the oldest first.
 
@@ -18,9 +18,9 @@ schedule, for example every 15 minutes, on any computer or [in a GitHub workflow
 ```sh
 set -e
 FIELDS=number,title,url,repository,createdAt
-ISSUES=$(gh search issues --owner acme --assignee @me --state open --limit 100 --json $FIELDS)
-REVIEWS=$(gh search prs --owner acme --review-requested @me --state open --limit 100 --json $FIELDS)
-PRS=$(gh search prs --owner acme --author @me --state open --limit 100 --json $FIELDS)
+ISSUES=$(gh search issues --owner acme --assignee @me --state open --sort created --order asc --limit 100 --json $FIELDS)
+REVIEWS=$(gh search prs --owner acme --review-requested @me --state open --sort created --order asc --limit 100 --json $FIELDS)
+PRS=$(gh search prs --owner acme --author @me --state open --sort created --order asc --limit 100 --json $FIELDS)
 jq -n --argjson issues "$ISSUES" --argjson reviews "$REVIEWS" --argjson prs "$PRS" '
   def of($kind): map(. + {kind: $kind});
   (($issues | of("Issue")) + ($reviews | of("Review")) + ($prs | of("PR")) | sort_by(.createdAt)) as $all
@@ -40,4 +40,5 @@ jq -n --argjson issues "$ISSUES" --argjson reviews "$REVIEWS" --argjson prs "$PR
 
 - Another person: put their login in place of `@me`. A token of a workflow has no `@me`.
 - Only some repositories: `--repo acme/shop --repo acme/site` in place of `--owner acme`.
+- Each count stops at 100.
 - `set -e` stops the script when one search fails, so a failed search never shows as zero.

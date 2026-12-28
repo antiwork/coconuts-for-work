@@ -1,13 +1,13 @@
 # What AWS cost yesterday
 
-For whoever pays the bill. The newest full day, 30 days of bars, and the change from the same day last week.
+For whoever pays the bill. Yesterday as far as AWS has counted it, 30 days of bars, and the change from the same day last week.
 
 ## Widget
 
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "AWS cost", "content": {"accent": "blue", "tiles": [{"kind": "hero", "label": "{{day}}", "value": "{{cost}}", "bars": "{{days}}", "delta": "{{change}}"}]}, "data": {"day": "Mar 14", "cost": "$42", "days": [38, 40, 37, 41, 39, 40, 44, 42], "change": {"text": "5%", "up": false, "rise": true, "label": "vs last week"}}, "data_minutes": 2880}
+{"title": "AWS cost", "content": {"accent": "blue", "tiles": [{"kind": "hero", "label": "{{day}}", "value": "{{cost}}", "bars": "{{days}}", "delta": "{{change}}"}]}, "data": {"day": "Mar 14", "cost": "$42", "days": [40, 40, 37, 41, 39, 40, 44, 42], "change": {"text": "5%", "up": false, "rise": true, "label": "vs last week"}}, "data_minutes": 2880}
 ```
 
 ## Script
@@ -30,14 +30,15 @@ aws ce get-cost-and-usage --output json --granularity DAILY --metrics UnblendedC
 ## Prints
 
 ```json
-{"day": "Mar 14", "cost": "$42", "days": [38, 40, 37, 41, 39, 40, 44, 42], "change": {"text": "5%", "up": false, "rise": true, "label": "vs last week"}}
+{"day": "Mar 14", "cost": "$42", "days": [40, 40, 37, 41, 39, 40, 44, 42], "change": {"text": "5%", "up": false, "rise": true, "label": "vs last week"}}
 ```
 
 ## Change it
 
 - The filter leaves out upfront fees, tax, credits and refunds, so one yearly payment does not hide what a day costs.
-- AWS takes some hours to count a day. The script sends nothing when yesterday is less than half of the same day last
-  week. Take that check out when your cost moves that much from day to day.
+- AWS takes some hours to count a day, at times more than 24. The script sends nothing when yesterday is less than half
+  of the same day last week. A day that is more than half counted still goes out and looks too cheap, so run it late in
+  the UTC day; the next run corrects the bars. Take that check out when your cost moves that much from day to day.
 - Each run is one request to Cost Explorer, which AWS charges for. Once a day is enough.
 - A read-only key is enough: the permission `ce:GetCostAndUsage`.
 - One service only: put `{"Dimensions": {"Key": "SERVICE", "Values": ["Amazon Simple Storage Service"]}}` in the filter

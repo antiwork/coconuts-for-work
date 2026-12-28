@@ -19,16 +19,19 @@ schedule, for example every 5 minutes, on any computer or [in a GitHub workflow]
 set -eo pipefail
 redis() { redis-cli -e -u "$REDIS_URL" --raw "$@"; }   # the Redis of Sidekiq; the script only reads
 NAMES=$(redis SMEMBERS queues)
+ROWS=
 for NAME in $NAMES; do
   SIZE=$(redis LLEN "queue:$NAME")
-  OLDEST=$(redis LINDEX "queue:$NAME" -1)   # the job that waits the longest
-  jq -n --arg name "$NAME" --argjson size "$SIZE" --argjson job "${OLDEST:-null}" '{$name, $size, since: $job.enqueued_at}'
-done |
+  ROWS="$ROWS$(redis LINDEX "queue:$NAME" -1 |   # the job that waits the longest
+    jq -c --arg name "$NAME" --argjson size "$SIZE" '{$name, $size, since: .enqueued_at}')"
+done
+DATA=$(printf '%s' "$ROWS" |
   jq -s 'map(select(.size > 0 and .since)
       | .since |= (if . > 100000000000 then . / 1000 else . end)   # milliseconds since Sidekiq 8, seconds before
       | .wait = ([now - .since, 0] | max | round)) | sort_by(-.wait)
     | {wait: "\(.[0].wait // 0) s", waiting: (map(.size) | add // 0),
-       queues: (.[:25] | map({title: .name, detail: "\(.wait) s · \(.size) jobs"}))}' |
+       queues: (.[:25] | map({title: .name, detail: "\(.wait) s · \(.size) jobs"}))}')
+printf '%s' "$DATA" |
   curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 
@@ -41,5 +44,6 @@ done |
 ## Change it
 
 - Use a Redis user that can only read, and run the script where it can reach Redis.
-- Run it with `bash`: `pipefail` stops the script before it sends when Redis does not answer.
+- Run it with `bash`, and `redis-cli` 7 or newer. It reads every queue before it sends, so when Redis fails it sends
+  nothing.
 - Another queue, such as Resque, BullMQ or Amazon SQS: keep the display and print the same three names.
