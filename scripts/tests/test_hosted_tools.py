@@ -27,6 +27,17 @@ class HostedTools(unittest.TestCase):
             self.assertTrue(tool['title'], tool['name'])
             self.assertFalse(tool['annotations']['readOnlyHint'] and tool['annotations']['destructiveHint'], tool['name'])
 
+    def test_the_introduction_and_not_save_widget_says_how_to_work(self):
+        spec = mcp.hosted()
+        saves = json.dumps(next(tool for tool in spec['tools'] if tool['name'] == 'save_widget'))
+        for order in 'Wire the source', 'Offer a private webhook', 'Report only measured usage', 'Get the permission of the person':
+            self.assertNotIn(order, saves)
+            self.assertIn(order, spec['hello']['instructions'])
+        for order in 'with permission', 'Never guess', 'send only':
+            self.assertNotIn(order, saves)
+        for fact in 'no script', 'cost money', 'costs money', 'The company starts no AI', 'Everyone in the company':
+            self.assertIn(fact, saves)
+
 
 if __name__ == '__main__':
     unittest.main()
