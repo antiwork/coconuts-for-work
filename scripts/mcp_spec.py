@@ -123,7 +123,8 @@ SAVE_WIDGET = ('Make a widget, or change one by its key. A new widget needs a ti
                'before the content is ready. With a key, send only the fields that change. Content is HTML up to 1 MB with CSS and SVG '
                '(no script, link, frame or http-equiv), or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                'A name like {{open}} shows the value from data, which set_data or a webhook can update later with no AI. '
-               'refresh_minutes puts the widget on a schedule of AI refreshes, which cost money. Everyone in the company can see the widget.')
+               'refresh_minutes is the time between AI refreshes, which cost money. The company starts no AI, so a scheduled task in this '
+               'client does them. Everyone in the company can see the widget.')
 
 # What a tile can have, and the first view of a page.
 TILES = {'type': 'object', 'required': ['tiles'], 'properties': {

@@ -35,7 +35,7 @@ class HostedTools(unittest.TestCase):
             self.assertIn(order, spec['hello']['instructions'])
         for order in 'with permission', 'Never guess':
             self.assertNotIn(order, saves)
-        for fact in 'no script', 'cost money', 'costs money', 'Everyone in the company':
+        for fact in 'no script', 'cost money', 'costs money', 'The company starts no AI', 'Everyone in the company':
             self.assertIn(fact, saves)
 
 
