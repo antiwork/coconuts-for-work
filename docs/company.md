@@ -297,6 +297,13 @@ printf %s "$password" | shasum -a 256 | cut -d ' ' -f 1 | npx wrangler secret pu
   keeps the data. Without the secret the page is gone and the sign-ins end the same way.
 - The demo company does not count as an active company.
 
+The directory of ChatGPT also asks for proof that the server is yours: it gives a token, and reads it from
+`<url>/.well-known/openai-apps-challenge`. Set the token as a secret of the Worker (without it the path does not exist):
+
+```bash
+printf %s "<token>" | npx wrangler secret put OPENAI_APPS_CHALLENGE --name <worker>
+```
+
 ### Count the active companies
 
 The operator can read how many companies people use. It is off until the Worker has the secret `COUNT_KEY`:

@@ -232,7 +232,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href |
   }
   const secrets = { GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     SCHEDULE_MINUTE_MS: process.env.SCHEDULE_MINUTE_MS, COUNT_KEY: process.env.COUNT_KEY, UNCOUNTED: process.env.UNCOUNTED,
-    DEMO_PASSWORD_HASH: process.env.DEMO_PASSWORD_HASH };
+    DEMO_PASSWORD_HASH: process.env.DEMO_PASSWORD_HASH,
+    OPENAI_APPS_CHALLENGE: process.env.OPENAI_APPS_CHALLENGE };
   serve({ data, port, public: given('public'), web: given('web'), relay: given('relay'), secrets }).then(({ address, close }) => {
     console.log(JSON.stringify({ address, data: resolve(data) }));
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => close().then(() => process.exit(0)));

@@ -21,6 +21,7 @@ interface Env {
   COMPANIES: Env['GRANTS'];
   COUNT_KEY?: string;
   DEMO_PASSWORD_HASH?: string;
+  OPENAI_APPS_CHALLENGE?: string;
 }
 interface Context {
   id: { toString(): string };
@@ -311,6 +312,9 @@ export async function connector(request: Request, env: Env): Promise<Response | 
   const company = enters.entry(url.hostname, new URL(issuer).hostname);
   // A name that is no company's (www, docs) goes on to whatever else the zone has there.
   if (company !== undefined) return company ? reply(null, 302, { Location: `${issuer}/#company/${company}` }) : fetch(request);
+  // The directory of ChatGPT reads this token to see that whoever lists this server also runs it.
+  if (path === '/.well-known/openai-apps-challenge' && env.OPENAI_APPS_CHALLENGE && url.origin === issuer)
+    return new Response(env.OPENAI_APPS_CHALLENGE, { headers: { 'Content-Type': 'text/plain' } });
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);

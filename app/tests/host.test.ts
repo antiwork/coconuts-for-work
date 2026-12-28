@@ -185,3 +185,21 @@ test('a login and a password open the one demo company, until the operator chang
     rmSync(data, { recursive: true, force: true });
   }
 });
+
+test('the token that proves who runs this server is served only when the operator set it', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'coconuts-host-'));
+  await assert.rejects(fetch(`http://127.0.0.1:${PORT}/health`)); // Drops the connection of the last server.
+  let service = await serve({ data, port: PORT });
+  try {
+    const read = () => fetch(service.address + '/.well-known/openai-apps-challenge');
+    assert.equal((await read()).status, 404);
+    await service.close();
+    await assert.rejects(fetch(service.address + '/health'));
+    service = await serve({ data, port: PORT, secrets: { OPENAI_APPS_CHALLENGE: 'a-token' } });
+    const answer = await read();
+    assert.deepEqual([answer.status, answer.headers.get('content-type'), await answer.text()], [200, 'text/plain', 'a-token']);
+  } finally {
+    await service.close();
+    rmSync(data, { recursive: true, force: true });
+  }
+});
