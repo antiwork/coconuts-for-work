@@ -105,14 +105,25 @@ TOOLS = [
 
 # A company with no Mac has the same tools. These parts of the text are different there.
 NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
-          'Use self-contained HTML up to 1 MB or tiles': 'Use HTML up to 1 MB with CSS and SVG and no script, link, frame or http-equiv, or tiles',
           'Report only measured usage.': 'Report only measured usage. For next_question give line and usage to answer. Use record_usage for a run outside a widget.',
-          'Zero stops scheduled AI refreshes.': 'The company starts no AI. Schedule a task in this client that calls next_question. Zero stops it.',
+          'Paid AI for repeated judgment only, with permission. Zero stops scheduled AI refreshes.': 'Minutes between AI refreshes, each of which costs money. '
+          'The company starts no AI, so this needs a scheduled task in this client that calls next_question. Zero stops it.',
+          'Ask for refresh_minutes only if': 'Get the permission of the person before you set refresh_minutes, and only if',
+          'Actual usage of this run. Omit unknown fields. Never guess a price.': 'Measured usage of this run, with only the fields that are known.',
+          'True starts a visible widget before you have data. Finish with key and content.': 'True shows the widget before its data is ready. A later call with the key and content finishes it.',
           'The hosted Worker sees the data in transit and keeps none.': 'The company keeps the data encrypted.',
           'Without it, the clock of the Mac.': 'Without it, UTC.',
           'delta, rows or HTML text.': 'delta, rows, bars or HTML text.',
           'Fit the main number in 170 × 170 points. Medium is': 'The list shows only the first view of a widget, as the Home Screen of a phone does, and a tap opens the full widget. '
           'Put the main number first, with bars when it has a history, and fit it in 170 × 170 points. Medium is'}
+
+# On the hosted server the introduction says how to work, and this only says what the tool does. A client can warn the person
+# about a description that gives orders.
+SAVE_WIDGET = ('Make a widget, or change one by its key. A new widget needs a title and content, or working set to true to show it '
+               'before the content is ready. With a key, send only the fields that change. Content is HTML up to 1 MB with CSS and SVG '
+               '(no script, link, frame or http-equiv), or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
+               'A name like {{open}} shows the value from data, which set_data or a webhook can update later with no AI. '
+               'refresh_minutes puts the widget on a schedule of AI refreshes, which cost money. Everyone in the company can see the widget.')
 
 # What a tile can have, and the first view of a page.
 TILES = {'type': 'object', 'required': ['tiles'], 'properties': {
@@ -173,7 +184,9 @@ def hosted():
              for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])]]
     tools = [one for item in tools for one in (settings_tools(item) if item['name'] == 'company_settings' else [item])]
     display = {**DISPLAY, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW}
-    tools = [labeled(item) for item in tools + widget_tools(paired=True, display=display) + PEOPLE_TOOLS]
+    widgets = [{**item, 'description': SAVE_WIDGET} if item['name'] == 'save_widget' else item
+               for item in widget_tools(paired=True, display=display)]
+    tools = [labeled(item) for item in tools + widgets + PEOPLE_TOOLS]
     text = json.dumps({'hello': hello(), 'tools': tools}, ensure_ascii=False)
     for old, new in NO_MAC.items():
         if old not in text:
