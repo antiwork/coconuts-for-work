@@ -172,6 +172,14 @@ async function companies(request: Request, env: Env, url: URL) {
 
 const FIND = '*'; // In place of an address: the person does not know it.
 
+// Only what this server and `answer` wrote themselves. Another message can quote a reply, and a reply can hold a token.
+function signinReason(error: unknown) {
+  if (!(error instanceof Error)) return 'an unknown error';
+  if (error.name === 'TimeoutError') return 'the provider took too long';
+  return /^((GitHub|Google) (gave|named|refused) [a-z ]+( \([a-z_]{1,40}\))?|[a-z0-9.-]+(:\d+)? answered \d{3}|GitHub answered \d{3} for the organization)$/i.test(error.message)
+    ? error.message : 'an unknown error';
+}
+
 // Sign-in with an account of the company: `/signin/<provider>` goes to the provider, and `/signin/<provider>/callback`
 // checks the account and passes this browser a link that pairs it, once.
 async function signin(request: Request, env: Env, url: URL): Promise<Response> {
@@ -225,8 +233,11 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
     try {
       me = await provider.who(code, redirect, secret, address === FIND ? undefined : address || undefined);
     } catch (error) {
-      return error instanceof enters.Denied ? enters.page(error.message, 403, gone, { again, approval: provider.approval?.(error.organization) })
-        : enters.page('The sign-in did not finish.', 502, gone, { again });
+      if (error instanceof enters.Denied) return enters.page(error.message, 403, gone, { again, approval: provider.approval?.(error.organization) });
+      // The server keeps no logs, so the page says what failed: a picture of it is enough to find the cause.
+      const reason = signinReason(error);
+      console.error(`The ${name} sign-in failed: ${reason}`);
+      return enters.page(`The sign-in did not finish: ${reason}.`, 502, gone, { again });
     }
     const help = { again, approval: provider.approval?.(me.organization) }, { homes, ...person } = me;
     const choose = async (some: enters.Home[], title?: string) => {

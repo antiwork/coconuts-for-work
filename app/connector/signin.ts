@@ -58,8 +58,8 @@ const github = ({ client_id, organization, server }: GitHub): Provider => {
   const headers = (token: string) => ({ Authorization: 'Bearer ' + token.split(' ')[0], Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts' });
   const grant = async (fields: Record<string, string>, signal?: AbortSignal) => answer(await fetch(`${web}/login/oauth/access_token`, { method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ client_id, ...fields }) }));
-  const given = ({ access_token, refresh_token }: Record<string, unknown>) => {
-    if (typeof access_token !== 'string') throw new Error('GitHub gave no token');
+  const given = ({ access_token, refresh_token, error }: Record<string, unknown>) => {
+    if (typeof access_token !== 'string') throw new Error(typeof error === 'string' ? `GitHub gave no token (${error})` : 'GitHub gave no token');
     return typeof refresh_token === 'string' ? `${access_token} ${refresh_token}` : access_token;
   };
   // The organizations in which the person is an active member. One that limits OAuth apps is not in the list
