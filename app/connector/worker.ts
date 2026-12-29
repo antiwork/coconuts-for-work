@@ -338,6 +338,7 @@ export async function connector(request: Request, env: Env): Promise<Response | 
   // The directory of ChatGPT reads this token to see that whoever lists this server also runs it.
   if (path === '/.well-known/openai-apps-challenge' && env.OPENAI_APPS_CHALLENGE && url.origin === issuer)
     return new Response(env.OPENAI_APPS_CHALLENGE, { headers: { 'Content-Type': 'text/plain' } });
+  if (path === '/delete-account') return reply(null, 302, { Location: `${issuer}/#delete-account` });
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path === '/webhook/sale' && price() && env.CHECKOUT_TOKEN) return sold(request, env).catch(refused);

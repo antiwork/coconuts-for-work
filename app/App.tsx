@@ -17,7 +17,7 @@ import { EDGE, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, Title, deadline, useInvite } from './lib/invite';
-import { Address, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, Quiet, SIGNIN, START, SignIn, Start, hostedFailure, leaving, takeSigned } from './lib/hosted';
+import { Address, DELETE, DELETED, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, Quiet, SIGNIN, START, SignIn, Start, deletion, hostedFailure, leaving, takeSigned } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -68,12 +68,13 @@ function Juggle({ size = 22, fill = false, color }: { size?: number; fill?: bool
 }
 
 // `first` and `back`: the page that connects an agent opens this at the other ways to sign in, with one of its own.
-function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void; first?: React.ReactNode; back?: () => void }) {
+// `gone`: an account was deleted here a moment ago. `deletes`: the person opened the link to delete theirs.
+function Pair({ onMac, onStart = onMac, first, back, gone, deletes }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void; first?: React.ReactNode; back?: () => void; gone?: boolean; deletes?: boolean }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { height: high } = useWindowDimensions();
   const [message, show] = useState<Message>();
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(gone && !SIGNIN.length ? DELETED + '.' : '');
   const [link, setLink] = useState('');
   const [scanning, setScanning] = useState(false);
   const [permission, request] = useCameraPermissions();
@@ -173,7 +174,8 @@ function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => vo
       {/* It hangs from one line, so a step with more in it does not move the title. */}
       <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center', gap: 32 }}>
         <Brand />
-        {!others ? <><SignIn onOther={leave} />{said}</> : <>
+        {!others ? <><SignIn onOther={leave} {...gone ? { title: DELETED, line: 'You can sign in again at any time and start over. If you are in another company too, your account there stays until you delete it.' } : deletes && { title: 'Delete your account',
+          line: 'Sign in to see what goes and what stays. Nothing is deleted until you confirm.' }} />{said}</> : <>
           {SIGNIN.length > 0 && <Title>Other ways to sign in</Title>}
           {first}
           <Address onGo={leave} />
@@ -840,7 +842,7 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
         </Animated.View>
         <Animated.View style={[{ paddingHorizontal: 16, paddingTop: 24, gap: 12 }, body]}>
           {fact('Updated', <>{time || 'Not yet'}{session.still && <Text testID="still" style={{ color: t.soft }}>{'\n'}Nothing updates this widget yet. Ask {author?.name ?? 'Claude Code or Codex'} to keep it current.</Text>}</>)}
-          {author && fact(session.still ? 'Made by' : 'Updated by', author.name)}
+          {author && fact('Made by', author.name)}
           {fact(by ? 'Asked by' : 'Company', by ? by.name : bento.company)}
           {asked.length > 0 && <View testID="questions" style={{ gap: 12 }}>{asked.map((words, index) => <React.Fragment key={index}>{fact(index ? '' : 'Request', words)}</React.Fragment>)}</View>}
         </Animated.View>
@@ -860,7 +862,7 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
 // The widget that a tap on the Home Screen opened the app for, and what the phone keeps of the widgets there.
 interface Launch { id: string | null; saved: Bento | null }
 
-function Home({ mac, launch: { id: asked, saved }, fresh = false, onUnpaired }: { mac: Mac; launch: Launch; fresh?: boolean; onUnpaired: () => void }) {
+function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = false, onDeletes, onUnpaired }: { mac: Mac; launch: Launch; fresh?: boolean; deletes?: boolean; onDeletes?: () => void; onUnpaired: (gone: boolean) => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [bento, setBento] = useState<Bento | null>(null);
@@ -912,17 +914,19 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, onUnpaired }: 
 
   const request = useRef(0);
   const needsRead = useRef(true);
+  const deleting = useRef<Promise<{ deleted: boolean }>>(undefined);
   const disconnect = useCallback(async () => {
     if (request.current < 0) return;
     request.current = -1;
+    const gone = await deleting.current?.catch(() => undefined); // Another request can hear of it first.
     try {
-      await disconnectPhone(mac);
+      await disconnectPhone(mac, !!gone);
     } catch (error) {
       request.current = 0;
       setFailure(failureOf(error, mac.hosted));
       return;
     }
-    onUnpaired();
+    onUnpaired(!!gone?.deleted);
   }, [mac, onUnpaired]);
 
   const read = useCallback(async () => {
@@ -1010,12 +1014,25 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, onUnpaired }: 
   const leave = async () => setMenu({ title: mac.hosted ? `Sign out of ${mac.name}?` : 'Unpair This Phone?', strong: true,
     note: mac.hosted ? await leaving(mac) : 'To come back, pair it with your Mac again.',
     choices: [{ text: mac.hosted ? 'Sign Out' : 'Unpair', bad: true, onPress: disconnect }, { text: 'Cancel' }] });
+  const undeleted = (error: unknown) => {
+    deleting.current = undefined;
+    if (error instanceof Unpaired) return void disconnect();
+    setMenu({ title: 'Could Not Delete Your Account', strong: true, note: hostedFailure(error), choices: [{ text: 'Try Again', onPress: askDelete }, { text: 'Cancel' }] });
+  };
+  const askDelete = () => void deletion(mac).then(({ title, note, company, revision }) => setMenu({ title, strong: true, note,
+    choices: [{ text: company ? 'Delete Account and Company' : DELETE, testID: 'delete-confirm', bad: true, onPress: () => {
+      deleting.current = mac.send<{ deleted: boolean }>('DELETE', '/v1/account', { revision });
+      deleting.current.then(disconnect, undeleted);
+    } }, { text: 'Cancel' }] })).catch(undeleted);
+  const ready = bento !== null;
+  useEffect(() => { if (deletes && ready) { onDeletes?.(); if (mac.hosted) askDelete(); } }, [deletes, ready]);
   // A build with no update shows the version of the app. A browser with none shows no version.
   const version = Updates.createdAt ? build() : nativeApplicationVersion && `${nativeApplicationVersion} (${nativeBuildVersion})`;
   const about = [!mac.hosted && mac.name, version && 'Version ' + version].filter(Boolean).join(' · ');
   const company: Choice[] = [{ text: 'Connect an Agent', onPress: connect }, ...(mac.hosted ? [
     { text: INVITE, onPress: () => setMenu({ title: PEOPLE, choices: [], body: <People mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> }) },
     { text: DEVICE, onPress: addDevice }, { text: `Sign Out of ${mac.name}`, testID: 'sign-out', bad: true, onPress: leave },
+    { text: DELETE, testID: 'delete-account', bad: true, onPress: askDelete },
   ] : [{ text: 'Unpair This Phone', bad: true, onPress: leave }]), ...(about ? [{ text: about }] : [])];
 
   // Said after the start. The company would be lost with this device.
@@ -1147,12 +1164,14 @@ function Root() {
   const invite = useInvite();
   const [mac, setMac] = useState<Mac | null | undefined>(undefined);
   const [fresh, setFresh] = useState(false);
+  const [gone, setGone] = useState(false);
   const [launch, setLaunch] = useState<Launch>({ id: null, saved: null });
   const started = useCallback((made: Mac) => { setFresh(true); setMac(made); }, []);
   useEffect(() => {
     const restore = () => Promise.all([savedMac(), Linking.getInitialURL().catch(() => null), keptCopy().catch(() => null)]).then(([found, url, saved]) => {
       setLaunch({ id: url ? idOfLink(url) : null, saved });
       setMac(found);
+      if (found) setGone(false);
     });
     restore();
     if (Platform.OS !== 'web') return;
@@ -1172,13 +1191,13 @@ function Root() {
   const close = () => { setLaunch({ id: null, saved: null }); invite.close(); };
   if (invite.approval) return <Approval key={invite.approval} request={invite.approval} mac={mac} onMac={setMac} close={close}
     pair={(first, back) => <Pair onMac={setMac} onStart={started} first={first} back={back} />} loading={<Juggle size={12} />} />;
-  if (invite.url) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={close} />;
+  if (invite.url && !invite.deletes) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={close} />;
   if (mac === null) {
     return RELAY === ''
       ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>{HOSTED ? 'This build has no server, so it reaches no company.' : 'This build has no company, so it reaches no Mac.'}</Text></View>
-      : <Pair onMac={setMac} onStart={started} />;
+      : <Pair onMac={setMac} onStart={started} gone={gone} deletes={invite.deletes} />;
   }
-  return <Home mac={mac} launch={launch} fresh={fresh} onUnpaired={() => { setFresh(false); setMac(null); close(); }} />;
+  return <Home mac={mac} launch={launch} fresh={fresh} deletes={invite.deletes} onDeletes={invite.close} onUnpaired={(deleted) => { setGone(deleted); setFresh(false); setMac(null); setLaunch({ id: null, saved: null }); }} />;
 }
 
 export default function App() {

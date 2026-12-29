@@ -44,7 +44,7 @@ async function company(route = 'a'.repeat(64)) {
       assert.ok(names.length <= 128);
       for (const name of names) stored.delete(name);
     },
-    deleteAll: async () => stored.clear(),
+    deleteAll: async () => { stored.clear(); alarm = undefined; },
     setAlarm: async (at: number) => { alarm = at; },
   } };
   let object: CompanyObject = new Company(ctx, env);
@@ -61,7 +61,8 @@ async function company(route = 'a'.repeat(64)) {
     const code = parseSetup(link)!.secret;
     return (await call('', 'POST', '/v1/pair', { code: Buffer.from(code).toString('base64url'), device_name: 'Device' }, status)).token as string;
   };
-  return { call, token: token as string, pair, stored, fetch: (request: Request) => object.fetch(request), restart: () => { object = new Company(ctx, env); },
+  const forget = async (one: string) => call(one, 'DELETE', '/v1/account', { revision: (await call(one, 'GET', '/v1/account')).revision });
+  return { call, forget, token: token as string, pair, stored, fetch: (request: Request) => object.fetch(request), restart: () => { object = new Company(ctx, env); },
     wake: () => object.alarm(), // An alarm that starts at any time.
     // The Worker starts the alarm at its time.
     alarm: async () => { const at = alarm; if (at === undefined || at > Date.now()) return false; alarm = undefined; await object.alarm(); return true; } };
@@ -540,7 +541,7 @@ test('an agent gives no access during a refresh, after its removal or to a perso
   await call(agent, 'POST', '/v1/sessions/display', { title: 'For Ben', content: '<p>Read me</p>', for: 'Ben' }, 409);
   await call(agent, 'DELETE', '/v1/devices/' + ann.paired[0].id, {}, 409);
   const theirs = await call(helper, 'POST', '/v1/sessions/display', { title: 'Orders', content: DISPLAY, data: { open: 1 } });
-  await call(agent, 'POST', '/v1/sessions/set_data', { key: theirs.key, data: { open: 2 } }, 409);
+  for (const key of [theirs.key, ` ${theirs.key}`, `${theirs.key}\n`]) await call(agent, 'POST', '/v1/sessions/set_data', { key, data: { open: 2 } }, 409);
   await call(token, 'POST', '/v1/device/invite', {}); // The app still can.
   await call(agent, 'POST', '/v1/sessions/answer', { id: ask.id, text: 'No access', failed: true });
   await call(agent, 'POST', '/v1/sessions/set_data', { key: theirs.key, data: { open: 2 } });
@@ -585,9 +586,158 @@ test('a full company drops the oldest widget that is on no bento, also with many
 test('the company is erased when the last app leaves, also when an agent stays', async () => {
   const { call, token, pair, stored } = await company();
   const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  assert.equal((await call(agent, 'GET', '/v1/people')).delete_account, undefined); // This company has no sign-in, so the link leads nowhere.
+  assert.doesNotMatch((await call(agent, 'DELETE', '/v1/account', {}, 403)).error, /https:/);
   await call(token, 'DELETE', '/v1/device');
   assert.equal(stored.size, 0);
   await call(agent, 'GET', '/v1/bento', undefined, 401);
+});
+
+test('a deleted account takes its person, devices and widgets, and the widgets that others use stay without the name', async () => {
+  const { call, forget, token, pair, join, enter, stored, restart } = await duo(), ben = await join('Ben');
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link), { link } = await call(token, 'POST', '/v1/device/invite', { phone: true });
+  const make = async (who: string, title: string, more = {}) => (await call(who, 'POST', '/v1/sessions/display', { title, content: DISPLAY, data: { open: 1 }, ...more })).key as string;
+  const page = { content: '<p>{{open}}</p>' };
+  const used = await make(agent, 'Used'), alone = await make(token, 'Alone', page), asked = await make(ben, 'Asked', { for: 'Ann' }), made = await make(token, 'For Ben', { for: 'Ben' }), own = await make(ben, 'Own');
+  await call(ben, 'POST', '/v1/bento', { add: used });
+  const { url } = await call(token, 'POST', '/v1/sessions/webhook', { key: used });
+  const seen = await call(token, 'GET', '/v1/account');
+  assert.deepEqual({ ...seen, revision: '' }, { name: 'Acme', company: false, widgets: 2, shared: 1, plan: false, demo: false, revision: '' });
+
+  // An agent only has the link, and nobody deletes another person.
+  assert.equal((await call(agent, 'GET', '/v1/people')).delete_account, 'https://app.example.com/delete-account');
+  assert.match((await call(agent, 'DELETE', '/v1/account', {}, 403)).error, /https:\/\/app\.example\.com\/delete-account/);
+  await call(ben, 'DELETE', '/v1/account', { member: 'Ann' }, 400);
+  // It takes only what the person saw.
+  await call(ben, 'DELETE', '/v1/bento/' + used);
+  await call(token, 'DELETE', '/v1/account', { revision: seen.revision }, 409);
+  await call(ben, 'POST', '/v1/bento', { add: used });
+
+  assert.deepEqual(await call(token, 'DELETE', '/v1/account', { revision: seen.revision }), { deleted: true });
+  restart();
+  for (const one of [token, agent]) await call(one, 'GET', '/v1/bento', undefined, 401);
+  await pair(link, 401);
+  const { people } = await call(ben, 'GET', '/v1/people');
+  assert.deepEqual(people.map((one: { name: string }) => one.name), ['Ben']);
+  for (const key of [alone, asked]) await call(ben, 'GET', '/v1/sessions/' + key, undefined, 404);
+  const by = async (key: string) => { const { by, author } = await call(ben, 'GET', '/v1/sessions/' + key); return [by.name, author?.name]; };
+  assert.deepEqual([await by(used), await by(made), await by(own)], [['Former member', undefined], ['Ben', 'Former member'], ['Ben', undefined]]);
+  assert.equal([...stored.keys()].some((name) => name.startsWith('~page/')), false);
+  await call(url.split('/').at(-1)!, 'POST', '/v1/widget-data', { open: 5 }, 200, 'Webhook'); // The company still uses it.
+
+  // Nobody else could stop that webhook. So a person who has the widget takes it over, and it still says who asked.
+  const cy = await join('Cy');
+  await call(cy, 'POST', '/v1/sessions/webhook', { key: used, off: true }, 403);
+  await call(cy, 'POST', '/v1/sessions/webhook', { key: own, off: true }, 403);
+  await call(ben, 'POST', '/v1/sessions/display', { key: used, title: 'Late', refresh_minutes: -1 }, 400); // A refused change takes nothing over.
+  assert.deepEqual(await by(used), ['Former member', undefined]);
+  await call(ben, 'POST', '/v1/sessions/webhook', { key: used, rotate: true });
+  await call(url.split('/').at(-1)!, 'POST', '/v1/widget-data', { open: 6 }, 404, 'Webhook');
+  await call(ben, 'POST', '/v1/sessions/display', { key: made, content: DISPLAY, data: { open: 7 }, data_minutes: 60 });
+  await call(cy, 'POST', '/v1/bento', { add: used });
+  await call(cy, 'POST', '/v1/sessions/webhook', { key: used, off: true }, 403); // It has an author again.
+  assert.deepEqual([await by(used), await by(made)], [['Former member', 'Ben'], ['Ben', undefined]]);
+  await forget(cy);
+
+  // It goes with its new author, and so does a widget whose people are all gone, when no list has it any more.
+  const dee = await join('Dee'), eve = await join('Eve'), taken = await make(dee, 'Taken'), left = await make(dee, 'Left');
+  for (const add of [taken, left]) await call(eve, 'POST', '/v1/bento', { add });
+  await forget(dee);
+  await call(eve, 'POST', '/v1/sessions/display', { key: taken, title: 'Mine now' });
+  assert.deepEqual(await by(taken), ['Former member', 'Eve']);
+  await call(ben, 'POST', '/v1/bento', { add: left });
+  const counts = async () => { const { widgets, shared } = await call(eve, 'GET', '/v1/account'); return [widgets, shared]; };
+  assert.deepEqual(await counts(), [1, 0]); // Ben has the other one, and it was never hers.
+  await call(ben, 'DELETE', '/v1/bento/' + left);
+  assert.deepEqual(await counts(), [2, 0]);
+  await forget(eve);
+  for (const key of [taken, left]) await call(ben, 'GET', '/v1/sessions/' + key, undefined, 404);
+
+  // The same account signs in as a new person.
+  const again = await pair(await enter('github:1')), { widgets } = await call(again, 'GET', '/v1/bento');
+  assert.equal(widgets.length, 4);
+  const { widgets: gone, shared } = await call(again, 'GET', '/v1/account');
+  assert.deepEqual([gone, shared], [0, 0]);
+});
+
+test('an account deletes its company only when nobody else can open it, and only when the person knows', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { call, forget, token, join, enter, pair, stored } = await duo(), ben = await join('Ben');
+  const account = (one: string) => call(one, 'GET', '/v1/account');
+  await call(ben, 'DELETE', '/v1/device'); // Ben can sign in again.
+  assert.equal((await account(token)).company, false);
+  const { revision } = await account(token);
+  await forget(token);
+  assert.notEqual(stored.size, 0);
+  const back = await pair(await enter('github:1', 200, 'Ben'));
+  assert.equal((await account(back)).company, true);
+  await call(back, 'DELETE', '/v1/account', { revision }, 409);
+  await call(back, 'DELETE', '/v1/account', {}, 409);
+  await forget(back);
+  assert.equal(stored.size, 0);
+
+  // Without a sign-in nobody comes back.
+  const alone = await company();
+  assert.equal((await alone.call(alone.token, 'GET', '/v1/account')).company, true);
+  const { link } = await alone.call(alone.token, 'POST', '/v1/device/invite', {}); // It is for an agent of the same person.
+  assert.ok(link);
+  assert.equal((await alone.call(alone.token, 'GET', '/v1/account')).company, true);
+});
+
+test('a person who comes back to the organization keeps the company, before their device pairs', async (t) => {
+  const { call, said, ann, ben, enter, pair } = await membership(t), last = async () => (await call(ann, 'GET', '/v1/account')).company;
+  said.Ben = [];
+  t.mock.timers.tick(3600_000);
+  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  assert.equal(await last(), true);
+  await enter('github:1', 200, 'Ben');
+  assert.equal(await last(), false);
+  t.mock.timers.tick(10 * 60_000); // Their link ends. They can sign in again.
+  assert.equal(await last(), false);
+  // They leave again. A link that ended says nothing about it.
+  const back = await pair(await enter('github:1', 200, 'Ben'));
+  await enter('github:1', 200, 'Ben', 'token-of-Ben2');
+  t.mock.timers.tick(3600_000);
+  await call(back, 'GET', '/v1/bento', undefined, 401);
+  assert.equal(await last(), true);
+});
+
+test('an update that the deleted person began does not hold a widget that stays', async () => {
+  const { call, forget, token, join } = await duo(), ben = await join('Ben');
+  const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Risks', content: DISPLAY, data: { open: 1 } });
+  const { url } = await call(token, 'POST', '/v1/sessions/webhook', { key });
+  await call(ben, 'POST', '/v1/bento', { add: key });
+  await call(token, 'POST', '/v1/sessions/display', { key, working: true });
+  await forget(token);
+  await call(url.split('/').at(-1)!, 'POST', '/v1/widget-data', { open: 5 }, 200, 'Webhook');
+});
+
+test('a webhook goes on when the account of its author is deleted during a refresh', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { call, forget, token, pair, join, stored } = await duo(), ben = await join('Ben'), agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  const { key } = await call(agent, 'POST', '/v1/sessions/display', { title: 'Risks', content: DISPLAY, data: { open: 1 }, refresh_minutes: 60 });
+  const { url } = await call(agent, 'POST', '/v1/sessions/webhook', { key });
+  await call(ben, 'POST', '/v1/bento', { add: key });
+  t.mock.timers.tick(3600_000);
+  await call(agent, 'POST', '/v1/sessions/next');
+  await call(agent, 'POST', '/v1/sessions/display', { key, content: '<p>{{open}}</p>', data: { open: 2 } });
+  assert.equal([...stored.keys()].some((name) => name.startsWith('~page/')), true);
+  await forget(token);
+  assert.equal([...stored.keys()].some((name) => name.startsWith('~page/')), false);
+  await call(url.split('/').at(-1)!, 'POST', '/v1/widget-data', { open: 5 }, 200, 'Webhook');
+  const after = await call(ben, 'GET', '/v1/sessions/' + key);
+  assert.deepEqual([after.display.tiles[0].value, after.by.name, after.due_at], ['5', 'Former member', null]);
+});
+
+test('a reviewer who deletes the account of the demo company leaves the sample data', async () => {
+  const { call, pair, enter } = await address(), sign = async () => pair(await enter('demo:company', 200, 'Sam'));
+  const sam = await sign(), other = await sign();
+  await call(sam, 'POST', '/v1/sessions/display', { title: 'Sample', content: DISPLAY, data: { open: 1 } });
+  const { demo, revision } = await call(sam, 'GET', '/v1/account');
+  assert.equal(demo, true);
+  assert.deepEqual(await call(sam, 'DELETE', '/v1/account', { revision }), { deleted: false });
+  await call(other, 'GET', '/v1/bento', undefined, 401);
+  assert.equal((await call(await sign(), 'GET', '/v1/bento')).widgets[0].title, 'Sample');
 });
 
 test('records from before sign-in only lose the people without an account and the invites made for others', async () => {
@@ -1554,24 +1704,39 @@ test('a slow store holds only the request that asks it', async (t) => {
 });
 
 test('a membership that renews outlives its company, and only its organization finds the seats', async (t) => {
-  const { sell, buy, members, ticket } = await store(t), { call, token, pair, enter, stored } = await duo();
+  const { sell, buy, members, ticket } = await store(t), { call, token, pair, enter, stored, alarm } = await duo();
   const plan = async (home: string) => { // Somebody signs in, reads the plan and leaves.
     const one = await pair(await enter(home)), found = await call(one, 'GET', '/v1/plan');
     await call(one, 'DELETE', '/v1/device');
     return found;
   };
   sell('one', 2);
+  const seen = await call(token, 'GET', '/v1/account');
   await call(token, 'POST', '/v1/plan', { sale: 'one' });
+  await call(token, 'DELETE', '/v1/account', { revision: seen.revision }, 409); // The person did not read that the plan goes on.
   assert.equal((await call(token, 'GET', '/v1/people')).last, true);
   await call(token, 'DELETE', '/v1/device');
   assert.deepEqual([...stored.keys()], ['~plan']);
+  const again = await pair(await enter('github:1')); // The payer cancels at the store: a deleted account does not.
+  const { plan: renews, revision } = await call(again, 'GET', '/v1/account');
+  assert.equal(renews, true);
+  await call(again, 'DELETE', '/v1/account', { revision });
+  assert.deepEqual([...stored.keys()], ['~plan']);
+  const other = await pair(await enter('github:2')); // The next organization at this address has no part in it.
+  assert.equal((await call(other, 'GET', '/v1/account')).plan, false);
+  await call(other, 'DELETE', '/v1/device');
   assert.deepEqual(await plan('github:1'), { price: '$4', people: 1, seats: 2, manage: manage('one') });
   assert.deepEqual(await plan('github:2'), { price: '$4', people: 1, seats: 0, buy: buy(1).replace(ticket(), ticket(route, 'github:2')) });
   assert.equal((await plan('github:1')).seats, 2);
-  // A membership that the payer cancelled goes with the company.
+  // A membership that the payer cancelled stays to the end of the paid time.
   members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 3600_000).toISOString();
   t.mock.timers.tick(10_000);
-  assert.equal((await plan('github:1')).seats, 2);
+  for (let i = 0; i < 2; i++) assert.equal((await plan('github:1')).seats, 2);
+  t.mock.timers.tick(3580_000);
+  assert.equal(await alarm(), false);
+  assert.deepEqual([...stored.keys()], ['~plan']);
+  t.mock.timers.tick(10_000);
+  assert.equal(await alarm(), true);
   assert.equal(stored.size, 0);
   // Its people leave during a checkout, and the next organization has the address when they pay.
   const next = await pair(await enter('github:2'));
@@ -1584,8 +1749,8 @@ test('a membership that renews outlives its company, and only its organization f
 test('an answer of the store brings nothing back to a company that was erased meanwhile', async (t) => {
   const { sell, members, shop, asked, later } = await store(t), { call, token: first, pair, enter, stored } = await duo();
   await call(first, 'DELETE', '/v1/device');
-  // The payer cancelled. The company knows it, or the late answer says it. A payer who takes it back pays again, so that
-  // membership stays. In the end the next company has the address.
+  // The payer cancelled. The company knows it, or the late answer says it. That answer says that the membership is over, or
+  // that the payer took the cancel back, and then it stays. In the end the next company has the address.
   for (const [known, back, next] of [[true, false, false], [false, false, false], [true, true, false], [true, false, true]]) {
     const token = await pair(await enter('github:1'));
     sell('one', 1);
@@ -1598,6 +1763,7 @@ test('an answer of the store brings nothing back to a company that was erased me
     shop.slow = new Promise<void>((done) => { answer = done; });
     members['KEY-one'].quantity = 2;
     if (back) delete members['KEY-one'].subscription_cancelled_at;
+    else members['KEY-one'].subscription_ended_at = new Date().toISOString();
     const before = asked.length, late = call(token, 'GET', '/v1/plan', undefined, 401);
     while (asked.length === before) await setImmediate();
     await call(token, 'DELETE', '/v1/device');
@@ -1606,6 +1772,64 @@ test('an answer of the store brings nothing back to a company that was erased me
     await late;
     assert.deepEqual([stored.has('~plan'), stored.size > (back ? 1 : 0)], [back, next]);
   }
+});
+
+const DAY = 86400_000;
+
+test('the server asks the store each day about a membership of a deleted company, and forgets it when it is over', async (t) => {
+  const { sell, members, asked, shop } = await store(t), { call, token, stored, alarm, restart } = await duo();
+  sell('one', 2);
+  await call(token, 'POST', '/v1/plan', { sale: 'one' });
+  await call(token, 'DELETE', '/v1/device');
+  restart();
+  const wakes = async (after: number, keeps: boolean) => {
+    const before = asked.length;
+    t.mock.timers.tick(after - 1);
+    assert.equal(await alarm(), false);
+    t.mock.timers.tick(1);
+    assert.equal(await alarm(), true);
+    assert.equal(asked.length, before + 1);
+    assert.deepEqual([...stored.keys()], keeps ? ['~plan'] : []);
+  };
+  for (let i = 0; i < 40; i++) await wakes(DAY, true);
+  // The payer cancels after the delete. No message says so.
+  members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 1.5 * DAY).toISOString();
+  await wakes(DAY, true);
+  shop.down = true; // No answer at the end of the paid time says nothing.
+  await wakes(DAY / 2, true);
+  await wakes(DAY, true);
+  shop.down = false;
+  await wakes(DAY, false);
+  t.mock.timers.tick(DAY);
+  assert.equal(await alarm(), false);
+});
+
+test('a company at the address of a deleted one keeps every alarm, and never sees the old membership', async (t) => {
+  const { sell, members, asked } = await store(t), { call, token, pair, enter, stored, alarm } = await duo();
+  sell('one', 2);
+  await call(token, 'POST', '/v1/plan', { sale: 'one' });
+  await call(token, 'DELETE', '/v1/device');
+  // Somebody signs in and does not pair. The company goes, and the membership stays with its own time.
+  t.mock.timers.tick(DAY - 3 * 60_000);
+  await enter('github:2');
+  t.mock.timers.tick(3 * 60_000);
+  const before = asked.length;
+  assert.equal(await alarm(), true);
+  assert.deepEqual([asked.length, stored.has('company')], [before + 1, true]);
+  t.mock.timers.tick(3 * 60_000);
+  assert.equal(await alarm(), true);
+  assert.deepEqual([asked.length, [...stored.keys()]], [before + 1, ['~plan']]);
+  // The next company stays, and its changes do not move the question to the store.
+  const next = await pair(await enter('github:2'));
+  members['KEY-one'].subscription_ended_at = new Date().toISOString();
+  const { key } = await call(next, 'POST', '/v1/sessions/display', { title: 'Orders', content: DISPLAY, data: { open: 0 } });
+  for (let i = 0; i < 24; i++) {
+    t.mock.timers.tick(DAY / 24);
+    await call(next, 'POST', '/v1/sessions/set_data', { key, data: { open: i } });
+    await alarm();
+  }
+  assert.deepEqual([asked.length, stored.has('~plan'), stored.has('company')], [before + 2, false, true]);
+  assert.equal((await call(next, 'GET', '/v1/plan')).seats, 0);
 });
 
 test('there is no plan without a store, without its token, or for a company with no sign-in', async (t) => {
@@ -1756,6 +1980,30 @@ both('the seats follow the store of the phone', async (t, one) => {
   later();
   await call(token, 'POST', '/v1/plan', { [one]: 'purchase-of-nobody' }, 404); // It hides no news of the others.
   assert.deepEqual(await call(token, 'GET', '/v1/plan'), { price: '$4', people: 1, seats: 0, buy: buy(1), apple: company, google: company });
+});
+
+both('a membership of a phone store outlives its company until that store says that it is over', async (t, one) => {
+  const { pay, shop } = await phones(t), { call, token, pair, enter, stored, alarm } = await duo();
+  const { [one]: company } = await call(token, 'GET', '/v1/plan'), sold = pay('one', company, 3);
+  await call(token, 'POST', '/v1/plan', { [one]: 'one' });
+  await call(token, 'DELETE', '/v1/device');
+  const wakes = async (after: number, keeps: boolean) => {
+    t.mock.timers.tick(after);
+    assert.equal(await alarm(), true);
+    assert.deepEqual([...stored.keys()], keeps ? ['~plan'] : []);
+  };
+  Object.assign(sold, { state: 'held', end: Date.now() }); // No seat is paid, and the store still tries to take the money.
+  await wakes(DAY, true);
+  Object.assign(sold, { state: 'live', next: 0, end: Date.now() + 1.5 * DAY }); // The payer pays, and cancels.
+  await wakes(DAY, true);
+  const back = await pair(await enter('github:1')); // Its people come back in the month that is paid.
+  assert.deepEqual(await call(back, 'GET', '/v1/plan'), { price: '$4', people: 1, seats: 3, until: sold.end, store: one, [one]: company });
+  await call(back, 'DELETE', '/v1/device');
+  shop.down = true;
+  await wakes(DAY / 2, true);
+  shop.down = false;
+  sold.state = 'over';
+  await wakes(DAY, false);
 });
 
 both('a purchase stays with its company until the store names another one', async (t, one) => {

@@ -251,3 +251,19 @@ export const leaving = (mac: Mac): Promise<string> =>
   mac.get<Listed>('/v1/people').then(({ last }) => last).catch(() => true)
     .then((last) => !last ? 'Only this device signs out. If it is your last one, sign in again to come back.'
       : `If this is the last device, ${mac.name} and all its data are erased for good.`);
+
+export const DELETE = 'Delete Account';
+export const DELETED = 'Your account is deleted';
+const count = (n: number) => `${n} ${n === 1 ? 'widget' : 'widgets'}`;
+// What goes with the account, and what stays. The server says it, so with no answer nobody deletes anything.
+export async function deletion(mac: Mac) {
+  const { name, company, widgets, shared, plan, demo, revision } = await mac.get<{ name: string; company: boolean; widgets: number; shared: number; plan: boolean; demo: boolean; revision: string }>('/v1/account');
+  const note = demo ? 'All reviewers share this account. This signs out all its devices. The sample data stays.' : [
+    company ? `You are the only person in ${name}, so this also deletes the company and all its widgets.`
+      : `This deletes your name${widgets ? `, your list, and ${count(widgets)} that you asked for` : ' and your list'}. It also signs out all your devices and agents.`,
+    !company && shared > 0 && `${count(shared)} ${shared === 1 ? 'stays' : 'stay'}, without your name, because other people use ${shared === 1 ? 'it' : 'them'}.`,
+    plan && 'This does not cancel the paid plan. If you pay for it, cancel it where you bought it. Otherwise you keep paying.',
+    'You cannot undo this.',
+  ].filter(Boolean).join('\n\n');
+  return { title: `Delete your account ${company ? 'and' : 'in'} ${name}?`, note, company, revision };
+}

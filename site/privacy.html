@@ -54,8 +54,9 @@
   section { display: flow-root; padding-block: clamp(24px, 3.4vw, 36px); }
   section + section { border-top: 1px solid var(--line); }
   h2 { float: left; width: 31%; padding-right: 20px; font-size: 1.22rem; font-weight: 650; letter-spacing: -.015em; line-height: 1.25; text-wrap: balance; }
-  section p { margin-left: 35%; color: var(--soft); text-wrap: pretty; }
-  section p + p { margin-top: 12px; }
+  section :is(p, ol, ul) { margin-left: 35%; color: var(--soft); text-wrap: pretty; }
+  section :is(p, ol, ul) + :is(p, ol, ul) { margin-top: 12px; }
+  section :is(ol, ul) { padding-left: 1.4em; }
   section a { color: var(--ink); font-weight: 600; }
 
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding-block: 8px 56px; font-size: 15px; color: var(--soft); }
@@ -66,7 +67,7 @@
 
   @media (max-width: 699px) {
     h2 { float: none; width: auto; padding-right: 0; }
-    section p { margin-left: 0; }
+    section :is(p, ol, ul) { margin-left: 0; }
     h2 + p { margin-top: 10px; }
   }
   @media (max-width: 560px) {
@@ -93,7 +94,7 @@
 
 <main class="wrap" id="main">
 <h1>Privacy</h1>
-<p class="muted">Updated December 28, 2026</p>
+<p class="muted">Updated December 29, 2026</p>
 
 <p class="intro">Coconuts for Work shows widgets about your company on your phone and in your browser. This page says what we keep, what we can read and what deletes it.</p>
 
@@ -120,7 +121,7 @@ name. This sign-in gives us no access to Gmail, Calendar or Drive.</p>
 company, the server uses these tokens to check that its people still belong to the organization, at most once an hour
 for each person. If you have left or took the access back, or if there is no clear answer for a day, it unpairs your
 devices and agents and deletes the token. The token also goes when you have no device left. Your name, your
-GitHub username, your list and your widgets stay in the company.</p>
+GitHub username, your list and your widgets stay in the company until you delete your account.</p>
 <p>The other people of your company and their agents can see your name and your GitHub username.</p>
 <p>To help people find their company, we keep up to 20 company addresses for each organization. Cookies hold a
 sign-in, or the approval of an agent, for at most ten minutes.</p>
@@ -149,7 +150,8 @@ after 30 days without use or when you remove the agent.</p>
 <h2>Webhooks</h2>
 <p>A webhook is a secret address that sends new numbers to one widget. Anyone who has the address can change those
 numbers, and cannot read the widget with it. Our server reads the numbers and keeps the newest ones with the widget.
-The author of the widget can replace the address or turn it off.</p>
+The author of the widget can replace the address or turn it off. When the author deleted their account, a person who has
+the widget in their list can.</p>
 </section>
 
 <section>
@@ -169,7 +171,24 @@ accepted, background updates included.</p>
 
 <section>
 <h2>What deletes data</h2>
-<p>When a person removes the last app device of a company, the server erases the company, with its people, lists and
+<p>You can delete your account in the app, on your phone or in your browser:</p>
+<ol>
+<li>Open “…”.</li>
+<li>Choose “Delete Account”.</li>
+<li>Check what goes and what stays. Then confirm.</li>
+</ol>
+<p>This deletes these at once:</p>
+<ul>
+<li>your name, your account ID, your GitHub username and your token</li>
+<li>your list, your devices and the access of your agents</li>
+<li>the widgets that you asked for, except those that another person has in their list</li>
+<li>the company, if nobody else is in it</li>
+</ul>
+<p>The widgets that other people have stay, without your name. So does the record of AI refreshes.</p>
+<p>Your account in another company stays until you delete it there. A paid plan goes on until you cancel it where you
+bought it. If you cannot sign in any more, send
+us an email to delete your account.</p>
+<p>When a person signs out of the last app device of a company, the server erases the company, with its people, lists and
 widgets. Its hash in the count of active companies goes later, as “Analytics and ads” says. The address can stay in the
 list of addresses of your organization. If nobody pairs with a new company, the server erases it within minutes.</p>
 <p>When you remove a device, its key stops working. When you unpair a phone, the app clears its copy of the widgets.

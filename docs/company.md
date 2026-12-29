@@ -228,7 +228,7 @@ Each company is one `Company` SQLite Durable Object of the updates Worker, whose
 a token, and the server keeps only the hash of that token. Replacing `MCP_KEY` makes every such
 company unreadable, for good: there is no other copy.
 
-The data of a company is erased when a person removes its last app device. A connection of Claude or Codex
+The data of a company is erased when a person signs out of its last app device, or [deletes the last account](#delete-an-account). A connection of Claude or Codex
 that nobody uses for 30 days ends and leaves the company. Nothing erases a company that nobody opens. Taking `companies` out again
 stops new companies. It does not touch the ones that exist.
 
@@ -358,8 +358,10 @@ person, and `manage` opens the membership, where the payer changes the seats, th
   and buy with the link.
 - A refund alone does not end a membership. Cancel it too.
 - Only a company with a sign-in has a plan, because its people can always come back to it.
-- A company is erased when its last device leaves, also with a plan, and the store charges until the payer cancels. Then the
-  server keeps only the membership, so the people of the same organization find their seats at the same address.
+- A company with a plan is erased like any other, and the store charges until the payer cancels. Then the
+  server keeps only the membership, so the people of the same organization find their seats at the same address. It asks
+  the store about it once a day, and at the end of the paid time after a cancel, and deletes it when the store says that it
+  is over. When the store does not answer, the server keeps it and asks again the next day.
 - [A company on your own computer](#a-company-on-your-own-computer) has no plan.
 
 The apps of the App Store and Google Play can sell the same plan with a purchase in the app. Each store is off until the
@@ -405,6 +407,29 @@ tokens of GitHub end after 8 hours, they also sign in again when no device used 
 The person and their list stay, and they are the same person when they come back. A person whom GitHub or Google no
 longer names in the organization or the domain has no page until they sign in again. A check never erases a company,
 also when nobody has a device any more.
+
+### Delete an account
+
+A person deletes their account with **…**, then **Delete Account**, or at `<app_updates.url>/delete-account` in a browser.
+Give the stores that link. It asks a signed-out person to sign in first.
+
+- These go at once: the name, the account, the login and the token of the person, their list, devices, agents and invites,
+  and each widget that they asked for and nobody else has in a list.
+- These stay: a widget in the list of another person, which then says "Former member", with its webhook but with no schedule for an agent, and the usage of the
+  company, which has only the ID of the person. A person who has such a widget in their list can change it or its webhook,
+  and is its author from then on.
+- Each company has its own account of a person. A person in two companies does this in each.
+- The app shows what goes before the person confirms (`GET /v1/account`). `DELETE /v1/account` takes the `revision` of that
+  answer, and refuses when something else would go now.
+- The last person deletes the company with their account. The company stays while another person of the
+  organization can still sign in.
+- The plan goes on: the payer cancels it in the store. The app says so too.
+- An agent cannot delete an account. `people` gives it the link for the person, in a company with a sign-in.
+- In [the demo company](#a-demo-company-for-a-reviewer) all reviewers share one account. It signs out everywhere, and the sample
+  data stays.
+
+The same person can sign in again, as a new person. GitHub and Google still list Coconuts among the apps that the person
+allowed, until the person removes it there.
 
 A company with [a plan](#a-plan-for-the-server) also keeps the seats and the ID of its membership (a license key, or the
 purchase in a phone store), encrypted with its other records. It keeps nothing of the card or the address of the payer:

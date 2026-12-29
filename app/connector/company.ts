@@ -2,7 +2,7 @@ import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
-import { bought, links, names, NOT_OURS, paid, price, renews, taken, type Keys, type Purchase } from './plan';
+import { bought, lasts, links, names, NOT_OURS, paid, price, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { ACCENTS, fill, prepared, steady, takes, valued, type Display } from './tiles';
@@ -18,7 +18,8 @@ interface Storage {
 // `account`: the GitHub login of the person now, which tells two people with one name apart. The server does not keep a Google
 // address (site/privacy.html), so a person with Google has none.
 // `left`: the provider said that this person is not in the organization any more. They have no page until they pair again.
-interface Person { id: string; name: string; identity?: string; account?: string; left?: boolean }
+// `back`: they signed in again since then, and no device has paired yet.
+interface Person { id: string; name: string; identity?: string; account?: string; left?: boolean; back?: boolean }
 // `widget`: the hash of the key that the Home Screen of this phone reads with. It leaves with the device.
 interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending; widget?: string }
 // `challenge`: the hash of a secret of the phone app that signed in. Only that secret pairs with this invite.
@@ -199,13 +200,22 @@ export class Company {
     for (const id of Object.keys(accounts)) if (!live.some((one) => one.member === id)) delete accounts[id]; // Nothing to unpair.
     for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget]), ...this.staged] as [string, object | null][])
       if (value) values.push([name, await this.vault.lock(this.ctx.id + '/' + name, value)]); else gone.push(name);
+    const purchases = await this.purchases();
     // One call takes 128 names. The storage writes calls with no wait between them all together or not at all.
     const { storage } = this.ctx, writes: Promise<unknown>[] = [];
     for (let i = 0; i < values.length; i += 100) writes.push(storage.put(Object.fromEntries(values.slice(i, i + 100))));
     for (let i = 0; i < gone.length; i += 100) writes.push(storage.delete(gone.slice(i, i + 100)));
-    const due = Math.min(...devices.map((one) => one.phone?.due ?? Infinity));
-    if (due < Infinity) writes.push(storage.setAlarm(due));
-    await Promise.all(writes);
+    await Promise.all([...writes, this.wake(state.company, purchases)]);
+  }
+
+  // The storage has one alarm, so each change sets it to the first of all the times that wait: a message to a phone, the
+  // end of a sign-in that nobody paired with, and a question to the store about a membership of a company that is gone.
+  private wake(company: Records | undefined, purchases: Record<string, Purchase>) {
+    const times = Object.values(purchases).map((one) => one.ask);
+    if (company) times.push(...company.devices.map((one) => one.phone?.due));
+    if (company && !company.devices.length && !company.kept) times.push(Math.max(...company.invites.map((one) => one.until)) + minute);
+    const first = Math.min(...times.filter((at) => at! > 0) as number[]);
+    return first < Infinity ? this.ctx.storage.setAlarm(first) : undefined;
   }
 
   private async save(state: State, ...widgets: Widget[]) {
@@ -221,7 +231,7 @@ export class Company {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     try {
-      if (url.pathname.startsWith('/v1/')) await this.belongs(request, request.method === 'DELETE' && url.pathname === '/v1/device');
+      if (url.pathname.startsWith('/v1/')) await this.belongs(request, request.method === 'DELETE' && ['/v1/device', '/v1/account'].includes(url.pathname));
       if (request.method === 'GET' && url.pathname === '/v1/updates') return await this.updates(request, url);
       const page = url.pathname === '/v1/sessions/display';
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
@@ -299,10 +309,10 @@ export class Company {
         await this.write(state);
       } else if (still !== undefined || account.failed! <= Date.now() - day) { // No clear answer for a day is a no.
         const { company } = state;
-        if (still === false) company.people.find((one) => one.id === id)!.left = true;
         delete company.accounts![id];
         company.devices = company.devices.filter((one) => one.member !== id);
         company.invites = company.invites.filter((one) => one.member !== id || (one.token && one.token !== token)); // A new sign-in counts.
+        if (still === false) Object.assign(company.people.find((one) => one.id === id)!, { left: true, back: company.invites.some((one) => one.member === id && one.until > Date.now()) || undefined });
         company.kept = !this.lead(company);
         await this.save(state); // The person and their list stay, for the day that they come back.
       }
@@ -344,7 +354,7 @@ export class Company {
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     // Another person can write the text of a widget. An agent that refreshes one must not act on it here.
     if (device.agent && (path === '/v1/device/invite' || (method === 'DELETE' && parts[0] === 'devices') || (path === '/v1/sessions/display' && 'for' in body)
-      || (path === '/v1/sessions/set_data' && (state.widgets.get(String(body.key))?.member ?? me.id) !== me.id))
+      || (path === '/v1/sessions/set_data' && (state.widgets.get(String(body.key).trim())?.member ?? me.id) !== me.id))
       && [...state.widgets.values()].some(({ ask }) => ask?.by === device.token))
       throw new Refused('Answer the scheduled refresh first. A widget cannot ask for this.', 409);
     switch (method + ' ' + path) {
@@ -369,6 +379,8 @@ export class Company {
       case 'GET /v1/people': return reply(this.people(state, device, me));
       case 'GET /v1/plan': case 'POST /v1/plan': if (!this.sells || !state.company.home) break; return reply(await this.plan(state, device));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
+      case 'GET /v1/account': return reply(await this.account(state, me));
+      case 'DELETE /v1/account': return reply(await this.deleteAccount(state, device, me, body));
     }
     if (path === `/v1/team/rooms/${route}/spend` && method === 'GET')
       return reply({ room: route, ...await this.spent(state, url.searchParams.get('range') || 'day', url.searchParams.get('tz')) });
@@ -461,13 +473,12 @@ export class Company {
       for (const one of company.people) if (one.account?.toLowerCase() === account.toLowerCase()) delete one.account;
       person.account = account;
     }
+    if (person.left) person.back = true; // Their organization has them again. They show when a device pairs.
     if (!known) company.people.push(person);
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, token });
     await this.save(state, ...(found ? [] : state.widgets.values()));
-    // A company that nobody pairs with leaves, and its address is free again.
-    if (!company.devices.length) await this.ctx.storage.setAlarm(until * 1000 + minute);
     this.state = Promise.resolve(state);
     return { link: setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name }) };
   }
@@ -487,7 +498,7 @@ export class Company {
     company.invites.splice(company.invites.indexOf(found), 1);
     if (found.token) {
       (company.accounts ??= {})[found.member] = { token: found.token, checked: Date.now() };
-      delete company.people.find((one) => one.id === found.member)!.left;
+      Object.assign(company.people.find((one) => one.id === found.member)!, { left: undefined, back: undefined });
     }
     if (!found.agent) company.kept = undefined;
     company.devices.push({ id: toHex(random(16)), member: found.member, name, token: digest(token), agent: found.agent });
@@ -524,7 +535,7 @@ export class Company {
     const sent = await this.next(async () => {
       const waiting = await this.load();
       if (waiting && !waiting.company.kept && !waiting.company.devices.length && !waiting.company.invites.some((one) => one.until > Date.now())) {
-        await this.erase(await this.purchases()); // Somebody signed in for this company and nobody paired.
+        await this.erase(await this.purchases()); // Somebody signed in and nobody paired. The address is free again.
         return [];
       }
       const state = waiting, due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
@@ -545,6 +556,7 @@ export class Company {
       }
       if (state) await this.write(state);
     });
+    if (Object.values(await this.purchases()).some((one) => one.ask! <= Date.now())) await this.look({});
   }
 
   // The plan. Only the people of an organization can come back to a company, so only its company has one.
@@ -581,13 +593,27 @@ export class Company {
       if (sent && !now) failed ??= new Refused(NOT_OURS, 404);
       return [license, now ?? (other ? was : undefined)] as const; // What is not of this company can be of the one before.
     }));
-    await this.next(async () => { // The last device can have left meanwhile. A membership that renews again comes back.
-      const now = await this.purchases();
-      const left = Object.fromEntries(found.flatMap(([license, one]) => one && (license in now || license in made || renews(one)) ? [[license, one]] : []));
-      if (!await this.load()) await this.erase(left);
-      else if (JSON.stringify(left) !== JSON.stringify(now)) await this.ctx.storage.put(await this.locked(left));
+    await this.next(async () => { // The last device can have left meanwhile.
+      const now = await this.purchases(), company = (await this.load())?.company;
+      const left = Object.fromEntries(found.flatMap(([license, one]) => one && (license in now || license in made || lasts(one)) ? [[license, one]] : []));
+      if (!company) return this.erase(left);
+      const kept = this.outlive(left, company);
+      if (JSON.stringify(kept) === JSON.stringify(now)) return;
+      const { storage } = this.ctx, plan = Object.keys(kept).length ? await this.locked(kept) : undefined;
+      await Promise.all([plan ? storage.put(plan) : storage.delete(['~plan']), this.wake(company, kept)]);
     });
     if (failed) throw failed;
+  }
+
+  // A membership outlives its company until the store says that it is over, so its people have their seats when they come
+  // back. No app asks the store about it, so the alarm does: each day, and at the end of the paid time after a cancel.
+  private outlive(purchases: Record<string, Purchase>, company?: Records) {
+    const ticket = company && this.ticket(company), now = Date.now();
+    return Object.fromEntries(Object.entries(purchases).flatMap(([license, { ask, ...one }]) => {
+      if (ticket && names(one, ticket)) return [[license, one]];
+      const next = ask! > now ? ask : Math.min(now + day, one.until! > now ? one.until! : Infinity);
+      return lasts(one) ? [[license, { ...one, ask: next }]] : [];
+    })) as Record<string, Purchase>;
   }
 
   // A seat is for a person with the app on a device. Agents need none. Only the lead gets the way to the store, so two
@@ -619,7 +645,7 @@ export class Company {
   // `last`: the company is erased when this device leaves.
   private people({ company }: State, device: Device, me: Person) {
     const lead = this.lead(company), join = this.join(company);
-    return { ...(join && { join }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: this.members(company).map(({ id, name, account }) => {
+    return { ...(join && { join }), ...(company.home && { delete_account: `${issuer}/delete-account` }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: this.members(company).map(({ id, name, account }) => {
       const devices = company.devices.filter((one) => one.member === id);
       return { id, name, account, me: id === me.id, lead: id === lead?.id, devices: devices.length,
         ...(id === me.id && { paired: devices.map((one) => ({ id: one.id, name: one.name, agent: one.agent, this: one === device })) }) };
@@ -653,11 +679,66 @@ export class Company {
     return { left: true };
   }
 
-  // Only a membership that renews stays: its people have their seats when they come back.
+  // What goes with the account of this person: `gone`, the widgets that nobody else has in a list and that they asked for, or
+  // whose people are all gone (a deleted person counts as nobody, so then the author has the widget), and
+  // `last`, the company, when nobody else can open it. The people of an organization can sign in again, also one who left it and
+  // came back. In a company with no sign-in, another person needs a device, or a link that still pairs one. `revision` stands for all that the person reads.
+  private async going({ company, widgets }: State, me: Person) {
+    const owner = ({ asker, member }: Widget) => [asker, member].find((id) => company.people.some((one) => one.id === id));
+    const mine = [...widgets.values()].filter((one) => one.member && [me.id, undefined].includes(owner(one)));
+    const used = new Set(Object.keys(company.bentos).filter((id) => id !== me.id).flatMap((id) => company.bentos[id].ids));
+    const opens = [...company.devices, ...company.invites.filter(({ until }) => until > Date.now())].filter(({ agent }) => !agent);
+    const comes = company.people.some((one) => one !== me && ((company.home && (!one.left || one.back)) || opens.some(({ member }) => member === one.id)));
+    const demo = company.home === DEMO, last = !comes && !demo, gone = mine.filter((one) => !used.has(one.id)), shared = mine.filter((one) => used.has(one.id) && owner(one)).length;
+    const ticket = this.ticket(company), purchases = await this.purchases(), plan = Object.values(purchases).some((one) => names(one, ticket) && lasts(one) && !one.until);
+    return { gone, last, demo, plan, purchases, shared, revision: digest(JSON.stringify([last, plan, shared, gone.map(({ id }) => id).sort()])) };
+  }
+
+  private async account(state: State, me: Person) {
+    const { gone, last, demo, plan, shared, revision } = await this.going(state, me), { address, name } = state.company;
+    return { name: address && address !== name.toLowerCase() ? `${address}.${zone()}` : name, company: last, widgets: gone.length, shared, plan, demo, revision };
+  }
+
+  // Only the person does this, in the app, and only for what they saw: nothing brings the account back. The widgets that others
+  // have in their list stay, and each says "Former member". So does the usage of the company, which keeps only the ID of the person.
+  private async deleteAccount(state: State, device: Device, me: Person, body: Fields) {
+    only(body, ['revision']);
+    const { company } = state;
+    if (device.agent) throw new Refused(`Only a person can delete their account. Tell them to choose Delete Account in the “…” menu of the app${company.home ? `, or give them this link: ${issuer}/delete-account` : ''}.`, 403);
+    const { gone, last, demo, purchases, revision } = await this.going(state, me);
+    if (body.revision !== revision) throw new Refused('Your account is not deleted, because something changed. Check again what goes, then confirm.', 409);
+    if (last) {
+      await this.erase(purchases);
+      return { deleted: true };
+    }
+    company.devices = company.devices.filter((one) => one.member !== me.id);
+    company.invites = company.invites.filter((one) => one.member !== me.id);
+    company.kept = !this.lead(company);
+    if (!demo) { // All reviewers share that account, and the next one finds the sample data.
+      company.people = company.people.filter((one) => one !== me);
+      delete company.bentos[me.id];
+      for (const one of gone) this.drop(state, one);
+    }
+    const stays = [...state.widgets.values()].filter(({ ask, member }) => member === me.id || (ask && !company.devices.some(({ token }) => token === ask.by)));
+    for (const one of stays) { // A webhook goes on at once. No agent can take the next refresh of this person.
+      if (this.busy(one)) this.fail(one, NO_ANSWER, Date.now());
+      if (one.member === me.id && !demo) Object.assign(one, { refresh: 0, next: undefined });
+    }
+    await this.save(state, ...stays);
+    return { deleted: !demo };
+  }
+
+  private drop(state: State, widget: Widget) {
+    this.setPage(widget);
+    if (widget.ask?.saved) this.setPage(widget.ask.saved);
+    this.staged.set(widget.id, null);
+    state.widgets.delete(widget.id);
+  }
+
+  // Only its memberships stay (`outlive`).
   private async erase(purchases: Record<string, Purchase>) {
-    const stays = Object.entries(purchases).filter(([, one]) => renews(one));
-    const { storage } = this.ctx, plan = stays.length ? await this.locked(Object.fromEntries(stays)) : undefined;
-    await Promise.all([storage.deleteAll(), plan && storage.put(plan)]);
+    const stays = this.outlive(purchases), { storage } = this.ctx, plan = Object.keys(stays).length ? await this.locked(stays) : undefined;
+    await Promise.all([storage.deleteAll(), plan && storage.put(plan), this.wake(undefined, stays)]);
     this.state = this.runs = undefined;
     this.changed();
   }
@@ -870,10 +951,14 @@ export class Company {
   private editable(state: State, me: Person, body: Fields, names: string[]) {
     const widget = this.keyed(state, body, names);
     const save = names === SAVE;
-    if (widget.member && ![widget.member, save && widget.asker].includes(me.id))
+    if (widget.member && ![widget.member, save && widget.asker].includes(me.id) && !(this.orphan(state, widget) && this.ids(state, me.id).includes(widget.id)))
       throw new Refused(save ? 'Only the person who asked for this widget, or its author, can change it.' : 'Only the author of this widget can make its webhook.', 403);
     return widget;
   }
+
+  // The author deleted their account. Who changes the widget or its webhook is the author from then on (`heir`).
+  private orphan = ({ company }: State, { member }: Widget) => !!member && !company.people.some((one) => one.id === member);
+  private heir = ({ member, asker = member }: Widget, me: Person) => ({ member: me.id, asker: asker === me.id ? undefined : asker });
 
   // The oldest widgets that are in no list make room for this one when the company is full.
   private room({ company, widgets }: State, next: Widget) {
@@ -906,7 +991,7 @@ export class Company {
 
   private fail(widget: Widget, reason: string, at: number) {
     if (widget.ask?.saved) this.setPage(widget.ask.saved);
-    Object.assign(widget, { reason, ask: undefined, next: widget.refresh ? at + widget.refresh * this.minute() : undefined });
+    Object.assign(widget, { reason, ask: undefined, working: undefined, next: widget.refresh ? at + widget.refresh * this.minute() : undefined });
   }
 
   // A member's agent takes the refreshes of the widgets that this member can edit. The company starts no agent itself.
@@ -976,7 +1061,7 @@ export class Company {
     }
     const run = this.run(toHex(random(16)), widget, device, Date.now(), body.usage);
     // The person who asked changes what the widget shows. Its values and its schedule stay with the author.
-    const asks = !!widget.member && widget.member !== me.id, author = this.named(state.company, widget.member ?? me.id).name, content = 'content' in body;
+    const orphan = this.orphan(state, widget), asks = !!widget.member && widget.member !== me.id && !orphan, author = this.named(state.company, widget.member ?? me.id).name, content = 'content' in body;
     if (asks) {
       if (['data', 'refresh_minutes', 'data_minutes', 'working'].some((name) => name in body))
         throw new Refused(`${author} keeps this widget current. Leave out data, refresh_minutes, data_minutes and working: the widget keeps its values.`);
@@ -988,7 +1073,7 @@ export class Company {
         body = { ...body, data: widget.data };
       }
     }
-    const next = { ...widget }, bound = content ? 'data' in body : !!widget.data;
+    const next = { ...widget, ...(orphan && this.heir(widget, me)) }, bound = content ? 'data' in body : !!widget.data;
     if (to.id !== me.id) next.asker = to.id;
     if ('title' in body) next.title = text(body, 'title', 120);
     if ('color' in body) {
@@ -1027,11 +1112,7 @@ export class Company {
     if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
     const gone = this.room(state, next);
     if (!('key' in body)) this.keep(state.company, to.id, [next.id, ...this.ids(state, to.id)]);
-    for (const old of gone) {
-      this.setPage(old);
-      this.staged.set(old.id, null);
-      state.widgets.delete(old.id);
-    }
+    for (const old of gone) this.drop(state, old);
     state.widgets.set(next.id, next);
     if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
     // The Home Screen does not show who asked, so that name alone wakes no phone.
@@ -1059,6 +1140,7 @@ export class Company {
     if (typeof rotate !== 'boolean' || typeof off !== 'boolean' || (rotate && off)) throw new Refused('Choose rotate or off, each true or false.');
     const widget = this.editable(state, me, body, ['rotate', 'off']);
     if (!off && !widget.data) throw new Refused(TEMPLATE);
+    if (this.orphan(state, widget)) Object.assign(widget, this.heir(widget, me));
     widget.webhook = off ? undefined : rotate || !widget.webhook ? toHex(random(32)) : widget.webhook;
     await this.save(state, widget);
     return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${state.company.route}/${toBase64Url(NO_MAC)}/${widget.webhook}` : null };
