@@ -523,6 +523,21 @@ wait_for service running 900
         self.assertEqual((bare.count(none), 'per user' in bare), (1, False))
         self.assertEqual(priced, bare.replace(none, price))
 
+    def test_the_terms_and_the_privacy_page_speak_of_payments_only_for_a_company_with_a_price(self):
+        import company_site
+        with tempfile.TemporaryDirectory() as folder:
+            for more in ({'monthly_price_per_user': '€9.50'}, {}):
+                site = company_site.build(Path(folder) / 'site', {**other(), **more}).parent
+                terms, privacy = ((site / name).read_text() for name in ('terms.html', 'privacy.html'))
+                found = ['<h2>Paying for our server</h2>' in terms, 'Our server costs €9.50 per user' in terms,
+                         terms.count('mailto:help@globex.test') == 2, '<h2>Payments</h2>' in privacy]
+                self.assertEqual(found, [bool(more)] * 4)
+                self.assertNotRegex(terms + privacy, r'\{price\}|acme')
+        for name in ('terms.html', 'privacy.html'):
+            page = (ROOT / 'site' / name).read_text()
+            with self.assertRaisesRegex(company.CompanyError, f'site/{name} has a part with a mark that is missing'):
+                company_site.page_parts(name, page.replace(':price-->', ''), other())
+
     def test_a_page_that_lost_a_mark_of_a_part_fails_the_build(self):
         import company_site
         page = (ROOT / 'site/index.html').read_text()
@@ -530,7 +545,7 @@ wait_for service running 900
         for name in ('google-play', 'web-app', 'price'):
             gone = re.sub(rf'(?ms)^<!--{name}(:|-->)\n.*?^(:{name}-->|<!--/{name}-->)\n', '', page)
             with self.assertRaisesRegex(company.CompanyError, f'has no part for {name}'):
-                company_site.page_parts(gone, other())
+                company_site.page_parts('index.html', gone, other())
         # One lost mark would let the next part of the same name end the first, and cut the page between them.
         for mark in ('<!--app-store:', ':app-store-->', '<!--google-play:', ':google-play-->', '<!--no-app-store-->',
                      '<!--/no-app-store-->', '<!--web-app-->', '<!--/web-app-->', '<!--no-web-app:',
@@ -539,7 +554,7 @@ wait_for service running 900
             for lost in (page.replace(mark, '', 1), ''.join(page.rsplit(mark, 1))):
                 for more in ({}, {'stores': stores()}, {'app_updates': web()}):
                     with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing', msg=mark):
-                        company_site.page_parts(lost, {**other(), **more})
+                        company_site.page_parts('index.html', lost, {**other(), **more})
         both = {**other(), 'stores': stores(), 'app_updates': web()}
         # Two parts that cross: the close of the first stands after the open of the second.
         crossed = page.replace(':app-store-->\n<!--google-play:\n', '<!--google-play:\n:app-store-->\n', 1)
@@ -550,18 +565,18 @@ wait_for service running 900
         for damaged in (crossed, nested, beside):
             for value in (other(), both):
                 with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing or misplaced'):
-                    company_site.page_parts(damaged, value)
+                    company_site.page_parts('index.html', damaged, value)
         # A link that lost both marks would stay for a company without the web app.
         first = page.index('<!--web-app-->\n')
         bare = page[:first] + page[first:].replace('<!--web-app-->\n', '', 1).replace('<!--/web-app-->\n', '', 1)
         with self.assertRaisesRegex(company.CompanyError, 'has href="/app" outside the parts of web-app'):
-            company_site.page_parts(bare, other())
+            company_site.page_parts('index.html', bare, other())
         # So would the place of a price, for a company without one. A price in the words of the page is not the one of
         # the company.
         with self.assertRaisesRegex(company.CompanyError, 'has {price} outside the parts of price'):
-            company_site.page_parts(page + '{price}', other())
+            company_site.page_parts('index.html', page + '{price}', other())
         with self.assertRaisesRegex(company.CompanyError, 'has no {price} in the parts of price'):
-            company_site.page_parts(page.replace('{price}', '€7'), {**other(), 'monthly_price_per_user': '€9.50'})
+            company_site.page_parts('index.html', page.replace('{price}', '€7'), {**other(), 'monthly_price_per_user': '€9.50'})
 
     def test_the_site_is_not_deployed_with_an_app_where_nobody_can_start(self):
         import company_site
