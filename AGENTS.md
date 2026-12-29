@@ -112,7 +112,8 @@ Use the current words for new work.
 - The company starts with Finance, Product, Support and Marketing. A member can move a widget the company gives
   them and it stays in every list. The service keeps each member's order.
 - Any member can see another member's widgets, requests and answers in the app, through MCP and with the
-  command, and add the same widget to their own list. Only its member arranges a list. Keep one widget when it
+  command, and add the same widget to their own list. Only its member arranges a list. One thing
+  can arrive there without them: a new widget that they asked another member or the agent to make. Keep one widget when it
   appears in several lists. Removing a widget from one leaves the others intact. Keep access within the company.
 - Record usage once for each run, including refreshes. The app shows no cost. An agent reads the usage
   with `spend` through MCP and reports it. Keep unpriced work visible and never invent a price.

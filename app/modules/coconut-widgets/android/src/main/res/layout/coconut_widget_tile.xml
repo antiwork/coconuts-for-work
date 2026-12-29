@@ -1,0 +1,113 @@
+<!-- A widget with tiles: its color on the full ground, and one main thing. TileViews.kt gives the colors, the words, the
+     sizes and the drawings, and it measures with the numbers of this file. The system rounds the corners. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools"
+  android:id="@+id/coconut_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:layoutDirection="ltr"
+  android:orientation="vertical"
+  android:padding="16dp">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:baselineAligned="false">
+
+    <LinearLayout
+      android:id="@+id/coconut_widget_first"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_weight="1"
+      android:orientation="vertical">
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+          android:id="@+id/coconut_widget_title"
+          style="@style/CoconutWidgetDetail"
+          android:layout_width="0dp"
+          android:layout_weight="1"
+          android:ellipsize="end"
+          android:textStyle="bold" />
+
+        <TextView
+          android:id="@+id/coconut_widget_count"
+          style="@style/CoconutWidgetDetail"
+          android:layout_width="wrap_content"
+          android:layout_marginStart="8dp" />
+      </LinearLayout>
+
+      <TextView
+        android:id="@+id/coconut_widget_question"
+        style="@style/CoconutWidgetRow"
+        android:layout_marginTop="8dp" />
+
+      <LinearLayout
+        android:id="@+id/coconut_widget_value"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="-1dp"
+        android:layout_marginTop="4dp">
+
+        <TextView
+          android:id="@+id/coconut_widget_main"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:ellipsize="end"
+          android:includeFontPadding="false"
+          android:textStyle="bold" />
+
+        <TextView
+          android:id="@+id/coconut_widget_unit"
+          style="@style/CoconutWidgetDetail"
+          android:layout_width="wrap_content"
+          android:layout_marginStart="4dp" />
+      </LinearLayout>
+
+      <TextView
+        android:id="@+id/coconut_widget_line"
+        style="@style/CoconutWidgetDetail"
+        android:layout_marginTop="4dp" />
+
+      <!-- What follows stands on the bottom line. -->
+      <FrameLayout
+        android:id="@+id/coconut_widget_space"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        tools:ignore="NestedWeights" />
+
+      <FrameLayout
+        android:id="@+id/coconut_widget_meter"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+      <FrameLayout
+        android:id="@+id/coconut_widget_chart"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+      <LinearLayout
+        android:id="@+id/coconut_widget_rows"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+    </LinearLayout>
+
+    <LinearLayout
+      android:id="@+id/coconut_widget_side"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_marginStart="-48dp"
+      android:layout_weight="1"
+      android:orientation="vertical" />
+  </LinearLayout>
+
+  <TextView
+    android:id="@+id/coconut_widget_time"
+    style="@style/CoconutWidgetDetail" />
+</LinearLayout>

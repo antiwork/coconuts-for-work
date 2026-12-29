@@ -113,9 +113,19 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
           'Ask for refresh_minutes only if': 'Get the permission of the person before you set refresh_minutes, and only if',
           'Actual usage of this run. Omit unknown fields. Never guess a price.': 'Measured usage of this run, with only the fields that are known.',
           'True starts a visible widget before you have data. Finish with key and content.': 'True shows the widget before its data is ready. A later call with the key and content finishes it.',
+          'Offer a private webhook address. Write the webhook configuration or short scheduled script for them. ':
+          'A widget is finished when something keeps it current, or when the person said no. So ask one question that names what changes, such as '
+          '“I add a workflow file and one secret to acme/shop, and it runs each hour. Do it?” After a yes, do it all, and start the job where it will run. '
+          'Set data_minutes only when bento shows that a delivery from there moved shown_at. First choose a place that always runs, such as GitHub Actions, Google Apps Script or a server of the '
+          'company. A job on one laptop is the last choice: say that it stops when the laptop sleeps. Follow the pull request rules of a repository, and never save the GitHub token of the person as a secret. '
+          'Never write the webhook address in a chat, a log or git. ',
+          'Only on request, get the secret URL': 'After the person agrees, get the secret URL',
+          'Keep it private. Use rotate': 'The answer shows it to this client. Keep it private. Use rotate',
+          'Wire the source for free updates without AI.': 'Wire the source, so that an update needs no AI.',
           'The hosted Worker sees the data in transit and keeps none.': 'The company keeps the data encrypted.',
+          'Member ID or unambiguous name.': 'The @login of GitHub, member ID or unambiguous name.',
           'Without it, the clock of the Mac.': 'Without it, UTC.',
-          'delta, rows or HTML text.': 'delta, rows, bars or HTML text.',
+          'delta, rows or HTML text.': 'delta, rows, bars, periods, squares, before, level, parts or HTML text.',
           'Fit the main number in 170 × 170 points. Medium is': 'The list shows only the first view of a widget, as the Home Screen of a phone does, and a tap opens the full widget. '
           'Put the main number first, with bars when it has a history, and fit it in 170 × 170 points. Medium is'}
 
@@ -126,21 +136,42 @@ SAVE_WIDGET = ('Make a widget, or change one by its key. A new widget needs a ti
                '(no script, link, frame or http-equiv), or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                'A name like {{open}} shows the value from data, which set_data or a webhook can update later with no AI. '
                'refresh_minutes is the time between AI refreshes, which cost money. The company starts no AI, so a scheduled task in this '
-               'client does them. Everyone in the company can see the widget.')
+               'client does them. The answer names the color of the widget, which no later save changes. A new widget goes to your list, or to the list of the member that `for` names. Everyone in the company can see it.')
+
+COLORS = ['green', 'teal', 'blue', 'violet', 'pink', 'orange']  # ACCENTS of app/connector/tiles.ts.
 
 # What a tile can have, and the first view of a page.
 TILES = {'type': 'object', 'required': ['tiles'], 'properties': {
-    'accent': {'type': 'string', 'enum': ['green', 'blue', 'violet', 'orange', 'teal', 'pink']},
+    'accent': {'type': 'string', 'enum': COLORS, 'description': 'Your suggestion for the color of a new widget, by its subject: green for money, blue for '
+               'product and code, teal for support, violet for people, pink for marketing, orange for operations. When another widget of the '
+               'list has it, the company takes a free one, and with all six in use yours stays. A task list needs none.'},
     'tiles': {'type': 'array', 'minItems': 1, 'items': {'type': 'object', 'description':
-        'A label and a kind of hero, stat or list. A hero or a stat takes value, unit, note, tone (good, bad, calm, alt or warm), '
+        'A label and a kind of hero, stat or list. A hero or a stat takes value, unit, note, tone (bad when the number is a problem), '
         'delta as an object with text, up (true when it is good) and rise (true when the number rose), and bars, up to 30 numbers '
-        'with the newest last. A list takes rows with title and detail.'}}}}
-FIRST_VIEW = {**TILES, 'description': 'Only with HTML content: the tiles that the list shows in place of the page. Send it again each time you send '
-              'the page. With tiles as content, the first of them are the first view.'}
+        'with the newest last. A list takes rows with title, detail, url and due, a date like 2027-03-04. '
+        'Things that a person must do are a task list, as the first tile, with the act as title and the question as detail. Give each task its url. '
+        'Leave out what the person has answered at the source. The nearest date comes first: {"kind":"list","label":"Needs me","tasks":true,"rows":[{"title":"Approve the spring email","detail":"Can it go out?","due":"2027-03-04"}]}. '
+        'A number over 2 or 3 times has periods in place of value, delta and bars: '
+        '{"kind":"hero","label":"Sales","periods":[{"label":"7 days","value":"$12,480","bars":[3,5,4]},{"label":"30 days","value":"$51,200"}]}. '
+        'A few things to count have squares, 1 to 4 groups of 0 to 30, the main one first: '
+        '{"kind":"hero","label":"Wait for a review","value":7,"squares":[{"label":"Review","value":7},{"label":"In work","value":5}]}. '
+        'A sentence as the value has text: true. The bars of the time before are in before, as many as bars. level, from 0 to 1, draws a meter, '
+        'and parts, up to 8 objects with label, value, level and state (good, bad, done, now or todo), shows a breakdown, a status or steps. '
+        'A tile has periods, squares, bars or parts, not two of them.'}}}}
+FIRST_VIEW = {'type': 'object', 'required': ['tiles'], 'properties': {'accent': {'type': 'string', 'enum': COLORS}, 'tiles': {'type': 'array', 'minItems': 1, 'items': {'type': 'object'}}},
+              'description': 'Only with HTML content: the tiles, as in content, that the list and the Home Screen show in place of the page. Send it again each time you '
+              'send the page. With tiles as content, the first of them are the first view.'}
+
+COLOR = {'type': 'string', 'enum': COLORS, 'description': 'Only when the person names a color. It wins over accent and over the color that the widget has. '
+         'A task list takes none: it is gray, and yellow when a task is due soon.'}
+
+# An agent with an account of its own makes widgets for the people of the company.
+PERSON = {**MEMBER, 'description': 'Only for a new widget that another member asked for: their @login of GitHub, ID or name. It goes to their list, not to yours. '
+          'You stay its author, so only you can update it. The answer says whose list it is on.'}
 
 # Only for a company with no Mac. On a Mac, the command does this.
 PEOPLE_TOOLS = [
-    tool('people', 'Read the people of the company and your paired devices.', {}, company=False),
+    tool('people', 'Read the people of the company, with their GitHub logins, and your paired devices.', {}, company=False),
     tool('invite', 'Only when the person asks, make a private link that pairs another device of this person. It works once for 24 hours. '
          'Other people need no link: they sign in at the address of the company. Give the link to the person who asked. Never put it in a widget.',
          {}, company=False),
@@ -186,7 +217,7 @@ def hosted():
                   schema['required'], company=False)
              for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])]]
     tools = [one for item in tools for one in (settings_tools(item) if item['name'] == 'company_settings' else [item])]
-    display = {**DISPLAY, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW}
+    display = {**DISPLAY, 'for': PERSON, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW, 'color': COLOR}
     widgets = [{**item, 'description': SAVE_WIDGET} if item['name'] == 'save_widget' else item
                for item in widget_tools(paired=True, display=display)]
     tools = [labeled(item) for item in tools + widgets + PEOPLE_TOOLS]

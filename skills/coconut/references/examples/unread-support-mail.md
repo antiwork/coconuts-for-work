@@ -7,12 +7,14 @@ For a company whose support is a Gmail inbox. The count comes from Google Worksp
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Support", "content": {"tiles": [{"kind": "hero", "label": "Unread", "value": "{{unread}}"}]}, "data": {"unread": 5}, "data_minutes": 30}
+{"title": "Support", "content": {"tiles": [{"kind": "hero", "label": "Unread", "value": "{{unread}}"}]}, "data": {"unread": 5}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the key. In Apps Script of the account that gets the mail, they save the URL as the script property `WEBHOOK` and add a time trigger of 15 minutes for this function.
+When the person agrees, put this function in Apps Script of the account that gets the mail, with the address of
+`webhook` as the script property `WEBHOOK` and a time trigger of 15 minutes. When you cannot write there, give the
+person the script and the steps.
 
 ```javascript
 function sendUnread() {

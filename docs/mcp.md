@@ -37,9 +37,9 @@ The operator of the address must [turn this on](company.md#companies-on-the-serv
 ## On your computer
 
 With an [invite](install-and-update.md#devices-and-agents), open it in Coconuts or pair a browser.
-Choose **Send to my computer**, then paste the private sentence into Claude Code or Codex.
-On a computer use **Copy sentence** or **Copy command** for Terminal. Hold the empty space
-below your widgets for a fresh link.
+Choose **Send to My Computer**, then paste the private sentence into Claude Code or Codex.
+On a computer use **Copy Sentence** or **Copy Command** for Terminal. Choose **…** and
+**Connect an Agent** for a fresh link.
 
 Each step works once for 24 hours. The server never receives the URL fragment.
 Keep links out of chat logs and shell history. Pass the original member link on standard input.
@@ -81,9 +81,9 @@ Everyone in the company can see it. Use the app to arrange your widgets. Ask you
 
 ## In Claude or ChatGPT
 
-Start with a paired phone or browser. Choose **Connect Claude Code or Codex** on an
-empty list, or hold the empty space below your widgets. Under the app heading,
-choose **Copy address**. Only use the public HTTPS address ending in `/mcp` here.
+In a phone or browser that is signed in, choose **Connect Claude Code or Codex** on an
+empty list, or **…** and **Connect an Agent** at any time. Under the app heading,
+choose **Copy Address**. Only use the public HTTPS address ending in `/mcp` here.
 Keep the private setup sentence for your own computer.
 
 - **Claude app**. Add a custom web connector in [Claude’s connector settings](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
@@ -97,10 +97,13 @@ Keep the private setup sentence for your own computer.
   that uses OAuth with a local callback. Check the loopback address before approving
   a request from a local app. Use one Coconuts connection per client.
 
-Check the member and company in Coconuts. On a phone choose **Open in Coconuts**.
-On another computer scan the QR code with the paired phone. Check the code on both
-screens and approve only a sign-in you started. A paired browser can approve directly.
-Go back to the original sign-in screen to finish. In the connected app ask
+In a browser that is not signed in, choose **Continue with GitHub** or **Continue with Google**. Then check the member
+and the company, and choose **Allow**. Allow only a connection that you started. A request lasts 10 minutes. After that
+the page gives the command to run again: `claude mcp login coconuts` or `codex mcp login coconuts`.
+
+A phone that is signed in can allow it too. Choose **Other Ways to Sign In** and scan the QR code. On a phone
+choose **Open Coconuts** there. Check that both devices show the same code. Then go back to the
+screen where you started. In the connected app ask
 “Make a Coconuts widget showing the number of open issues in acme/shop”
 or “Make a Coconuts widget showing how much support mail in Gmail needs a reply.”
 Your client needs access to the source you ask it to read, such as GitHub or Gmail. Coconuts shows the result
@@ -112,12 +115,15 @@ in your widgets automatically.
   [first view](#the-first-view) say the main thing. Start with
   `title`, the original `question` and `working: true` before gathering data so people can see progress.
   Finish with the returned `key`, content, a short `line` and measured `usage` when known.
+  Add `color` only when the person [names one](#the-color).
+  A new widget goes first on your list. When another member asked for it, name them in `for`, by `@login` of GitHub, ID or name:
+  it goes first on their list, and not on yours. You stay its author.
   To change the title, line, display or schedule, send the key and just the fields to change.
   An empty line clears it. A layout change adds no cost.
 - Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.
   Zero stops it. Each `answer` reports the cost of that refresh. Read widget totals with `bento` or `spend`.
-- `bento` reads yours or another member’s by name or ID. `add_widget` shares a live widget
-  by key. Only its author can edit it. `remove_widget` removes it from your list only.
+- `bento` reads yours or another member’s by name or ID.
+  `add_widget` shares a live widget by key. Only its author can edit it. `remove_widget` removes it from your list only.
 - `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
   `order` puts the given IDs first. The first visible widget is the Home Screen default.
   Your phone controls placement, frame size and any specific choice.
@@ -153,17 +159,86 @@ only in the full widget.
 | `kind` | `hero` for the main number, `stat` for another number, `list` for rows |
 | `label`, `value`, `unit`, `note` | Text of up to 80 characters. A shorter one stays larger in a tile |
 | `delta` | How the number changed: `text`, `up` (true when it is good), and optional `rise` (true when the number rose) and `label`. Without `up` it shows as bad |
-| `bars` | Up to 30 numbers, the newest last |
-| `tone`, `note_tone` | `good` or `bad`. `tone` also takes `calm`, `alt` and `warm`, which only choose a colour |
+| `bars` | Up to 30 numbers, the newest last. For a period such as “7 days” with 7 bars, the last one is today, because the iPhone writes the days below them |
+| `tone`, `note_tone` | `good` or `bad`. A bad number is red, so let the words say it too, such as “1 down”. Neither changes the color of the widget |
 | `rows`, `empty` | The [rows](#named-values) of a list, and the text when there are none |
+| `tasks` | `true` on a list of [things to do](#things-to-do) |
+| `periods` | The same number over [2 or 3 times](#periods-and-squares), such as 7 and 30 days |
+| `squares` | 1 to 4 [groups of things](#periods-and-squares), one square for each thing |
 
-`accent`, beside `tiles`, colours the whole widget: `green`, `blue`, `violet`, `orange`, `teal` or `pink`. The `tone`
-of the first tile wins over it. A widget with neither gets a colour of its own from the app.
+### The color
 
-HTML is drawn in the same sizes: 170 × 170 points for small, 364 × 170 for medium and 364 × 382 for large. The full
-widget draws the large size. Nothing shows below its edge, so keep the page inside 382 points and put the main thing at
-the top. To show tiles in the list in place of the page, send `first_view` with the page: an object with `tiles`, as
-above. Its values can be named too. Send it again each time you send the page. Without it, the list shows the page.
+The color fills the whole widget. `accent`, beside `tiles`, is a suggestion for a new widget: `green`, `teal`, `blue`,
+`violet`, `pink` or `orange`. Choose it by the subject: green for money, blue for product and code, teal for support,
+violet for people, pink for marketing and orange for operations. When another widget of the list has that color, the
+company takes the first free one of the six. With all six in use, your suggestion stays. `save_widget` answers with
+the `color`, and no later save, value or refresh changes it.
+
+When a person names a color, send it as `color`, beside `title`: `{"key":"<key>","color":"pink"}`. It always wins, also
+when another widget has it. A task list takes no color: it is gray, and yellow when a task is due soon.
+
+### Things to do
+
+A list with `"tasks":true` as the first tile shows what a person must do, one task at a time. Say the act in the
+`title` and the question or the context in the `detail`. Give a real date as `due`, like `2027-03-04`. The company
+puts the nearest date first and the tasks with no date last, in the order that you send.
+
+```json
+{"title":"Needs me","content":{"tiles":[{"kind":"list","label":"Needs me","tasks":true,"rows":"{{todo}}","empty":"Nothing needs you"}]},
+ "data":{"todo":[{"title":"Approve the spring email","detail":"Can it go out?","due":"2027-03-04","url":"https://github.com/acme/shop/issues/18"},{"title":"Pick the new logo","detail":"Which of the two?"}]}}
+```
+
+Give each task its `url`: a tap opens it. A task leaves the list when you send the list without it, so read the source at
+each update, and leave out what the person has answered there. A person cannot check a task off in the widget.
+
+### Periods and squares
+
+`periods` has 2 or 3 objects with a `label` and a `value`, and optional `unit`, `note`, `note_tone`, `delta` and
+`bars`. A person changes the period in the widget. An older app shows the first one. Leave the time out of the `label`
+of the tile.
+
+```json
+{"title":"Sales","content":{"accent":"green","tiles":[{"kind":"hero","label":"Sales","periods":"{{sales}}"}]},
+ "data":{"sales":[{"label":"7 days","value":"$12,480","delta":{"text":"8%","up":true},"bars":[3,5,4,6,8,7,9]},{"label":"30 days","value":"$51,200","delta":{"text":"5%","up":true}}]}}
+```
+
+`squares` has 1 to 4 objects with a `label` and a `value`, a whole number from 0 to 30. Put the group that matters
+most first.
+
+```json
+{"title":"Reviews","content":{"accent":"blue","tiles":[{"kind":"hero","label":"Wait for a review","value":"{{waiting}}","squares":"{{work}}"}]},
+ "data":{"waiting":7,"work":[{"label":"Review","value":7},{"label":"In work","value":5},{"label":"Shipped","value":12}]}}
+```
+
+A hero or a stat takes them. A tile with squares shows no bars, and it cannot have periods too.
+
+### Sentences, meters and parts
+
+A hero or a stat takes these too. [Widget types](../skills/coconut/references/widget-types.md) has an example of each.
+
+| Field | What it takes |
+|---|---|
+| `text` | `true` when the `value` is a sentence of up to 80 characters. It wraps. Only `note` and `delta` go with it |
+| `before` | The bars of the time before, exactly as many numbers as `bars` |
+| `level` | A number from 0 to 1, drawn as a meter. With `note_tone` set to `bad` the meter is red |
+| `parts` | Up to 8 objects with a `label`, and optional `value`, `level` from 0 to 1 and `state`: `good`, `bad`, `done`, `now` or `todo` |
+
+A part with a `state` shows it as a word on the right: Up, Failed, Done, Doing or To do. Its `value` takes the place of that
+word, such as `3 left` or `Refused`. With no room for it, the widget shows the word again, so keep names and values short.
+
+`parts` and `level` go together, but neither goes with `bars`, `squares` or `periods`. A small widget shows up to 3
+parts and a medium one up to 4. When not all of them fit, a bad part comes first, then `now`, `todo`, `good` and
+`done`, and the widget says how many more there are. An older app shows only the value, unit, change and note, so let
+these say the main thing.
+
+### HTML
+
+HTML is for a display that no tile can draw. The Home Screen draws no page: it shows the title and the line, or the
+`first_view`. HTML is drawn in the same sizes: 170 × 170 points for small, 364 × 170 for medium and 364 × 382 for
+large. The full widget draws the large size. Nothing shows below its edge, so keep the page inside 382 points and put
+the main thing at the top. To show tiles in the list in place of the page, send `first_view` with the page: an object
+with `tiles`, as above. Its values can be named too. Send it again each time you send the page. Without it, the list
+shows the page.
 
 ## Named values
 
@@ -176,7 +251,8 @@ Make the display once with `save_widget`. Supply the initial values in `data`.
 
 - A name is 1–64 ASCII letters, digits or underscores, starting with a letter or underscore.
   Put `{{name}}` in place of the entire tile field. A name can be used more than once.
-- `value` and `label` take text or a finite number, including zero.
+- `value`, `label`, `unit` and `note` take text or a finite number, including zero. `tone` and `note_tone` take `good`,
+  `bad` or an empty text.
 - `delta` takes an object like `{"text":"5%","up":true,"rise":false,"label":"since Monday"}`.
   Only `text` is required. The flags say whether the change is good and whether the number rose.
 - `bars` takes an array of numbers, such as the last 30 days with today last. A longer one keeps the newest 30.
@@ -187,6 +263,9 @@ Make the display once with `save_widget`. Supply the initial values in `data`.
   `https://`. Both show in the full widget, and a tap on a row with an address opens it.
   The address is printable ASCII, so encode other characters with `%`. The whole data object stays under 16 KiB:
   with many rows, keep the notes short.
+  A row can have a `due` date, like `2027-03-04`. A date that is not in the calendar is refused.
+- `periods`, `squares`, `before` and `parts` take a whole list. An empty `parts` or `squares` draws none. Do not name
+  a value inside one. `level` takes a number.
 - HTML accepts up to 128 placeholders in text, as in `<strong>{{open}}</strong> open`.
   Values are escaped. Keep names outside tags, attributes, scripts and styles.
 
@@ -195,17 +274,21 @@ matching exactly the names and types in the display. Errors leave the previous v
 intact. Each successful update stamps the time, wakes the same devices as a save, costs zero
 and leaves the widget’s recorded spending alone. No model runs.
 
-`bento` reports `refresh` as `data`, `ai` or `manual`, with `due_at` and `overdue`.
-For a feed on a timer, set `data_minutes` to the longest acceptable gap between updates.
-It only marks late data. Zero clears the deadline. An event-driven feed needs no deadline.
-The first switch to named values stops an old AI schedule unless you explicitly keep it with
-`refresh_minutes`. Use one interval at a time. Data updates never start a paid refresh.
+A widget that nothing keeps current has `still` in `bento`, and `save_widget` then answers with a `next` step. It goes
+away with a webhook, `data_minutes` or `refresh_minutes`, or when the display changes later than ten minutes after the
+first complete save. The app tells the person.
+
+`bento` reports `refresh` as `data`, `ai` or `manual`, with `due_at` and `overdue`. For a feed on a timer, set
+`data_minutes` to the longest acceptable gap between updates, after the first delivery from the place where the job
+runs. It only marks late data. Zero clears the deadline. An event-driven feed needs no deadline. The first switch to
+named values stops an old AI schedule unless you explicitly keep it with `refresh_minutes`. Use one interval at a
+time. Data updates never start a paid refresh.
 
 Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`.
 
 ## A webhook for one widget
 
-Only when asked, call `webhook` with `{"key":"<key>"}` as the author. Then the source sends:
+After the person agrees, call `webhook` with `{"key":"<key>"}` as the author. Then the source sends:
 
 ```sh
 curl --fail-with-body --json '{"open":12}' "$url"

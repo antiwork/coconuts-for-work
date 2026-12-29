@@ -189,7 +189,7 @@ async function companies(request: Request, env: Env, url: URL) {
   return made.ok ? reply({ ...await made.json() as object, route, name: String(name).trim() }) : made;
 }
 
-const FIND = '*'; // In place of an address: the person does not know it.
+const FIND = '*'; // In place of an address: the sign-in finds the companies of the person.
 
 // Only what this server and `answer` wrote themselves. Another message can quote a reply, and a reply can hold a token.
 function signinReason(error: unknown) {
@@ -215,13 +215,13 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const safe = issuer.startsWith('https:'), jar = `${safe ? '__Host-' : ''}coconut-signin-${name}`, kept = (value: string, age: number) =>
     `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${safe ? '; Secure' : ''}`;
   if (!step) {
-    // Where companies have addresses, the person says which one first.
-    const nonce = id(), asked = url.searchParams.get('find') === '1' ? FIND : url.searchParams.get('company') ?? '';
-    if (asked ? !enters.zone() || (asked !== FIND && !enters.named(asked)) : enters.zone()) return enters.page('Say which company first.', 400);
+    const nonce = id(), asked = url.searchParams.get('company')?.trim().toLowerCase() ?? (enters.zone() && FIND);
     // `app`: the phone app began this in the browser of the phone, and the end goes back to the app. It gives the
     // hash of a secret that it keeps, and only the secret pairs: another app that takes the link gets nothing.
     const app = url.searchParams.get('app') ?? '';
     if (app !== '' && !valid(app)) return enters.page('Start the sign-in again from the app.', 400);
+    if (enters.zone() ? asked !== FIND && !enters.named(asked) : asked)
+      return enters.page('This address cannot be used. Try again with another one.', 400, {}, { again: `/signin/${name}${app && '?app=' + app}` });
     // Another site does not begin a sign-in for a person. Chrome on Android says `cross-site` for an address that an
     // app opens too, so a sign-in with `app` passes: its link pairs only the app that keeps the secret.
     if (app === '' && request.headers.get('sec-fetch-site') === 'cross-site') throw new Refused('access_denied', 403);
@@ -238,7 +238,7 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const over = enters.page('This sign-in ran out. Start again.', 400, gone);
   if (!valid(nonce) || (address !== '' && address !== FIND && !enters.named(address)) || (app !== '' && !valid(app))) return over;
   // The same sign-in once more, for the same company and the same phone.
-  const again = `/signin/${name}?${new URLSearchParams({ ...(address === FIND ? { find: '1' } : address && { company: address }), ...(app && { app }) })}`;
+  const again = `/signin/${name}?${new URLSearchParams({ ...(address && address !== FIND && { company: address }), ...(app && { app }) })}`;
   let me: enters.Person, home: enters.Home | undefined;
   if (step === 'choose') {
     // The answer of the person to "Which company?". The ticket holds what the provider said, locked to this browser.
@@ -266,7 +266,7 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
     if (address === FIND) {
       // The company with the name of the organization, and those that its people signed in to. Each organization gets its part of 60.
       const some = homes.slice(0, enters.HOMES), part = Math.max(2, Math.floor(2 * enters.HOMES / some.length));
-      let found: enters.Home[];
+      let found: enters.Home[], taken: string | undefined;
       try {
         const known = (await Promise.all(some.map(async (one) => {
           const own = one.name.toLowerCase().split('.')[0], { addresses } = await ask<{ addresses: string[] }>(one.key, '/addresses');
@@ -275,28 +275,33 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
         // An address can be free again, or be of another organization now.
         const real = await Promise.all(known.map(async (one) => (await ask<{ home: string | null }>('address:' + one.address, '/home')).home === one.key));
         found = known.filter((_, index) => real[index]).slice(0, enters.HOMES);
+        const own = some[0].name.toLowerCase().split('.')[0];
+        if (!found.length && enters.named(own)) taken = (await ask<{ home: string | null }>('address:' + own, '/home')).home?.split(':')[0];
       } catch {
         return enters.page('The companies did not answer.', 502, gone, { again });
       }
-      return found.length ? choose(found, 'Your companies') : enters.page('Your organizations have no company here yet. Go back and take an address to start one.', 404, gone, help);
+      if (!found.length) return enters.starting(some, name, app, taken, gone, help);
+      if (found.length > 1) return choose(found, 'Your companies');
+      home = found[0];
+    } else {
+      // An address that has its company takes only the people of its organization. A new one goes to the first person
+      // who asks, with one of their organizations, unless its name is the name of an organization of other people.
+      const taken = address ? await ask<{ home: string | null }>('address:' + address, '/home').catch(() => undefined) : { home: null };
+      if (!taken) return enters.page('The company did not answer.', 502, gone, { again });
+      const bound = taken.home, other = `/signin/${name}${app && '?app=' + app}`;
+      home = bound ? me.homes.find((one) => one.key === bound) : me.homes.find((one) => one.name.toLowerCase() === address) ?? (me.homes.length === 1 ? me.homes[0] : undefined);
+      if (bound && !home) return enters.page(`${me.name} is not in the organization of ${address}.`, 403, gone, { ...help, other });
+      if (!bound && me.kept) return enters.page(me.kept, 403, gone, { ...help, other });
+      if (!home) return choose(homes.slice(0, enters.HOMES), address ? `Which organization is ${address}?` : undefined);
     }
-    // An address that has its company takes only the people of its organization. A new one goes to the first person
-    // who asks, with one of their organizations, unless its name is the name of an organization of other people.
-    const taken = address ? await ask<{ home: string | null }>('address:' + address, '/home').catch(() => undefined) : { home: null };
-    if (!taken) return enters.page('The company did not answer.', 502, gone, { again });
-    const bound = taken.home;
-    home = bound ? me.homes.find((one) => one.key === bound) : me.homes.find((one) => one.name.toLowerCase() === address) ?? (me.homes.length === 1 ? me.homes[0] : undefined);
-    if (bound && !home) return enters.page(`${me.name} is not in the organization of ${address}.`, 403, gone, help);
-    if (!bound && me.kept) return enters.page(me.kept, 403, gone, help);
-    if (!home) return choose(homes.slice(0, enters.HOMES), address ? `Which organization is ${address}?` : undefined);
   }
   const at = home.address ?? address, place = at && 'address:' + at;
   const route = homeRoute(vault, place || home.key);
   const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, ...(at && { address: at }), identity: me.identity, member: me.name, token: me.token, ...(app && { challenge: app }) }) }));
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, ...(at && { address: at }), identity: me.identity, ...(me.account && { account: me.account }), member: me.name, token: me.token, ...(app && { challenge: app }) }) }));
   const { link, error } = await made.json() as { link?: string; error?: string };
   if (!made.ok || !link) return enters.page(error ?? 'The company did not answer.', made.ok ? 502 : made.status, gone, { again });
-  // For "Find my company". A sign-in does not fail for it.
+  // For a sign-in with no address. It does not fail for it.
   if (at) await ask(home.key, '/addresses', { address: at }).catch(() => undefined);
   if (app) return enters.opened(link, gone);
   return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, ...gone, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });

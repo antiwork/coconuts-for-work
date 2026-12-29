@@ -7,4 +7,22 @@
   <string name="coconut_widget_unpaired">Pair Coconuts to see your widgets.</string>
   <string name="coconut_widget_gone">This is no longer in your widgets. Hold the widget to choose another.</string>
   <string name="coconut_widget_updated">Updated %1$s</string>
+  <string name="coconut_widget_open">%1$d open</string>
+  <plurals name="coconut_widget_need_you">
+    <item quantity="one">%1$d needs you</item>
+    <item quantity="other">%1$d need you</item>
+  </plurals>
+  <string name="coconut_widget_due_soon">Due soon</string>
+  <string name="coconut_widget_late">Late</string>
+  <string name="coconut_widget_no_date">No date</string>
+  <string name="coconut_widget_nothing_to_do">Nothing to do</string>
+  <string name="coconut_widget_nothing_yet">Nothing yet</string>
+  <string name="coconut_widget_more">%1$d more</string>
+  <string name="coconut_widget_urgent">Urgent</string>
+  <string name="coconut_widget_state_good">Up</string>
+  <string name="coconut_widget_state_bad">Failed</string>
+  <string name="coconut_widget_state_done">Done</string>
+  <string name="coconut_widget_state_now">Doing</string>
+  <string name="coconut_widget_state_todo">To do</string>
+  <string name="coconut_widget_chart">Chart of %1$d values. The newest is %2$s, the highest %3$s and the lowest %4$s.</string>
 </resources>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as c from '../lib/crypto';
-import { loadBento, moved, updated, type Session } from '../lib/data';
+import { hasAgent, loadBento, moved, onHomeScreen, updated, type Session } from '../lib/data';
 import { gridOf } from '../lib/grid';
 import type { Mac } from '../lib/mac';
 import * as t from '../lib/tunnel';
@@ -68,8 +68,21 @@ test('a widget says when it was last updated', () => {
 
 test('the tiles of a list lie as on a Home Screen, and a later small one fills a gap', () => {
   const boxes = (room: number) => gridOf(room, ['small', 'medium', 'small', 'large']).boxes.map(({ left, top, width, height }) => [left, top, width, height]);
-  assert.deepEqual(boxes(390), [[0, 0, 172, 172], [0, 224, 358, 172], [186, 0, 172, 172], [0, 448, 358, 396]]);
-  assert.deepEqual(boxes(820), [[0, 0, 186, 186], [200, 0, 386, 186], [600, 0, 186, 186], [0, 238, 386, 424]]);
+  assert.deepEqual(boxes(390), [[0, 0, 171, 171], [0, 231, 358, 171], [187, 0, 171, 171], [0, 462, 358, 402]]);
+  assert.deepEqual(boxes(820), [[0, 0, 185, 185], [201, 0, 386, 185], [603, 0, 185, 185], [0, 245, 386, 430]]);
+});
+
+test('a choice on the Home Screen with no id shows the first widget of the list', () => {
+  const list = ['a', 'b', 'c'].map((id) => ({ id }) as Session);
+  const ids = (...choices: string[]) => onHomeScreen(list, choices.map((id) => ({ id }))).map(({ id }) => id);
+  assert.deepEqual([ids(), ids('b'), ids(''), ids('', 'c', 'gone')], [[], ['b'], ['a'], ['a', 'c']]);
+});
+
+test('an agent counts when it is a device of this person', async () => {
+  const mac = (people: unknown) => ({ get: async () => ({ people }) }) as unknown as Mac;
+  const ben = { id: 'ben', devices: 2 }, juno = (...agents: boolean[]) => ({ id: 'juno', paired: agents.map((agent) => ({ agent })) });
+  assert.equal(await hasAgent(mac([ben, juno(false, true)])), true);
+  assert.equal(await hasAgent(mac([ben, juno(false)])), false);
 });
 
 test('a session dragged onto another takes its place', () => {

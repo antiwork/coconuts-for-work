@@ -1,0 +1,20 @@
+<!-- Groups of squares: one line of text for each group, and all the squares in one drawing beside them. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:baselineAligned="false">
+
+  <TextView
+    android:id="@+id/coconut_widget_lanes_names"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginEnd="8dp"
+    android:includeFontPadding="false"
+    android:lineSpacingExtra="5dp"
+    android:textSize="@dimen/coconut_widget_detail" />
+
+  <FrameLayout
+    android:id="@+id/coconut_widget_lanes_squares"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content" />
+</LinearLayout>

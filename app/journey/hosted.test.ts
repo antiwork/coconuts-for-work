@@ -78,7 +78,9 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   // A narrow screen does not cut the end of a page, and a wide one leaves no empty space under it.
   for (const width of [390, 1200]) {
     await page.setViewportSize({ width, height: 844 });
-    assert.equal(Math.round((await full.locator('iframe').boundingBox())!.height), 382);
+    let high = 0; // The page says its new height a moment after the window changed.
+    for (let i = 0; i < 50 && high !== 382; i++) { high = Math.round((await full.locator('iframe').boundingBox())!.height); await page.waitForTimeout(100); }
+    assert.equal(high, 382);
   }
   await page.goBack();
   await full.waitFor({ state: 'detached' });
@@ -95,7 +97,7 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   // The agent pairs, lists and removes devices of its person. The links that it makes open the app.
   const guest = await newPage();
   await guest.goto((await call('invite')).url);
-  await guest.getByRole('button', { name: 'Pair this browser' }).click();
+  await guest.getByRole('button', { name: 'Pair This Browser' }).click();
   await guest.getByText('This browser is paired.').waitFor({ timeout: 60_000 });
   await call('remove_access', { device: (await call('people')).people[0].paired.at(-1).id });
   await guest.context().close();
@@ -133,7 +135,7 @@ test('start a company, connect Claude, share it and update it by a webhook, with
 
   // The people sheet lists the company and asks for no name.
   await page.getByTestId('company-menu').click();
-  await page.getByTestId('menu-Invite people').click();
+  await page.getByTestId('menu-Invite People').click();
   await page.getByTestId('people-Hal').getByText('You').waitFor();
   assert.equal(await page.getByTestId('people').locator('input').count(), 0);
 
@@ -141,15 +143,15 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   const other = await newPage();
   try {
     await other.goto((await call('invite')).url);
-    await other.getByRole('button', { name: 'Pair this browser' }).click();
+    await other.getByRole('button', { name: 'Pair This Browser' }).click();
     await other.getByText('This browser is paired.').waitFor({ timeout: 60_000 });
-    await other.getByRole('button', { name: 'Open my widgets' }).click();
+    await other.getByRole('button', { name: 'Open My Widgets' }).click();
 
     // A widget that is open stays open when it leaves the list.
     await other.getByTestId(`widget-${key}`).click();
     await other.getByTestId('full-widget').getByText('41', { exact: true }).waitFor();
     await call('remove_widget', { key });
-    await other.getByRole('button', { name: 'Add to my widgets' }).click();
+    await other.getByRole('button', { name: 'Add to My Widgets' }).click();
     await other.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
     await other.getByTestId('session-close').click();
     // The widget closes with an animation, and then the app goes back in the history. A reload before that is cancelled.
@@ -191,9 +193,9 @@ test('start a company, connect Claude, share it and update it by a webhook, with
 
   await page.reload();
   await page.getByTestId('company-menu').click();
-  await page.getByTestId('menu-Remove this device').click();
+  await page.getByTestId('sign-out').click();
   await page.getByText(/Globex and all its data are erased/).waitFor();
-  await page.getByTestId('menu-Remove this device').click();
+  await page.getByTestId('menu-Sign Out').click();
   await page.getByTestId('start-company').waitFor();
   const gone = await tool('bento').catch(() => null); // 401: the company and the connector are gone.
   assert.equal(gone, null);

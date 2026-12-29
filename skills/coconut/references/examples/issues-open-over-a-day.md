@@ -8,13 +8,13 @@ opens the issue on GitHub.
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Open over a day", "content": {"tiles": [{"kind": "hero", "label": "Open over 24 hours", "value": "{{open}}"}, {"kind": "list", "label": "Oldest first", "rows": "{{issues}}", "empty": "Nothing waits"}]}, "data": {"open": 2, "issues": [{"title": "Checkout fails for some cards", "detail": "shop #18 · 3d", "note": "ann: I can reproduce it with a test card.", "url": "https://github.com/acme/shop/issues/18", "urgent": false}, {"title": "Receipts show no tax", "detail": "site #21 · 9d", "note": "No comment yet", "url": "https://github.com/acme/site/issues/21", "urgent": true}]}, "data_minutes": 60}
+{"title": "Open over a day", "content": {"tiles": [{"kind": "hero", "label": "Open over 24 hours", "value": "{{open}}"}, {"kind": "list", "label": "Oldest first", "rows": "{{issues}}", "empty": "Nothing waits"}]}, "data": {"open": 2, "issues": [{"title": "Checkout fails for some cards", "detail": "shop #18 · 3d", "note": "ann: I can reproduce it with a test card.", "url": "https://github.com/acme/shop/issues/18", "urgent": false}, {"title": "Receipts show no tax", "detail": "site #21 · 9d", "note": "No comment yet", "url": "https://github.com/acme/site/issues/21", "urgent": true}]}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example every 30 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this each hour [in a GitHub workflow](from-a-github-workflow.md), with the address of
+`webhook` as `WEBHOOK`.
 
 ```sh
 since=$(date -u -v-24H +%FT%TZ 2>/dev/null || date -u -d '24 hours ago' +%FT%TZ)

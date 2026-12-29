@@ -7,13 +7,13 @@ For a team that makes a GitHub release with each deploy. When the last one went 
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Releases", "content": {"accent": "violet", "tiles": [{"kind": "stat", "label": "Last release", "value": "{{last}}"}, {"kind": "stat", "label": "Past 24 hours", "value": "{{day}}"}, {"kind": "list", "label": "Latest", "rows": "{{releases}}", "empty": "No releases"}]}, "data": {"last": "Mar 14, 16:20", "day": 2, "releases": [{"title": "v2.4.1", "detail": "Mar 14, 16:20"}, {"title": "v2.4.0", "detail": "Mar 14, 09:05"}]}, "data_minutes": 30}
+{"title": "Releases", "content": {"accent": "blue", "tiles": [{"kind": "stat", "label": "Last release", "value": "{{last}}"}, {"kind": "stat", "label": "Past 24 hours", "value": "{{day}}"}, {"kind": "list", "label": "Latest", "rows": "{{releases}}", "empty": "No releases"}]}, "data": {"last": "Mar 14, 16:20", "day": 2, "releases": [{"title": "v2.4.1", "detail": "Mar 14, 16:20"}, {"title": "v2.4.0", "detail": "Mar 14, 09:05"}]}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example every 15 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this each hour [in a GitHub workflow](from-a-github-workflow.md), with the address of
+`webhook` as `WEBHOOK`.
 
 ```sh
 export TZ=Europe/Lisbon   # the time zone of the person who looks

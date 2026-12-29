@@ -8,7 +8,19 @@ public class CoconutWidgetsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("CoconutWidgets")
 
-    AsyncFunction("pin") { (id: String) throws -> Bool in try Shelf.suggest(id) }
+    // True when the widgets have a key for this address. A key of another address goes, and `key` takes its place.
+    Function("key") { (address: String, key: String?) -> Bool in
+      if let key {
+        Shelf.keep(Shelf.Key(address: address, key: key))
+        WidgetCenter.shared.reloadAllTimelines()
+      } else if let old = Shelf.key(), old.address != address { Shelf.keep(nil) }
+      // The app read the list, so a read of the widgets that failed before it says nothing any more.
+      if let tried = Shelf.folder()?.appendingPathComponent("tried.json"), let last = try? String(contentsOf: tried, encoding: .utf8), last.contains("\"failed\":true") {
+        try? FileManager.default.removeItem(at: tried)
+        WidgetCenter.shared.reloadAllTimelines()
+      }
+      return Shelf.key() != nil
+    }
 
     AsyncFunction("configured") { () async throws -> [[String: String]] in
       guard #available(iOS 17.0, *) else { return [] }
@@ -35,7 +47,8 @@ public class CoconutWidgetsModule: Module {
         try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       }
       try Data(json.utf8).write(to: folder.appendingPathComponent("widgets.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-      if Shelf.stock()?.company.isEmpty != false { try? files.removeItem(at: folder.appendingPathComponent("suggestion.json")) }
+      if Shelf.stock()?.items.isEmpty != false { try? files.removeItem(at: folder.appendingPathComponent("turns.json")) } // The member signed out.
+      try? files.removeItem(at: folder.appendingPathComponent("tried.json"))
       let named = Self.named(in: json)
       for file in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] where file.hasSuffix(".png") && !named.contains(file) {
         try? files.removeItem(at: folder.appendingPathComponent(file))
@@ -53,6 +66,19 @@ public class CoconutWidgetsModule: Module {
           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let items = root["items"] as? [[String: Any]] else { return [] }
     return Set(items.flatMap { ($0["pictures"] as? [String: String] ?? [:]).values })
+  }
+}
+
+// The system gives the address of a row on the Home Screen to the app that owns the widget, and not to the browser.
+public class CoconutWidgetsLinks: ExpoAppDelegateSubscriber {
+  public func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+    guard url.scheme == "https" else { return false }
+    app.open(url)
+    return true
+  }
+
+  public func application(_ app: UIApplication, continue activity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
+    activity.webpageURL.map { application(app, open: $0) } ?? false
   }
 }
 

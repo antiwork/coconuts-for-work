@@ -32,6 +32,13 @@ Claude and Codex are its agents: they connect at `/mcp` ([mcp.md](mcp.md)), or t
 member's computer, which pairs as its own device. The app that is open sees each change at once.
 
 - **Tiles.** `app/connector/tiles.ts` cuts the tiles and fills the named values. `app/tests/tiles.json` holds the cases.
+  A new save with a wrong field is refused. New values for a display from before leave such a field out.
+- **Colors.** A widget gets its color with its first content, from the list where it is, and keeps it (`pick` in
+  `company.ts`). The record of the widget holds the color. A widget from before has the one of its display.
+- **A widget that nothing updates.** `still` says that a widget has no AI schedule, no webhook and no `data_minutes`,
+  and that its display did not change later than ten minutes after its first complete save. An agent corrects the look
+  in those minutes. The app then says how to keep it current. The record of the widget holds the time of that save
+  (`once`). One call that made and filled a widget from before gives it two equal times, until its first change.
 - **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
   access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such
   a widget, because a picture of HTML needs a browser on a server.
@@ -41,13 +48,23 @@ member's computer, which pairs as its own device. The app that is open sees each
 - **Spend.** `app/connector/spend.ts` groups the runs by widget, agent, model and time, with the prices of
   `app/connector/prices.json`. `app/tests/spend.json` holds the cases. The company keeps the last 20,000 runs. A run
   with no known price stays in the count.
+- **Keys.** The server keeps only the hash of each key of a device. The app keeps the key of its pairing, which opens
+  every route, and never gives it to a widget. With that key a phone asks `POST /v1/device/widget-key` for a second
+  key for its Home Screen: one for each phone, so a new one ends the old one. An agent gets none. The widget key opens
+  only `GET /v1/home-screen` with `Authorization: Widget <key>`: the member's own list with the title, line, size,
+  state, time, color and tiles of each widget, with the links of its rows. It gives
+  no question, note of a row, named values, cost or person. `If-None-Match` with the last `ETag` gives a 304 while the
+  list is the same. A read holds no notification back. Like each request, it marks a refresh with no answer for 30
+  minutes as failed. The widget key ends with its device: when the phone unpairs or is removed, and when its person
+  leaves the organization, which a read checks as any other request does.
 - **Notifications.** The company seals the message that refreshes a Home Screen and sends it through the relay
   (`app/connector/phones.ts`). An alarm of the object holds the delay and the retries.
 
 ## From a request to a display
 
 1. A member asks Claude Code or Codex for a widget. Its MCP client calls `save_widget` with the title,
-   question and `working: true`. The server puts the new widget first on that member’s list.
+   question and `working: true`. The server puts the new widget first on that member’s list, or
+   on the list of the member that `for` names.
 2. The same client gathers the data and calls `save_widget` with the returned key, content and measured
    usage. It can also create a ready widget in one call or change just the fields it names.
 3. The server tells the open apps and the Home Screens. The app reads the list and opens a widget with

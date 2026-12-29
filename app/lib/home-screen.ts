@@ -1,6 +1,6 @@
 import type { Choice, Shelf } from '../modules/coconut-widgets';
-import { pictureOf, type Bento, type Session, type Tile } from './data';
-import type { Mac } from './mac';
+import { dueOf, listOf, partsIn, pictureOf, STATES, type Bento, type Session, type Tile } from './data';
+import { Unpaired, appAddress, type Mac } from './mac';
 
 export const SIZES = ['small', 'medium', 'large'] as const;
 export const APPEARANCES = ['light', 'dark'] as const;
@@ -16,6 +16,9 @@ export interface Item {
   at: string;
   caption: string;
   url: string;
+  // What the widget of the phone draws, as `Face` of lib/tiles.tsx does.
+  accent?: string;
+  tiles?: Tile[];
   // `<size>-<appearance>` -> the file of the picture, for an HTML display.
   pictures: Record<string, string>;
 }
@@ -54,12 +57,20 @@ const countTitle = (title: string, rows: NonNullable<Tile['rows']>): string => {
 };
 
 const tileLine = (tile: Tile): string => {
+  if (tile.tasks) {
+    // The date itself, because these words can stay on a Home Screen past midnight, and "Due soon" would then be wrong.
+    const { rows, count } = listOf(tile), dated = rows.slice(0, 3).map((row) => [dueOf(row.due)?.date, row.title].filter(Boolean).join(': '));
+    return count > 0 ? [`${count} need${count === 1 ? 's' : ''} you`, ...dated].join('\n') : tile.empty ?? 'Nothing to do';
+  }
   if (tile.kind === 'list') {
     const rows = (tile.rows ?? []).slice(0, 3).map((row) => row.title);
     return [tile.label, ...(rows.length ? rows : [tile.empty ?? 'Nothing yet'])].join('\n');
   }
   const value = [tile.value, tile.unit].filter(Boolean).join(' ');
-  return [[tile.label, value].filter(Boolean).join(': '), tile.note].filter(Boolean).join('\n');
+  const label = [tile.label, tile.periods?.[0]?.label].filter(Boolean).join(', '), groups = tile.squares ?? [];
+  // One group is the number itself.
+  return [[label, value].filter(Boolean).join(': '), tile.note, groups.length > 1 && groups.map((one) => `${one.label} ${one.value}`).join(', '),
+    partsIn(tile.parts ?? [], 3).map(({ label: name, value: is, state }) => [name, (state === 'bad' || !is) && state && STATES[state] !== is && STATES[state], is].filter(Boolean).join(' ')).join(', ')].filter(Boolean).join('\n');
 };
 
 const countOf = (text = ''): number =>
@@ -111,6 +122,16 @@ const hash = (text: string): string => {
 export const pictureName = (s: Session, size: Size, appearance: Appearance): string =>
   `${s.id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40)}-${hash(`${s.id}\n${s.as_of}`)}-${size}-${appearance}.png`;
 
+// The first view without what no size of a widget shows. An address that is not https opens nothing. A list keeps all its rows,
+// because a person goes through them on the Home Screen.
+const tilesOf = (s: Session): Pick<Item, 'accent' | 'tiles'> => {
+  const first = s.first_view ?? s.display;
+  return !first?.tiles.length ? {} : { accent: s.accent ?? first.accent, tiles: first.tiles.map(({ aside, rows, ...tile }) => !rows ? tile : {
+    ...tile, count: tile.count ?? rows.length,
+    rows: rows.map(({ title, detail, urgent, url, due }) => ({ title, detail, urgent, ...(url?.startsWith('https://') && { url }), ...(due && { due }) })),
+  }) };
+};
+
 export const itemsOf = (bento: Bento): Item[] => bento.sessions.map((s) => ({
   id: s.id,
   kind: 'session',
@@ -120,6 +141,7 @@ export const itemsOf = (bento: Bento): Item[] => bento.sessions.map((s) => ({
   at: s.shown_at === undefined ? s.as_of : s.shown_at ?? '',
   caption: (s.shown_at && (s.state === 'working' ? 'Refreshing…' : s.state === 'failed' ? 'Update failed' : '')) || '',
   url: linkOf(s.id),
+  ...tilesOf(s),
   pictures: !s.picture ? {} : Object.fromEntries(SIZES.flatMap((size) => APPEARANCES.map((appearance) => [`${size}-${appearance}`, pictureName(s, size, appearance)]))),
 }));
 
@@ -138,15 +160,32 @@ const write = (shelf: Shelf, json: string, pictures: Record<string, string>): Pr
   return next;
 };
 
+// The iPhone widgets read a hosted company with a key that opens only this list, and never with the key of the pairing.
+// The part after `#` stays on the phone: another member of the same company needs another key.
+let reader = '', asked = '';
+const giveKey = async (mac: Mac, bento: Bento, shelf: Shelf): Promise<void> => {
+  const address = reader = mac.hosted ? `${appAddress}/company/${bento.companyId}/v1/home-screen#${bento.me.id}` : '';
+  if (shelf.key?.(address) !== false || !address || asked === address) return;
+  asked = address;
+  try {
+    const { key } = await mac.send<{ key: string }>('POST', '/v1/device/widget-key', {});
+    if (reader !== address || shelf.key(address, key)) asked = ''; // A phone that cannot keep a key is not asked again until the next start.
+  } catch (error) {
+    if ((error as { status?: number }).status !== 404) asked = ''; // An older server has no such key.
+  }
+};
+
 export const clearWidgets = async (shelf: Shelf | null): Promise<void> => {
   revision++;
-  lastShown = '';
+  lastShown = reader = '';
+  shelf?.key?.('');
   // An empty snapshot also removes the old PNGs and redraws every widget.
   if (shelf) await write(shelf, JSON.stringify({ company: '', as_of: '', items: [] }), {});
 };
 export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale: number, choices?: Choice[]): Promise<void> => {
   if (shelf === null) return;
   const current = ++revision;
+  void giveKey(mac, bento, shelf);
   await writing; // A pending clear can remove a cached picture.
   if (current !== revision) return;
   // A failed system lookup must not block text updates or evict cached images.

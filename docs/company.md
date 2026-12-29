@@ -258,19 +258,20 @@ their GitHub organization or their Google Workspace domain. It works with or wit
 
 ### The address of a company
 
-With `addresses`, each company has an address in that zone: `<name>.acme.example`. The first screen asks
-for it before anything else.
+With `addresses`, each company has an address in that zone: `<name>.acme.example`. A sign-in needs no address:
+it finds the companies of the person's own organizations or domain. One opens at once. With several, the person chooses.
+With none, the person starts one:
 
-1. A person types the name. An address that nobody has is theirs to take.
-2. They sign in. A new address becomes the company of their organization. With more than one
+1. They type its name. An address that nobody has is theirs to take. The address under **Other Ways to Sign In**
+   does the same before the sign-in.
+2. The same sign-in goes on with that address. A new address becomes the company of their organization. With more than one
    organization, they say which. Nobody takes the name of a GitHub organization that they are not in, and a
    Google Workspace takes only the name of its domain: `acme` for `acme.example`. An address that nobody
    pairs a device with in six minutes is free again.
 3. From then on only the people of that organization or domain sign in at that address. The first one
    who signs in is in the company at once, with no invite.
 
-A person who does not know the address chooses **Find my company** and signs in. They see the companies
-of their own organizations or domain that exist, and choose one. The server remembers the last 20 addresses at
+To find the companies, the server remembers the last 20 addresses at
 which people of an organization signed in, and the one with the name of the organization.
 
 `https://<name>.acme.example` opens the app at `app_updates.url` with the company chosen. That address is
@@ -281,7 +282,7 @@ another Worker in the zone keeps its address. Every other proxied name of the zo
 first: a name that can be a company's opens the app, and a name that cannot (`www`, `docs`, `api`, `status`
 and the like, `lib/address.ts`) goes on to what the zone has there. Each path of an address opens the app.
 
-Without `addresses`, there is no first step: the company is the organization or the domain itself, and
+Without `addresses`, the company is the organization or the domain itself, and
 a person of several organizations chooses one. `github.organization` and `google.domain` make a server
 of one company: nobody else comes in.
 
@@ -387,7 +388,8 @@ no seat is paid now while the store still tries to take the money.
 ### What the server keeps, and who stays
 
 The server keeps the account as `github:<id>` or `google:<id>` with the person, and the name of the
-account. A person who signs in again is the same person. The same human with a GitHub account and a
+account. With GitHub it also keeps the login, which each sign-in updates, so that an agent can tell two people with one
+name apart. A person who signs in again is the same person. The same human with a GitHub account and a
 Google account is two people, and a company belongs to one organization or one domain, not both. The
 sign-in ends with a link that pairs the device once, in five minutes.
 
@@ -400,7 +402,8 @@ company, at most once an hour for each person. The devices of a person who no lo
 agent too. So are those of a person who took back the access of the app, or whose organization no longer
 approves it. When GitHub or Google gives no clear answer for 24 hours, the person signs in again. Where the
 tokens of GitHub end after 8 hours, they also sign in again when no device used the company for 6 months.
-The person and their list stay, and they are the same person when they come back. A check never erases a company,
+The person and their list stay, and they are the same person when they come back. A person whom GitHub or Google no
+longer names in the organization or the domain has no page until they sign in again. A check never erases a company,
 also when nobody has a device any more.
 
 A company with [a plan](#a-plan-for-the-server) also keeps the seats and the ID of its membership (a license key, or the

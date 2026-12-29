@@ -110,7 +110,7 @@ Revoked tokens and spent pairing tickets fail even with a fresh socket ticket.
 
 ## Pairing code from the iPhone
 
-**Send to my computer** and **Copy** put a one-time code in the URL fragment of `/setup#pair/<code>`.
+**Send to My Computer** and **Copy** put a one-time code in the URL fragment of `/setup#pair/<code>`.
 The web host never receives it. The Mac uses the code to send a version 2 setup through the relay.
 
 The code encodes 16 random bytes (128 bits) as 26 characters of unpadded lowercase base32. Both devices use the same HKDF parameters as above with the code bytes as input.

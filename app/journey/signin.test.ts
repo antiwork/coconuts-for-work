@@ -6,14 +6,14 @@ import { mkdirSync } from 'node:fs';
 import type { ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { fromBase32, toBase64Url, toHex } from '../lib/tunnel';
-import { connected } from './connector';
+import { client, connected } from './connector';
 import { site, startScratch, stopScratch } from './scratch';
 
-// People sign in at the server with GitHub (docs/company.md): first the address of the company, then the account. A
+// People sign in at the server with GitHub (docs/company.md): the account finds their company, or they name its address. A
 // GitHub Enterprise Server that this test plays says who the person is and which organizations they are in.
 const GITHUB = 'http://127.0.0.1:8796';
 interface Account { id: number; login: string; name: string | null; orgs: string[] }
-const ORGS = ['acme', 'globex', 'initech'];
+const ORGS = ['acme', 'globex', 'initech', 'umbra', 'hooli'];
 let account: Account;
 let seen: { redirect_uri?: string; scope?: string; secret?: string } = {};
 let github: Server, service: ChildProcess, browser: Browser;
@@ -64,10 +64,11 @@ const open = async (): Promise<Page> => {
   await page.getByTestId('sign-in').waitFor({ timeout: 60_000 });
   return page;
 };
-// The first step is the address of the company. Then the account.
+// The second choice: the address of the company, then the account.
 const signIn = async (who: Account, company: string, page?: Page): Promise<Page> => {
   account = who;
   page ??= await open();
+  await page.getByTestId('sign-in-others').click();
   await page.getByTestId('sign-in-company').fill(company);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByText(`${company}.companies.example`).waitFor();
@@ -78,7 +79,7 @@ const people = async (page: Page, ...names: string[]) => {
   await page.reload();
   await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   await page.getByTestId('company-menu').click();
-  await page.getByTestId('menu-Invite people').click();
+  await page.getByTestId('menu-Invite People').click();
   for (const name of names) await page.getByTestId('people-' + name).waitFor();
   return page.locator('[data-testid^="people-"]:not(input)').count();
 };
@@ -88,6 +89,7 @@ test('a person takes an address for their organization, and its members sign in 
   const first = await open();
   if (process.env.JOURNEY_SHOTS) {
     mkdirSync(process.env.JOURNEY_SHOTS, { recursive: true });
+    await first.getByTestId('sign-in-others').click();
     await first.screenshot({ path: `${process.env.JOURNEY_SHOTS}/address-light.png` });
     await first.getByTestId('sign-in-company').fill('acme');
     await first.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -96,7 +98,7 @@ test('a person takes an address for their organization, and its members sign in 
       await first.screenshot({ path: `${process.env.JOURNEY_SHOTS}/sign-in-${colorScheme}.png` });
     }
     await first.emulateMedia({ colorScheme: 'light' });
-    await first.getByTestId('sign-in-other').click();
+    await first.getByTestId('sign-in-any').click();
   }
   await signIn(hal, 'acme', first);
   await first.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
@@ -135,7 +137,7 @@ test('a person takes an address for their organization, and its members sign in 
       [await theirs.elementHandle(), wide] as const);
   }
   await orders.click();
-  await first.getByRole('button', { name: 'Add to my widgets' }).click();
+  await first.getByRole('button', { name: 'Add to My Widgets' }).click();
   await first.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
   await first.getByTestId('session-close').click();
   await mine.getByTestId(`widget-${key}`).waitFor({ state: 'attached' });
@@ -159,7 +161,7 @@ test('nobody takes the address of an organization of other people, and an accoun
   if (process.env.JOURNEY_SHOTS) await eve.screenshot({ path: `${process.env.JOURNEY_SHOTS}/kept-light.png` });
   // An owner let the app in, or the person was asked to join. The same sign-in goes on, with the same address.
   account = { ...outside, orgs: ['initech', 'globex'] };
-  await eve.getByRole('link', { name: 'Try again' }).click();
+  await eve.getByRole('link', { name: 'Try Again' }).click();
   await eve.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
   const alone = await signIn({ id: 10, login: 'sol', name: 'Sol', orgs: [] }, 'solo');
   await alone.getByText('sol is in no organization on GitHub that Coconuts can see.', { exact: false }).waitFor();
@@ -167,12 +169,10 @@ test('nobody takes the address of an organization of other people, and an accoun
   await alone.getByTestId('sign-in').waitFor();
 });
 
-test('a person who does not know the address finds the companies of their organizations, and only those', { timeout: 120_000 }, async () => {
+test('a sign-in with no address opens the one company of a person, asks which of several, and helps to start one', { timeout: 120_000 }, async () => {
   const find = async (who: Account) => {
     account = who;
     const page = await open();
-    await page.getByTestId('sign-in-find').click();
-    if (process.env.JOURNEY_SHOTS) await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/find-light.png` });
     await page.getByRole('button', { name: 'Continue with GitHub' }).click();
     return page;
   };
@@ -186,9 +186,94 @@ test('a person who does not know the address finds the companies of their organi
   assert.equal(await people(page, 'ada'), 1); // The person who started it, not a second one.
 
   const one = await find(hal);
-  await one.getByText('Your companies').waitFor();
-  assert.deepEqual(await names(one), ['acme.companies.example']);
-  await (await find({ id: 11, login: 'kim', name: 'Kim', orgs: ['initech'] })).getByText('Your organizations have no company here yet.', { exact: false }).waitFor();
+  await one.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  await one.getByTestId('company-menu').click(); // The menu names the company.
+  await one.getByText('Sign Out of acme', { exact: true }).waitFor();
+
+  // The address of a new company comes after the sign-in, and each rule of an address holds there too.
+  const kim = await find({ id: 11, login: 'kim', name: 'Kim', orgs: ['umbra'] }), name = kim.getByLabel('Name before .companies.example');
+  assert.equal(await name.inputValue(), 'umbra');
+  await name.fill('initech');
+  await kim.getByRole('button', { name: 'Continue' }).click();
+  await kim.getByText('Coconuts does not see kim in it.', { exact: false }).waitFor();
+  await kim.getByRole('link', { name: 'Use Another Address' }).click();
+  await name.fill('Umbra');
+  await kim.getByRole('button', { name: 'Continue' }).click();
+  await kim.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+});
+
+test('a signed-out person who connects an agent signs in, chooses Allow, and is done', { timeout: 120_000 }, async () => {
+  const { begin, grant, redirect_uri } = await client(site), allow = (page: Page) => page.getByRole('button', { name: 'Allow' });
+  const ask = async () => {
+    const page = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+    return { page, ...await begin(page) };
+  };
+  account = hal;
+  const { page, action } = await ask();
+  await page.getByRole('button', { name: 'Continue with GitHub' }).click();
+  await page.getByText('Let Claude make widgets for you in acme?').waitFor({ timeout: 60_000 });
+  assert.equal((await action('finish')).status, 202, 'the sign-in alone allowed the agent');
+  await allow(page).click();
+  await page.waitForURL(redirect_uri + '?*');
+  await grant(page.url());
+  const kept = async () => { await page.goto(site); return page.evaluate(() => sessionStorage.length); };
+  assert.equal(await kept(), 0, 'the request stays in the tab after Allow');
+  await begin(page);
+  await page.getByRole('button', { name: 'Decline' }).click();
+  await page.waitForURL(redirect_uri + '?*');
+  assert.equal(await kept(), 0, 'the request stays in the tab after Decline');
+
+  // A person of several companies chooses one first, and a request that ran out says what to do.
+  account = ada;
+  const { page: other } = await ask();
+  await other.getByRole('button', { name: 'Continue with GitHub' }).click();
+  await other.getByRole('link', { name: 'newco.companies.example' }).click();
+  await other.getByText('Let Claude make widgets for you in globex?').waitFor({ timeout: 60_000 });
+  await other.context().clearCookies(); // The browser drops the cookie of a request with the request.
+  await other.reload();
+  await other.getByText('This request expired').waitFor();
+  assert.equal(await allow(other).count(), 0);
+  await other.getByText('claude mcp login coconuts').waitFor();
+});
+
+test('the other ways to sign in are one step behind the accounts, on the first screen and for an agent', { timeout: 60_000 }, async () => {
+  const page = await open(), others = page.getByTestId('sign-in-others'), invite = page.getByPlaceholder('Or paste a pairing link'), github = page.getByRole('button', { name: 'Continue with GitHub' });
+  const there = async () => {
+    assert.equal(await invite.count(), 0);
+    await others.press('Enter');
+    await invite.waitFor();
+    await page.getByTestId('pair-mac').waitFor();
+    assert.equal(await github.count(), 0);
+  };
+  await there();
+  await others.press('Enter');
+  await github.waitFor();
+  await (await client(site)).begin(page);
+  await page.getByRole('button', { name: 'Decline' }).waitFor();
+  await there();
+  await page.getByTestId('phone-qr').waitFor();
+  await others.click();
+  await github.waitFor();
+});
+
+test('a link to a request of another device says so, and shows its code before the sign-in and on Allow', { timeout: 120_000 }, async () => {
+  account = hal;
+  const { action, prompt } = await (await client(site)).begin();
+  const page = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+  const warned = async () => {
+    await page.getByText('Another device or browser asks for this. Allow only if you started it there and it shows this code.').waitFor({ timeout: 60_000 });
+    assert.equal(await page.getByTestId('approval-code').innerText(), prompt.match);
+  };
+  await page.goto(`${site}/#approve/${prompt.phone}`);
+  await warned();
+  await page.getByRole('button', { name: 'Continue with GitHub' }).click();
+  await page.getByText('Let Claude make widgets for you in acme?').waitFor({ timeout: 60_000 });
+  await warned();
+  assert.equal(await page.getByText('takes you back', { exact: false }).count(), 0);
+  await page.getByRole('button', { name: 'Allow' }).click();
+  await page.getByText('Approved', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+  assert.equal((await action('finish')).status, 200);
 });
 
 test('each path of a company address opens the app with that company', { timeout: 60_000 }, async () => {
@@ -217,9 +302,16 @@ test('the phone app signs in in the browser of the phone, and only its secret pa
   assert.equal((await pair({ verifier: 'x'.repeat(43) })).status, 401);
   assert.equal((await pair({ verifier: secret })).status, 200);
   assert.equal((await pair({ verifier: secret })).status, 401, 'the link works once');
+
+  // The same through "Start your company": the end still goes back to the app that began.
+  account = { id: 12, login: 'lee', name: 'Lee', orgs: ['hooli'] };
+  const fresh = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+  await fresh.goto(`${site}/signin/github?app=${challenge}`);
+  await fresh.getByRole('button', { name: 'Continue' }).click();
+  await fresh.getByText('You are signed in').waitFor();
 });
 
-test('a made-up answer, an unknown account kind and a sign-in with no address are refused', { timeout: 120_000 }, async () => {
+test('a made-up answer, an unknown account kind and a bad address are refused', { timeout: 120_000 }, async () => {
   account = hal;
   for (const cookie of ['', `coconut-signin-github=${'a'.repeat(43)}.acme.`]) {
     const answer = await fetch(`${site}/signin/github/callback?code=code-of-hal&state=${'b'.repeat(43)}`, { redirect: 'manual', headers: { cookie } });
@@ -232,7 +324,7 @@ test('a made-up answer, an unknown account kind and a sign-in with no address ar
   const moved = await fetch(`${site}/signin/github/callback?code=code-of-hal&state=${state}`, { redirect: 'manual', headers: { cookie: cookie.replace('.acme.', '.newco.') } });
   assert.equal(moved.status, 400);
   for (const name of ['google', 'constructor', '__proto__']) assert.equal((await fetch(`${site}/signin/${name}`, { redirect: 'manual' })).status, 404, name);
-  for (const path of ['/signin/github', '/signin/github?company=www', '/signin/github?company=A_b']) assert.equal((await fetch(site + path, { redirect: 'manual' })).status, 400, path);
+  for (const path of ['/signin/github?company=', '/signin/github?company=www', '/signin/github?company=A_b']) assert.equal((await fetch(site + path, { redirect: 'manual' })).status, 400, path);
   assert.equal((await fetch(site + '/signin/github?company=acme', { redirect: 'manual', headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
   assert.equal((await fetch(site + '/signin/github?company=acme&app=1', { redirect: 'manual' })).status, 400);
   // Chrome on Android says `cross-site` for the address that the phone app opens.
@@ -244,11 +336,11 @@ test('a reviewer opens the demo company with a login and a password', { timeout:
   await page.goto(site + '/signin/demo');
   await page.getByLabel('Login').fill('demo');
   await page.getByLabel('Password').fill('wrong');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign In' }).click();
   await page.getByText('The login or the password is wrong.').waitFor();
   await page.getByLabel('Login').fill('demo');
   await page.getByLabel('Password').fill('sample data');
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign In' }).click();
   await page.getByTestId('widget-finance').waitFor({ timeout: 60_000 });
   assert.equal(new URL(page.url()).hash, '');
   assert.equal(await people(page, 'Sam'), 1);

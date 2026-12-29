@@ -4,13 +4,16 @@ Send the data from GitHub Actions when something happens, or on a schedule. Noth
 Use it with any example here. The file below is whole for [Failed checks on main](failed-checks-on-main.md): for another
 example, put its script in the place of the `gh run list` lines.
 
-Only if the person asks, call `webhook` with the widget key. They save the URL as the repository secret
-`COCONUTS_WEBHOOK`. Then add this file as `.github/workflows/widget.yml`:
+Ask first: “I add a workflow file and one secret to `acme/shop`, and it runs each hour. Do it?” After a yes, call
+`webhook` with the widget key and [save the address](../../SKILL.md#the-address-of-a-webhook) as the repository secret
+`COCONUTS_WEBHOOK`. Then add this file as `.github/workflows/widget.yml`, by the pull request rules of that
+repository:
 
 ```yaml
 name: widget
 on:
-  schedule: [{ cron: "*/15 * * * *" }]
+  schedule: [{ cron: "17 * * * *" }]
+  workflow_dispatch:
   workflow_run: { workflows: [Tests], types: [completed] }
 permissions: { actions: read, contents: read }
 jobs:
@@ -27,7 +30,14 @@ jobs:
             curl -fsS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK"
 ```
 
-- The token of a workflow reads its own repository. For an organization, save a token that can read it as a
-  secret and use that as `GH_TOKEN`.
+- GitHub runs a schedule and `workflow_dispatch` only from the default branch. While a pull request waits, tell the
+  person that the updates start after the merge.
+- After the merge, run `gh workflow run widget.yml --repo acme/shop`. When `bento` shows a new `shown_at`, call
+  `save_widget` with the key and `data_minutes` set to 120, twice the interval.
+- In a private repository each run uses Actions minutes and can cost, so run it hourly there, and say so. In a public
+  repository GitHub stops a schedule after 60 days with no activity.
+- `github.token` reads this repository only, and only what `permissions` names: for another example add
+  `issues: read` or `pull-requests: read`. For other repositories or an organization, the person makes a read-only token and saves
+  it as a secret themselves. Use that as `GH_TOKEN`. Never save their own `gh` token.
 - The body is the full data object of the widget, as in `set_data`.
-- Keep the URL in a secret. Whoever has it can change the widget. Replace it with `webhook` and `rotate`.
+- Whoever has the address can change the widget. Replace it with `webhook` and `rotate`.

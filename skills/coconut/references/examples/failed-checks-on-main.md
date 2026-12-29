@@ -7,13 +7,13 @@ For whoever keeps the build green. It shows how many of the last runs failed, an
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Main branch", "content": {"tiles": [{"kind": "hero", "label": "Failed of the last 20 runs", "value": "{{failed}}"}, {"kind": "list", "label": "Failed", "rows": "{{last}}", "empty": "All green"}]}, "data": {"failed": 1, "last": [{"title": "Add tax to receipts", "detail": "Tests", "urgent": true}]}, "data_minutes": 30}
+{"title": "Main branch", "content": {"tiles": [{"kind": "hero", "label": "Failed of the last 20 runs", "value": "{{failed}}"}, {"kind": "list", "label": "Failed", "rows": "{{last}}", "empty": "All green"}]}, "data": {"failed": 1, "last": [{"title": "Add tax to receipts", "detail": "Tests", "urgent": true}]}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example every 15 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this each hour [in a GitHub workflow](from-a-github-workflow.md), with the address of
+`webhook` as `WEBHOOK`.
 
 ```sh
 gh run list --repo acme/shop --branch main --limit 20 --json conclusion,workflowName,displayTitle \
