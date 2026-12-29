@@ -1072,8 +1072,9 @@ test('a membership that renews outlives its company, and only its organization f
 test('an answer of the store brings nothing back to a company that was erased meanwhile', async (t) => {
   const { sell, members, shop, asked, later } = await store(t), { call, token: first, pair, enter, stored } = await duo();
   await call(first, 'DELETE', '/v1/device');
-  // The payer cancelled. The company knows it, or the late answer says it. In the end the next company has the address.
-  for (const [known, next] of [[true, false], [false, false], [true, true]]) {
+  // The payer cancelled. The company knows it, or the late answer says it. A payer who takes it back pays again, so that
+  // membership stays. In the end the next company has the address.
+  for (const [known, back, next] of [[true, false, false], [false, false, false], [true, true, false], [true, false, true]]) {
     const token = await pair(await enter('github:1'));
     sell('one', 1);
     await call(token, 'POST', '/v1/plan', { sale: 'one' });
@@ -1084,13 +1085,14 @@ test('an answer of the store brings nothing back to a company that was erased me
     let answer = () => {};
     shop.slow = new Promise<void>((done) => { answer = done; });
     members['KEY-one'].quantity = 2;
+    if (back) delete members['KEY-one'].subscription_cancelled_at;
     const before = asked.length, late = call(token, 'GET', '/v1/plan', undefined, 401);
     while (asked.length === before) await setImmediate();
     await call(token, 'DELETE', '/v1/device');
     if (next) await enter('github:2');
     answer();
     await late;
-    assert.deepEqual([stored.has('~plan'), !!stored.size], [false, next]);
+    assert.deepEqual([stored.has('~plan'), stored.size > (back ? 1 : 0)], [back, next]);
   }
 });
 

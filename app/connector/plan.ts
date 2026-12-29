@@ -14,6 +14,7 @@ interface Answer {
 }
 
 export const price = () => PLAN?.price;
+export const renews = (one: Purchase) => !!one.seats && !one.until;
 const shop = () => new URL(PLAN!.checkout);
 
 async function ask(path: string, init: RequestInit) {

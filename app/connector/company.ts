@@ -2,7 +2,7 @@ import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
-import { bought, links, paid, price, type Purchase } from './plan';
+import { bought, links, paid, price, renews, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { fill, prepared, type Display } from './tiles';
@@ -539,8 +539,8 @@ export class Company {
     const known = await this.purchases(), made = sale ? await bought(sale, route, this.env.CHECKOUT_TOKEN!) : {};
     const found = await Promise.all(Object.entries({ ...made, ...known }).map(async ([license, one]) =>
       [license, await paid(license, one).catch((error) => { if (!known[license]) throw error; return one; })] as const));
-    await this.next(async () => { // The last device can have left meanwhile.
-      const now = await this.purchases(), left = Object.fromEntries(found.filter(([license]) => license in now || license in made));
+    await this.next(async () => { // The last device can have left meanwhile. A membership that renews again comes back.
+      const now = await this.purchases(), left = Object.fromEntries(found.filter(([license, one]) => license in now || license in made || renews(one)));
       if (!await this.load()) await this.erase(left);
       else if (JSON.stringify(left) !== JSON.stringify(now)) await this.ctx.storage.put(await this.locked(left));
     });
@@ -608,8 +608,8 @@ export class Company {
 
   // Only a membership that renews stays: its people have their seats when they come back.
   private async erase(purchases: Record<string, Purchase>) {
-    const renews = Object.entries(purchases).filter(([, one]) => one.seats && !one.until);
-    const { storage } = this.ctx, plan = renews.length ? await this.locked(Object.fromEntries(renews)) : undefined;
+    const stays = Object.entries(purchases).filter(([, one]) => renews(one));
+    const { storage } = this.ctx, plan = stays.length ? await this.locked(Object.fromEntries(stays)) : undefined;
     await Promise.all([storage.deleteAll(), plan && storage.put(plan)]);
     this.state = this.runs = undefined;
     this.changed();
