@@ -27,6 +27,7 @@ The name is Coconuts, with an s. As a title it is Coconuts for Work.
 13. **Data first, AI when it needs judgment.** AI makes a widget once. After that its numbers come from structured data, through a webhook, the command or MCP, with no model. A refresh by AI on a schedule is the exception, and it says what it costs.
 14. **Production builds, no TestFlight.** The iPhone app is a production build: from the App Store, or by cable from a Mac. There is no TestFlight and no beta test. Nobody tests a beta, and to connect an iPhone to TestFlight only slows the work.
 15. **Expo first, native code only when needed.** Build with Expo and TypeScript. Write Swift, or other native code, only for what Expo cannot do, such as a Home Screen widget. Look for the way in Expo first.
+16. **An app with widgets to observe a company, not a harness for agents.** Coconuts shows what happens. It is not a gateway that runs agents, and it does not compete on features that write. To-dos and an inbox are not its focus. Each person’s own agent does the work in its own tools and feeds the widgets through MCP.
 
 What this list does not answer is open. Ask the owner.
 
