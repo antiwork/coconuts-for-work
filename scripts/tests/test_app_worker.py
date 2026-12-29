@@ -34,6 +34,7 @@ class SignIn(unittest.TestCase):
     def test_the_worker_answers_the_sign_in_before_the_files(self):
         found = tomllib.loads(app.settings(company('https://work.globex.test', rate_limit='7')))
         self.assertIn('/signin/*', found['assets']['run_worker_first'])
+        self.assertIn('/delete-account', found['assets']['run_worker_first'])
 
     def test_a_server_sells_a_plan_only_with_a_checkout_and_a_price(self):
         found, checkout = company('https://work.globex.test', rate_limit='7'), 'https://store.globex.test/checkout?product=abc'

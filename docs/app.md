@@ -117,7 +117,8 @@ the rest: the address of a company, an invite, a pairing link and a Mac. After t
 **Invite People** shows that address, and **Invite Someone** shares it. The people of a company are the people of
 its organization: the app does not add or remove one. Who leaves the organization loses access. A company without a
 sign-in has one person, with as many devices as they need. Add a second one early.
-The data of the company is erased when a person removes its last app device.
+The data of the company is erased when a person signs out of its last app device.
+**Delete Account** in **…** says what goes and what stays, and then deletes your account ([company.md](company.md#delete-an-account)).
 A company holds 500 widgets. A new one then replaces the oldest widget that is in no list.
 It holds 100 million characters of HTML, and makes room for more in the same way.
 

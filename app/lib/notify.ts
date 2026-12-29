@@ -157,10 +157,11 @@ export const onTap = (open: (id: string) => void): (() => void) => {
 };
 
 // Clear the key before the pairing. If storage fails, keep the same connection and notification route.
-export const disconnectPhone = async (mac: Mac): Promise<void> => {
+// `gone`: the company let this device go already, with its account.
+export const disconnectPhone = async (mac: Mac, gone = false): Promise<void> => {
   // A company with no Mac first hears that the device leaves: its last one takes the data along. A device that it
   // already removed, or a company that is gone, answers Unpaired. A server that does not know the company answers 404.
-  if (mac.hosted) await mac.send('DELETE', '/v1/device', {}).catch((error) => { if (!(error instanceof Unpaired) && error?.status !== 404) throw error; });
+  if (mac.hosted && !gone) await mac.send('DELETE', '/v1/device', {}).catch((error) => { if (!(error instanceof Unpaired) && error?.status !== 404) throw error; });
   const key = native ? getItem() : null;
   revoked.add(mac);
   try {
