@@ -5,12 +5,13 @@ import { connect, fromBase64Url, hosted, newKeys, text, toHex, utf8 } from '../l
 import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
 import { active, DEMO, failed, homeRoute, newRoute, ours } from './company';
+import * as hub from './github';
 import { price } from './plan';
 import * as enters from './signin';
 
 export { Company } from './company';
 
-interface Env {
+interface Env extends hub.Secrets {
   MCP_KEY: string;
   MCP_LIMIT: { limit(input: { key: string }): Promise<{ success: boolean }> };
   RELAY: { fetch(request: Request): Promise<Response & { webSocket?: WebSocket & { accept(): void } }> };
@@ -161,19 +162,70 @@ async function sold(request: Request, env: Env) {
   return reply({});
 }
 
-// The page where a person gives the token of a source (`connect_source`). The address is a secret, and it works once.
-async function token(request: Request, env: Env, url: URL) {
-  const [, route, secret] = /^\/connect\/([a-f0-9]{64})\/([a-f0-9]{64})$/.exec(url.pathname) ?? [];
-  if (!route || url.origin !== issuer || !ours(new Vault(env.MCP_KEY), route)) return reply(null, 404);
-  if (!['GET', 'POST'].includes(request.method)) return reply(null, 405, { Allow: 'GET, POST' });
+// The page where a person connects a source (`connect_source`): GitHub with the GitHub App of this server, and each other
+// one with a token. The address is a secret, and it works once.
+async function source(request: Request, env: Env, url: URL): Promise<Response> {
+  const back = url.pathname === '/connect/github/callback', [, route, secret] = /^\/connect\/([a-f0-9]{64})\/([a-f0-9]{64})$/.exec(url.pathname) ?? [];
+  const vault = new Vault(env.MCP_KEY), github = hub.app(env);
+  if (url.origin !== issuer || !(back ? github : route && ours(vault, route))) return reply(null, 404);
+  if (!(back ? ['GET'] : ['GET', 'POST']).includes(request.method)) return reply(null, 405, { Allow: back ? 'GET' : 'GET, POST' });
   if (request.method === 'POST' && request.headers.get('origin') !== issuer) throw new Refused('access_denied', 403);
   if (!(await env.MCP_LIMIT.limit({ key: 'connect:' + (request.headers.get('cf-connecting-ip') ?? 'unknown') })).success)
     return enters.page('Too many tries. Wait a minute and try again.', 429);
+  // The browser that goes to GitHub is the one that comes back. The cookie names the link, and the account that the person chose.
+  const safe = issuer.startsWith('https:'), jar = `${safe ? '__Host-' : ''}coconut-connect`, redirect = `${issuer}/connect/github/callback`;
+  const kept = (value: string, age: number) => ({ 'Set-Cookie': `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${safe ? '; Secure' : ''}` });
+  if (back) return installed(request, env, url, github!, jar, redirect, kept('', 0));
   const form = request.method === 'POST' && fields(new URLSearchParams(await read(request, 'application/x-www-form-urlencoded')));
+  const told = await connects(env, route, { secret, ...(form && 'token' in form && { token: form.token }) });
+  if (told instanceof Response) return told;
+  const app = !!github && told.host === hub.HOST;
+  if (!form || 'token' in form || !app) return enters.connecting(told, app);
+  const nonce = id(), chosen = /^[1-9]\d{0,15}$/.test(form.installation ?? '') ? form.installation : '';
+  return reply(null, 302, { Location: github.authorize(vault.proof(`connect:${route}:${secret}`, nonce), redirect), ...kept([nonce, route, secret, chosen].join('.'), 3600) });
+}
+
+// What the company says of a link, or the page that says why it has no answer.
+async function connects(env: Env, route: string, body: object): Promise<enters.Told | Response> {
   const answer = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/connect', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, ...(form && { token: form.token ?? '' }) }) }));
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
   const told = await answer.json() as enters.Told & { error?: string };
-  return answer.ok ? enters.connecting(told) : enters.page(told.error ?? 'The company did not answer.', answer.status);
+  return answer.ok ? told : enters.page(told.error ?? 'The company did not answer.', answer.status);
+}
+
+// GitHub sends the person here after they signed in, or after they installed the App. Every company uses the same App, so
+// the company gets an installation only when this person sees it on GitHub. The address of this page proves nothing.
+async function installed(request: Request, env: Env, url: URL, github: NonNullable<ReturnType<typeof hub.app>>, jar: string, redirect: string, gone: Record<string, string>) {
+  const [nonce = '', route = '', secret = '', chosen = ''] = (request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '').split('.');
+  const vault = new Vault(env.MCP_KEY), state = url.searchParams.get('state') ?? '', setup = url.searchParams.get('setup_action'), code = url.searchParams.get('code');
+  if (!valid(nonce) || !ours(vault, route) || !matches(vault.proof(`connect:${route}:${secret}`, nonce), state))
+    return setup ? enters.page('GitHub saved your choice. To use it in Coconuts, ask your agent for a new link.', 200) : enters.page('This page ran out. Open the link from your agent again.', 400);
+  const told = await connects(env, route, { secret }), again = `/connect/${route}/${secret}`;
+  if (told instanceof Response) return told;
+  if (setup === 'request') return enters.page('GitHub asked an owner of the organization to approve Coconuts. After they approve, ask your agent for a new link.', 200, gone);
+  if (!code) return enters.page('GitHub was not connected.', 400, gone, { again });
+  // The people of a company that signs in with GitHub connect their own organization, and no other one.
+  const own = enters.organization(told.home);
+  try {
+    const found = await github.person(code, redirect, async (sees) => {
+      const list = (await sees.installations()).filter(({ account }) => !own || account.id === own);
+      const one = own ? list[0] : list.find((each) => String(each.id) === chosen);
+      return { list, one, repositories: one ? await sees.repositories(one.id) : [] };
+    });
+    const { list, one, repositories } = found, install = github.install(state);
+    if (!one && list.length) return enters.accounts(told, again, list.map((each) => ({ id: each.id, name: each.account.login })), install);
+    if (!one && !setup) return reply(null, 302, { Location: install });
+    if (!one) return enters.page(own ? `Coconuts is not installed in the GitHub organization of ${told.company}. Choose that organization on GitHub.` : 'Coconuts is not installed on GitHub yet.', 403, {}, { install });
+    if (!repositories.length || repositories.length > hub.MOST)
+      return enters.page(repositories.length ? `Coconuts can read ${hub.MOST} repositories at most. Choose fewer of them on GitHub.` : 'You cannot open any of the repositories chosen for Coconuts. Choose others on GitHub.', 400, {}, { install });
+    const done = await connects(env, route, { secret, installation: { id: one.id, account: one.account.login, repositories } });
+    if (done instanceof Response) return done;
+    return done.wrong ? enters.page(done.wrong, 502, gone, { again }) : enters.connecting(done, true, { account: one.account.login, repositories: repositories.length }, gone);
+  } catch (error) {
+    const reason = signinReason(error);
+    console.error(`GitHub was not connected: ${reason}`);
+    return enters.page(`GitHub was not connected: ${reason}.`, 502, gone, { again });
+  }
 }
 
 // Passes a request to the company with no Mac that its path names.
@@ -357,7 +409,7 @@ export async function connector(request: Request, env: Env): Promise<Response | 
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path === '/webhook/sale' && price() && env.CHECKOUT_TOKEN) return sold(request, env).catch(refused);
-  if (path.startsWith('/connect/')) return token(request, env, url).catch(refused);
+  if (path.startsWith('/connect/')) return source(request, env, url).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);
   if (path !== '/mcp' && !path.startsWith('/.well-known/oauth-') && !path.startsWith('/oauth/')) return null;

@@ -13,15 +13,18 @@ import { fromBase64Url, parseSetup } from '../lib/tunnel';
 process.env.EXPO_PUBLIC_COCONUTS_WEB = 'https://app.example.com';
 process.env.EXPO_PUBLIC_COCONUTS_RELAY = 'https://relay.example.com';
 
-const env = { MCP_KEY: '7'.repeat(64), GITHUB_CLIENT_SECRET: 'secret', CHECKOUT_TOKEN: 'secret', RELAY: { fetch: async (request: Request) => relay(request) } };
+// GitHub gives the key of an App in PKCS #1.
+const appKey = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+const env = { MCP_KEY: '7'.repeat(64), GITHUB_APP_CLIENT_SECRET: 'app-secret', GITHUB_APP_PRIVATE_KEY: appKey.privateKey, GITHUB_CLIENT_SECRET: 'secret', CHECKOUT_TOKEN: 'secret', RELAY: { fetch: async (request: Request) => relay(request) } };
 let relay = (_request: Request): Response | Promise<Response> => { throw new Error('No message is due.'); };
 const route = 'a'.repeat(64);
 const DISPLAY = { accent: '', tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}' }] };
 
 // A build defines the sign-in and the plan of the server. A test of an organization or of a plan sets its own.
-const build = globalThis as { SIGNIN?: unknown; PLAN?: unknown };
+const build = globalThis as { SIGNIN?: unknown; PLAN?: unknown; GITHUB_APP?: unknown };
 build.SIGNIN ??= null;
 build.PLAN ??= null;
+build.GITHUB_APP ??= null;
 
 async function company(route = 'a'.repeat(64)) {
   const { Company } = await import('../connector/company');
@@ -2270,7 +2273,7 @@ test('a token goes in by a link that works once, and no answer has it', async (t
   const { hub, save, source, give, link, connect, join, call, token, stored, pass, alarm } = await reading(t), ben = await join('Ben');
   hub.token = 'secret-token';
   const first = await link(ben);
-  assert.deepEqual(await give(first), { name: 'hub', host: 'mcp.example.com', company: 'Acme' });
+  assert.deepEqual(await give(first), { name: 'hub', host: 'mcp.example.com', company: 'Acme', home: 'github:1' });
   assert.match((await give(first, 'wrong')).wrong, /does not accept/);
   assert.match((await give(first, 'two words')).wrong, /not a token/);
   assert.deepEqual((await source()).sources, []);
@@ -2335,4 +2338,162 @@ test('the page of a link takes a token from its own form only', async (t) => {
   assert.match((await visit(url, hub.token)).html, /is connected/);
   assert.equal((await visit(url)).status, 404); // It works once.
   assert.equal((await source()).sources.length, 1);
+});
+
+// A GitHub with one App, which acme (1) and globex (2) installed, and Ann, who is in both and in a personal account (3).
+// Each company is its own object behind one Worker.
+async function hubbing(t: { after(work: () => void): void }) {
+  Object.assign(globalThis, { MCP: { versions: [], hosted: { hello: {}, tools: [] } } }); // The build sets it.
+  build.SIGNIN = null;
+  build.GITHUB_APP = { slug: 'coconuts-test', client_id: 'app-1' };
+  const { connector } = await import('../connector/worker'), { Vault } = await import('../connector/access'), { newRoute } = await import('../connector/company');
+  const hub = { sees: [{ id: 11, account: { id: 1, login: 'acme' } }, { id: 22, account: { id: 2, login: 'globex' } }] as { id: number; account: { id: number; login: string }; suspended_at?: string }[],
+    repositories: { 11: [101, 102], 22: [201], 33: [301] } as Record<number, number[]>, minted: [] as { id: number; body: unknown }[], used: [] as string[], mint: 201, live: 0 };
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
+    const url = new URL(String(input)), headers = new Headers(init.headers), auth = headers.get('authorization') ?? '', give = (body: unknown, status = 200) => Object.defineProperty(Response.json(body, { status }), 'url', { value: url.href });
+    if (url.hostname === 'api.githubcopilot.com') {
+      hub.used.push(auth);
+      const { id, method } = JSON.parse(String(init.body));
+      return id === undefined ? new Response(null, { status: 202 }) : give({ jsonrpc: '2.0', id, result: method === 'initialize' ? {} : method === 'tools/list' ? { tools: [{ name: 'search_issues', annotations: { readOnlyHint: true } }] }
+        : { content: [{ type: 'text', text: '{"total_count":7}' }] } });
+    }
+    if (url.pathname === '/login/oauth/access_token') {
+      const { code, client_secret } = JSON.parse(String(init.body));
+      assert.equal(client_secret, 'app-secret');
+      if (code !== 'good') return give({ error: 'bad_verification_code' });
+      hub.live++;
+      return give({ access_token: 'ghu_ann' });
+    }
+    if (url.pathname === '/applications/app-1/token') {
+      assert.deepEqual([init.method, auth, JSON.parse(String(init.body)).access_token], ['DELETE', 'Basic ' + btoa('app-1:app-secret'), 'ghu_ann']);
+      hub.live--;
+      return new Response(null, { status: 204 });
+    }
+    const [, id] = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(url.pathname) ?? [];
+    if (id) {
+      const [head, claims, sign] = auth.slice(7).split('.');
+      assert.ok(verify('sha256', Buffer.from(`${head}.${claims}`), appKey.publicKey, Buffer.from(sign, 'base64url')));
+      assert.equal(JSON.parse(Buffer.from(claims, 'base64url').toString()).iss, 'app-1');
+      hub.minted.push({ id: Number(id), body: JSON.parse(String(init.body)) });
+      return give({ token: 'ghs_' + id }, hub.mint);
+    }
+    assert.equal(auth, 'Bearer ghu_ann');
+    const page = <T>(all: T[]) => all.slice((Number(url.searchParams.get('page')) - 1) * 100).slice(0, 100);
+    if (url.pathname === '/user/installations') return give({ installations: page(hub.sees) });
+    const [, seen] = /^\/user\/installations\/(\d+)\/repositories$/.exec(url.pathname) ?? [];
+    return give({ repositories: page(hub.repositories[Number(seen)]).map((one) => ({ id: one })) });
+  }) as typeof fetch;
+  t.after(() => { globalThis.fetch = real; build.GITHUB_APP = null; });
+  const objects = new Map<string, Awaited<ReturnType<typeof company>>>();
+  const hosted = { ...env, MCP_LIMIT: { limit: async () => ({ success: true }) }, COMPANIES: { idFromName: (name: string) => name, get: (name: string) => ({ fetch: (request: Request) => objects.get(name)!.fetch(request) }) } };
+  // A browser with its cookies. It follows nothing.
+  const browser = () => {
+    let jar = '';
+    return async (url: string, form?: Record<string, string>, origin = 'https://app.example.com') => {
+      const answer = (await connector(new Request(new URL(url, 'https://app.example.com'), { headers: { Cookie: jar, ...(form && { Origin: origin }) }, ...(form && { method: 'POST', body: new URLSearchParams(form) }) }), hosted as never))!;
+      jar = answer.headers.get('set-cookie')?.split(';')[0] ?? jar;
+      const to = answer.headers.get('location');
+      return { status: answer.status, html: await answer.text(), to, state: (to && new URL(to).searchParams.get('state')) ?? '' };
+    };
+  };
+  const callback = (state: string, more = {}) => `/connect/github/callback?${new URLSearchParams({ code: 'good', state, ...more })}`;
+  const start = async (home: string) => {
+    const route = newRoute(new Vault(env.MCP_KEY)), made = await company(route);
+    objects.set(route, made);
+    await made.call(made.token, 'DELETE', '/v1/device');
+    const token = await made.pair((await made.call('', 'POST', '/enter', { route, name: 'Company ' + home, home, identity: home + ':Ann', member: 'Ann', token: 'token' })).link);
+    const source = (body: object = {}) => made.call(token, 'POST', '/v1/sessions/connect_source', body);
+    const link = async (url = 'https://api.githubcopilot.com/mcp/') => (await source({ name: 'github', url })).link as string;
+    const save = (status = 200) => made.call(token, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, sources: { open: { from: 'github', tool: 'search_issues', value: 'total_count' } } }, status);
+    return { ...made, token, source, link, save };
+  };
+  return { hub, browser, callback, start };
+}
+
+test('one GitHub App serves every company, and each company reads only its own organization', async (t) => {
+  const { hub, browser, callback, start } = await hubbing(t), acme = await start('github:1'), globex = await start('github:2');
+  for (const [made, id, repositories] of [[acme, 11, [101, 102]], [globex, 22, [201]]] as const) {
+    const go = browser(), link = await made.link(), page = await go(link);
+    assert.match(page.html, /Continue with GitHub/);
+    assert.doesNotMatch(page.html, /name="token"/);
+    const { to, state } = await go(link, {});
+    assert.match(to!, /^https:\/\/github\.com\/login\/oauth\/authorize\?client_id=app-1&/);
+    hub.minted.length = hub.used.length = 0;
+    assert.match((await go(callback(state))).html, /is connected/);
+    await made.save();
+    const body = { repository_ids: repositories, permissions: { issues: 'read', pull_requests: 'read' } };
+    assert.deepEqual(hub.minted, [{ id, body }, { id, body }]); // The check of the link, and the first read.
+    assert.deepEqual([...new Set(hub.used)], ['Bearer ghs_' + id]);
+    assert.equal((await go(callback(state))).status, 400); // It works once.
+    assert.equal(hub.live, 0); // No token of the person is left.
+    assert.doesNotMatch(JSON.stringify(await made.source()), /ghs_|ghu_|10[12]|201/);
+  }
+});
+
+test('a company gets no installation that its person does not see, whatever the address says', async (t) => {
+  const { hub, browser, callback, start } = await hubbing(t), acme = await start('github:1'), link = await acme.link(), go = browser();
+  hub.sees = [hub.sees[1]]; // Only globex.
+  // The page of GitHub to install it comes once. After that, a page says what is missing.
+  let { state } = await go(link, {});
+  const install = await go(callback(state));
+  assert.equal(install.to, `https://github.com/apps/coconuts-test/installations/new?state=${state}`);
+  const other = await go(callback(state, { installation_id: '22', setup_action: 'install' }));
+  assert.deepEqual([other.status, hub.minted.length], [403, 0]);
+  assert.match(other.html, /not installed in the GitHub organization of Company github:1/);
+  assert.equal((await go(callback(state, { installation_id: '11', setup_action: 'install' }))).status, 403);
+  hub.sees = [{ id: 11, account: { id: 1, login: 'acme' }, suspended_at: '2026-12-29' }];
+  assert.equal((await go(callback(state, { setup_action: 'install' }))).status, 403);
+  hub.sees = [{ id: 11, account: { id: 1, login: 'acme' } }];
+  // Another browser, another state and another site get nothing.
+  assert.equal((await browser()(callback(state))).status, 400);
+  assert.equal((await go(callback('x'.repeat(43)))).status, 400);
+  assert.equal((await go(link, {}, 'https://evil.example.com')).status, 403);
+  assert.match((await browser()(callback(state, { setup_action: 'update' }))).html, /ask your agent for a new link/);
+  for (const [repositories, reason] of [[[], /cannot open any of the repositories/], [Array.from({ length: 501 }, (_, at) => at + 1), /500 repositories at most/]] as const) {
+    hub.repositories[11] = [...repositories];
+    assert.match((await go(callback(state))).html, reason);
+  }
+  assert.deepEqual([(await acme.source()).sources, hub.live, hub.minted], [[], 0, []]);
+  hub.repositories[11] = Array.from({ length: 500 }, (_, at) => at + 1);
+  assert.match((await go(callback(state, { setup_action: 'install' }))).html, /500 repositories/);
+  // An owner must approve, the person says no, and GitHub refuses the code.
+  const again = await acme.link();
+  ({ state } = await go(again, {}));
+  assert.match((await go(callback(state, { setup_action: 'request' }))).html, /asked an owner/);
+  ({ state } = await go(again, {}));
+  assert.equal((await go(callback(state, { code: '' }))).status, 400);
+  ({ state } = await go(again, {}));
+  assert.match((await go(callback(state, { code: 'bad' }))).html, /GitHub gave no token \(bad_verification_code\)/);
+});
+
+test('a company with no GitHub organization asks its person which account it can read, also when there is one', async (t) => {
+  const { hub, browser, callback, start } = await hubbing(t), made = await start('google:acme.example'), link = await made.link(), go = browser();
+  hub.sees = [{ id: 33, account: { id: 3, login: 'ann' } }];
+  let { state } = await go(link, {});
+  const choice = await go(callback(state));
+  assert.match(choice.html, /Choose a GitHub account[^]*Company google:acme\.example[^]*value="33"/);
+  assert.equal(hub.minted.length, 0);
+  ({ state } = await go(link, { installation: '11' })); // Not one of theirs.
+  assert.match((await go(callback(state))).html, /Choose a GitHub account/);
+  ({ state } = await go(link, { installation: '33' }));
+  assert.match((await go(callback(state))).html, /one repository<\/?|one repository of <b>ann/);
+  assert.deepEqual(hub.minted.map(({ id }) => id), [33]);
+});
+
+test('a source of the GitHub App says when GitHub ended it, and each other server takes a token', async (t) => {
+  const { hub, browser, callback, start } = await hubbing(t), acme = await start('github:1'), go = browser(), link = await acme.link();
+  await go(callback((await go(link, {})).state));
+  for (const status of [403, 404, 422]) {
+    hub.mint = status;
+    assert.match((await acme.save(409)).error, /GitHub no longer lets Coconuts read all of these repositories of acme/);
+  }
+  hub.mint = 500; // This passes with time.
+  await acme.save(503);
+  assert.match((await go(await acme.link('https://mcp.example.com/mcp'))).html, /name="token"/);
+  // Without the App, GitHub takes a token too, and what the App connected says so.
+  build.GITHUB_APP = null;
+  assert.match((await go(await acme.link())).html, /name="token"/);
+  assert.match((await acme.save(409)).error, /is not set up/);
+  assert.equal((await go('/connect/github/callback')).status, 404);
 });

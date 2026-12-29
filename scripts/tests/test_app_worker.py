@@ -73,6 +73,16 @@ class SignIn(unittest.TestCase):
             bad['app_updates']['connector']['sign_in'].update(change)
             self.assertNotEqual(company_file.problems(bad, schema), [], change)
 
+    def test_the_company_file_takes_a_github_app_and_never_its_secret(self):
+        import json
+        import company as company_file
+        schema = json.loads(company_file.SCHEMA.read_text())
+        good = {'slug': 'globex-reads', 'client_id': 'Iv23abc'}
+        for given, right in ((good, True), ({'slug': 'globex-reads'}, False), ({**good, 'slug': '../x'}, False), ({**good, 'private_key': 'x'}, False)):
+            found = json.loads(company_file.EXAMPLE.read_text())
+            found['app_updates']['connector']['github_app'] = given
+            self.assertEqual(company_file.problems(found, schema) == [], right, given)
+
 
 if __name__ == '__main__':
     unittest.main()

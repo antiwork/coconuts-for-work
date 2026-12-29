@@ -256,6 +256,27 @@ their GitHub organization or their Google Workspace domain. It works with or wit
   Publish the app of the client ("In production"): the tokens of an app in testing end after 7 days, and its people sign in again.
 - The secrets are secrets of the Worker: `GITHUB_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. A deploy keeps them.
 
+### GitHub as a source
+
+`app_updates.connector.github_app` lets people connect GitHub as a [source](mcp.md#sources) of widgets with a GitHub App,
+in place of a token. This is not the app of the sign-in, and it works without `sign_in`.
+
+```json
+"github_app": { "slug": "<name in github.com/apps/...>", "client_id": "<of the GitHub App>" }
+```
+
+1. Make a GitHub App. Its only permissions are **Issues: read-only** and **Pull requests: read-only** (GitHub adds
+   "Metadata: read-only"). Its callback is `<url>/connect/github/callback`.
+2. Turn on "Request user authorization (OAuth) during installation" and "Redirect on update". Turn off the webhook. When
+   other organizations use your server, make the App public.
+3. Set two secrets of the Worker: `GITHUB_APP_CLIENT_SECRET`, and `GITHUB_APP_PRIVATE_KEY` with the whole private key file.
+   Under Node.js they are environment variables.
+
+One App serves every company of the server. A company gets an installation only when the person who connects it sees that
+installation on GitHub, and it keeps the numbers of the repositories, not a token. For each read the server asks GitHub for
+a token of one hour that can read only these repositories. Without `github_app` or its secrets, the page asks for a token.
+The App is for github.com. A GitHub Enterprise Server takes a token.
+
 ### The address of a company
 
 With `addresses`, each company has an address in that zone: `<name>.acme.example`. A sign-in needs no address:

@@ -1,12 +1,15 @@
 // The values that the server reads itself, with no agent and no AI. Each comes from one tool of an MCP server that a
-// person connected with a token (docs/mcp.md, "Sources"). The server uses only a tool that says it changes nothing.
+// person connected (docs/mcp.md, "Sources"). The server uses only a tool that says it changes nothing.
 import { Refused } from './access';
+import type { Installation } from './github';
 
 // `tool` of the connected server `from`. `value` is the path to the value in its answer. With `row`, the value is a list,
 // and `row` names the path of each field of a row.
 export interface Source { from: string; tool: string; arguments: Fields; value: string; row?: Record<string, string>; limit?: number }
 export type Sources = Record<string, Source>;
-export interface Server { url: string; by: string; token: string }
+// GitHub has an installation of the GitHub App of the server, and each other one has a token.
+export type Way = { token: string } | { installation: Installation };
+export type Server = Way & { url: string; by: string };
 type Fields = Record<string, unknown>;
 interface Tool { name: string; annotations?: { readOnlyHint?: boolean } }
 interface Message { id?: unknown; result?: Fields; error?: { message?: unknown } }
@@ -80,7 +83,7 @@ async function message(answer: Response, id: number): Promise<Message> {
 }
 
 // Opens an MCP server and learns which of its tools change nothing.
-export async function open(name: string, { url, token }: Pick<Server, 'url' | 'token'>) {
+export async function open(name: string, url: string, token: string) {
   const signal = AbortSignal.timeout(20_000);
   let session: string | null = null, version = '', id = 0;
   const headers = () => ({ Authorization: 'Bearer ' + token, 'User-Agent': 'coconuts', 'X-MCP-Readonly': 'true', // GitHub then has no tool that changes something.
@@ -149,14 +152,14 @@ const groups = <T>(all: T[], key: (one: T) => string) => {
 
 // What each source gives now, by `whole`: its value, or the `Refused` that says what a person can change. A source that is
 // missing here got no answer, which passes with time.
-export async function found(sources: Source[], servers: Record<string, Server>) {
+export async function found(sources: Source[], servers: Record<string, Server>, token: (server: Server) => string | Promise<string>) {
   const values = new Map<string, unknown>();
   const each = async (some: Source[], work: () => Promise<unknown>) => { try { await work(); } catch (error) {
     if (error instanceof Refused) for (const one of some) values.set(whole(one), error);
   } };
   await Promise.all(groups(sources, ({ from }) => from).map(([from, some]) => each(some, async () => {
     if (!Object.hasOwn(servers, from)) throw new Refused(`${from} is not connected. Connect it with connect_source.`, 409);
-    const server = await open(from, servers[from]);
+    const server = await open(from, servers[from].url, await token(servers[from]));
     await Promise.all(groups(some, call).map(([, same]) => each(same, async () => {
       const answer = await server.call(same[0].tool, same[0].arguments);
       for (const one of same) await each([one], async () => values.set(whole(one), picked(one, answer)));

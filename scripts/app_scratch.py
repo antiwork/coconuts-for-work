@@ -70,6 +70,12 @@ class Stack:
         if sign_in:
             self.company['app_updates']['connector']['sign_in'] = {
                 'addresses': 'companies.example', 'github': {'client_id': 'scratch', 'server': sign_in}}
+        # GitHub as a source needs a real GitHub App whose callback is this address: SCRATCH_GITHUB_APP is `slug client_id`.
+        self.github_app = {}
+        if given := os.environ.get('SCRATCH_GITHUB_APP'):
+            slug, client_id = given.split()
+            self.company['app_updates']['connector']['github_app'] = {'slug': slug, 'client_id': client_id}
+            self.github_app = {name: os.environ[name] for name in ('GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_PRIVATE_KEY')}
         # A folder that a person named stays when this stops. The folder of a scratch run goes.
         self.scratch = None if data else Path(tempfile.mkdtemp(prefix='coconuts-scratch-'))
         self.base = data or self.scratch
@@ -99,7 +105,7 @@ class Stack:
         if self.service == 'node':
             config = self.company['app_updates'].get('connector', {})
             connect.bundle(folder / 'host.cjs', self.relay_url, self.relay_url, callbacks=app.callbacks(self.company),
-                           sign_in=config.get('sign_in'), host=True)
+                           sign_in=config.get('sign_in'), github_app=config.get('github_app'), host=True)
             return [str(folder / 'host.cjs'), '--public', str(public)]
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
@@ -119,8 +125,11 @@ export default {fetch(request, env) {
         if not key.is_file():
             key.touch(mode=0o600)
             key.write_text(secrets.token_hex(32) + '\n')
-        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ('GITHUB_CLIENT_SECRET=scratch\n' if self.sign_in else '')
+        given = folder / '.dev.vars'
+        given.touch(mode=0o600)
+        given.write_text('MCP_KEY=' + key.read_text() + ('GITHUB_CLIENT_SECRET=scratch\n' if self.sign_in else '')
                                           + (f'SCHEDULE_MINUTE_MS={minute}\n' if (minute := os.environ.get('SCRATCH_MINUTE_MS')) else '')
+                                          + ''.join(f'{name}={json.dumps(value)}\n' for name, value in self.github_app.items())
                                           + (f'DEMO_PASSWORD_HASH={demo}\n' if (demo := os.environ.get('DEMO_PASSWORD_HASH')) else ''))
         return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
 

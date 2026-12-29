@@ -20,7 +20,7 @@ still talks to it through the [tunnel](relay-transport.md).
 | Relay | Notification routes, and the encrypted traffic of a phone and a Mac service installed before |
 
 Claude Code or Codex reads GitHub and Google Workspace with the access that the company gave it. The server reads only
-the [sources](mcp.md#sources) that a member connected with a token, and keeps only the values that a widget shows.
+the [sources](mcp.md#sources) that a member connected, and keeps only the values that a widget shows.
 
 ## The server
 
@@ -41,8 +41,9 @@ member's computer, which pairs as its own device. The app that is open sees each
   in those minutes. The app then says how to keep it current. The record of the widget holds the time of that save
   (`once`). One call that made and filled a widget from before gives it two equal times, until its first change.
 - **Sources.** `app/connector/sources.ts` is a small MCP client. Every 15 minutes the alarm of the company makes each
-  different call once and fills the widgets. The token is in the encrypted record of the company, and goes only to the
-  address that the person saw: a redirect is an error. The host name must be public. The server does not check to what IP
+  different call once and fills the widgets. A token is in the encrypted record of the company, and goes only to the
+  address that the person saw: a redirect is an error. For GitHub the record has an installation of the GitHub App of the
+  server and the numbers of its repositories (`app/connector/github.ts`), and each read takes a new token for only those. The host name must be public. The server does not check to what IP
   address it resolves, which matters only for a company on your own computer.
 - **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
   access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such

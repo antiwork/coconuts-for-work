@@ -80,6 +80,16 @@
             "codex": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
             "rate_limit": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" },
             "companies": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$", "description": "With it anyone can start a company with no Mac in the app at `url`. A second Cloudflare rate limit namespace, for how many one address starts." },
+            "github_app": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["slug", "client_id"],
+              "description": "Optional. The GitHub App with which people connect GitHub as a source of widgets, in place of a token. One App serves every company of the server, and each company reads only the repositories that its own person chose. Its secrets are Worker secrets: GITHUB_APP_CLIENT_SECRET and GITHUB_APP_PRIVATE_KEY.",
+              "properties": {
+                "slug": { "type": "string", "pattern": "^[a-z0-9-]{1,60}$", "description": "The name of the App in its address: github.com/apps/<slug>." },
+                "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$", "description": "The client ID of the App. Its callback is `url`/connect/github/callback." }
+              }
+            },
             "sign_in": {
               "type": "object",
               "additionalProperties": false,

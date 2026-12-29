@@ -43,8 +43,8 @@ export class Denied extends Error {
 }
 export const HOMES = 30;
 
-const slow = () => AbortSignal.timeout(5000); // A person waits for a check.
-const answer = async (reply: Response): Promise<Record<string, unknown>> => {
+export const slow = () => AbortSignal.timeout(5000); // A person waits for a check.
+export const answer = async (reply: Response): Promise<Record<string, unknown>> => {
   if (!reply.ok) throw new Error(`${new URL(reply.url).host} answered ${reply.status}`);
   return await reply.json() as Record<string, unknown>;
 };
@@ -168,6 +168,9 @@ const google = ({ client_id, domain }: Google): Provider => ({
 export const providers = (): Record<string, Provider | undefined> =>
   ({ github: SIGNIN?.github && github(SIGNIN.github), google: SIGNIN?.google && google(SIGNIN.google) });
 
+// The number of the GitHub organization whose people sign in to this company, when that is an organization of github.com.
+export const organization = (home = '') => SIGNIN?.github?.server ? 0 : Number(/^github:(\d+)$/.exec(home)?.[1] ?? 0);
+
 const escaped = (value: string) => value.replace(/[&<>"']/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
 // The look of the app (lib/theme.ts and the cards of lib/hosted.tsx), light and dark. The policy lets a page style itself and load nothing.
@@ -180,7 +183,7 @@ h1, b, header, [role=alert] { color: var(--ink); font-weight: 700 } h1 { font-si
 h1, p, ul { margin: 12px 0 0; padding: 0; list-style: none } main > :first-child { margin-top: 0 } li + li { margin-top: 8px } [role=alert] { font-size: 17px; font-weight: 600 }
 a { color: inherit; text-underline-offset: 3px } body > a { min-height: 44px; font-size: 15px; text-decoration: none }
 .b { display: block; padding: 13px 14px; border-radius: 16px; background: var(--ground); color: var(--ink); font-weight: 600; text-decoration: none }
-li .b::after { content: "›" / ""; float: right; color: var(--soft) } .t { text-align: center } .m { background: var(--ink); color: var(--on) }
+li button { margin-top: 0; text-align: left } li .b::after { content: "›" / ""; float: right; color: var(--soft) } .t { text-align: center } .m { background: var(--ink); color: var(--on) }
 label { display: block; margin-top: 14px; font-size: 15px } input, button { box-sizing: border-box; width: 100%; font: inherit; border: 0 }
 input { display: block; margin-top: 6px; padding: 12px 13px; border: 1px solid var(--soft); border-radius: 16px; background: var(--ground); color: var(--ink) } button { margin-top: 20px; cursor: pointer }
 aside { margin-top: 20px; border-top: 1px solid var(--ground); padding-top: 4px; font-size: 15px } p:has(> .b) { margin-top: 16px }</style>`;
@@ -199,12 +202,14 @@ const approving = ({ owner, member, organization }: Approval) => `<p><b>${organi
 <p><b>A member</b> opens <a href="${escaped(member)}" target="_blank" rel="noreferrer">Coconuts on GitHub</a> and asks for access.</p>`;
 // `again`: begins the same sign-in once more. `approval`: how the server gets to see an organization.
 // `other`: the same sign-in with no address, for a person whose address was refused.
-export interface Help { again?: string; approval?: Approval; other?: string }
+// `install`: the page of GitHub where a person installs the GitHub App and chooses its repositories.
+export interface Help { again?: string; approval?: Approval; other?: string; install?: string }
 // After an error, "Try again" is the one thing to do. Under a list that worked (`listed`) it is quiet, apart from the rows, and a line says what it is for.
-const helped = ({ again, approval, other }: Help, listed = false) => {
+const helped = ({ again, approval, other, install }: Help, listed = false) => {
   const help = (approval ? approving(approval) : listed && again ? '<p><b>Is your company missing?</b></p>' : '')
     + (again ? `<p><a class="b t${listed ? '' : ' m'}" href="${escaped(again)}">Try Again</a></p>` : '')
-    + (other ? `<p><a class="b t" href="${escaped(other)}">Use Another Address</a></p>` : '');
+    + (other ? `<p><a class="b t" href="${escaped(other)}">Use Another Address</a></p>` : '')
+    + (install ? `<p><a class="b t m" href="${escaped(install)}">Choose on GitHub</a></p>` : '');
   return listed && help ? `<aside>${help}</aside>` : help;
 };
 
@@ -250,12 +255,20 @@ export const opened = (link: string, headers: Record<string, string>) => /^cocon
 <p><a class="b t m" href="${link}">Open Coconuts</a></p>`,
   200, headers) : page('The sign-in did not finish. Start again.', 502, headers);
 
-// Where a person gives the token of a source (`connect_source` of docs/mcp.md). An agent chose the name and the address, so
-// the page says where the token goes and who sees what it reads.
-export interface Told { name: string; host: string; company: string; wrong?: string; connected?: boolean }
-export const connecting = ({ name, host, company, wrong, connected }: Told) => connected
-  ? sheet(`<h1>${escaped(name)} is connected</h1><p>Go back to your agent and ask for the widget.</p>`, 200, {})
-  : sheet(`<h1>Connect ${escaped(name)}</h1><p>The widgets of <b>${escaped(company)}</b> will read from <b>${escaped(host)}</b> with your token.</p>
-<p>Everyone in the company can see what the token can read. Use a read-only token for only what they may all see.</p>
-${wrong ? `<p role="alert">${escaped(wrong)}</p>` : ''}<form method="post"><label>Token for ${escaped(host)}<input name="token" type="password" autocomplete="off" required autofocus></label>
-<button class="b t m">Connect</button></form>`, wrong ? 400 : 200, { 'Referrer-Policy': 'same-origin' });
+// Where a person connects a source (`connect_source` of docs/mcp.md). An agent chose the name and the address, so the page
+// says where the values come from and who sees them. With `app` the source is GitHub, and it takes no token.
+export interface Told { name: string; host: string; company: string; home?: string; wrong?: string; connected?: boolean }
+export const connecting = ({ name, host, company, wrong, connected }: Told, app = false, from?: { account: string; repositories: number }, headers: Record<string, string> = {}) => connected
+  ? sheet(`<h1>${app ? 'GitHub' : escaped(name)} is connected</h1>${from ? `<p>Widgets can read the issues and pull requests of ${from.repositories === 1 ? 'one repository' : `${from.repositories} repositories`} of <b>${escaped(from.account)}</b>.</p>` : ''}
+<p>Go back to your agent and ask for the widget.</p>`, 200, headers)
+  : sheet(`<h1>Connect ${app ? 'GitHub' : escaped(name)}</h1>${app ? `<p>The widgets of <b>${escaped(company)}</b> will read issues and pull requests from GitHub. Coconuts cannot change anything there.</p>
+<p>Everyone in the company can see what you connect. On GitHub, choose only repositories that they may all see.</p>` : `<p>The widgets of <b>${escaped(company)}</b> will read from <b>${escaped(host)}</b> with your token.</p>
+<p>Everyone in the company can see what the token can read. Use a read-only token for only what they may all see.</p>`}
+${wrong ? `<p role="alert">${escaped(wrong)}</p>` : ''}<form method="post">${app ? '<button class="b t m">Continue with GitHub</button>' : `<label>Token for ${escaped(host)}<input name="token" type="password" autocomplete="off" required autofocus></label>
+<button class="b t m">Connect</button>`}</form>`, wrong ? 400 : 200, { 'Referrer-Policy': 'same-origin' });
+
+// Nothing says which GitHub account belongs to this company, so the person chooses, also when there is only one.
+export const accounts = ({ company }: Told, link: string, list: { id: number; name: string }[], install: string) => sheet(
+  `<h1>Choose a GitHub account</h1><p>Everyone in <b>${escaped(company)}</b> will see issues and pull requests from the repositories that you and Coconuts can both open there.</p>
+<form method="post" action="${escaped(link)}"><ul>${list.map(({ id, name }) => `<li><button class="b" name="installation" value="${id}">${escaped(name)}</button></li>`).join('')}</ul></form>
+<aside><p><b>Is an account or repository missing?</b></p><p><a class="b t" href="${escaped(install)}">Choose on GitHub</a></p></aside>`, 200, { 'Referrer-Policy': 'same-origin' });

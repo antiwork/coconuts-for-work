@@ -182,14 +182,14 @@ PEOPLE_TOOLS = [
          'People are not removed here: who belongs is who is in the GitHub organization or the Google Workspace. '
          'To delete an account, tell its person to choose Delete Account in the “…” menu of the app, or give them the link delete_account from people. Only that person can delete it.',
          {'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
-    tool('connect_source', 'Connect an MCP server that takes a token, so that the company itself reads it for widgets (sources of save_widget). '
-         'Give name and url: the answer has a private link, where the person puts a read-only token. Never ask for a token in this chat. '
-         'With no arguments, read what is connected. GitHub is https://api.githubcopilot.com/mcp/, with a fine-grained token of '
-         'https://github.com/settings/personal-access-tokens/new that only reads the issues and pull requests of chosen repositories. '
+    tool('connect_source', 'Connect GitHub, or another MCP server that takes a token, so that the company itself reads it for widgets (sources of save_widget). '
+         'Give name and url: the answer has a private link for the person. There they choose repositories on GitHub, or put in a read-only token of another server. '
+         'Never ask for a token in this chat. With no arguments, read what is connected. GitHub is https://api.githubcopilot.com/mcp/. If its page asks for a token, '
+         'the person makes one at https://github.com/settings/personal-access-tokens/new that only reads the issues and pull requests of chosen repositories. '
          'Gmail and Google Workspace take no token, so they do not work here.',
          {'name': {'type': 'string', 'maxLength': 40, 'description': 'A short name in small letters, like github.'},
           'url': {'type': 'string', 'maxLength': 300, 'description': 'The https address of the MCP server.'},
-          'off': {'type': 'boolean', 'enum': [True], 'description': 'Only when the person asks: remove this source and its token. Its widgets stop.'}}, company=False),
+          'off': {'type': 'boolean', 'enum': [True], 'description': 'Only when the person asks: remove this source and its access. Its widgets stop.'}}, company=False),
 ]
 
 # What the company reads itself for a widget: `Source` of app/connector/sources.ts.

@@ -208,7 +208,7 @@ def worker(folder: Path, found: dict, manifests: dict) -> None:
     (folder / 'manifests.json').write_text(json.dumps(manifests))
     config = updates.get('connector', {})
     bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks(found), sign_in=config.get('sign_in'),
-           plan=plan(found))
+           github_app=config.get('github_app'), plan=plan(found))
     (folder / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
     (folder / 'wrangler.toml').write_text(settings(found))
 

@@ -3,8 +3,9 @@ import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tun
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import { bought, lasts, links, names, NOT_OURS, paid, price, taken, type Keys, type Purchase } from './plan';
+import { app, type Installation, type Secrets } from './github';
 import { providers, zone } from './signin';
-import { address, call, CALLS, found, named, open, sourced, whole, type Server, type Sources } from './sources';
+import { address, call, CALLS, found, named, open, sourced, whole, type Server, type Sources, type Way } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { ACCENTS, fill, prepared, steady, takes, valued, type Display } from './tiles';
 
@@ -34,8 +35,8 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   accounts?: Record<string, Account>; kept?: boolean;
-  // `servers`: the MCP servers that people connected, each with the token of the person `by`. `asked`: links that take such a
-  // token. No answer of the company has either. `reading`: when the company reads the sources of its widgets next.
+  // `servers`: the MCP servers that people connected, each with the token or the GitHub installation of the person `by`.
+  // `asked`: links that take one. No answer of the company has either. `reading`: when the company reads the sources of its widgets next.
   runs?: number; vision?: string; values?: string; servers?: Record<string, Server>; asked?: Asked[]; reading?: number }
 interface Asked { secret: string; name: string; url: string; by: string; until: number }
 interface Page { at: string; parts: number }
@@ -55,7 +56,7 @@ type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
 type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
-interface Env extends Keys { // The secrets of the stores (connector/plan.ts).
+interface Env extends Keys, Secrets { // The secrets of the stores (connector/plan.ts) and of the GitHub App.
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
@@ -607,32 +608,41 @@ export class Company {
     if (!Object.hasOwn(company.servers ?? {}, name) && Object.keys(company.servers ?? {}).length >= CALLS) throw new Refused(`A company connects ${CALLS} sources at most.`, 409);
     company.asked = [...(company.asked ?? []).slice(1 - INVITES), { secret, name, url, by: me.id, until: Date.now() + hour }];
     await this.save(state);
-    return { name, url, link: `${issuer}/connect/${company.route}/${secret}`, message: 'Give this link to the person. They put a read-only token in that page, never in this chat. It works once, for one hour.' };
+    return { name, url, link: `${issuer}/connect/${company.route}/${secret}`, message: 'Give this link to the person. That page asks for GitHub, or for a read-only token: never ask for a token in this chat. It works once, for one hour.' };
   }
 
-  // The page of a link. With a token, it asks the server once and then keeps the token.
+  // The token of a source, for one read.
+  private tokenOf = (server: Way) => {
+    if ('token' in server) return server.token;
+    const github = app(this.env);
+    if (!github) throw new Refused('The GitHub App of this server is not set up.', 409);
+    return github.token(server.installation);
+  };
+
+  // The page of a link. With a token or an installation, it asks the server once and then keeps that. Only the Worker
+  // calls this, and it checks first that the person has the installation (`installed` in connector/worker.ts).
   private async connect(body: Fields) {
     const find = (state: State | null) => {
       const one = state?.company.asked?.find(({ secret, until }) => until > Date.now() && matches(secret, String(body.secret)));
       if (!one) throw new Refused('This link was used, or it is older than one hour. Ask your agent for a new one.', 404);
       return one;
     };
-    const state = await this.load(), { name, url } = find(state), told = { name, host: new URL(url).hostname, company: state!.company.name };
-    if (!('token' in body)) return told;
-    const token = String(body.token).trim();
-    if (!/^[\x21-\x7e]{1,4096}$/.test(token)) return { ...told, wrong: 'This is not a token.' };
+    const state = await this.load(), { name, url } = find(state), told = { name, host: new URL(url).hostname, company: state!.company.name, home: state!.company.home };
+    if (!('token' in body) && !('installation' in body)) return told;
+    const way: Way = 'installation' in body ? { installation: body.installation as Installation } : { token: String(body.token).trim() };
+    if ('token' in way && !/^[\x21-\x7e]{1,4096}$/.test(way.token)) return { ...told, wrong: 'This is not a token.' };
     try {
-      const server = await open(name, { url, token });
+      const server = await open(name, url, await this.tokenOf(way));
       await server.close();
       if (!server.tools.length) return { ...told, wrong: 'This server has no tool that is marked as read-only, so widgets cannot use it.' };
     } catch (error) {
       return { ...told, wrong: !(error instanceof Refused) ? `${told.host} did not answer as an MCP server. Try again, or ask your agent to check the address.`
-        : error.status === 409 ? `${told.host} does not accept this token.` : error.error };
+        : error.status === 409 && 'token' in way ? `${told.host} does not accept this token.` : error.error };
     }
     await this.next(async () => {
       const state = await this.load(), one = find(state), { company } = state!;
       company.asked = company.asked!.filter((other) => other !== one);
-      company.servers = { ...company.servers, [name]: { url, token, by: one.by } };
+      company.servers = { ...company.servers, [name]: { url, ...way, by: one.by } };
       if (company.reading) company.reading = Date.now(); // A widget that waited for this token is right again.
       await this.save(state!);
     });
@@ -646,7 +656,7 @@ export class Company {
       throw new Refused('The company reads the values of sources itself. Leave out data, data_minutes, refresh_minutes and working.');
     const sources = sourced(body.sources), state = (await this.load())!;
     if (new Set([...this.sources(state), ...Object.values(sources)].map(call)).size > CALLS) throw new Refused(`This company makes ${CALLS} different calls at most.`, 409);
-    const values = await found(Object.values(sources), state.company.servers ?? {});
+    const values = await found(Object.values(sources), state.company.servers ?? {}, this.tokenOf);
     return { ...body, sources, data: Object.fromEntries(Object.entries(sources).map(([name, one]) => {
       const value = values.get(whole(one));
       if (value instanceof Refused) throw value;
@@ -657,7 +667,7 @@ export class Company {
 
   // Reads every source once and fills the widgets that show it. A widget with a source that did not answer stays as it is.
   private async pull() {
-    const state = (await this.load())!, values = await found(this.sources(state), state.company.servers ?? {});
+    const state = (await this.load())!, values = await found(this.sources(state), state.company.servers ?? {}, this.tokenOf);
     await this.next(async () => {
       const state = await this.load(), done: Widget[] = [], other: Widget[] = [];
       for (const widget of state?.widgets.values() ?? []) {

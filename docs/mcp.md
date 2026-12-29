@@ -294,14 +294,13 @@ Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`.
 
 ## Sources
 
-The company reads a value itself, every 15 minutes, with no agent, no AI and no job. A source is an MCP server that takes
-a token, and each value is one field in the answer of one of its tools. Any member can connect one:
+The company reads a value itself, every 15 minutes, with no agent, no AI and no job. A source is GitHub, or another MCP
+server that takes a token. Each value is one field in the answer of one of its tools. Any member can connect one:
 
 1. The agent calls `connect_source` with `{"name":"github","url":"https://api.githubcopilot.com/mcp/"}`.
-2. The answer has a link that works once, for one hour. The person puts a read-only token in that page, so the token never
-   goes through an agent or a chat. For GitHub, make a
-   [fine-grained token](https://github.com/settings/personal-access-tokens/new) that only reads the issues and pull
-   requests of the chosen repositories.
+2. The answer has a link that works once, for one hour. For GitHub, the person signs in there and chooses repositories.
+   The GitHub App of the server can only read their issues and pull requests, and nobody makes a token. For another MCP
+   server, the person puts a read-only token in that page, so the token never goes through an agent or a chat.
 3. The agent saves the widget with `sources` in place of `data`:
 
 ```json
@@ -315,13 +314,18 @@ a token, and each value is one field in the answer of one of its tools. Any memb
 `value` is a path, like `items.0.title`. `row` makes a list and gives the path of each field: `title`, and `detail`,
 `note`, `url` or `due`. Two values with the same tool and arguments are one call. A company makes 20 different calls at most.
 
-- **Everyone in the company can use a source**, and see what its token can read. Use a token for only what they may all see.
+- **Everyone in the company can use a source**, and see what it can read. Connect only what they may all see.
+- GitHub gives the repositories that the App has and that the person who connects it can open. When people sign in to the
+  company with GitHub, only their own organization can be connected. To add a repository later, connect GitHub again.
+- A server with [no GitHub App](company.md#github-as-a-source) asks for a token for GitHub too. Make a
+  [fine-grained token](https://github.com/settings/personal-access-tokens/new) that only reads the issues and pull
+  requests of the chosen repositories.
 - The company calls only a tool that its server marks as read-only (`readOnlyHint`). This is the word of that server, so
   a read-only token is the real limit.
 - `set_data`, a webhook, `data_minutes` and `refresh_minutes` do not go with sources. Content with `data` ends them.
 - When the server refuses, the widget keeps its last values and says why. With no answer for 60 minutes it is late.
-- `connect_source` with nothing lists the sources and never a token. The same name again replaces the token, and
-  `"off":true` removes it. A token also goes with the last device of the person who gave it.
+- `connect_source` with nothing lists the sources and never a token. The same name again replaces the connection, and
+  `"off":true` removes it. A connection also goes with the last device of the person who made it.
 - The address is public, with `https`, no port and no query.
 
 Gmail and Google Workspace are not possible yet: Google takes no such token, and each person must sign in.
