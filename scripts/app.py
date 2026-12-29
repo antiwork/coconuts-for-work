@@ -193,12 +193,22 @@ def callbacks(found: dict) -> dict:
     return {name: config[name.lower()] for name in ('Claude', 'ChatGPT', 'Codex') if config.get(name.lower())}
 
 
+def plan(found: dict) -> dict | None:
+    """What a company pays on this server, and where. Without `checkout_url` the server asks for no payment."""
+    if 'checkout_url' not in found:
+        return None
+    if 'monthly_price_per_user' not in found:
+        sys.exit('checkout_url sells the plan at monthly_price_per_user. Give both (docs/company.md).')
+    return {'price': found['monthly_price_per_user'], 'checkout': found['checkout_url']}
+
+
 def worker(folder: Path, found: dict, manifests: dict) -> None:
     from connect import bundle
     updates = found['app_updates']
     (folder / 'manifests.json').write_text(json.dumps(manifests))
     config = updates.get('connector', {})
-    bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks(found), sign_in=config.get('sign_in'))
+    bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks(found), sign_in=config.get('sign_in'),
+           plan=plan(found))
     (folder / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
     (folder / 'wrangler.toml').write_text(settings(found))
 

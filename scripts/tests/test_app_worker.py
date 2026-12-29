@@ -35,6 +35,14 @@ class SignIn(unittest.TestCase):
         found = tomllib.loads(app.settings(company('https://work.globex.test', rate_limit='7')))
         self.assertIn('/signin/*', found['assets']['run_worker_first'])
 
+    def test_a_server_sells_a_plan_only_with_a_checkout_and_a_price(self):
+        found, checkout = company('https://work.globex.test', rate_limit='7'), 'https://store.globex.test/checkout?product=abc'
+        self.assertIsNone(app.plan(found))
+        self.assertIsNone(app.plan({**found, 'monthly_price_per_user': '$9'}))
+        self.assertEqual(app.plan({**found, 'monthly_price_per_user': '$9', 'checkout_url': checkout}), {'price': '$9', 'checkout': checkout})
+        with self.assertRaisesRegex(SystemExit, 'Give both'):
+            app.plan({**found, 'checkout_url': checkout})
+
     def test_the_app_shows_the_accounts_of_the_company_file_github_first(self):
         self.assertEqual(app.sign_ins(company('https://work.globex.test', rate_limit='7')), [])
         sign_in = {'google': {'client_id': 'b'}, 'github': {'client_id': 'a'}}
