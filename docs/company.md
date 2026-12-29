@@ -359,7 +359,9 @@ person, and `manage` opens the membership, where the payer changes the seats, th
 - A refund alone does not end a membership. Cancel it too.
 - Only a company with a sign-in has a plan, because its people can always come back to it.
 - A company is erased when its last device leaves, also with a plan, and the store charges until the payer cancels. Then the
-  server keeps only the membership, so the people of the same organization find their seats at the same address.
+  server keeps only the membership, so the people of the same organization find their seats at the same address. It asks
+  the store about it once a day, and at the end of the paid time after a cancel, and deletes it when the store says that it
+  is over. When the store does not answer, the server keeps it and asks again the next day.
 - [A company on your own computer](#a-company-on-your-own-computer) has no plan.
 
 The apps of the App Store and Google Play can sell the same plan with a purchase in the app. Each store is off until the

@@ -44,7 +44,7 @@ async function company(route = 'a'.repeat(64)) {
       assert.ok(names.length <= 128);
       for (const name of names) stored.delete(name);
     },
-    deleteAll: async () => stored.clear(),
+    deleteAll: async () => { stored.clear(); alarm = undefined; },
     setAlarm: async (at: number) => { alarm = at; },
   } };
   let object: CompanyObject = new Company(ctx, env);
@@ -1550,7 +1550,7 @@ test('a slow store holds only the request that asks it', async (t) => {
 });
 
 test('a membership that renews outlives its company, and only its organization finds the seats', async (t) => {
-  const { sell, buy, members, ticket } = await store(t), { call, token, pair, enter, stored } = await duo();
+  const { sell, buy, members, ticket } = await store(t), { call, token, pair, enter, stored, alarm } = await duo();
   const plan = async (home: string) => { // Somebody signs in, reads the plan and leaves.
     const one = await pair(await enter(home)), found = await call(one, 'GET', '/v1/plan');
     await call(one, 'DELETE', '/v1/device');
@@ -1564,10 +1564,15 @@ test('a membership that renews outlives its company, and only its organization f
   assert.deepEqual(await plan('github:1'), { price: '$4', people: 1, seats: 2, manage: manage('one') });
   assert.deepEqual(await plan('github:2'), { price: '$4', people: 1, seats: 0, buy: buy(1).replace(ticket(), ticket(route, 'github:2')) });
   assert.equal((await plan('github:1')).seats, 2);
-  // A membership that the payer cancelled goes with the company.
+  // A membership that the payer cancelled stays to the end of the paid time.
   members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 3600_000).toISOString();
   t.mock.timers.tick(10_000);
-  assert.equal((await plan('github:1')).seats, 2);
+  for (let i = 0; i < 2; i++) assert.equal((await plan('github:1')).seats, 2);
+  t.mock.timers.tick(3580_000);
+  assert.equal(await alarm(), false);
+  assert.deepEqual([...stored.keys()], ['~plan']);
+  t.mock.timers.tick(10_000);
+  assert.equal(await alarm(), true);
   assert.equal(stored.size, 0);
   // Its people leave during a checkout, and the next organization has the address when they pay.
   const next = await pair(await enter('github:2'));
@@ -1580,8 +1585,8 @@ test('a membership that renews outlives its company, and only its organization f
 test('an answer of the store brings nothing back to a company that was erased meanwhile', async (t) => {
   const { sell, members, shop, asked, later } = await store(t), { call, token: first, pair, enter, stored } = await duo();
   await call(first, 'DELETE', '/v1/device');
-  // The payer cancelled. The company knows it, or the late answer says it. A payer who takes it back pays again, so that
-  // membership stays. In the end the next company has the address.
+  // The payer cancelled. The company knows it, or the late answer says it. That answer says that the membership is over, or
+  // that the payer took the cancel back, and then it stays. In the end the next company has the address.
   for (const [known, back, next] of [[true, false, false], [false, false, false], [true, true, false], [true, false, true]]) {
     const token = await pair(await enter('github:1'));
     sell('one', 1);
@@ -1594,6 +1599,7 @@ test('an answer of the store brings nothing back to a company that was erased me
     shop.slow = new Promise<void>((done) => { answer = done; });
     members['KEY-one'].quantity = 2;
     if (back) delete members['KEY-one'].subscription_cancelled_at;
+    else members['KEY-one'].subscription_ended_at = new Date().toISOString();
     const before = asked.length, late = call(token, 'GET', '/v1/plan', undefined, 401);
     while (asked.length === before) await setImmediate();
     await call(token, 'DELETE', '/v1/device');
@@ -1602,6 +1608,64 @@ test('an answer of the store brings nothing back to a company that was erased me
     await late;
     assert.deepEqual([stored.has('~plan'), stored.size > (back ? 1 : 0)], [back, next]);
   }
+});
+
+const DAY = 86400_000;
+
+test('the server asks the store each day about a membership of a deleted company, and forgets it when it is over', async (t) => {
+  const { sell, members, asked, shop } = await store(t), { call, token, stored, alarm, restart } = await duo();
+  sell('one', 2);
+  await call(token, 'POST', '/v1/plan', { sale: 'one' });
+  await call(token, 'DELETE', '/v1/device');
+  restart();
+  const wakes = async (after: number, keeps: boolean) => {
+    const before = asked.length;
+    t.mock.timers.tick(after - 1);
+    assert.equal(await alarm(), false);
+    t.mock.timers.tick(1);
+    assert.equal(await alarm(), true);
+    assert.equal(asked.length, before + 1);
+    assert.deepEqual([...stored.keys()], keeps ? ['~plan'] : []);
+  };
+  for (let i = 0; i < 40; i++) await wakes(DAY, true);
+  // The payer cancels after the delete. No message says so.
+  members['KEY-one'].subscription_cancelled_at = new Date(Date.now() + 1.5 * DAY).toISOString();
+  await wakes(DAY, true);
+  shop.down = true; // No answer at the end of the paid time says nothing.
+  await wakes(DAY / 2, true);
+  await wakes(DAY, true);
+  shop.down = false;
+  await wakes(DAY, false);
+  t.mock.timers.tick(DAY);
+  assert.equal(await alarm(), false);
+});
+
+test('a company at the address of a deleted one keeps every alarm, and never sees the old membership', async (t) => {
+  const { sell, members, asked } = await store(t), { call, token, pair, enter, stored, alarm } = await duo();
+  sell('one', 2);
+  await call(token, 'POST', '/v1/plan', { sale: 'one' });
+  await call(token, 'DELETE', '/v1/device');
+  // Somebody signs in and does not pair. The company goes, and the membership stays with its own time.
+  t.mock.timers.tick(DAY - 3 * 60_000);
+  await enter('github:2');
+  t.mock.timers.tick(3 * 60_000);
+  const before = asked.length;
+  assert.equal(await alarm(), true);
+  assert.deepEqual([asked.length, stored.has('company')], [before + 1, true]);
+  t.mock.timers.tick(3 * 60_000);
+  assert.equal(await alarm(), true);
+  assert.deepEqual([asked.length, [...stored.keys()]], [before + 1, ['~plan']]);
+  // The next company stays, and its changes do not move the question to the store.
+  const next = await pair(await enter('github:2'));
+  members['KEY-one'].subscription_ended_at = new Date().toISOString();
+  const { key } = await call(next, 'POST', '/v1/sessions/display', { title: 'Orders', content: DISPLAY, data: { open: 0 } });
+  for (let i = 0; i < 24; i++) {
+    t.mock.timers.tick(DAY / 24);
+    await call(next, 'POST', '/v1/sessions/set_data', { key, data: { open: i } });
+    await alarm();
+  }
+  assert.deepEqual([asked.length, stored.has('~plan'), stored.has('company')], [before + 2, false, true]);
+  assert.equal((await call(next, 'GET', '/v1/plan')).seats, 0);
 });
 
 test('there is no plan without a store, without its token, or for a company with no sign-in', async (t) => {
@@ -1752,6 +1816,30 @@ both('the seats follow the store of the phone', async (t, one) => {
   later();
   await call(token, 'POST', '/v1/plan', { [one]: 'purchase-of-nobody' }, 404); // It hides no news of the others.
   assert.deepEqual(await call(token, 'GET', '/v1/plan'), { price: '$4', people: 1, seats: 0, buy: buy(1), apple: company, google: company });
+});
+
+both('a membership of a phone store outlives its company until that store says that it is over', async (t, one) => {
+  const { pay, shop } = await phones(t), { call, token, pair, enter, stored, alarm } = await duo();
+  const { [one]: company } = await call(token, 'GET', '/v1/plan'), sold = pay('one', company, 3);
+  await call(token, 'POST', '/v1/plan', { [one]: 'one' });
+  await call(token, 'DELETE', '/v1/device');
+  const wakes = async (after: number, keeps: boolean) => {
+    t.mock.timers.tick(after);
+    assert.equal(await alarm(), true);
+    assert.deepEqual([...stored.keys()], keeps ? ['~plan'] : []);
+  };
+  Object.assign(sold, { state: 'held', end: Date.now() }); // No seat is paid, and the store still tries to take the money.
+  await wakes(DAY, true);
+  Object.assign(sold, { state: 'live', next: 0, end: Date.now() + 1.5 * DAY }); // The payer pays, and cancels.
+  await wakes(DAY, true);
+  const back = await pair(await enter('github:1')); // Its people come back in the month that is paid.
+  assert.deepEqual(await call(back, 'GET', '/v1/plan'), { price: '$4', people: 1, seats: 3, until: sold.end, store: one, [one]: company });
+  await call(back, 'DELETE', '/v1/device');
+  shop.down = true;
+  await wakes(DAY / 2, true);
+  shop.down = false;
+  sold.state = 'over';
+  await wakes(DAY, false);
 });
 
 both('a purchase stays with its company until the store names another one', async (t, one) => {
@@ -1928,7 +2016,7 @@ const OPEN = { from: 'hub', tool: 'search', arguments: { query: 'is:open' }, val
 const READS = { content: DISPLAY, sources: { open: OPEN } };
 
 test('the company reads the values of a widget from a source, and nothing else sends them', async (t) => {
-  const { hub, pass, save, shown, alarm, call, token, connect, source } = await reading(t);
+  const { hub, pass, save, shown, alarm, restart, call, token, connect, source } = await reading(t);
   await connect();
   const content = { tiles: [...DISPLAY.tiles, { kind: 'list', label: 'Issues', rows: '{{issues}}' }] };
   const { key } = await save({ title: 'Open', content, sources: { open: OPEN,
@@ -1938,10 +2026,11 @@ test('the company reads the values of a widget from a source, and nothing else s
   assert.equal(widget.display.tiles[0].value, '3');
   assert.deepEqual(widget.data.issues, [{ title: 'One', detail: '1', url: 'https://example.com/1' }, { title: 'Two', detail: '2', url: 'https://example.com/2' }]);
   assert.deepEqual([widget.still ?? false, widget.refresh, (await source()).sources[0].used_by], [false, 'data', [key]]);
-  // It reads again after 15 minutes.
+  // It reads again after 15 minutes, also when the server started again.
   hub.open = 5;
   pass(14);
   assert.equal(await alarm(), false);
+  restart();
   pass(1);
   assert.equal(await alarm(), true);
   assert.equal((await shown()).display.tiles[0].value, '5');

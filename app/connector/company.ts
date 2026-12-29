@@ -2,7 +2,7 @@ import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
-import { bought, links, names, NOT_OURS, paid, price, renews, taken, type Keys, type Purchase } from './plan';
+import { bought, lasts, links, names, NOT_OURS, paid, price, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { address, call, CALLS, found, named, open, sourced, whole, type Server, type Sources } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
@@ -208,18 +208,28 @@ export class Company {
     const here = ({ by }: { by: string }) => devices.some((one) => one.member === by), { servers, asked } = state.company;
     if (servers) state.company.servers = Object.fromEntries(Object.entries(servers).filter(([, one]) => here(one)));
     if (asked) state.company.asked = asked.filter((one) => here(one) && one.until > Date.now());
+    // Nobody sees a company with no devices, so it reads nothing until somebody comes back.
+    if (!devices.length || !this.sources(state).length) state.company.reading = undefined;
+    else state.company.reading ??= Date.now() + READ * minute;
     for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget]), ...this.staged] as [string, object | null][])
       if (value) values.push([name, await this.vault.lock(this.ctx.id + '/' + name, value)]); else gone.push(name);
+    const purchases = await this.purchases();
     // One call takes 128 names. The storage writes calls with no wait between them all together or not at all.
     const { storage } = this.ctx, writes: Promise<unknown>[] = [];
     for (let i = 0; i < values.length; i += 100) writes.push(storage.put(Object.fromEntries(values.slice(i, i + 100))));
     for (let i = 0; i < gone.length; i += 100) writes.push(storage.delete(gone.slice(i, i + 100)));
-    // Nobody sees a company with no devices, so it reads nothing until somebody comes back.
-    if (!devices.length || !this.sources(state).length) state.company.reading = undefined;
-    else state.company.reading ??= Date.now() + READ * minute;
-    const due = Math.min(state.company.reading ?? Infinity, ...devices.map((one) => one.phone?.due ?? Infinity));
-    if (due < Infinity) writes.push(storage.setAlarm(due));
-    await Promise.all(writes);
+    await Promise.all([...writes, this.wake(state.company, purchases)]);
+  }
+
+  // The storage has one alarm, so each change sets it to the first of all the times that wait: a message to a phone, a
+  // read of the sources, the end of a sign-in that nobody paired with, and a question to the store about a membership of a
+  // company that is gone.
+  private wake(company: Records | undefined, purchases: Record<string, Purchase>) {
+    const times = Object.values(purchases).map((one) => one.ask);
+    if (company) times.push(company.reading, ...company.devices.map((one) => one.phone?.due));
+    if (company && !company.devices.length && !company.kept) times.push(Math.max(...company.invites.map((one) => one.until)) + minute);
+    const first = Math.min(...times.filter((at) => at! > 0) as number[]);
+    return first < Infinity ? this.ctx.storage.setAlarm(first) : undefined;
   }
 
   private async save(state: State, ...widgets: Widget[]) {
@@ -482,8 +492,6 @@ export class Company {
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
     company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, token });
     await this.save(state, ...(found ? [] : state.widgets.values()));
-    // A company that nobody pairs with leaves, and its address is free again.
-    if (!company.devices.length) await this.ctx.storage.setAlarm(until * 1000 + minute);
     this.state = Promise.resolve(state);
     return { link: setupLink({ route: company.route, macKey: NO_MAC, secret, expires: until, name: company.name }) };
   }
@@ -541,7 +549,7 @@ export class Company {
     const sent = await this.next(async () => {
       const waiting = await this.load();
       if (waiting && !waiting.company.kept && !waiting.company.devices.length && !waiting.company.invites.some((one) => one.until > Date.now())) {
-        await this.erase(await this.purchases()); // Somebody signed in for this company and nobody paired.
+        await this.erase(await this.purchases()); // Somebody signed in and nobody paired. The address is free again.
         return [];
       }
       const state = waiting, due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
@@ -567,6 +575,7 @@ export class Company {
       }
       if (state) await this.write(state);
     });
+    if (Object.values(await this.purchases()).some((one) => one.ask! <= Date.now())) await this.look({});
     await pulled;
   }
 
@@ -701,13 +710,27 @@ export class Company {
       if (sent && !now) failed ??= new Refused(NOT_OURS, 404);
       return [license, now ?? (other ? was : undefined)] as const; // What is not of this company can be of the one before.
     }));
-    await this.next(async () => { // The last device can have left meanwhile. A membership that renews again comes back.
-      const now = await this.purchases();
-      const left = Object.fromEntries(found.flatMap(([license, one]) => one && (license in now || license in made || renews(one)) ? [[license, one]] : []));
-      if (!await this.load()) await this.erase(left);
-      else if (JSON.stringify(left) !== JSON.stringify(now)) await this.ctx.storage.put(await this.locked(left));
+    await this.next(async () => { // The last device can have left meanwhile.
+      const now = await this.purchases(), company = (await this.load())?.company;
+      const left = Object.fromEntries(found.flatMap(([license, one]) => one && (license in now || license in made || lasts(one)) ? [[license, one]] : []));
+      if (!company) return this.erase(left);
+      const kept = this.outlive(left, company);
+      if (JSON.stringify(kept) === JSON.stringify(now)) return;
+      const { storage } = this.ctx, plan = Object.keys(kept).length ? await this.locked(kept) : undefined;
+      await Promise.all([plan ? storage.put(plan) : storage.delete(['~plan']), this.wake(company, kept)]);
     });
     if (failed) throw failed;
+  }
+
+  // A membership outlives its company until the store says that it is over, so its people have their seats when they come
+  // back. No app asks the store about it, so the alarm does: each day, and at the end of the paid time after a cancel.
+  private outlive(purchases: Record<string, Purchase>, company?: Records) {
+    const ticket = company && this.ticket(company), now = Date.now();
+    return Object.fromEntries(Object.entries(purchases).flatMap(([license, { ask, ...one }]) => {
+      if (ticket && names(one, ticket)) return [[license, one]];
+      const next = ask! > now ? ask : Math.min(now + day, one.until! > now ? one.until! : Infinity);
+      return lasts(one) ? [[license, { ...one, ask: next }]] : [];
+    })) as Record<string, Purchase>;
   }
 
   // A seat is for a person with the app on a device. Agents need none. Only the lead gets the way to the store, so two
@@ -773,11 +796,10 @@ export class Company {
     return { left: true };
   }
 
-  // Only a membership that renews stays: its people have their seats when they come back.
+  // Only its memberships stay (`outlive`).
   private async erase(purchases: Record<string, Purchase>) {
-    const stays = Object.entries(purchases).filter(([, one]) => renews(one));
-    const { storage } = this.ctx, plan = stays.length ? await this.locked(Object.fromEntries(stays)) : undefined;
-    await Promise.all([storage.deleteAll(), plan && storage.put(plan)]);
+    const stays = this.outlive(purchases), { storage } = this.ctx, plan = Object.keys(stays).length ? await this.locked(stays) : undefined;
+    await Promise.all([storage.deleteAll(), plan && storage.put(plan), this.wake(undefined, stays)]);
     this.state = this.runs = undefined;
     this.changed();
   }
