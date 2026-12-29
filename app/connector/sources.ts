@@ -101,9 +101,9 @@ export async function open(name: string, { url, token }: { url: string; token: s
     return answer;
   };
   const ask = async (method: string, params: Fields) => {
-    const answer = await send({ id: ++id, method, params });
+    const mine = ++id, answer = await send({ id: mine, method, params }); // Another question can go out before this answer.
     session ??= answer.headers.get('mcp-session-id');
-    const { result, error } = await message(answer, id);
+    const { result, error } = await message(answer, mine);
     if (error) throw new Refused(`${name} says: ${quoted(error.message)}`);
     if (!object(result)) throw new Error(`${name} gave no result`);
     return result;

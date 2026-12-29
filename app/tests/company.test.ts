@@ -2411,6 +2411,20 @@ test('the company reads only for widgets in a list, and 20 calls at most', async
   assert.ok(!hub.asked.some((one) => (one.arguments as { n: number }).n === 1));
 });
 
+test('one source answers two different questions at the same time', async (t) => {
+  const { hub, connect, save, shown } = await reading(t);
+  await connect();
+  hub.events = true; // As GitHub answers.
+  const real = globalThis.fetch, waiting: (() => void)[] = [];
+  globalThis.fetch = (async (input: string, init: RequestInit) => {
+    if (String(init.body).includes('tools/call')) await new Promise<void>((go) => { if (waiting.push(go) === 2) for (const one of waiting) one(); });
+    return real(input, init);
+  }) as typeof fetch;
+  await save({ title: 'Two', content: { tiles: [{ label: 'A', value: '{{a}}' }, { label: 'B', value: '{{b}}' }] }, sources: { a: { ...OPEN, arguments: { query: 'a' } }, b: { ...OPEN, arguments: { query: 'b' } } } });
+  globalThis.fetch = real;
+  assert.deepEqual([hub.asked.length, (await shown()).data], [2, { a: 3, b: 3 }]);
+});
+
 test('a server that holds its answers takes no place of another one', async () => {
   const { found } = await import('../connector/sources'), real = globalThis.fetch;
   let slow = 0, most = 0;
