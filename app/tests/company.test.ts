@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, verify, type KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import type { Company as CompanyObject } from '../connector/company';
+import type { Keys } from '../connector/plan';
 import { noPause, publicKeyOf, random } from '../lib/crypto';
 import { openNotification } from '../lib/push-envelope';
 import { fromBase64Url, parseSetup } from '../lib/tunnel';
@@ -1097,13 +1099,16 @@ test('an answer of the store brings nothing back to a company that was erased me
 });
 
 test('there is no plan without a store, without its token, or for a company with no sign-in', async (t) => {
-  const { sell } = await store(t), made = await duo(), started = await company();
+  const { sell, shop } = await phones(t), made = await duo(), started = await company();
   sell('one', 1);
   const refused = async ({ call, token }: Pick<typeof made, 'call' | 'token'>) => {
     await call(token, 'GET', '/v1/plan', undefined, 404);
     await call(token, 'POST', '/v1/plan', { sale: 'one' }, 404);
   };
   await refused(started);
+  shop.down = true; // Nobody asks a store for it.
+  await started.call(started.token, 'POST', '/v1/plan', { apple: 'one' }, 404);
+  shop.down = false;
   const plan = build.PLAN;
   build.PLAN = null;
   await refused(made);
@@ -1114,6 +1119,226 @@ test('there is no plan without a store, without its token, or for a company with
   await refused(made);
   env.CHECKOUT_TOKEN = CHECKOUT_TOKEN;
   assert.equal((await made.call(made.token, 'GET', '/v1/plan')).seats, 0);
+});
+
+// The stores of the phones, which sell the plan in the app. `sold`: what they say of a purchase, by its ID. `next`: the
+// seats of the next month, and 0 after the payer cancelled. `test`: nobody paid money. `waits`: Google Play waits for the
+// yes of the server, and `confirmed` has each yes.
+interface Sold { company?: string; seats: number; next: number; state: 'live' | 'grace' | 'held' | 'over'; end: number; test?: boolean; waits?: boolean }
+async function phones(t: test.TestContext) {
+  const made = await store(t), web = globalThis.fetch, app = 'com.example.work', keys = env as Keys, product = (seats: number) => `${app}.seats.${seats}`;
+  const shop = Object.assign(made.shop, { sold: {} as Record<string, Sold>, confirmed: [] as string[], refuses: false });
+  const pem = (key: KeyObject) => key.export({ type: 'pkcs8', format: 'pem' });
+  const [apple, google] = [generateKeyPairSync('ec', { namedCurve: 'P-256' }), generateKeyPairSync('rsa', { modulusLength: 2048 })];
+  Object.assign(build.PLAN as object, { app });
+  keys.APPLE_STORE_KEY = JSON.stringify({ issuer: 'issuer', id: 'KEY', key: pem(apple.privateKey) });
+  keys.GOOGLE_STORE_KEY = JSON.stringify({ client_email: 'server@example.com', private_key_id: 'KEY', private_key: pem(google.privateKey) });
+  t.after(() => { delete keys.APPLE_STORE_KEY; delete keys.GOOGLE_STORE_KEY; });
+  const read = (part: string) => JSON.parse(Buffer.from(part, 'base64url').toString());
+  const signed = (token: string, alg: string, { publicKey: key }: { publicKey: KeyObject }, claims: object) => {
+    const [head, body, signature] = token.split('.'), iat = Date.now() / 1000;
+    assert.deepEqual([read(head), read(body)], [{ alg, kid: 'KEY', typ: 'JWT' }, { ...claims, iat, exp: iat + 300 }]);
+    assert.ok(verify('sha256', Buffer.from(`${head}.${body}`), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url')));
+  };
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit = {}) => {
+    const { origin, pathname } = new URL(url), [id, act] = decodeURIComponent(pathname).split('/').at(-1)!.split(':'), one = shop.sold[id];
+    if (origin === 'https://shop.example') return web(url, init);
+    const bearer = (init.headers as Record<string, string> | undefined)?.Authorization.replace('Bearer ', '') ?? '';
+    if (shop.down) return Response.json({ errorCode: 5000001, error: { code: 500 } }, { status: 500 });
+    if (/^https:\/\/api\.storekit(-sandbox)?\.apple\.com$/.test(origin)) {
+      signed(bearer, 'ES256', apple, { iss: 'issuer', aud: 'appstoreconnect-v1', bid: app });
+      assert.equal(pathname, '/inApps/v1/subscriptions/' + id);
+      if (!one || !!one.test !== origin.includes('sandbox')) return Response.json({ errorCode: 4040010 }, { status: 404 });
+      const words = (value: object) => `head.${Buffer.from(JSON.stringify(value)).toString('base64url')}.signature`, { company, seats, next, state, end } = one;
+      return Response.json({ data: [{ lastTransactions: [{ originalTransactionId: 'another', status: 1 }, { originalTransactionId: id,
+        status: { live: 1, over: 2, held: 3, grace: 4 }[state],
+        signedTransactionInfo: words({ productId: product(seats), appAccountToken: company?.toUpperCase(), expiresDate: state === 'grace' ? end - 1 : end }),
+        signedRenewalInfo: words({ autoRenewStatus: next ? 1 : 0, autoRenewProductId: product(next || seats), gracePeriodExpiresDate: state === 'grace' ? end : undefined }) }] }] });
+    }
+    if (origin === 'https://oauth2.googleapis.com') {
+      const form = init.body as URLSearchParams;
+      signed(form.get('assertion')!, 'RS256', google, { iss: 'server@example.com', aud: url, scope: 'https://www.googleapis.com/auth/androidpublisher' });
+      assert.deepEqual([pathname, init.method, form.get('grant_type')], ['/token', 'POST', 'urn:ietf:params:oauth:grant-type:jwt-bearer']);
+      return Response.json({ access_token: 'token-of-google' });
+    }
+    const [, path] = pathname.split(`/androidpublisher/v3/applications/${app}/purchases/`);
+    assert.deepEqual([origin, bearer], ['https://androidpublisher.googleapis.com', 'token-of-google']);
+    if (act) {
+      assert.deepEqual([path, init.method], [`subscriptions/${product(one.seats)}/tokens/${id}:acknowledge`, 'POST']);
+      if (shop.refuses) return new Response('', { status: 500 });
+      one.waits = false;
+      shop.confirmed.push(id);
+      return new Response('');
+    }
+    assert.equal(path, 'subscriptionsv2/tokens/' + id);
+    if (!one) return new Response('', { status: 404 });
+    const { company, seats, next, state, end } = one, states = { live: next ? 'ACTIVE' : 'CANCELED', over: 'EXPIRED', held: 'ON_HOLD', grace: 'IN_GRACE_PERIOD' };
+    return Response.json({ subscriptionState: 'SUBSCRIPTION_STATE_' + states[state], ...(one.test && { testPurchase: {} }),
+      acknowledgementState: `ACKNOWLEDGEMENT_STATE_${one.waits ? 'PENDING' : 'ACKNOWLEDGED'}`, externalAccountIdentifiers: { obfuscatedExternalAccountId: company },
+      lineItems: [...(next && next !== seats ? [{ productId: product(next) }] : []), { productId: product(seats), expiryTime: new Date(end).toISOString() }] });
+  });
+  // A purchase of a month for a company, by the name that the server gave to the app.
+  const pay = (id: string, company: string | undefined, seats: number, more = {}) =>
+    shop.sold[id] = { company, seats, next: seats, state: 'live', end: Date.now() + 3600_000, ...more };
+  return { ...made, ...shop, shop, pay };
+}
+const both = (name: string, run: (t: test.TestContext, one: 'apple' | 'google') => Promise<void>) => {
+  for (const one of ['apple', 'google'] as const) test(`${name} (${one})`, (t) => run(t, one));
+};
+
+both('the lead pays in the app of a phone, and the company learns it from that store', async (t, one) => {
+  const { pay, buy, shop } = await phones(t), { call, token, pair, join, stored, restart } = await duo();
+  const ben = await join('Ben'), agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  const none = { price: '$4', people: 2, seats: 0 }, { [one]: company } = await call(token, 'GET', '/v1/plan');
+  assert.match(company, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.deepEqual(await call(token, 'GET', '/v1/plan'), { ...none, buy: buy(2), apple: company, google: company });
+  for (const other of [ben, agent]) assert.deepEqual(await call(other, 'GET', '/v1/plan'), none);
+  // A purchase that the store does not know, or that it does not name with this company.
+  pay('purchase-of-another', crypto.randomUUID(), 5);
+  pay('purchase-without-name', undefined, 5);
+  for (const id of ['purchase-of-nobody', 'purchase-of-another', 'purchase-without-name']) await call(token, 'POST', '/v1/plan', { [one]: id }, 404);
+  for (const id of [7, '', 'x'.repeat(2001)]) await call(token, 'POST', '/v1/plan', { [one]: id }, 400);
+  pay('purchase-1', company, 3);
+  await call('', 'POST', '/v1/plan', { [one]: 'purchase-1' }, 401); // Only the app of the company sends one.
+  await call('', 'POST', '/paid', { route, [one]: 'purchase-1' });
+  shop.down = true; // The app sends it again after a 503.
+  await call(token, 'POST', '/v1/plan', { [one]: 'purchase-1' }, 503);
+  shop.down = false;
+  assert.equal(stored.has('~plan'), false);
+  // The app sends the only way to change a membership, and no way to pay for a second one.
+  assert.deepEqual(await call(token, 'POST', '/v1/plan', { [one]: 'purchase-1' }), { ...none, seats: 3, store: one, [one]: company });
+  assert.doesNotMatch([...stored.values()].join(), /purchase-1/);
+  restart();
+  for (const other of [ben, agent]) assert.deepEqual(await call(other, 'GET', '/v1/plan'), { ...none, seats: 3, store: one });
+});
+
+both('the seats follow the store of the phone', async (t, one) => {
+  const { pay, buy, shop, later } = await phones(t), { call, token } = await duo();
+  const plan = () => { later(); return call(token, 'GET', '/v1/plan'); };
+  const { [one]: company } = await plan(), sold = pay('one', company, 3), { end } = sold;
+  const paid = { price: '$4', people: 1, seats: 3, store: one, [one]: company };
+  assert.deepEqual(await call(token, 'POST', '/v1/plan', { [one]: 'one' }), paid);
+  sold.next = 1; // The payer takes fewer seats, from the next month.
+  assert.deepEqual(await plan(), { ...paid, next: { seats: 1, at: end } });
+  sold.next = 0; // The payer cancels.
+  assert.deepEqual(await plan(), { ...paid, until: end });
+  sold.next = 3;
+  shop.down = true; // What the company knows stays true, and the app hears that the company has no news.
+  await call(token, 'POST', '/v1/plan', { [one]: 'one' }, 503);
+  assert.deepEqual(await plan(), { ...paid, until: end });
+  shop.down = false;
+  assert.deepEqual(await plan(), paid);
+  Object.assign(sold, { state: 'grace', next: 1 }); // The card fails, and the store gives some days.
+  assert.deepEqual(await plan(), { ...paid, next: { seats: 1, at: end } });
+  Object.assign(sold, { state: 'held', next: 3 }); // The days are over, and the store still tries. Another membership would be a second payment.
+  assert.deepEqual(await plan(), { ...paid, seats: 0, held: true });
+  sold.state = 'live';
+  // More seats: the App Store changes the purchase, and Google Play makes a new one.
+  if (one === 'apple') Object.assign(sold, { seats: 5, next: 5 });
+  else {
+    pay('two', company, 5);
+    sold.state = 'over';
+    assert.equal((await call(token, 'POST', '/v1/plan', { google: 'two' })).seats, 5);
+    await call(token, 'POST', '/v1/plan', { google: 'one' }, 404);
+  }
+  assert.deepEqual(await plan(), { ...paid, seats: 5 });
+  for (const sale of Object.values(shop.sold)) sale.state = 'over';
+  later();
+  await call(token, 'POST', '/v1/plan', { [one]: 'purchase-of-nobody' }, 404); // It hides no news of the others.
+  assert.deepEqual(await call(token, 'GET', '/v1/plan'), { price: '$4', people: 1, seats: 0, buy: buy(1), apple: company, google: company });
+});
+
+both('a purchase stays with its company until the store names another one', async (t, one) => {
+  const { pay, later } = await phones(t), { call, token, pair, enter, stored } = await duo();
+  const { [one]: company } = await call(token, 'GET', '/v1/plan'), sold = pay('one', company, 3);
+  await call(token, 'POST', '/v1/plan', { [one]: 'one' });
+  sold.company = undefined; // The payer starts it again in the store, where nobody gives the name.
+  later();
+  for (const again of [undefined, { [one]: 'one' }]) assert.equal((await call(token, again ? 'POST' : 'GET', '/v1/plan', again)).seats, 3);
+  // It stays when the last device leaves, also when the store waits for the money.
+  sold.state = 'held';
+  later();
+  await call(token, 'GET', '/v1/plan');
+  const leaves = async (device: string) => {
+    await call(device, 'DELETE', '/v1/device');
+    assert.deepEqual([...stored.keys()], ['~plan']);
+  };
+  await leaves(token);
+  const ann = await pair(await enter('github:1'));
+  assert.equal((await call(ann, 'GET', '/v1/plan')).held, true);
+  await leaves(ann);
+  // The next organization has the address, and cannot take the membership.
+  const bob = await pair(await enter('github:2')), { [one]: next } = await call(bob, 'GET', '/v1/plan');
+  assert.notEqual(next, company);
+  await call(bob, 'POST', '/v1/plan', { [one]: 'one' }, 404);
+  await leaves(bob);
+  // The same payer pays for it with the same membership.
+  const eve = await pair(await enter('github:2'));
+  Object.assign(sold, { company: next, state: 'live' });
+  assert.equal((await call(eve, 'POST', '/v1/plan', { [one]: 'one' })).seats, 3);
+  sold.company = crypto.randomUUID(); // The payer took it to a company at another address.
+  await call(eve, 'POST', '/v1/plan', { [one]: 'one' }, 404);
+  assert.equal((await call(eve, 'GET', '/v1/plan')).seats, 0);
+  await call(eve, 'DELETE', '/v1/device');
+  assert.equal(stored.size, 0);
+});
+
+both('a purchase without money counts only for the company with sample data', async (t, one) => {
+  const { pay } = await phones(t);
+  for (const [home, test] of [['github:1', false], ['demo:company', true]] as const) {
+    const { call, pair, enter } = await address(), token = await pair(await enter(home)), { [one]: company } = await call(token, 'GET', '/v1/plan');
+    pay('real', company, 3);
+    pay('free', company, 3, { test: true });
+    await call(token, 'POST', '/v1/plan', { [one]: test ? 'real' : 'free' }, 404);
+    assert.equal((await call(token, 'POST', '/v1/plan', { [one]: test ? 'free' : 'real' })).seats, 3);
+  }
+});
+
+both('a store of a phone sells only with its key, and never beside another membership', async (t, one) => {
+  const { pay, buy, sell, later } = await phones(t), { call, token } = await duo(), key = one === 'apple' ? 'APPLE_STORE_KEY' : 'GOOGLE_STORE_KEY', keys = env as Keys;
+  const plan = () => { later(); return call(token, 'GET', '/v1/plan'); };
+  const other = one === 'apple' ? 'google' : 'apple', { [one]: company } = await plan(), secret = keys[key];
+  pay('one', company, 3);
+  keys[key] = undefined;
+  assert.deepEqual(await plan(), { price: '$4', people: 1, seats: 0, buy: buy(1), [other]: company });
+  await call(token, 'POST', '/v1/plan', { [one]: 'one' }, 404);
+  keys[key] = secret;
+  Object.assign(build.PLAN as object, { app: undefined }); // The company file names no app of the stores.
+  assert.deepEqual(await plan(), { price: '$4', people: 1, seats: 0, buy: buy(1) });
+  await call(token, 'POST', '/v1/plan', { [one]: 'one' }, 404);
+  Object.assign(build.PLAN as object, { app: 'com.example.work' });
+  sell('web', 1);
+  assert.deepEqual(await call(token, 'POST', '/v1/plan', { sale: 'web' }), { price: '$4', people: 1, seats: 1, manage: manage('web') });
+  assert.equal((await call(token, 'POST', '/v1/plan', { [one]: 'one' })).seats, 4); // Two people paid at the same time.
+  keys[key] = undefined; // The server cannot ask. What the company knows stays true.
+  assert.equal((await plan()).seats, 4);
+});
+
+test('Google Play gets a yes for each purchase that the company has, or it gives the money back', async (t) => {
+  const { pay, shop, confirmed, later } = await phones(t), { call, token, stored } = await duo();
+  const plan = () => { later(); return call(token, 'GET', '/v1/plan'); }, { google: company } = await plan();
+  pay('foreign', crypto.randomUUID(), 3, { waits: true });
+  await call(token, 'POST', '/v1/plan', { google: 'foreign' }, 404);
+  const sold = pay('one', company, 3, { waits: true, state: 'held' }); // The payer pays in cash, later.
+  assert.equal((await call(token, 'POST', '/v1/plan', { google: 'one' })).held, true);
+  assert.deepEqual(confirmed, []);
+  sold.state = 'live';
+  shop.refuses = true;
+  await call(token, 'POST', '/v1/plan', { google: 'one' }, 503);
+  assert.equal((await plan()).held, true);
+  shop.refuses = false;
+  assert.equal((await plan()).seats, 3);
+  assert.equal((await plan()).seats, 3);
+  assert.deepEqual(confirmed, ['one']);
+  pay('two', company, 5, { waits: true });
+  shop.refuses = true;
+  const before = stored.get('~plan');
+  await call(token, 'POST', '/v1/plan', { google: 'two' }, 503);
+  assert.equal(stored.get('~plan'), before);
+  shop.refuses = false;
+  sold.state = 'over';
+  assert.equal((await call(token, 'POST', '/v1/plan', { google: 'two' })).seats, 5);
+  assert.deepEqual(confirmed, ['one', 'two']);
 });
 
 test('the store tells a company of a sale, and the company believes only what it asks the store', async (t) => {

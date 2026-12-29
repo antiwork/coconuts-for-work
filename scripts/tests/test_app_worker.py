@@ -39,7 +39,9 @@ class SignIn(unittest.TestCase):
         found, checkout = company('https://work.globex.test', rate_limit='7'), 'https://store.globex.test/checkout?product=abc'
         self.assertIsNone(app.plan(found))
         self.assertIsNone(app.plan({**found, 'monthly_price_per_user': '$9'}))
-        self.assertEqual(app.plan({**found, 'monthly_price_per_user': '$9', 'checkout_url': checkout}), {'price': '$9', 'checkout': checkout})
+        sold = {**found, 'monthly_price_per_user': '$9', 'checkout_url': checkout}
+        self.assertEqual(app.plan(sold), {'price': '$9', 'checkout': checkout, 'app': None})
+        self.assertEqual(app.plan({**sold, 'bundle_ids': {'phone': 'com.globex.app'}})['app'], 'com.globex.app')
         with self.assertRaisesRegex(SystemExit, 'Give both'):
             app.plan({**found, 'checkout_url': checkout})
 

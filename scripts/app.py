@@ -199,7 +199,7 @@ def plan(found: dict) -> dict | None:
         return None
     if 'monthly_price_per_user' not in found:
         sys.exit('checkout_url sells the plan at monthly_price_per_user. Give both (docs/company.md).')
-    return {'price': found['monthly_price_per_user'], 'checkout': found['checkout_url']}
+    return {'price': found['monthly_price_per_user'], 'checkout': found['checkout_url'], 'app': found.get('bundle_ids', {}).get('phone')}
 
 
 def worker(folder: Path, found: dict, manifests: dict) -> None:
