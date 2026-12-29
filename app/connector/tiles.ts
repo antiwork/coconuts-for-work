@@ -16,7 +16,7 @@ const slot = /^\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}$/;
 const slots = /\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}/g;
 // Comments, styles and tags. Each part also ends with the page, so a page that leaves one open takes no more time.
 const markup = /<!--[^]*?(?:-->|$)|<style\b[^]*?(?:<\/style\s*>|$)|<[!?/a-z](?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^"'>]+)*(?:>|$)/gi;
-const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' };
+const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;', '-': '&#45;' };
 
 const record = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
 const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -218,7 +218,7 @@ function drawn(content: unknown, value: (name: string, key: string) => unknown, 
     if (all.length !== (content.replace(markup, ' ').match(slots) ?? []).length)
       throw new Refused('Place {{name}} in HTML text only, outside tags, scripts and styles.');
     if (all.length > SLOTS) throw new Refused(`Use at most ${SLOTS} placeholders.`);
-    return { html: page(content.replace(slots, (_, name) => String(value(name, 'text')).replace(/[&<>"']/g, (one) => escapes[one]))) };
+    return { html: page(content.replace(slots, (_, name) => String(value(name, 'text')).replace(/[&<>"']|-(?=equiv)/gi, (one) => escapes[one]))) };
   }
   if (!record(content) || !Array.isArray(content.tiles) || content.tiles.length > TILES || !content.tiles.every(record))
     throw new Refused(`Give HTML or up to ${TILES} tiles with named values.`);

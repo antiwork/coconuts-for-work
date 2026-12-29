@@ -1,11 +1,12 @@
 import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
+import * as github from './github';
+import type { Installation } from './github';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import { bought, lasts, links, names, NOT_OURS, paid, price, taken, type Keys, type Purchase } from './plan';
-import { app, type Installation, type Secrets } from './github';
 import { providers, zone } from './signin';
-import { address, call, CALLS, found, named, open, sourced, whole, type Server, type Sources, type Way } from './sources';
+import { address, call, CALLS, fitted, found, named, open, sourced, whole, type Enter, type Server, type Sources } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { ACCENTS, fill, prepared, steady, takes, valued, type Display } from './tiles';
 
@@ -35,10 +36,13 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   accounts?: Record<string, Account>; kept?: boolean;
-  // `servers`: the MCP servers that people connected, each with the token or the GitHub installation of the person `by`.
-  // `asked`: links that take one. No answer of the company has either. `reading`: when the company reads the sources of its widgets next.
-  runs?: number; vision?: string; values?: string; servers?: Record<string, Server>; asked?: Asked[]; reading?: number }
-interface Asked { secret: string; name: string; url: string; by: string; until: number }
+  // `servers`: the MCP servers that people connected, each with the token of the person `by`. `asked`: links that take such a
+  // token. No answer of the company has either. `reading`: when the company reads the sources of its widgets next.
+  runs?: number; vision?: string; values?: string; servers?: Record<string, Server>; asked?: Asked[]; reading?: number;
+  // The name of the GitHub organization that the company is, as of the last sign-in. `home` has its ID, which never changes.
+  organization?: string }
+// `went`: the device that went on to GitHub from this link. `choices`: the installations that this person can open.
+interface Asked { secret: string; name: string; url: string; by: string; until: number; went?: string; choices?: Installation[] }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
 // `sources`: where the company itself reads the named values. They then come from nowhere else.
@@ -56,7 +60,7 @@ type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
 type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
-interface Env extends Keys, Secrets { // The secrets of the stores (connector/plan.ts) and of the GitHub App.
+interface Env extends Keys, github.Keys { // The secrets of the stores (connector/plan.ts).
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
@@ -68,6 +72,8 @@ const SIGNED = 10; // Browsers of one person who signs in with an account.
 const PAGES = 500; // Parts of HTML in one company, 100 million characters.
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
+const WAITS = 7 * day; // An owner of an organization can take a few days to allow the GitHub App.
+const ANSWERS = 15_000; // An app or an agent stops waiting after 20 seconds.
 const READ = 15, LATE = 60; // Minutes between two reads of the sources, and until a widget with sources is late.
 const READS = 'The company reads the values of this widget itself. To send them, save its content again with data and no sources.';
 const NO_WIDGET = 'This company has no such widget.';
@@ -125,6 +131,10 @@ export async function active(companies: Objects, id?: string) {
   if (!answer.ok) throw new Refused('temporarily_unavailable', 503);
   return await answer.json() as { active: number };
 }
+
+// GitHub said more than a day ago what the person of this source can open.
+const old = ({ proof }: Server) => !!proof && proof.at < Date.now() - day;
+const within = (work: Promise<unknown>, signal: AbortSignal) => Promise.race([work, new Promise((go) => signal.addEventListener('abort', go))]);
 
 export class Company {
   private vault: Vault;
@@ -252,8 +262,8 @@ export class Company {
       const page = url.pathname === '/v1/sessions/display';
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
       let body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
-      if (page && 'sources' in body) body = await this.filled(body); // A source can be slow, and the other requests go on.
-      if (url.pathname === '/connect') return reply(await this.connect(body));
+      if (page && 'sources' in body) body = await this.filled(request, body); // A source can be slow, and the other requests go on.
+      if (request.method === 'POST' && url.pathname === '/v1/source') return reply(await this.connect(request, body));
       if (this.sells && ['/paid', '/v1/plan'].includes(url.pathname)) {
         const state = await this.load(), company = state?.company, app = url.pathname === '/v1/plan';
         if (app) this.device(state, request); // Nobody else starts a question to the store.
@@ -297,11 +307,14 @@ export class Company {
     const me = (this.holder(state, request, 'token') ?? this.holder(state, request, 'widget'))?.member;
     if (!me) return;
     const due = Object.keys(accounts).filter((id) => accounts[id].checked <= Date.now() - hour).sort((a, b) => accounts[a].checked - accounts[b].checked);
-    const id = [me, ...(leaving ? [] : due)].find((one) => due.includes(one) && (this.checks.get(one)?.at ?? 0) <= Date.now() - 5 * minute);
-    // The storage can refuse to save the answer. Then a later request asks again.
-    if (id) this.checks.set(id, { at: Date.now(), done: this.check(id, accounts[id].token).catch(() => undefined) });
+    const id = [me, ...(leaving ? [] : due)].find((one) => due.includes(one) && this.rested(one));
+    if (id) this.verify(id, accounts[id].token);
     if (due.includes(me)) await this.checks.get(me)?.done;
   }
+
+  private rested = (id: string) => (this.checks.get(id)?.at ?? 0) <= Date.now() - 5 * minute;
+  // The storage can refuse to save the answer. Then a later request asks again.
+  private verify(id: string, token: string) { this.checks.set(id, { at: Date.now(), done: this.check(id, token).catch(() => undefined) }); }
 
   private async check(id: string, token: string) {
     const { company } = (await this.load())!, { home = '' } = company, identity = company.people.find((one) => one.id === id)?.identity;
@@ -371,10 +384,8 @@ export class Company {
     if (home) return this.homeScreen(state, me.id, request);
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     // Another person can write the text of a widget. An agent that refreshes one must not act on it here.
-    if (device.agent && (['/v1/device/invite', '/v1/sessions/connect_source'].includes(path) || (method === 'DELETE' && parts[0] === 'devices') || (path === '/v1/sessions/display' && 'for' in body)
-      || (path === '/v1/sessions/set_data' && (state.widgets.get(String(body.key).trim())?.member ?? me.id) !== me.id))
-      && [...state.widgets.values()].some(({ ask }) => ask?.by === device.token))
-      throw new Refused('Answer the scheduled refresh first. A widget cannot ask for this.', 409);
+    if (['/v1/device/invite', '/v1/sessions/connect_source'].includes(path) || (method === 'DELETE' && parts[0] === 'devices') || (path === '/v1/sessions/display' && 'for' in body)
+      || (path === '/v1/sessions/set_data' && (state.widgets.get(String(body.key).trim())?.member ?? me.id) !== me.id)) this.free(state, device);
     switch (method + ' ' + path) {
       case 'GET /v1/state': return reply({ name });
       case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
@@ -481,6 +492,7 @@ export class Company {
     if (found && found.company.home !== home) throw new Refused('This company belongs to another organization.', 403);
     const state = found ?? this.fresh(body, { id: key('person:'), name, identity }), { company } = state;
     company.home = home;
+    if (home.startsWith('github:')) company.organization = text(body, 'name', 80);
     if (typeof body.address === 'string') company.address = body.address;
     const known = company.people.find((one) => one.identity === identity);
     // Both limits first: a refusal changes nothing.
@@ -587,14 +599,25 @@ export class Company {
 
   // Sources
 
-  private sources = ({ widgets }: State) => [...widgets.values()].flatMap(({ sources, ask }) => [sources, ask?.saved?.sources]).flatMap((one) => Object.values(one ?? {}));
+  // Of the widgets that somebody has in their list. The company reads nothing for the others.
+  private sources = (state: State, except?: string) => [...this.shared(state)].flatMap((id) => id === except ? [] : Object.values(state.widgets.get(id)?.sources ?? {}));
 
-  // Connects an MCP server, removes one, or with no name gives all. The token never goes through an agent: the person puts
-  // it in the page of the link (`connect`). A server that is there keeps its address and its token until then.
+  private fits(state: State, sources: Sources, id?: string) {
+    if (new Set([...this.sources(state, id), ...Object.values(sources)].map(call)).size > CALLS) throw new Refused(`This company makes ${CALLS} different calls at most. Remove a widget with sources first.`, 409);
+  }
+
+  // The text of a widget, and what a refresh reads, can be from another person. An agent that answers a refresh must not act on it.
+  private free(state: State, device: Device) {
+    if (device.agent && [...state.widgets.values()].some(({ ask }) => ask?.by === device.token))
+      throw new Refused('Answer the scheduled refresh first. A widget cannot ask for this.', 409);
+  }
+
+  // Connects an MCP server, removes one, or with no name gives all. The token never goes through an agent: a person of the
+  // company opens the link in the app and gives it there (`connect`). A server that is there keeps its token until then.
   private async connectSource(state: State, me: Person, body: Fields) {
     only(body, ['name', 'url', 'off']);
     const { company } = state, all = () => ({ sources: Object.entries(company.servers ?? {}).map(([name, { url, by }]) =>
-      ({ name, url, by: this.named(company, by).name, used_by: [...state.widgets.values()].filter(({ sources }) => Object.values(sources ?? {}).some(({ from }) => from === name)).map(({ id }) => id) })) });
+      ({ name, url, by: this.named(company, by).name, used_by: [...state.widgets.values()].filter(({ sources }) => Object.values(sources ?? {}).some((one) => one.from === name && one.url === url)).map(({ id }) => id) })) });
     if (!Object.keys(body).length) return all();
     const name = named(body.name);
     if ('off' in body) {
@@ -606,69 +629,166 @@ export class Company {
       return all();
     }
     const url = address(body.url), secret = toHex(random(32));
+    this.same(company, name, url);
     if (!Object.hasOwn(company.servers ?? {}, name) && Object.keys(company.servers ?? {}).length >= CALLS) throw new Refused(`A company connects ${CALLS} sources at most.`, 409);
     company.asked = [...(company.asked ?? []).slice(1 - INVITES), { secret, name, url, by: me.id, until: Date.now() + hour }];
     await this.save(state);
-    return { name, url, link: `${issuer}/connect/${company.route}/${secret}`, message: 'Give this link to the person. That page asks for GitHub, or for a read-only token: never ask for a token in this chat. It works once, for one hour.' };
+    return { name, url, link: `${issuer}/#source/${secret}`, message: 'Give this link to the person. They sign in to this company in a browser. ' + (url === github.GITHUB && this.github ? 'GitHub then asks them which repositories Coconuts can read.' : 'They put a read-only token in that page, never in this chat.') + ' It works once, for one hour.' };
   }
 
-  // The token of a source, for one read.
-  private tokenOf = (server: Way) => {
-    if ('token' in server) return server.token;
-    const github = app(this.env);
-    if (!github) throw new Refused('The GitHub App of this server is not set up.', 409);
-    return github.token(server.installation);
-  };
+  // A name stays with its address, so that nobody gives the widgets of other people another server.
+  private same({ servers = {} }: Records, name: string, url: string) {
+    if (Object.hasOwn(servers, name) && servers[name].url !== url) throw new Refused(`${name} is already ${servers[name].url}. Use another name, or remove it first with off.`, 409);
+  }
 
-  // The page of a link. With a token or an installation, it asks the server once and then keeps that. Only the Worker
-  // calls this, and it checks first that the person has the installation (`installed` in connector/worker.ts).
-  private async connect(body: Fields) {
+  // What the link asks of the person. It tries the source once and then keeps the token of this
+  // person, or the number of the installation.
+  private async connect(request: Request, body: Fields) {
+    only(body, ['secret', 'token', 'go', 'code', 'installation', 'waiting']);
     const find = (state: State | null) => {
-      const one = state?.company.asked?.find(({ secret, until }) => until > Date.now() && matches(secret, String(body.secret)));
-      if (!one) throw new Refused('This link was used, or it is older than one hour. Ask your agent for a new one.', 404);
-      return one;
+      const device = this.device(state, request), { company } = state!, me = this.person(company, device.member);
+      if (device.agent) throw new Refused('Only a person connects a source. Give them the link.', 403);
+      const one = company.asked?.find(({ secret, until }) => until > Date.now() && matches(secret, String(body.secret)));
+      if (!one) throw new Refused(`This link does not work in ${company.name}. It was used, it is older than one hour, or it is for another company.`, 404);
+      this.same(company, one.name, one.url);
+      return { me, one, company, device: device.id, state: state! };
     };
-    const state = await this.load(), { name, url } = find(state), told = { name, host: new URL(url).hostname, company: state!.company.name, home: state!.company.home };
-    if (!('token' in body) && !('installation' in body)) return told;
-    const way: Way = 'installation' in body ? { installation: body.installation as Installation } : { token: String(body.token).trim() };
-    if ('token' in way && !/^[\x21-\x7e]{1,4096}$/.test(way.token)) return { ...told, wrong: 'This is not a token.' };
-    try {
-      const server = await open(name, url, await this.tokenOf(way));
-      await server.close();
-      if (!server.tools.length) return { ...told, wrong: 'This server has no tool that is marked as read-only, so widgets cannot use it.' };
-    } catch (error) {
-      return { ...told, wrong: !(error instanceof Refused) ? `${told.host} did not answer as an MCP server. Try again, or ask your agent to check the address.`
-        : error.status === 409 && 'token' in way ? `${told.host} does not accept this token.` : error.error };
-    }
-    await this.next(async () => {
-      const state = await this.load(), one = find(state), { company } = state!;
-      company.asked = company.asked!.filter((other) => other !== one);
-      company.servers = { ...company.servers, [name]: { url, ...way, by: one.by } };
-      if (company.reading) company.reading = Date.now(); // A widget that waited for this token is right again.
-      await this.save(state!);
+    const { me, one, company, device } = find(await this.load()), { name, url, by } = one, now = company.servers?.[name];
+    const change = (work: (found: ReturnType<typeof find>) => void) => this.next(async () => {
+      const found = find(await this.load());
+      work(found);
+      await this.save(found.state);
     });
-    return { ...told, connected: true };
+    const told = { name, url, company: company.name, ...(by !== me.id && { by: this.named(company, by).name }), ...(now && now.by !== me.id && { replaces: this.named(company, now.by).name }), ...(url === github.GITHUB && this.github && { allow: true }) };
+    const { host } = new URL(url), signal = AbortSignal.timeout(ANSWERS);
+    let server: Server;
+    if (told.allow) {
+      const next = await this.allow({ device, one, company }, body, change, signal).catch((error) => {
+        if (error instanceof Refused) throw error;
+        return { wrong: 'GitHub did not answer. Try again in a minute.' };
+      });
+      if (!('installation' in next) || !next.installation) return { ...told, ...next };
+      server = { url, by: me.id, installation: next.installation.id, proof: next.installation.proof };
+    } else if (!('token' in body)) return told;
+    else {
+      const token = String(body.token).trim();
+      if (!/^[\x21-\x7e]{1,4096}$/.test(token)) return { ...told, wrong: 'This is not a token. Copy it again.' };
+      server = { url, token, by: me.id };
+    }
+    try {
+      const found = await open(name, await this.entered(server, signal), signal);
+      await found.close();
+      if (!found.tools.length) return { ...told, wrong: 'This server has no tool that is marked as read-only, so widgets cannot use it.' };
+    } catch (error) {
+      return { ...told, wrong: !(error instanceof Refused) ? `${host} did not answer as an MCP server. Try again, or ask your agent to check the address.`
+        : error.status !== 409 ? error.error : told.allow ? 'GitHub did not give Coconuts access. Try again, or ask an owner of your organization on GitHub.' : `${host} does not accept this token. Make a new one and try again.` };
+    }
+    await change(({ one, company }) => {
+      company.asked = company.asked!.filter((other) => other !== one);
+      company.servers = { ...company.servers, [name]: server };
+      if (company.reading) company.reading = Date.now(); // A widget that waited for this source is right again.
+    });
+    return { ...told, connected: true, ...(server.proof && { repositories: server.proof.repositories.length }) };
+  }
+
+  private get github() { return github.githubApp(this.env); }
+  private entered: Enter = async ({ url, token, installation, proof }, signal) => {
+    if (!installation) return { url, token: token! };
+    const { github } = this;
+    if (!github) throw new Refused('This server has no GitHub App any more.', 409);
+    const key = await github.key(installation, proof!.repositories, signal);
+    if (proof!.at < Date.now() - 2 * day) throw new Error('GitHub did not say what this person can still open');
+    return { url: github.url, token: key };
+  };
+  // Once a day: what a person cannot open any more, they cannot show this company. It asks GitHub about each repository
+  // that is not public, so it ends after one source that GitHub answers for. The others wait for the next read. A source
+  // with no answer holds up no other one. It goes on when a request does not wait for it any more.
+  private proving?: Promise<void>;
+  private proven = () => this.proving ??= this.prove().finally(() => { this.proving = undefined; });
+  private async prove() {
+    const { github } = this, servers = Object.entries((await this.load())?.company.servers ?? {});
+    const due = servers.filter(([, one]) => old(one)).sort(([, a], [, b]) => a.proof!.at - b.proof!.at);
+    if (github) for (const [name, { installation, proof }] of due) {
+      const still = await github.still(installation!, proof!, AbortSignal.timeout(minute)).catch(() => undefined);
+      if (still) return await this.next(async () => {
+        const state = await this.load(), { servers = {} } = state?.company ?? {}, now = Object.hasOwn(servers, name) ? servers[name].proof : undefined;
+        if (!state || now?.at !== proof!.at) return; // The person connected it again.
+        if (still.length) Object.assign(now!, { repositories: still, at: Date.now() });
+        else delete servers[name];
+        await this.save(state);
+      });
+    }
+  }
+
+  // The way through GitHub. A person allows the GitHub App there, and never sees a token. A company that is an organization of
+  // GitHub gets only the installation of that organization. Each company gets only the repositories that the person can
+  // open, for as long as they can.
+  private async allow({ device, one, company }: { device: string; one: Asked; company: Records }, { go, code, installation, waiting }: Fields, change: (work: (found: { one: Asked }) => void) => Promise<void>, signal: AbortSignal) {
+    const app = this.github!, own = company.home?.startsWith('github:') ? Number(company.home.slice(7)) : undefined, back = `${issuer}/connect/github/callback`;
+    if (go === true) {
+      const open = own && !await app.has(company.organization ?? company.name, signal) ? app.install(one.secret, own) : app.authorize(one.secret, back);
+      await change(({ one }) => { Object.assign(one, { went: device, choices: undefined }); });
+      return { open };
+    }
+    // Someone else can send the link of GitHub to a person. Then nothing goes on before this person reads the page, here.
+    if (one.went !== device || (code === undefined && installation === undefined && waiting === undefined)) return {};
+    if (waiting === true) {
+      await change(({ one }) => { Object.assign(one, { until: Date.now() + WAITS, choices: undefined }); });
+      return { waiting: true };
+    }
+    const take = (installation: Installation) => installation.proof.repositories.length > github.REPOSITORIES
+      ? { wrong: `Coconuts can read ${github.REPOSITORIES} repositories at most. Choose fewer on GitHub.` } : { installation };
+    const chosen = one.choices?.find(({ id }) => id === installation);
+    if (chosen) return take(chosen);
+    const all = typeof code === 'string' ? await app.seen(code, back, signal, { account: own, only: installation }) : null;
+    if (!all) return { wrong: 'GitHub ended this try. Try again.' };
+    if (all.length && (own || installation !== undefined)) return take(all[0]);
+    if (own) return { wrong: `You cannot open a repository of ${company.organization ?? company.name} that Coconuts can read. Choose that organization on GitHub, or ask a person who can open its repositories to use this link.` };
+    if (installation !== undefined) return { wrong: 'You cannot open the repositories that were chosen on GitHub. Choose others, or ask a person who can open them to use this link.' };
+    const open = app.install(one.secret);
+    if (!all.length) return { open };
+    await change(({ one }) => {
+      if (one.went !== device) throw new Refused('Another person opened this link. Start again.', 409);
+      one.choices = all;
+    });
+    return { choices: all.map(({ id, name }) => ({ id, name })), other: open };
   }
 
   // The first values of a widget with sources. A source that refuses saves nothing.
-  private async filled(body: Fields) {
+  private async filled(request: Request, body: Fields) {
+    const state = (await this.load())!, { company: { servers = {} } } = state;
+    this.free(state, this.device(state, request));
     if (!('content' in body)) throw new Refused('Send sources with the content that names their values.');
     if (['data', 'data_minutes', 'refresh_minutes', 'working'].some((name) => name in body))
       throw new Refused('The company reads the values of sources itself. Leave out data, data_minutes, refresh_minutes and working.');
-    const sources = sourced(body.sources), state = (await this.load())!;
-    if (new Set([...this.sources(state), ...Object.values(sources)].map(call)).size > CALLS) throw new Refused(`This company makes ${CALLS} different calls at most.`, 409);
-    const values = await found(Object.values(sources), state.company.servers ?? {}, this.tokenOf);
-    return { ...body, sources, data: Object.fromEntries(Object.entries(sources).map(([name, one]) => {
+    const sources: Sources = Object.fromEntries(Object.entries(sourced(body.sources)).map(([name, one]) => [name, { ...one, ...(Object.hasOwn(servers, one.from) && { url: servers[one.from].url }) }]));
+    this.fits(state, sources, String(body.key));
+    const signal = AbortSignal.timeout(ANSWERS);
+    if (Object.values(sources).some(({ from }) => Object.hasOwn(servers, from) && old(servers[from]))) await within(this.proven(), signal);
+    const values = await found(Object.values(sources), (await this.load())!.company.servers ?? {}, this.entered, signal);
+    return { ...body, sources, data: fitted(Object.fromEntries(Object.entries(sources).map(([name, one]) => {
       const value = values.get(whole(one));
       if (value instanceof Refused) throw value;
       if (value === undefined) throw new Refused(`${one.from} did not answer. Try again in a minute.`, 503);
       return [name, value];
-    })) };
+    }))) };
   }
 
   // Reads every source once and fills the widgets that show it. A widget with a source that did not answer stays as it is.
   private async pull() {
-    const state = (await this.load())!, values = await found(this.sources(state), state.company.servers ?? {}, this.tokenOf);
+    const people = (await this.load())!.company;
+    // A token stops with its person, also when nobody opened the app since that person left.
+    await Promise.all([...new Set(Object.values(people.servers ?? {}).map(({ by }) => by))].map((id) => {
+      const account = people.accounts?.[id];
+      if (!account || account.checked > Date.now() - hour) return;
+      if (this.rested(id)) this.verify(id, account.token);
+      return this.checks.get(id)!.done;
+    }));
+    const proven = this.proven();
+    await within(proven, AbortSignal.timeout(ANSWERS));
+    const state = await this.load();
+    if (!state) return;
+    const values = await found(this.sources(state), state.company.servers ?? {}, this.entered);
     await this.next(async () => {
       const state = await this.load(), done: Widget[] = [], other: Widget[] = [];
       for (const widget of state?.widgets.values() ?? []) {
@@ -678,7 +798,7 @@ export class Company {
         if (!refused && given.some(([, value]) => value === undefined)) continue;
         try {
           if (refused) throw refused;
-          await this.put(widget, Object.fromEntries(given));
+          await this.put(widget, fitted(Object.fromEntries(given)));
         } catch (error) {
           if (!(error instanceof Refused)) throw error;
           widget.reason = error.error;
@@ -689,6 +809,7 @@ export class Company {
       if (other.length) this.tell(state!, ...other); // A phone hears of a change only.
       if (done.length) await this.save(state!, ...done);
     });
+    await proven; // A slow GitHub holds up no other source.
   }
 
   // The plan. Only the people of an organization can come back to a company, so only its company has one.
@@ -823,12 +944,13 @@ export class Company {
     const comes = company.people.some((one) => one !== me && ((company.home && (!one.left || one.back)) || opens.some(({ member }) => member === one.id)));
     const demo = company.home === DEMO, last = !comes && !demo, gone = mine.filter((one) => !used.has(one.id)), shared = mine.filter((one) => used.has(one.id) && owner(one)).length;
     const ticket = this.ticket(company), purchases = await this.purchases(), plan = Object.values(purchases).some((one) => names(one, ticket) && lasts(one) && !one.until);
-    return { gone, last, demo, plan, purchases, shared, revision: digest(JSON.stringify([last, plan, shared, gone.map(({ id }) => id).sort()])) };
+    const sources = Object.keys(company.servers ?? {}).filter((name) => company.servers![name].by === me.id).sort();
+    return { gone, last, demo, plan, purchases, shared, sources, revision: digest(JSON.stringify([last, plan, shared, sources, gone.map(({ id }) => id).sort()])) };
   }
 
   private async account(state: State, me: Person) {
-    const { gone, last, demo, plan, shared, revision } = await this.going(state, me), { address, name } = state.company;
-    return { name: address && address !== name.toLowerCase() ? `${address}.${zone()}` : name, company: last, widgets: gone.length, shared, plan, demo, revision };
+    const { gone, last, demo, plan, shared, sources, revision } = await this.going(state, me), { address, name } = state.company;
+    return { name: address && address !== name.toLowerCase() ? `${address}.${zone()}` : name, company: last, widgets: gone.length, shared, sources, plan, demo, revision };
   }
 
   // Only the person does this, in the app, and only for what they saw: nothing brings the account back. The widgets that others
@@ -967,7 +1089,7 @@ export class Company {
     return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, accent, display: colored(display) ?? null, ...(first && { first_view: colored(first) }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
       ...(this.busy(widget) ? { state: 'working', reason: undefined } : { state: reason ? 'failed' : 'ready', reason }),
       as_of: [widget.shown ?? widget.asked, changed].sort()[1], shown_at: widget.shown ?? null, asked_at: widget.asked,
-      ...(member && { by: this.named(company, asker ?? member) }), ...(member && asker && { author: this.named(company, member) }), ...(data && { data }), ...(sources && { sources }),
+      ...(member && { by: this.named(company, asker ?? member) }), ...(member && asker && { author: this.named(company, member) }), ...(data && { data }), ...(sources && { sources: Object.fromEntries(Object.entries(sources).map(([name, { url, ...one }]) => [name, one])) }),
       ...this.freshness(widget), ...(this.still(widget) && { still: true }), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
   }
 
@@ -1034,6 +1156,9 @@ export class Company {
   // A saved list can name a widget that the company does not have.
   private ids = ({ company, widgets }: State, member: string) => [...new Set([...company.bentos[member]?.ids ?? [], ...FIXED])].filter((id) => widgets.has(id));
 
+  // The widgets that are in the list of somebody.
+  private shared = ({ company }: State) => new Set([...FIXED, ...this.members(company).flatMap(({ id }) => company.bentos[id]?.ids ?? [])]);
+
   private keep(company: Records, member: string, ids: string[]) {
     if (ids.length > MOST + FIXED.length) throw new Refused('This list is full. Remove one first.', 409);
     company.bentos[member] = { ...(company.bentos[member] ?? { sizes: {} }), ids };
@@ -1045,7 +1170,14 @@ export class Company {
     let result: object;
     if (method === 'POST' && !id && given === 'add') {
       const added = text(body, 'add', 100);
-      if (!ids.includes(added)) ids.push(this.widget(state, added).id);
+      if (!ids.includes(added)) {
+        const { id, sources } = this.widget(state, added);
+        if (sources && !this.shared(state).has(id)) {
+          this.fits(state, sources);
+          company.reading = Date.now(); // Its values are from the time when it was in no list.
+        }
+        ids.push(id);
+      }
       result = { added };
     } else if (method === 'PUT' && !id && given === 'order') {
       const order = body.order;
@@ -1131,7 +1263,7 @@ export class Company {
     only(body, ['peek']);
     const { peek = false } = body;
     if (typeof peek !== 'boolean') throw new Refused('Give peek as true or false.');
-    const kept = new Set([...FIXED, ...this.members(state.company).flatMap(({ id }) => state.company.bentos[id]?.ids ?? [])]);
+    const kept = this.shared(state);
     const widget = [...state.widgets.values()].filter((one) => one.refresh && one.next! <= Date.now() && !this.busy(one) && kept.has(one.id)
       && (one.member ?? me.id) === me.id).sort((a, b) => a.next! - b.next!)[0];
     if (peek) return { ready: !!widget, key: widget?.id ?? null }; // A job waits with this and takes nothing (app/mcp.ts).
@@ -1223,6 +1355,7 @@ export class Company {
       };
       const { ask } = widget, sources = (content ? body.sources : widget.sources) as Sources | undefined;
       const refresh = whole('refresh_minutes', body.refresh_minutes ?? (sources || (bound && !widget.data) ? 0 : widget.refresh ?? 0));
+      if (content && sources) this.fits(state, sources, widget.id); // Another save can have come first.
       if (sources && ('data_minutes' in body || refresh)) throw new Refused('The company reads this widget itself. Leave out data_minutes and refresh_minutes.');
       const minutes = sources ? LATE : whole('data_minutes', body.data_minutes ?? (bound && !refresh && !widget.sources ? widget.minutes : 0));
       if (minutes && (!bound || refresh)) throw new Refused('Use data_minutes with named values and no AI schedule.');

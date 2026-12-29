@@ -114,7 +114,7 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
           'Actual usage of this run. Omit unknown fields. Never guess a price.': 'Measured usage of this run, with only the fields that are known.',
           'True starts a visible widget before you have data. Finish with key and content.': 'True shows the widget before its data is ready. A later call with the key and content finishes it.',
           'Offer a private webhook address. Write the webhook configuration or short scheduled script for them. ':
-          'A widget is finished when something keeps it current, or when the person said no. When its numbers come from an MCP server that takes a token, such as GitHub, '
+          'A widget is finished when something keeps it current, or when the person said no. When its numbers come from GitHub or from another MCP server that takes a token, '
           'offer sources: the company then reads them itself, with no job and no AI (connect_source). Otherwise ask one question that names what changes, such as '
           '“I add a workflow file and one secret to acme/shop, and it runs each hour. Do it?” After a yes, do it all, and start the job where it will run. '
           'Set data_minutes only when bento shows that a delivery from there moved shown_at. First choose a place that always runs, such as GitHub Actions, Google Apps Script or a server of the '
@@ -183,9 +183,8 @@ PEOPLE_TOOLS = [
          'To delete an account, tell its person to choose Delete Account in the “…” menu of the app, or give them the link delete_account from people. Only that person can delete it.',
          {'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
     tool('connect_source', 'Connect GitHub, or another MCP server that takes a token, so that the company itself reads it for widgets (sources of save_widget). '
-         'Give name and url: the answer has a private link for the person. There they choose repositories on GitHub, or put in a read-only token of another server. '
-         'Never ask for a token in this chat. With no arguments, read what is connected. GitHub is https://api.githubcopilot.com/mcp/. If its page asks for a token, '
-         'the person makes one at https://github.com/settings/personal-access-tokens/new that only reads the issues and pull requests of chosen repositories. '
+         'Give name and url: the answer has a link, where the person signs in. For GitHub they then choose the repositories on a page of GitHub. For another server they put a read-only token there. Never ask for a token in this chat. '
+         'With no arguments, read what is connected. GitHub is https://api.githubcopilot.com/mcp/. It gives only issues and pull requests, and the company is no person there: name the login in place of @me. '
          'Gmail and Google Workspace take no token, so they do not work here.',
          {'name': {'type': 'string', 'maxLength': 40, 'description': 'A short name in small letters, like github.'},
           'url': {'type': 'string', 'maxLength': 300, 'description': 'The https address of the MCP server.'},
@@ -226,7 +225,7 @@ def labeled(item):
     """The tool with its title and its annotations. Only a source is outside the company."""
     title, does = LABELS[item['name']]
     return {**item, 'title': title, 'annotations': {'title': title, 'readOnlyHint': does == 'reads',
-                                                  'destructiveHint': does == 'changes', 'openWorldHint': item['name'] == 'connect_source'}}
+                                                  'destructiveHint': does == 'changes', 'openWorldHint': item['name'] in ('connect_source', 'save_widget')}}
 
 
 def settings_tools(item):

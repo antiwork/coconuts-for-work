@@ -70,12 +70,13 @@ class Stack:
         if sign_in:
             self.company['app_updates']['connector']['sign_in'] = {
                 'addresses': 'companies.example', 'github': {'client_id': 'scratch', 'server': sign_in}}
-        # GitHub as a source needs a real GitHub App whose callback is this address: SCRATCH_GITHUB_APP is `slug client_id`.
+            self.company['app_updates']['connector']['github_app'] = {'client_id': 'scratch-app', 'slug': 'coconuts', 'server': sign_in}
+        # A real GitHub App, whose callback is this address: SCRATCH_GITHUB_APP is `slug client_id`.
         self.github_app = {}
         if given := os.environ.get('SCRATCH_GITHUB_APP'):
             slug, client_id = given.split()
             self.company['app_updates']['connector']['github_app'] = {'slug': slug, 'client_id': client_id}
-            self.github_app = {name: os.environ[name] for name in ('GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_PRIVATE_KEY')}
+            self.github_app = {name: os.environ[name].replace('\n', '') for name in ('GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_PRIVATE_KEY')}
         # A folder that a person named stays when this stops. The folder of a scratch run goes.
         self.scratch = None if data else Path(tempfile.mkdtemp(prefix='coconuts-scratch-'))
         self.base = data or self.scratch
@@ -85,6 +86,14 @@ class Stack:
         except BaseException:
             self.stop()
             raise
+
+    def secrets(self) -> dict:
+        if self.github_app:
+            return self.github_app | ({'GITHUB_CLIENT_SECRET': 'scratch'} if self.sign_in else {})
+        if not self.sign_in:
+            return {}
+        key = subprocess.run(['openssl', 'genrsa', '2048'], check=True, capture_output=True, text=True).stdout
+        return {'GITHUB_CLIENT_SECRET': 'scratch', 'GITHUB_APP_CLIENT_SECRET': 'scratch', 'GITHUB_APP_PRIVATE_KEY': key.replace('\n', '')}
 
     def build(self):
         import app
@@ -125,11 +134,9 @@ export default {fetch(request, env) {
         if not key.is_file():
             key.touch(mode=0o600)
             key.write_text(secrets.token_hex(32) + '\n')
-        given = folder / '.dev.vars'
-        given.touch(mode=0o600)
-        given.write_text('MCP_KEY=' + key.read_text() + ('GITHUB_CLIENT_SECRET=scratch\n' if self.sign_in else '')
+        (folder / '.dev.vars').touch(mode=0o600)
+        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ''.join(f'{name}="{value}"\n' for name, value in self.secrets().items())
                                           + (f'SCHEDULE_MINUTE_MS={minute}\n' if (minute := os.environ.get('SCRATCH_MINUTE_MS')) else '')
-                                          + ''.join(f'{name}={json.dumps(value)}\n' for name, value in self.github_app.items())
                                           + (f'DEMO_PASSWORD_HASH={demo}\n' if (demo := os.environ.get('DEMO_PASSWORD_HASH')) else ''))
         return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
 
@@ -138,7 +145,7 @@ export default {fetch(request, env) {
         configs = self.build()
         if self.service == 'node':
             # Node.js alone: no Worker and no relay. The companies are one file in the folder.
-            env = dict(os.environ, **({'GITHUB_CLIENT_SECRET': 'scratch'} if self.sign_in else {}))
+            env = dict(os.environ, **self.secrets())
             if minute := os.environ.get('SCRATCH_MINUTE_MS'):
                 env['SCHEDULE_MINUTE_MS'] = minute
             self.spawn([shutil.which('node'), *configs, '--data', str(self.base / 'company'), '--port', str(self.relay_port)],

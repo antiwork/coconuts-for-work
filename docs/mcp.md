@@ -295,13 +295,18 @@ Anyone in the company can call `set_data`, with any agent: `{"key":"<key>","data
 
 ## Sources
 
-The company reads a value itself, every 15 minutes, with no agent, no AI and no job. A source is GitHub, or another MCP
-server that takes a token. Each value is one field in the answer of one of its tools. Any member can connect one:
+The company reads a value itself, every 15 minutes, with no agent, no AI and no job. A source is an MCP server:
+GitHub, or another one that takes a token. Each value is one field in the answer of one of its tools. Any member can
+connect one:
 
 1. The agent calls `connect_source` with `{"name":"github","url":"https://api.githubcopilot.com/mcp/"}`.
-2. The answer has a link that works once, for one hour. For GitHub, the person signs in there and chooses repositories.
-   The GitHub App of the server can only read their issues and pull requests, and nobody makes a token. For another MCP
-   server, the person puts a read-only token in that page, so the token never goes through an agent or a chat.
+2. The answer has a link that works once, for one hour, for a person who is signed in to the company.
+   For GitHub, the person taps **Continue to GitHub** and chooses the repositories there. When an owner of the organization
+   must allow it first, the link works for 7 more days. For another server, the page shows the
+   address and who asked. The person puts a read-only token there, so the token never goes through an agent or a chat.
+   On a server with no [GitHub App](company.md#the-github-app-for-widgets), GitHub takes a token too: a
+   [fine-grained token](https://github.com/settings/personal-access-tokens/new) that only reads the issues and pull
+   requests of the chosen repositories. The page has a link that fills in this form.
 3. The agent saves the widget with `sources` in place of `data`:
 
 ```json
@@ -313,20 +318,21 @@ server that takes a token. Each value is one field in the answer of one of its t
 ```
 
 `value` is a path, like `items.0.title`. `row` makes a list and gives the path of each field: `title`, and `detail`,
-`note`, `url` or `due`. Two values with the same tool and arguments are one call. A company makes 20 different calls at most.
+`note`, `url` or `due`. Two values with the same tool and arguments are one call. A company makes 20 different calls at most, and only for widgets that somebody has in their list.
+The company keeps the first 241 letters of a text, or fewer when the values of a widget are too large together, and a value has three levels at most.
 
-- **Everyone in the company can use a source**, and see what it can read. Connect only what they may all see.
-- GitHub gives the repositories that the App has and that the person who connects it can open. When people sign in to the
-  company with GitHub, only their own organization can be connected. To add a repository later, connect GitHub again.
-- A server with [no GitHub App](company.md#github-as-a-source) asks for a token for GitHub too. Make a
-  [fine-grained token](https://github.com/settings/personal-access-tokens/new) that only reads the issues and pull
-  requests of the chosen repositories.
+- **Everyone in the company can use a source**, and see what it reads. Connect only what they may all see.
+- GitHub knows the company and no person there, so a query names a login, like `assignee:hal`, and not `@me`.
 - The company calls only a tool that its server marks as read-only (`readOnlyHint`). This is the word of that server, so
   a read-only token is the real limit.
 - `set_data`, a webhook, `data_minutes` and `refresh_minutes` do not go with sources. Content with `data` ends them.
 - When the server refuses, the widget keeps its last values and says why. With no answer for 60 minutes it is late.
-- `connect_source` with nothing lists the sources and never a token. The same name again replaces the connection, and
-  `"off":true` removes it. A connection also goes with the last device of the person who made it.
+- `connect_source` with nothing lists the sources and never a token. The same name and address again replace the token, and
+  `"off":true` removes it. A name keeps its address until then, and a widget reads only from the address that it was saved with.
+- A token is of the person who gave it. It goes with their account or their last device, and when they leave the organization.
+  GitHub too. It gives the repositories that the GitHub App has and that this person can open. To add one later, choose it
+  on GitHub and connect GitHub again.
+- An agent that answers a scheduled refresh cannot connect a source or save `sources`, because another person can write the text of that widget.
 - The address is public, with `https`, no port and no query.
 
 Gmail and Google Workspace are not possible yet: Google takes no such token, and each person must sign in.

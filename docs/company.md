@@ -258,26 +258,39 @@ their GitHub organization or their Google Workspace domain. It works with or wit
   Publish the app of the client ("In production"): the tokens of an app in testing end after 7 days, and its people sign in again.
 - The secrets are secrets of the Worker: `GITHUB_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. A deploy keeps them.
 
-### GitHub as a source
+### The GitHub App for widgets
 
-`app_updates.connector.github_app` lets people connect GitHub as a [source](mcp.md#sources) of widgets with a GitHub App,
-in place of a token. This is not the app of the sign-in, and it works without `sign_in`.
+`app_updates.connector.github_app` lets people connect GitHub as a source of widgets with no token: they allow it on
+a page of GitHub. One public GitHub App serves every company. Without it, a person gives a token
+([Sources](mcp.md#sources)).
 
 ```json
-"github_app": { "slug": "<name in github.com/apps/...>", "client_id": "<of the GitHub App>" }
+"github_app": { "client_id": "<of the GitHub App>", "slug": "<its name in github.com/apps/…>" }
 ```
 
-1. Make a GitHub App. Its only permissions are **Issues: read-only** and **Pull requests: read-only** (GitHub adds
-   "Metadata: read-only"). Its callback is `<url>/connect/github/callback`.
-2. Turn on "Request user authorization (OAuth) during installation" and "Redirect on update". Turn off the webhook. When
-   other organizations use your server, make the App public.
-3. Set two secrets of the Worker: `GITHUB_APP_CLIENT_SECRET`, and `GITHUB_APP_PRIVATE_KEY` with the whole private key file.
-   Under Node.js they are environment variables.
+1. Register a [GitHub App](https://github.com/settings/apps/new) under the organization that runs the server, with these settings:
+   - **Callback URL**: `<url>/connect/github/callback`, with no wildcard matching.
+   - **Request user authorization (OAuth) during installation**: on. **Expire user authorization tokens**: on. **Redirect on update**: on.
+   - **Webhook**: not active.
+   - **Repository permissions**: Issues and Pull requests, each "Read-only". Nothing else.
+   - **Where can this GitHub App be installed?**: Any account.
+2. Make a client secret and a private key on the page of the app.
+3. Set both as secrets of the Worker: `GITHUB_APP_CLIENT_SECRET`, and `GITHUB_APP_PRIVATE_KEY` with the content of the `.pem` file.
 
-One App serves every company of the server. A company gets an installation only when the person who connects it sees that
-installation on GitHub, and it keeps the numbers of the repositories, not a token. For each read the server asks GitHub for
-a token of one hour that can read only these repositories. Without `github_app` or its secrets, the page asks for a token.
-The App is for github.com. A GitHub Enterprise Server takes a token.
+This is another app than the OAuth app of the sign-in, and it works without `sign_in`. When the sign-in uses a GitHub
+Enterprise Server, this app is off and GitHub takes a token.
+
+No company reaches the repositories of another one:
+
+- The number of an installation in an address proves nothing. The person signs in to GitHub, and the server asks GitHub
+  what that person can open. It ends that sign-in at once.
+- A company gets only the repositories that the person can open, 500 at most, and none that is added later. When people
+  sign in to the company with GitHub, only their own organization can be connected.
+- The server keeps the numbers of the installation, the person and the repositories, and no token. For each read it makes a key for these
+  repositories, which reads issues and pull requests and ends after an hour.
+- Once a day it asks GitHub if the person can still open them, and drops the ones that they cannot.
+
+An owner of the organization ends it on GitHub, under **Settings**, then **GitHub Apps**.
 
 ### The address of a company
 
@@ -436,7 +449,7 @@ also when nobody has a device any more.
 A person deletes their account with **…**, then **Delete Account**, or at `<app_updates.url>/delete-account` in a browser.
 Give the stores that link. It asks a signed-out person to sign in first.
 
-- These go at once: the name, the account, the login and the token of the person, their list, devices, agents and invites,
+- These go at once: the name, the account, the login and the token of the person, the tokens that they gave for sources, their list, devices, agents and invites,
   and each widget that they asked for and nobody else has in a list.
 - These stay: a widget in the list of another person, which then says "Former member", with its webhook but with no schedule for an agent, and the usage of the
   company, which has only the ID of the person. A person who has such a widget in their list can change it or its webhook,

@@ -1,26 +1,31 @@
 // The values that the server reads itself, with no agent and no AI. Each comes from one tool of an MCP server that a
 // person connected (docs/mcp.md, "Sources"). The server uses only a tool that says it changes nothing.
 import { Refused } from './access';
-import type { Installation } from './github';
+import type { Proof } from './github';
 
 // `tool` of the connected server `from`. `value` is the path to the value in its answer. With `row`, the value is a list,
-// and `row` names the path of each field of a row.
-export interface Source { from: string; tool: string; arguments: Fields; value: string; row?: Record<string, string>; limit?: number }
+// and `row` names the path of each field of a row. `url`: the address of `from` when the widget was saved. Another server
+// can get that name later, and it never fills this widget.
+export interface Source { from: string; url?: string; tool: string; arguments: Fields; value: string; row?: Record<string, string>; limit?: number }
 export type Sources = Record<string, Source>;
-// GitHub has an installation of the GitHub App of the server, and each other one has a token.
-export type Way = { token: string } | { installation: Installation };
-export type Server = Way & { url: string; by: string };
+// `by`: the person whose access this is. `installation`: of the GitHub App. The server makes a key for it at each read, so
+// it keeps no token. `proof`: what the person can open there.
+export interface Server { url: string; by: string; token?: string; installation?: number; proof?: Proof }
+// The address and the token for one read.
+export type Enter = (server: Server, signal: AbortSignal) => Promise<{ url: string; token: string }>;
 type Fields = Record<string, unknown>;
 interface Tool { name: string; annotations?: { readOnlyHint?: boolean } }
 interface Message { id?: unknown; result?: Fields; error?: { message?: unknown } }
 
 export const CALLS = 20; // Different ones in one company.
+// A value keeps this much text: one letter more than a note shows, so that a note that was cut ends with “…”.
+const TEXT = 241, LINK = 500, DEEP = 3, FIT = 15 * 1024; // A widget takes 16 KiB of values.
 const ANSWER = 1024 ** 2, VERSION = '2025-06-18';
 const ROW = ['title', 'detail', 'note', 'url', 'due'];
 const object = (value: unknown): value is Fields => !!value && typeof value === 'object' && !Array.isArray(value);
 const path = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && /^[^\s.]+(\.[^\s.]+)*$/.test(value);
 // Two values can come from one call.
-export const call = ({ from, tool, arguments: given }: Source) => JSON.stringify([from, tool, given]);
+export const call = ({ from, url, tool, arguments: given }: Source) => JSON.stringify([from, url, tool, given]);
 export const whole = ({ value, row, limit, ...one }: Source) => JSON.stringify([call(one as Source), value, row, limit]);
 
 export function named(value: unknown) {
@@ -28,7 +33,7 @@ export function named(value: unknown) {
   return value;
 }
 
-// The address of an MCP server. The person sees its host before they give a token. No name inside a network, and no number.
+// The address of an MCP server. The person sees it before they give a token. No name inside a network, and no number.
 export function address(value: unknown) {
   const url = typeof value === 'string' && value.length <= 300 && URL.canParse(value) ? new URL(value) : undefined;
   if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash
@@ -83,8 +88,7 @@ async function message(answer: Response, id: number): Promise<Message> {
 }
 
 // Opens an MCP server and learns which of its tools change nothing.
-export async function open(name: string, url: string, token: string) {
-  const signal = AbortSignal.timeout(20_000);
+export async function open(name: string, { url, token }: { url: string; token: string }, signal: AbortSignal) {
   let session: string | null = null, version = '', id = 0;
   const headers = () => ({ Authorization: 'Bearer ' + token, 'User-Agent': 'coconuts', 'X-MCP-Readonly': 'true', // GitHub then has no tool that changes something.
     ...(session && { 'Mcp-Session-Id': session }), ...(version && { 'MCP-Protocol-Version': version }) });
@@ -92,7 +96,7 @@ export async function open(name: string, url: string, token: string) {
     // The token goes to this address and to no other.
     const answer = await fetch(url, { method: 'POST', redirect: 'manual', signal, body: JSON.stringify({ jsonrpc: '2.0', ...body }),
       headers: { ...headers(), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' } });
-    if (answer.status === 401 || answer.status === 403) throw new Refused(`${name} does not accept its token. Connect it again with a new one.`, 409);
+    if (answer.status === 401 || answer.status === 403) throw new Refused(`${name} does not give access any more. Connect it again.`, 409);
     if (!answer.ok) throw new Error(`${name} answered ${answer.status}`);
     return answer;
   };
@@ -136,12 +140,37 @@ function at(from: unknown, given: string) {
   return value;
 }
 
+// Other people write what a source gives. So long text, a control character or a deep value must not stop a widget, and the
+// company keeps little more than what a widget shows.
+function kept(value: unknown, most = TEXT, deep = 0): unknown {
+  if (typeof value === 'string') return /^https:\/\/[\x21-\x7e]+$/.test(value) ? value.length <= LINK ? value : ''
+    : [...value.slice(0, 2 * most)].slice(0, most).join('').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, ' ').toWellFormed();
+  if (!value || typeof value !== 'object') return value;
+  if (deep === DEEP) throw new Refused('This value has too many levels. Give value as the path to one field, or row for a list.');
+  return Array.isArray(value) ? value.map((one) => kept(one, most, deep + 1)) : Object.fromEntries(Object.entries(value).map(([key, one]) => [key, kept(one, most, deep + 1)]));
+}
+
+// All values of one widget, with shorter texts when they are together too large.
+export function fitted(values: Fields): Fields {
+  for (const most of [81, 41, 21]) if (new TextEncoder().encode(JSON.stringify(values)).length > FIT) values = kept(values, most, -1) as Fields;
+  return values;
+}
+
 function picked({ value, row, limit }: Source, answer: unknown) {
   const found = at(answer, value);
-  if (!row) return found;
+  if (!row) return kept(found);
   if (!Array.isArray(found)) throw new Refused(`${quoted(value)} is no list.`);
-  return found.slice(0, limit).map((one) => Object.fromEntries(Object.entries(row).map(([key, name]) => [key, at(one, name)] as const)
-    .filter(([key, field]) => key === 'title' || (field !== null && field !== '')).map(([key, field]) => [key, object(field) || Array.isArray(field) ? '' : String(field)])));
+  const rows = found.slice(0, limit), has = (one: unknown, name: string) => { try { return at(one, name); } catch { return null; } };
+  if (rows.length && rows.every((one) => has(one, row.title) === null)) at(rows[0], row.title); // It says what a row has.
+  return rows.map((one) => Object.fromEntries(Object.entries(row).map(([key, name]) => [key, has(one, name)] as const)
+    .filter(([key, field]) => key === 'title' || (field !== null && field !== '')).map(([key, field]) => [key, field === null || typeof field === 'object' ? '' : key === 'due' ? String(field).slice(0, 10) : kept(String(field))])
+    .map(([key, text]) => [key, key === 'title' && !String(text).trim() ? '–' : text])));
+}
+
+// A Worker has six connections at one time. So a slow server never takes the places of the others.
+async function few<T>(all: T[], work: (one: T) => Promise<unknown>) {
+  const left = [...all];
+  await Promise.all([1, 2].map(async () => { while (left.length) await work(left.shift()!); }));
 }
 
 const groups = <T>(all: T[], key: (one: T) => string) => {
@@ -151,20 +180,21 @@ const groups = <T>(all: T[], key: (one: T) => string) => {
 };
 
 // What each source gives now, by `whole`: its value, or the `Refused` that says what a person can change. A source that is
-// missing here got no answer, which passes with time.
-export async function found(sources: Source[], servers: Record<string, Server>, token: (server: Server) => string | Promise<string>) {
+// missing here got no answer, which passes with time. With `signal`, somebody waits. Without it, each server has a minute.
+export async function found(sources: Source[], servers: Record<string, Server>, enter: Enter, signal?: AbortSignal) {
   const values = new Map<string, unknown>();
   const each = async (some: Source[], work: () => Promise<unknown>) => { try { await work(); } catch (error) {
     if (error instanceof Refused) for (const one of some) values.set(whole(one), error);
   } };
-  await Promise.all(groups(sources, ({ from }) => from).map(([from, some]) => each(some, async () => {
-    if (!Object.hasOwn(servers, from)) throw new Refused(`${from} is not connected. Connect it with connect_source.`, 409);
-    const server = await open(from, servers[from].url, await token(servers[from]));
-    await Promise.all(groups(some, call).map(([, same]) => each(same, async () => {
+  await few(groups(sources, ({ from, url }) => JSON.stringify([from, url])), ([, some]) => each(some, async () => {
+    const [{ from, url }] = some;
+    if (!Object.hasOwn(servers, from) || servers[from].url !== url) throw new Refused(`${from} is not connected${url ? ` to ${url}` : ''}. Connect it with connect_source.`, 409);
+    const until = signal ?? AbortSignal.timeout(60_000), server = await open(from, await enter(servers[from], until), until);
+    await few(groups(some, call), ([, same]) => each(same, async () => {
       const answer = await server.call(same[0].tool, same[0].arguments);
       for (const one of same) await each([one], async () => values.set(whole(one), picked(one, answer)));
-    })));
+    }));
     await server.close();
-  })));
+  }));
   return values;
 }
