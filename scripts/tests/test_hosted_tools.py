@@ -51,6 +51,12 @@ class HostedTools(unittest.TestCase):
         self.assertNotIn('Free', told)
         self.assertNotIn('Use the tool', told)
 
+    def test_only_a_server_that_reads_github_offers_sources(self):
+        for sources in False, True:
+            saves = next(tool for tool in mcp.hosted(sources=sources)['tools'] if tool['name'] == 'save_widget')
+            self.assertEqual('sources' in saves['inputSchema']['properties'], sources)
+            self.assertEqual('give sources' in saves['description'], sources)
+
 
 if __name__ == '__main__':
     unittest.main()

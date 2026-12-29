@@ -6,7 +6,8 @@ import { fromBase64Url, text } from '../lib/tunnel';
 export { named };
 
 // `organization` and `domain` are for a server of one company: nobody else comes in.
-interface GitHub { client_id: string; organization?: string; server?: string }
+// `app`: the GitHub App that reads issues and pull requests for widgets (connector/sources.ts). It signs nobody in.
+interface GitHub { client_id: string; organization?: string; server?: string; app?: { id: string; slug: string } }
 interface Google { client_id: string; domain?: string }
 // `addresses`: a zone. Each company has an address in it, `<name>.<zone>`, which the person who starts it chooses.
 declare const SIGNIN: { addresses?: string; github?: GitHub; google?: Google } | null;
@@ -52,8 +53,11 @@ const answer = async (reply: Response): Promise<Record<string, unknown>> => {
 const short = (value: unknown, fallback: string) =>
   (typeof value === 'string' && value.trim() ? value.trim() : fallback).slice(0, 80).replace(/[\uD800-\uDBFF]$/, '').toWellFormed();
 
+const at = (server?: string) => ({ web: server ?? 'https://github.com', api: server ? server + '/api/v3' : 'https://api.github.com' });
+export const githubApp = () => SIGNIN?.github?.app && { ...SIGNIN.github.app, ...at(SIGNIN.github.server) };
+
 const github = ({ client_id, organization, server }: GitHub): Provider => {
-  const web = server ?? 'https://github.com', api = server ? server + '/api/v3' : 'https://api.github.com';
+  const { web, api } = at(server);
   // A token of GitHub is its access token. Where that ends after 8 hours ("Token expiration" of the OAuth app), a space and the refresh token follow it.
   const headers = (token: string) => ({ Authorization: 'Bearer ' + token.split(' ')[0], Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts' });
   const grant = async (fields: Record<string, string>, signal?: AbortSignal) => answer(await fetch(`${web}/login/oauth/access_token`, { method: 'POST', signal,

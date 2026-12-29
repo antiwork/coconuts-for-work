@@ -291,6 +291,27 @@ time. Data updates never start a paid refresh.
 
 Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`.
 
+## Sources
+
+A server can read GitHub itself, with no agent, no job and no AI. `save_widget` shows `sources` only when
+[the server has this](company.md#widgets-that-read-github-themselves). Give it in place of `data`, with one search for
+each named value:
+
+```json
+{"title":"Pull requests","content":{"tiles":[
+  {"label":"Open","value":"{{open}}"},
+  {"kind":"list","label":"Bugs","rows":"{{bugs}}","empty":"None"}]},
+ "sources":{"open":{"github":"is:pr is:open repo:acme/shop"},"bugs":{"github":"is:issue is:open label:bug","list":5}}}
+```
+
+- A source gives the number of results, or with `list`, from 1 to 20, the first of them as rows with a title, number and link.
+- The search is that of GitHub, up to 256 characters. It needs `is:issue` or `is:pr`, and finds only what the owner of
+  the organization lets the server read. Write a login in place of `@me`.
+- The first values come with the save. A change on GitHub shows after about 10 seconds to 2 minutes. The widget is
+  overdue after 2 hours with no answer of GitHub.
+- All values of the widget come from sources. `set_data`, `webhook`, `data_minutes` and `refresh_minutes` are refused.
+- To stop, save the content again with `data` and no `sources`. A company has at most 20 different searches.
+
 ## A webhook for one widget
 
 After the person agrees, call `webhook` with `{"key":"<key>"}` as the author. Then the source sends:

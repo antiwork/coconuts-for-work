@@ -19,7 +19,8 @@ still talks to it through the [tunnel](relay-transport.md).
 | App | Pairing credentials, the current view and a snapshot for Home Screen widgets |
 | Relay | Notification routes, and the encrypted traffic of a phone and a Mac service installed before |
 
-Claude Code or Codex reads GitHub and Google Workspace with the access that the company gave it.
+Claude Code or Codex reads GitHub and Google Workspace with the access that the company gave it. For one kind of value
+the server reads GitHub itself, with no agent and no AI: the [sources](#from-a-request-to-a-display) of a widget.
 
 ## The server
 
@@ -78,6 +79,12 @@ member's computer, which pairs as its own device. The app that is open sees each
 For a completed run outside a widget, the client calls `record_usage` with a measured `cost_usd` or token counts, the
 client, model, start and end in Unix seconds, and a unique run ID. Report widget work only with `save_widget` or
 `answer`, so it counts once against the widget.
+
+A widget with `sources` has no agent after its first save (`app/connector/sources.ts`). The company searches GitHub as
+the GitHub App that an owner of its organization installed, and fills the named values. A message of GitHub on
+`/webhook/github` only says that something changed there: nothing of it goes to a widget. The company then reads its
+searches 10 seconds later, at most once a minute, and once more after 2 minutes, because the search of GitHub learns of
+a change late. It also reads each hour, after 5 minutes when GitHub did not answer, and never when nobody has a device.
 
 ## Entry points
 

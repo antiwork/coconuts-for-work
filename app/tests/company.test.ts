@@ -1888,3 +1888,159 @@ test('the store tells a company of a sale, and the company believes only what it
   // Without the token of the store there is no such address.
   assert.notEqual(await ping(about('one'), { CHECKOUT_TOKEN: '' }), 200);
 });
+
+// The GitHub of an organization that installed the app of this server.
+async function reading(t: { after(work: () => void): void; mock: typeof test.mock }) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 29, 12) });
+  const hub = { installed: true, status: 200, open: 3, titles: ['One', 'Two', 'Three'], asked: [] as string[], scopes: [] as string[] };
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const secrets = { GITHUB_APP_KEY: privateKey, GITHUB_APP_WEBHOOK_SECRET: 'told' }, real = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/user/memberships/orgs') return Response.json([{ state: 'active', organization: { id: 1, login: 'acme' } }]);
+    if (hub.status !== 200) return Response.json({}, { status: hub.status });
+    if (url.pathname === '/app/installations') return Response.json([{ id: 8, account: { id: 2, login: 'globex' } }, ...(hub.installed ? [{ id: 7, account: { id: 1, login: 'acme' } }] : [])]);
+    if (url.pathname === '/app/installations/7/access_tokens') {
+      hub.scopes.push(String(init!.body));
+      return Response.json({ token: 'short' });
+    }
+    assert.equal(url.pathname, '/search/issues');
+    assert.equal(new Headers(init!.headers).get('authorization'), 'Bearer short');
+    const q = url.searchParams.get('q')!;
+    hub.asked.push(q);
+    if (q.includes('nonsense')) return Response.json({}, { status: 422 });
+    return Response.json({ total_count: hub.open, incomplete_results: false, items: hub.titles.map((title, i) => ({ title, number: i + 1, html_url: `https://github.com/acme/shop/issues/${i + 1}` })).slice(0, Number(url.searchParams.get('per_page'))) });
+  }) as typeof fetch;
+  const made = await duo();
+  Object.assign(env, secrets);
+  build.SIGNIN = { github: { client_id: 'a', app: { id: '12', slug: 'acme-coconuts' } } };
+  t.after(() => {
+    globalThis.fetch = real;
+    for (const name of Object.keys(secrets)) delete (env as Record<string, unknown>)[name];
+    build.SIGNIN = null;
+  });
+  const pass = (minutes: number) => t.mock.timers.tick(minutes * 60_000);
+  const save = (body: object, status = 200, token = made.token) => made.call(token, 'POST', '/v1/sessions/display', body, status);
+  const shown = async () => (await made.call(made.token, 'GET', '/v1/bento')).widgets.find((one: { sources?: object }) => one.sources);
+  return { ...made, hub, pass, save, shown };
+}
+const PULLS = { content: DISPLAY, sources: { open: { github: 'is:pr is:open' } } };
+
+test('the company reads the values of a widget from GitHub itself', async (t) => {
+  const { call, token, hub, pass, save, shown, alarm } = await reading(t);
+  const list = { kind: 'list', label: 'Bugs', rows: '{{bugs}}' };
+  const { key, still } = await save({ title: 'Open', content: { tiles: [...DISPLAY.tiles, list] }, sources: { open: { github: ' is:pr  is:open' }, bugs: { github: 'is:issue label:bug', list: 2 } } });
+  assert.equal(still, undefined); // Something keeps it current.
+  assert.deepEqual(hub.asked.sort(), ['is:issue label:bug org:acme', 'is:pr is:open org:acme']);
+  assert.deepEqual(JSON.parse(hub.scopes[0]), { permissions: { issues: 'read', pull_requests: 'read' } });
+  let widget = await shown();
+  assert.equal(widget.display.tiles[0].value, '3');
+  assert.deepEqual(widget.display.tiles[1].rows.map(({ title, detail, url }: Record<string, string>) => [title, detail, url]),
+    [['One', '#1', 'https://github.com/acme/shop/issues/1'], ['Two', '#2', 'https://github.com/acme/shop/issues/2']]);
+  // The save read it, so the next read is in an hour.
+  pass(59);
+  assert.equal(await alarm(), false);
+  hub.open = 4;
+  pass(1);
+  assert.equal(await alarm(), true);
+  widget = await shown();
+  assert.equal(widget.display.tiles[0].value, '4');
+  // GitHub does not answer: the value stays, a read comes after 5 minutes, and after 2 hours the widget is late.
+  Object.assign(hub, { status: 503, open: 5 });
+  pass(60);
+  await alarm();
+  assert.equal((await shown()).display.tiles[0].value, '4');
+  pass(61);
+  await alarm();
+  assert.equal((await shown()).overdue, true);
+  hub.status = 200;
+  pass(5);
+  assert.equal(await alarm(), true);
+  widget = await shown();
+  assert.deepEqual([widget.display.tiles[0].value, !!widget.overdue], ['5', false]);
+  // Nobody else sends its values. An organization that takes the app away sees what to do.
+  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: 9, bugs: [] } }, 409);
+  await call(token, 'POST', '/v1/sessions/webhook', { key }, 409);
+  hub.installed = false;
+  pass(60);
+  await alarm();
+  assert.match((await shown()).reason, /github\.com\/apps\/acme-coconuts\/installations\/new/);
+  hub.installed = true;
+  pass(60);
+  await alarm();
+  assert.equal((await shown()).reason ?? null, null);
+  // Content with data ends the sources.
+  await save({ key, content: DISPLAY, data: { open: 1 } });
+  assert.equal(await shown(), undefined);
+  hub.asked.length = 0;
+  pass(120);
+  await alarm();
+  assert.deepEqual(hub.asked, []);
+});
+
+test('the company refuses a source that it cannot read', async (t) => {
+  const { hub, save, shown } = await reading(t), make = (github: unknown, more = {}) => save({ title: 'Open', ...PULLS, sources: { open: { github } }, ...more }, 400);
+  for (const github of ['', 'is:open', 'is:pr author:@me', 7, 'is:pr ' + 'a'.repeat(256)]) await make(github);
+  for (const more of [{ data: { open: 1 } }, { data_minutes: 5 }, { refresh_minutes: 5 }, { working: true }]) await make('is:pr', more);
+  await save({ title: 'Open', sources: PULLS.sources }, 400);
+  assert.deepEqual(hub.asked, []);
+  await make('is:pr nonsense');
+  await save({ title: 'Open', ...PULLS, sources: { other: PULLS.sources.open } }, 400); // The tile names no such value.
+  hub.installed = false;
+  await save({ title: 'Open', ...PULLS }, 409);
+  Object.assign(hub, { installed: true, status: 500 });
+  await save({ title: 'Open', ...PULLS }, 503);
+  hub.status = 200;
+  delete (env as Record<string, unknown>).GITHUB_APP_KEY;
+  await save({ title: 'Open', ...PULLS }, 409);
+  assert.equal(await shown(), undefined);
+});
+
+test('a widget on an AI schedule takes sources, and the person who asked for it keeps them', async (t) => {
+  const { token, join, save, call, hub, pass, shown, alarm } = await reading(t), ben = await join('Ben');
+  const { id } = (await call(token, 'GET', '/v1/people')).people.find((one: { name: string }) => one.name === 'Ann');
+  const { key } = await save({ title: 'Open', content: { tiles: [{ label: 'Open', value: '1' }] }, refresh_minutes: 60, for: id }, 200, ben);
+  const made = await save({ key, ...PULLS }, 200, ben);
+  assert.deepEqual([made.refresh_minutes, made.data_minutes], [0, 120]);
+  assert.equal((await call(ben, 'POST', '/v1/sessions/next', {})).question ?? null, null);
+  await save({ key, content: { tiles: [{ ...DISPLAY.tiles[0], label: 'Pull requests' }] } });
+  hub.open = 8;
+  pass(60);
+  await alarm();
+  const { display: { tiles: [tile] } } = await shown();
+  assert.deepEqual([tile.label, tile.value], ['Pull requests', '8']);
+});
+
+test('a message of GitHub makes only the companies of its organization read again', async (t) => {
+  const { fetch, hub, pass, save, shown, alarm } = await reading(t), { createHmac } = await import('node:crypto');
+  Object.assign(globalThis, { MCP: { versions: [], hosted: { hello: {}, tools: [] } } }); // The build sets it.
+  const { connector } = await import('../connector/worker');
+  const asked: string[] = [];
+  const hosted = { ...env, COMPANIES: { idFromName: (name: string) => name, get: () => ({ fetch: (request: Request) => { asked.push(new URL(request.url).pathname); return fetch(request); } }) }, MCP_LIMIT: { limit: async () => ({ success: true }) } };
+  const push = async (id: number, secret = 'told', more = {}) => {
+    const body = JSON.stringify({ action: 'opened', organization: { id }, issue: { title: 'Pay me' } });
+    return (await connector(new Request('https://app.example.com/webhook/github', { method: 'POST', body,
+      headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex') } }), { ...hosted, ...more } as never))!.status;
+  };
+  await save({ title: 'Open', ...PULLS });
+  hub.open = 6;
+  assert.equal(await push(1, 'wrong'), 401);
+  assert.deepEqual(asked, []);
+  assert.equal(await push(2), 200);
+  pass(2);
+  assert.equal(await alarm(), false);
+  // Many messages are one read, and one more for what the search of GitHub learns late.
+  hub.asked.length = 0;
+  for (let i = 0; i < 5; i++) assert.equal(await push(1), 200);
+  pass(1 / 6);
+  assert.equal(await alarm(), true);
+  assert.equal((await shown()).display.tiles[0].value, '6');
+  hub.open = 7;
+  pass(2);
+  assert.equal(await alarm(), true);
+  assert.equal((await shown()).display.tiles[0].value, '7');
+  assert.equal(hub.asked.length, 2);
+  pass(30);
+  assert.equal(await alarm(), false);
+  assert.notEqual(await push(1, 'told', { GITHUB_APP_WEBHOOK_SECRET: '' }), 200);
+});

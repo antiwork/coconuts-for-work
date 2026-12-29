@@ -64,11 +64,12 @@ class SignIn(unittest.TestCase):
         import company as company_file
         schema = json.loads(company_file.SCHEMA.read_text())
         good = json.loads(company_file.EXAMPLE.read_text())
-        good['app_updates']['connector']['sign_in'] = {'addresses': 'globex.test', 'github': {'client_id': 'Ov23abc'},
+        good['app_updates']['connector']['sign_in'] = {'addresses': 'globex.test', 'github': {'client_id': 'Ov23abc', 'app': {'id': '12', 'slug': 'acme-coconuts'}},
                                                         'google': {'client_id': '1-a.apps.googleusercontent.com', 'domain': 'globex.test'}}
         self.assertEqual(company_file.problems(good, schema), [])
         for change in ({'github': {'organization': 'globex'}}, {'google': {'client_id': 'x', 'domain': 'Globex'}},
-                       {'github': {'client_id': 'a', 'secret': 'x'}}, {'addresses': 'https://globex.test'}):
+                       {'github': {'client_id': 'a', 'secret': 'x'}}, {'addresses': 'https://globex.test'},
+                       {'github': {'client_id': 'a', 'app': {'id': '12', 'slug': 'x', 'key': 'y'}}}):
             bad = copy.deepcopy(good)
             bad['app_updates']['connector']['sign_in'].update(change)
             self.assertNotEqual(company_file.problems(bad, schema), [], change)

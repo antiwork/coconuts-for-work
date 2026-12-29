@@ -256,6 +256,32 @@ their GitHub organization or their Google Workspace domain. It works with or wit
   Publish the app of the client ("In production"): the tokens of an app in testing end after 7 days, and its people sign in again.
 - The secrets are secrets of the Worker: `GITHUB_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. A deploy keeps them.
 
+### Widgets that read GitHub themselves
+
+`app_updates.connector.sign_in.github.app` lets the server read GitHub for the [sources](mcp.md#sources) of widgets. Off
+until you set it. It takes one GitHub App for every company, next to the OAuth app of the sign-in:
+
+```json
+"github": { "client_id": "<of the OAuth app>", "app": { "id": "<App ID>", "slug": "acme-coconuts" } }
+```
+
+1. Make a GitHub App. Repository permissions: **Issues** and **Pull requests**, read-only. GitHub adds **Metadata**. Give
+   it no other permission, and ask for no user authorization.
+2. Turn its webhook on, with the address `<url>/webhook/github`, a random secret and the events **Issues** and
+   **Pull request**. Without the webhook secret on the Worker, widgets are read each hour only.
+3. Make a private key. GitHub gives it in a form that a Worker cannot read, so change the form:
+   `openssl pkcs8 -topk8 -nocrypt -in app.pem -out key.pem`.
+4. Set the secrets of the Worker: `GITHUB_APP_KEY` with the text of `key.pem`, and `GITHUB_APP_WEBHOOK_SECRET`. Then
+   delete both files.
+
+Without `GITHUB_APP_KEY` the server refuses `sources`. An owner of each organization installs the app and chooses its
+repositories. **Everyone in the company can see and search what those repositories hold**, also a person who cannot open
+them on GitHub. So choose only repositories that the whole company may read.
+
+The server keeps the search and its result with the widget, encrypted. It asks GitHub for a token of the one
+organization with those two permissions for each read, and keeps none. When an owner removes the app, the widget says so
+and keeps its last values. A company of a Google Workspace domain cannot read GitHub yet.
+
 ### The address of a company
 
 With `addresses`, each company has an address in that zone: `<name>.acme.example`. A sign-in needs no address:

@@ -4,6 +4,7 @@ import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './a
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import { bought, links, names, NOT_OURS, paid, price, renews, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
+import { found, reads, same, sourced, SEARCHES, type SourceKeys, type Sources } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { ACCENTS, fill, prepared, steady, takes, valued, type Display } from './tiles';
 
@@ -32,11 +33,13 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   accounts?: Record<string, Account>; kept?: boolean;
-  runs?: number; vision?: string; values?: string }
+  // `reading`: when the company reads the sources of its widgets, and when it last did. `again`: GitHub said that something changed.
+  runs?: number; vision?: string; values?: string; reading?: { at: number; last: number; again?: boolean } }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
+// `sources`: where the company itself reads the named values. They then come from nowhere else.
 // The list shows `first` in place of the page, and `first_template` is its template.
-interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; first?: Display; first_template?: unknown; data?: Fields; minutes: number; refresh?: number }
+interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; first?: Display; first_template?: unknown; data?: Fields; sources?: Sources; minutes: number; refresh?: number }
 interface Widget extends Content {
   // `accent`: the color since the first display. A widget from before has the one of its display.
   // `once`: the time of the first complete save. A widget from before has none.
@@ -49,7 +52,7 @@ type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
 type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
-interface Env extends Keys { // The secrets of the stores (connector/plan.ts).
+interface Env extends Keys, SourceKeys { // The secrets of the stores (connector/plan.ts) and of the sources (connector/sources.ts).
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
@@ -61,6 +64,8 @@ const SIGNED = 10; // Browsers of one person who signs in with an account.
 const PAGES = 500; // Parts of HTML in one company, 100 million characters.
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
+const LATE = 120; // Minutes until a widget that the company reads itself is late. It reads each hour.
+const READS = 'The company reads the values of this widget itself. To send them, save its content again with data and no sources.';
 const NO_WIDGET = 'This company has no such widget.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
 const NO_QUESTION = 'This widget has no matching refresh in progress.';
@@ -74,7 +79,7 @@ const STARTERS = {
   Marketing: ['Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'],
 };
 const FIXED = Object.keys(STARTERS).map((title) => title.toLowerCase());
-const SAVE = ['key', 'data', 'title', 'question', 'for', 'content', 'first_view', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working', 'color'];
+const SAVE = ['key', 'data', 'title', 'question', 'for', 'content', 'first_view', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working', 'color', 'sources'];
 
 const now = () => new Date().toISOString();
 const key = (kind: string) => kind + toHex(random(16));
@@ -203,7 +208,10 @@ export class Company {
     const { storage } = this.ctx, writes: Promise<unknown>[] = [];
     for (let i = 0; i < values.length; i += 100) writes.push(storage.put(Object.fromEntries(values.slice(i, i + 100))));
     for (let i = 0; i < gone.length; i += 100) writes.push(storage.delete(gone.slice(i, i + 100)));
-    const due = Math.min(...devices.map((one) => one.phone?.due ?? Infinity));
+    // Nobody sees a company with no devices, so it reads nothing until somebody comes back.
+    if (!devices.length || !this.sources(state).length) state.company.reading = undefined;
+    else state.company.reading ??= { at: Date.now(), last: 0 }; // A new widget has its first values, and its save sets the hour.
+    const due = Math.min(state.company.reading?.at ?? Infinity, ...devices.map((one) => one.phone?.due ?? Infinity));
     if (due < Infinity) writes.push(storage.setAlarm(due));
     await Promise.all(writes);
   }
@@ -225,7 +233,8 @@ export class Company {
       if (request.method === 'GET' && url.pathname === '/v1/updates') return await this.updates(request, url);
       const page = url.pathname === '/v1/sessions/display';
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
-      const body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
+      let body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
+      if (page && 'sources' in body) body = await this.filled(body); // GitHub can be slow, and the other requests go on.
       if (this.sells && ['/paid', '/v1/plan'].includes(url.pathname)) {
         const state = await this.load(), company = state?.company, app = url.pathname === '/v1/plan';
         if (app) this.device(state, request); // Nobody else starts a question to the store.
@@ -327,6 +336,7 @@ export class Company {
     if (path === '/enter') return reply(await this.enter(state, body));
     if (path === '/home') return reply({ home: state?.company.home ?? null });
     if (path === '/addresses') return reply({ addresses: await this.addresses(body) });
+    if (path === '/changed') return reply(await this.again(state, body));
     if (path === '/active') return reply({ active: await this.active(body) });
     if (path === '/paid') return reply({});
     if (!state) throw new Refused('This device is no longer paired.', 401);
@@ -520,6 +530,7 @@ export class Company {
   }
 
   async alarm() {
+    let home: string | undefined; // The company reads its sources now.
     const sent = await this.next(async () => {
       const waiting = await this.load();
       if (waiting && !waiting.company.kept && !waiting.company.devices.length && !waiting.company.invites.some((one) => one.until > Date.now())) {
@@ -529,9 +540,16 @@ export class Company {
       const state = waiting, due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
       const messages = due.map(({ id, phone }) => ({ id, phone: phone!, tries: phone!.tries, sender: state!.company.sender }));
       for (const { phone } of due) Object.assign(phone!, { due: undefined, tries: undefined });
+      const { reading } = state?.company ?? {};
+      if (reading && reading.at <= Date.now()) {
+        home = state!.company.home;
+        // The search of GitHub knows a change a little later than its message.
+        state!.company.reading = { at: Date.now() + (reading.again ? 2 * minute : hour), last: Date.now() };
+      }
       if (state) await this.write(state);
       return messages;
     });
+    const read = home && reads(this.env) ? this.pull(home) : undefined;
     // The company answers its people during a slow message.
     const results = await Promise.all(sent.map(async (one) => ({ ...one, pending: await notify(this.env.RELAY, one.phone, one.id, one.sender, one.tries) })));
     if (results.length) await this.next(async () => {
@@ -544,6 +562,58 @@ export class Company {
       }
       if (state) await this.write(state);
     });
+    await read;
+  }
+
+  // Sources
+
+  private sources = ({ widgets }: State) => [...widgets.values()].flatMap(({ sources, ask }) => [sources, ask?.saved?.sources]).flatMap((one) => Object.values(one ?? {}));
+
+  // The first values of a widget with sources. A search that GitHub refuses saves nothing.
+  private async filled(body: Fields) {
+    if (!('content' in body)) throw new Refused('Send sources with the content that names their values.');
+    if (['data', 'data_minutes', 'refresh_minutes', 'working'].some((name) => name in body))
+      throw new Refused('The company reads the values of sources itself. Leave out data, data_minutes, refresh_minutes and working.');
+    if (!reads(this.env)) throw new Refused('This server reads no sources. Send data, and use a webhook to keep it current.', 409);
+    const sources = sourced(body.sources), state = await this.load(), { home = '' } = state!.company;
+    if (new Set([...this.sources(state!), ...Object.values(sources)].map(same)).size > SEARCHES) throw new Refused(`This company reads ${SEARCHES} different searches at most.`, 409);
+    const values = await found(home, Object.values(sources), this.env).catch((error) => {
+      throw error instanceof Refused ? error : new Refused('GitHub did not answer. Try again in a minute.', 503);
+    });
+    return { ...body, sources, data: Object.fromEntries(Object.entries(sources).map(([name, one]) => [name, values.get(same(one))])) };
+  }
+
+  // Reads every source once and fills the widgets that show it. What GitHub does not say stays as it is, and is late in two hours.
+  private async pull(home: string) {
+    const searches = this.sources((await this.load())!);
+    const values = await found(home, searches, this.env).catch((error) => error instanceof Refused ? error.error : undefined);
+    await this.next(async () => {
+      const state = await this.load(), widgets = [...state?.widgets.values() ?? []].filter((one) => one.sources && !this.busy(one)), done: Widget[] = [], other: Widget[] = [];
+      if (!state) return;
+      for (const widget of widgets) {
+        const said = typeof values === 'string' ? values : undefined, data = values instanceof Map
+          && Object.fromEntries(Object.entries(widget.sources!).map(([name, one]) => [name, values.get(same(one))]));
+        const before = JSON.stringify([widget.data, widget.reason]);
+        if (said) widget.reason = said;
+        // A source that came during the read has its own first value.
+        else if (data && !Object.values(data).includes(undefined)) await this.put(widget, data);
+        else continue;
+        done.push(widget);
+        if (JSON.stringify([widget.data, widget.reason]) !== before) other.push(widget);
+      }
+      if (!values && state.company.reading) state.company.reading.at = Math.min(state.company.reading.at, Date.now() + 5 * minute);
+      if (other.length) this.tell(state, ...other); // A phone hears of a change only.
+      await this.save(state, ...done);
+    });
+  }
+
+  // GitHub said that something changed in this organization. Many messages in one minute are one read.
+  private async again(state: State | null, body: Fields) {
+    const reading = state?.company.home === body.home && state?.company.reading;
+    if (!reading || reading.again) return {};
+    Object.assign(reading, { at: Math.min(reading.at, Math.max(Date.now() + 10_000, reading.last + minute)), again: true });
+    await this.write(state!);
+    return {};
   }
 
   // The plan. Only the people of an organization can come back to a company, so only its company has one.
@@ -745,7 +815,7 @@ export class Company {
   private named = ({ people }: Records, member: string) => ({ member, name: people.find((one) => one.id === member)?.name ?? 'Former member' });
 
   private view({ company }: State, widget: Widget, runs: Run[]) {
-    const { id, title, question, line, display, first, page, member, asker, changed = '', minutes, data, refresh } = widget, lead = this.face(widget), accent = this.accent(widget);
+    const { id, title, question, line, display, first, page, member, asker, changed = '', minutes, data, sources, refresh } = widget, lead = this.face(widget), accent = this.accent(widget);
     const colored = (one?: Display) => one && { ...one, accent }; // An older app reads the color here.
     const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || page || line ? undefined : NO_ANSWER);
     const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
@@ -753,7 +823,7 @@ export class Company {
     return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, accent, display: colored(display) ?? null, ...(first && { first_view: colored(first) }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
       ...(this.busy(widget) ? { state: 'working', reason: undefined } : { state: reason ? 'failed' : 'ready', reason }),
       as_of: [widget.shown ?? widget.asked, changed].sort()[1], shown_at: widget.shown ?? null, asked_at: widget.asked,
-      ...(member && { by: this.named(company, asker ?? member) }), ...(member && asker && { author: this.named(company, member) }), ...(data && { data }),
+      ...(member && { by: this.named(company, asker ?? member) }), ...(member && asker && { author: this.named(company, member) }), ...(data && { data }), ...(sources && { sources }),
       ...this.freshness(widget), ...(this.still(widget) && { still: true }), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
   }
 
@@ -895,7 +965,7 @@ export class Company {
     if (!this.plain(widget)) widget.accent ??= this.accent(widget);
     else if (!this.face(content)?.tasks) widget.accent = this.pick(state, widget, member, (content.first ?? content.display)?.accent);
     Object.assign(widget, content, { once, shown, next: refresh ? Date.now() + refresh * this.minute() : undefined, working: undefined, reason: undefined, ask: undefined });
-    if (!data) widget.webhook = undefined;
+    if (!data || content.sources) widget.webhook = undefined;
   }
 
   private fail(widget: Widget, reason: string, at: number) {
@@ -972,14 +1042,14 @@ export class Company {
     // The person who asked changes what the widget shows. Its values and its schedule stay with the author.
     const asks = !!widget.member && widget.member !== me.id, author = this.named(state.company, widget.member ?? me.id).name, content = 'content' in body;
     if (asks) {
-      if (['data', 'refresh_minutes', 'data_minutes', 'working'].some((name) => name in body))
+      if (['data', 'refresh_minutes', 'data_minutes', 'working', 'sources'].some((name) => name in body))
         throw new Refused(`${author} keeps this widget current. Leave out data, refresh_minutes, data_minutes and working: the widget keeps its values.`);
       if (this.busy(widget) || !widget.shown) throw new Refused(`${author} is updating this widget. Try again when it is ready.`, 409);
       if (content && widget.data) {
         const before = [widget.template, widget.first_template], tiles = valued(before);
         if (!takes(!!widget.page, before, [body.content, body.first_view]))
           throw new Refused(`${author} still sends the same values, so ${widget.page ? 'the page stays a page' : 'each tile that shows one keeps its fields'}. Change its fixed words, the order, the title or the color, or add a tile with no named value.${tiles.length ? ` These show a value: ${JSON.stringify(tiles).slice(0, 4000)}` : ''}`);
-        body = { ...body, data: widget.data };
+        body = { ...body, data: widget.data, ...(widget.sources && { sources: widget.sources }) };
       }
     }
     const next = { ...widget }, bound = content ? 'data' in body : !!widget.data;
@@ -998,8 +1068,10 @@ export class Company {
         if (!Number.isInteger(given) || Number(given) < 0 || Number(given) > 525600) throw new Refused(`Give ${name} from 1 to 525600, or 0 to stop.`);
         return Number(given);
       };
-      const { ask } = widget, refresh = whole('refresh_minutes', body.refresh_minutes ?? (bound && !widget.data ? 0 : widget.refresh ?? 0));
-      const minutes = whole('data_minutes', body.data_minutes ?? (bound && !refresh ? widget.minutes : 0));
+      const { ask } = widget, sources = (content ? body.sources : widget.sources) as Sources | undefined;
+      const refresh = whole('refresh_minutes', body.refresh_minutes ?? (sources || (bound && !widget.data) ? 0 : widget.refresh ?? 0));
+      if (sources && ('data_minutes' in body || refresh)) throw new Refused('The company reads this widget itself. Leave out data_minutes and refresh_minutes.');
+      const minutes = sources ? LATE : whole('data_minutes', body.data_minutes ?? (bound && !refresh && !widget.sources ? widget.minutes : 0));
       if (minutes && (!bound || refresh)) throw new Refused('Use data_minutes with named values and no AI schedule.');
       if (ask && ask.by !== device.token) throw new Refused(NO_QUESTION, 409);
       if (ask && ('line' in body || 'usage' in body)) throw new Refused('Give the line and usage to answer for this refresh.');
@@ -1007,7 +1079,7 @@ export class Company {
       if ('line' in body) next.line = body.line === '' ? '' : text(body, 'line', 500);
       if (content) {
         const { html, display, first, template, first_template, data } = prepared(body);
-        const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, first, first_template, data, page: ask ? ask.saved?.page : widget.page };
+        const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, first, first_template, data, sources, page: ask ? ask.saved?.page : widget.page };
         this.setPage(made, html && (data ? body.content as string : html));
         if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The list shows it with the answer.
         else this.show(state, to.id, next, made);
@@ -1027,6 +1099,7 @@ export class Company {
       state.widgets.delete(old.id);
     }
     state.widgets.set(next.id, next);
+    if (body.sources) state.company.reading ??= { at: Date.now() + hour, last: Date.now() };
     if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
     // The Home Screen does not show who asked, so that name alone wakes no phone.
     if (!this.busy(next) && Object.keys(body).some((name) => !['key', 'for'].includes(name))) this.tell(state, next);
@@ -1039,13 +1112,19 @@ export class Company {
 
   private async setData(state: State, widget: Widget, data: unknown) {
     if (!widget.data) throw new Refused(TEMPLATE);
+    if (widget.sources) throw new Refused(READS, 409);
     if (this.busy(widget)) throw new Refused('This widget is being edited. Try again when it is ready.', 409);
-    const page = await this.template(widget), { display, first } = fill(page, data, widget.first_template, widget.data), shown = now();
-    const lost = (page as { tiles?: Fields[] }).tiles?.some(({ before, squares }, i) => before && !squares && !display?.tiles[i]?.before);
-    Object.assign(widget, { display, first, data, shown, reason: undefined, working: undefined });
+    const lost = await this.put(widget, data);
     this.tell(state, widget);
     await this.save(state, widget);
-    return { key: widget.id, shown_at: shown, cost_usd: 0, message: 'Data updated for free. No AI used.' + (lost ? ' The numbers of before do not match bars, so they are left out.' : '') };
+    return { key: widget.id, shown_at: widget.shown, cost_usd: 0, message: 'Data updated for free. No AI used.' + (lost ? ' The numbers of before do not match bars, so they are left out.' : '') };
+  }
+
+  // New values for the layout of a widget. True when the numbers of before do not match the bars any more.
+  private async put(widget: Widget, data: unknown) {
+    const page = await this.template(widget), { display, first } = fill(page, data, widget.first_template, widget.data);
+    Object.assign(widget, { display, first, data, shown: now(), reason: undefined, working: undefined });
+    return !!(page as { tiles?: Fields[] }).tiles?.some(({ before, squares }, i) => before && !squares && !display?.tiles[i]?.before);
   }
 
   private async webhook(state: State, me: Person, body: Fields) {
@@ -1053,6 +1132,7 @@ export class Company {
     if (typeof rotate !== 'boolean' || typeof off !== 'boolean' || (rotate && off)) throw new Refused('Choose rotate or off, each true or false.');
     const widget = this.editable(state, me, body, ['rotate', 'off']);
     if (!off && !widget.data) throw new Refused(TEMPLATE);
+    if (!off && widget.sources) throw new Refused(READS, 409);
     widget.webhook = off ? undefined : rotate || !widget.webhook ? toHex(random(32)) : widget.webhook;
     await this.save(state, widget);
     return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${state.company.route}/${toBase64Url(NO_MAC)}/${widget.webhook}` : null };

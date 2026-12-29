@@ -90,6 +90,11 @@ customer details. The company keeps the newest values encrypted. Retry the newes
 
 ### A list from GitHub
 
+When `save_widget` has `sources`, the server reads GitHub itself, and nobody makes a job. Prefer that for a number or a
+list of issues or pull requests: `"sources":{"issues":{"github":"is:issue is:open repo:acme/shop","list":4}}` in place of
+`data`. If it answers that an owner must install the app, give the person that link. Everyone in the company sees the
+result. Without `sources`, do this:
+
 For the latest open issues, finish `save_widget` with the first real result.
 
 ```json

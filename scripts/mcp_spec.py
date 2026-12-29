@@ -199,7 +199,8 @@ LABELS = {
 
 
 def labeled(item):
-    """The tool with its title and its annotations. No tool reaches a service outside the company."""
+    """The tool with its title and its annotations. No tool reaches a service outside the company:
+    `sources` reads only its own GitHub organization."""
     title, does = LABELS[item['name']]
     return {**item, 'title': title, 'annotations': {'title': title, 'readOnlyHint': does == 'reads',
                                                   'destructiveHint': does == 'changes', 'openWorldHint': False}}
@@ -212,14 +213,25 @@ def settings_tools(item):
              'Omit a field to keep it or send empty text to clear it.'}]
 
 
-def hosted():
-    """The introduction and the tools of a company with no Mac."""
+# Only where the server reads GitHub itself (app/connector/sources.ts).
+SOURCES = {'type': 'object', 'description': 'With content, in place of data: where the server itself reads each named value, with no AI and no job. '
+           'It reads GitHub again soon after a change there and each hour. {"open":{"github":"is:pr is:open repo:acme/shop"}} gives the number of pull requests, and '
+           '{"open":{"github":"is:issue is:open label:bug","list":5}} gives the first 5 as the rows of a list tile. Each search has is:issue or is:pr and finds only '
+           'what the owner of the organization lets the server read. Everyone in the company sees the result. Such a widget takes no set_data and no webhook.',
+           'additionalProperties': {'type': 'object', 'required': ['github'], 'additionalProperties': False, 'properties': {
+               'github': {'type': 'string', 'maxLength': 256, 'description': 'A search for issues or pull requests, as in the search box of GitHub. Write a login, not @me.'},
+               'list': {'type': 'integer', 'minimum': 1, 'maximum': 20, 'description': 'Rows in place of the number.'}}}}
+SOURCED = ' For counts or lists of GitHub issues and pull requests, give sources in place of data: the server then keeps the widget current itself.'
+
+
+def hosted(sources=False):
+    """The introduction and the tools of a company with no Mac. `sources`: the server reads GitHub itself."""
     tools = [tool(name, item['description'], {key: value for key, value in schema['properties'].items() if key not in ('company', 'wait')},
                   schema['required'], company=False)
              for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])]]
     tools = [one for item in tools for one in (settings_tools(item) if item['name'] == 'company_settings' else [item])]
-    display = {**DISPLAY, 'for': PERSON, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW, 'color': COLOR}
-    widgets = [{**item, 'description': SAVE_WIDGET} if item['name'] == 'save_widget' else item
+    display = {**DISPLAY, 'for': PERSON, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW, 'color': COLOR, **({'sources': SOURCES} if sources else {})}
+    widgets = [{**item, 'description': SAVE_WIDGET + (SOURCED if sources else '')} if item['name'] == 'save_widget' else item
                for item in widget_tools(paired=True, display=display)]
     tools = [labeled(item) for item in tools + widgets + PEOPLE_TOOLS]
     text = json.dumps({'hello': hello(), 'tools': tools}, ensure_ascii=False)

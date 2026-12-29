@@ -7,6 +7,7 @@ import { authenticate, client, clientName, cookie, digest, drain, fields, id, is
 import { active, DEMO, failed, homeRoute, newRoute, ours } from './company';
 import { price } from './plan';
 import * as enters from './signin';
+import { reads, told } from './sources';
 
 export { Company } from './company';
 
@@ -18,6 +19,8 @@ interface Env {
   START_LIMIT?: Env['MCP_LIMIT'];
   GITHUB_CLIENT_SECRET?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  GITHUB_APP_KEY?: string;
+  GITHUB_APP_WEBHOOK_SECRET?: string;
   GRANTS: { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
   COMPANIES: Env['GRANTS'];
   COUNT_KEY?: string;
@@ -158,6 +161,22 @@ async function sold(request: Request, env: Env) {
   const answer = success && await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/paid', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, sale }) }));
   if (!answer || answer.status >= 500) throw new Refused('temporarily_unavailable', 503);
+  return reply({});
+}
+
+// GitHub says that something changed in an organization. Its companies then read their searches again: nothing of the
+// message goes to a widget. A message that is lost or too long costs nothing, because a company also reads each hour.
+async function changed(request: Request, env: Env) {
+  if (request.method !== 'POST') return reply(null, 405, { Allow: 'POST' });
+  const body = await read(request, 'application/json', 1024 ** 2);
+  if (!await told(body, request.headers.get('x-hub-signature-256'), env.GITHUB_APP_WEBHOOK_SECRET!)) throw new Refused('access_denied', 401);
+  const { installation, organization } = JSON.parse(body), of = organization?.id ?? installation?.account?.id;
+  if (!Number.isSafeInteger(of)) return reply({});
+  const vault = new Vault(env.MCP_KEY), home = 'github:' + of;
+  const ask = (key: string, path: string, data: object) => env.COMPANIES.get(env.COMPANIES.idFromName(homeRoute(vault, key))).fetch(new Request(issuer + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }));
+  const { addresses = [] } = await (await ask(home, '/addresses', {})).json() as { addresses?: string[] };
+  await Promise.all([home, ...addresses.map((one) => 'address:' + one)].map((key) => ask(key, '/changed', { home })));
   return reply({});
 }
 
@@ -341,6 +360,7 @@ export async function connector(request: Request, env: Env): Promise<Response | 
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path === '/webhook/sale' && price() && env.CHECKOUT_TOKEN) return sold(request, env).catch(refused);
+  if (path === '/webhook/github' && reads(env) && env.GITHUB_APP_WEBHOOK_SECRET) return changed(request, env).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);
   if (path !== '/mcp' && !path.startsWith('/.well-known/oauth-') && !path.startsWith('/oauth/')) return null;
