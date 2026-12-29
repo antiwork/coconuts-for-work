@@ -166,7 +166,7 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await call('save_widget', { key, line: 'Checked', usage: { model: 'claude-opus-5-5', cost_usd: 1.25 } });
   const now = Date.now() / 1000;
   await call('record_usage', { run: 'fix-1', client: 'Claude Code', model: 'claude-opus-5-5', started_at: now - 60, ended_at: now, cost_usd: 2 });
-  assert.equal((await call('spend', { range: 'day' })).total.known_usd, 3.25);
+  assert.equal((await call('spend', { range: 'week' })).total.known_usd, 3.25); // A minute after midnight, a day has only one of the two.
   await call('set_company_settings', { vision: 'Every shop sells online.' });
   assert.equal((await call('company_settings')).settings.vision, 'Every shop sells online.');
   assert.equal((await tool('company_settings', { vision: 'No.' })).isError, true); // The tool that reads changes nothing.
