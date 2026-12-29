@@ -361,6 +361,29 @@ person, and `manage` opens the membership, where the payer changes the seats, th
   server keeps only the membership, so the people of the same organization find their seats at the same address.
 - [A company on your own computer](#a-company-on-your-own-computer) has no plan.
 
+The apps of the App Store and Google Play can sell the same plan with a purchase in the app. Each store is off until the
+Worker has its secret:
+
+1. In both stores, make a monthly subscription for each number of seats, with the ID `<bundle_ids.phone>.seats.<number>` and
+   the price for that number. Leave numbers out where you like: a company then takes the next one.
+2. In App Store Connect, put them all in one subscription group, the most seats at level 1, and turn Group Purchases off.
+   The secret `APPLE_STORE_KEY` is an In-App Purchase key: `{"issuer": "<issuer ID>", "id": "<key ID>", "key": "<text of the .p8>"}`.
+3. In Google Play, give each subscription one base plan that renews each month, and turn resubscribe and pause off. The
+   secret `GOOGLE_STORE_KEY` is the JSON key of a service account that may see financial data and manage subscriptions.
+
+The first person then also gets `apple` and `google`: the name of the company for that store, a UUID. The app buys with
+it (`appAccountToken`, `obfuscatedAccountId`) and sends the purchase to `POST /company/<route>/v1/plan`, as
+`{"apple": "<original transaction ID>"}` or `{"google": "<purchase token>"}`. The server asks the store about it:
+
+- 200: the server has the purchase, and the app finishes it. The server itself acknowledges a purchase of Google Play.
+- 404: the store does not know it, or it is of another company. A test purchase (the sandbox of Apple, a test account of
+  Google) counts only for [the demo company](#a-demo-company-for-a-reviewer), which takes no other.
+- 503: the store does not answer. Send it again later.
+
+A membership of a phone store changes only there. The answer names it in `store`, and only that store gets the name of the
+company, so nobody pays twice. `next` gives the seats of the next month when the payer takes fewer, and `held` says that
+no seat is paid now while the store still tries to take the money.
+
 ### What the server keeps, and who stays
 
 The server keeps the account as `github:<id>` or `google:<id>` with the person, and the name of the
@@ -380,8 +403,9 @@ tokens of GitHub end after 8 hours, they also sign in again when no device used 
 The person and their list stay, and they are the same person when they come back. A check never erases a company,
 also when nobody has a device any more.
 
-A company with [a plan](#a-plan-for-the-server) also keeps the license key and the seats of its membership, encrypted with
-its other records. It keeps nothing of the card or the address of the payer: the store has them.
+A company with [a plan](#a-plan-for-the-server) also keeps the seats and the ID of its membership (a license key, or the
+purchase in a phone store), encrypted with its other records. It keeps nothing of the card or the address of the payer:
+the store has them.
 
 A check does not stop a [webhook of a widget](mcp.md#a-webhook-for-one-widget). One person has at most 10 devices
 from sign-ins: the oldest leaves when an eleventh comes.

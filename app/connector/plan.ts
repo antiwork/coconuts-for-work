@@ -1,20 +1,33 @@
-import { Refused } from './access';
+import { sha256 } from '../lib/crypto';
+import { toHex, utf8 } from '../lib/tunnel';
+import { matches, Refused } from './access';
+import { apple, google } from './stores';
 
 // The plan of a server that sells one: a company pays each month for its people. A store has the money and the
 // memberships, and the company asks it what is paid. A server without `checkout_url` in the company file sells none.
-declare const PLAN: { price: string; checkout: string } | null;
+// The app of a phone sells the same plan in its store. `app`: its ID in both.
+declare const PLAN: { price: string; checkout: string; app?: string } | null;
 
-// One membership at the store. `ticket`: the company that its checkout named. `product` stays with it, because the plan
-// can move to another product. `until`: the payer cancelled it, and the paid time ends then.
-export interface Purchase { ticket: string; product: string; subscription: string; seats: number; until?: number }
+// Secrets of the server. A phone store sells only with its key.
+export interface Keys { CHECKOUT_TOKEN?: string; APPLE_STORE_KEY?: string; GOOGLE_STORE_KEY?: string }
+type Phones = 'apple' | 'google';
+
+// One membership at a store. `ticket`: the company that its checkout named. `product` stays with it, because the plan
+// can move to another product. `until`: the payer cancelled it, and the paid time ends then. `next`: from then on it has
+// another number of seats. `held`: no seat is paid, but the store still tries to take the money.
+export interface Purchase {
+  store?: Phones; ticket: string; product: string; subscription: string; seats: number;
+  until?: number; next?: { seats: number; at: number }; held?: boolean;
+}
 interface Answer {
   success: boolean;
   sale?: { product_id: string; product_permalink: string; subscription_id?: string; license_key?: string; url_params?: Record<string, string> };
   purchase?: { quantity: number; subscription_ended_at?: string | null; subscription_failed_at?: string | null; subscription_cancelled_at?: string | null };
 }
 
+export const NOT_OURS = 'This purchase is not of this company.';
 export const price = () => PLAN?.price;
-export const renews = (one: Purchase) => !!one.seats && !one.until;
+export const renews = (one: Purchase) => !!(one.seats || one.held) && !one.until;
 const shop = () => new URL(PLAN!.checkout);
 
 async function ask(path: string, init: RequestInit) {
@@ -31,12 +44,36 @@ export async function bought(sale: string, route: string, token: string): Promis
   if (!made) throw new Error('The store has no such sale now.');
   const ticket = made.url_params?.company;
   if (!ticket?.startsWith(route + '.') || made.product_permalink !== shop().searchParams.get('product') || !made.license_key || !made.subscription_id)
-    throw new Refused('This purchase is not of this company.', 404);
+    throw new Refused(NOT_OURS, 404);
   return { [made.license_key]: { ticket, product: made.product_id, subscription: made.subscription_id, seats: 0 } };
 }
 
+// The phone stores name a company with a UUID, and have one product for each number of seats: `<app>.seats.<number>`.
+const uuid = (ticket: string) => toHex(sha256(utf8(ticket))).replace(/^(.{8})(.{4})(.{3})(.{3})(.{12}).*/, '$1-$2-4$3-8$4-$5');
+const seats = (product: string) => product.startsWith(PLAN!.app + '.seats.') ? Number(product.slice(PLAN!.app!.length + 7)) || 0 : 0;
+const sells = (store: Phones, keys: Keys) => PLAN?.app && (store === 'apple' ? keys.APPLE_STORE_KEY : keys.GOOGLE_STORE_KEY);
+
+export const names = (one: Purchase, ticket: string) => matches(one.ticket, one.store ? uuid(ticket) : ticket);
+
+// A purchase in the app of a phone. It is only a name until `paid` asks its store.
+export function taken(store: Phones, id: string, ticket: string, keys: Keys): Record<string, Purchase> {
+  if (!sells(store, keys)) throw new Refused(NOT_OURS, 404);
+  return { [`${store}:${id}`]: { store, ticket: uuid(ticket), product: '', subscription: id, seats: 0 } };
+}
+
 // What the store says of a purchase now: the payer changes the seats and cancels there. A refund alone ends nothing.
-export async function paid(license: string, { ticket, product, subscription }: Purchase): Promise<Purchase> {
+// Nothing: a phone store has no such purchase, or it is of another company now. `sample`: the company with sample data,
+// where the reviewer of a store pays without money.
+export async function paid(license: string, one: Purchase, keys: Keys, sample: boolean): Promise<Purchase | undefined> {
+  const { store, ticket, product, subscription } = one;
+  if (store) {
+    const said = await (store === 'apple' ? apple : google)(PLAN!.app!, subscription, sells(store, keys)!, sample);
+    if (!said || (said.ticket ?? (product && ticket)) !== ticket) return; // A payer can start a membership again in the store, without its name.
+    await said.confirm?.();
+    const { live, held, end, next } = said;
+    return { store, ticket, product: said.product, subscription, seats: live ? seats(said.product) : 0, ...(held && { held }), ...(!next && { until: end }),
+      ...(live && next && next !== said.product && { next: { seats: seats(next), at: end } }) };
+  }
   const { success, purchase } = await ask('licenses/verify', { method: 'POST',
     body: new URLSearchParams({ product_id: product, license_key: license, increment_uses_count: 'false' }) });
   const end = Date.parse(purchase?.subscription_cancelled_at ?? ''); // The end of the paid time.
@@ -45,10 +82,12 @@ export async function paid(license: string, { ticket, product, subscription }: P
 }
 
 // The way of the payer to the store: to the membership of the company, or to the checkout with a seat for each person.
-export function links(ticket: string, people: number, live?: Purchase) {
-  const buy = shop();
+// The app of a phone gets the name of the company for a purchase in its store, and never beside another membership.
+export function links(ticket: string, people: number, keys: Keys, live?: Purchase) {
+  const buy = shop(), name = uuid(ticket);
+  if (live?.store) return { [live.store]: name };
   if (live) return { manage: `${buy.origin}/subscriptions/${encodeURIComponent(live.subscription)}/manage` };
   buy.searchParams.set('quantity', String(people));
   buy.searchParams.set('company', ticket);
-  return { buy: buy.href };
+  return { buy: buy.href, ...(sells('apple', keys) && { apple: name }), ...(sells('google', keys) && { google: name }) };
 }
