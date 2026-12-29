@@ -20,7 +20,8 @@ only a deployment has:
                  has it, so site/ is committed with the links (WEB_APP). A deploy refuses an app where nobody can start
                  (STARTS).
   price          what a user costs for a month on the server of the company (`monthly_price_per_user` of the company
-                 file). Without it the page names no price, and site/ is committed like that (PRICE).
+                 file). Without it the page names no price, and site/ is committed like that (PRICE). The terms and
+                 the privacy page have their section on payments only with it.
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
@@ -48,7 +49,7 @@ TEXT = {
     'terms.html': ('publisher', 'support_email'),
     '_redirects': ('iphone_url',),
 }
-# The parts of index.html that a value of the company file switches, by their name in the page: a store by its link in
+# The parts of a page (PAGES) that a value of the company file switches, by their name in the page: a store by its link in
 # `stores` (STORES names the key), the web app by `app_updates.url`, and the price by `monthly_price_per_user`. A part
 # is the lines between two marks, each mark on a line of its own. It stands in the page in one of two ways:
 #     <!--app-store:                                   inside one comment: the committed page does not show it
@@ -89,6 +90,8 @@ def store_links(company: dict) -> dict[str, str]:
 # What each switch of PARTS puts in the page: a link, or the place of the price. A page for a company without the value
 # does not have it, and a page for a company with the value does.
 PUTS = {'app-store': 'href="/iphone"', 'google-play': 'href="/android"', WEB_APP: 'href="/app"', PRICE: '{price}'}
+# The pages with parts, and what each switch puts in them.
+PAGES = {'index.html': PUTS, 'terms.html': {PRICE: PUTS[PRICE]}, 'privacy.html': {PRICE: '<h2>Payments</h2>'}}
 HOST = re.compile(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+')
 # The longest rule that Cloudflare takes in _redirects.
 LONGEST_RULE = 1000
@@ -138,16 +141,16 @@ def _marks() -> dict[str, tuple[str, str, str]]:
     return marks
 
 
-def page_parts(text: str, company: dict) -> str:
-    """index.html with the parts for what the company has (a store link, a web app, a price), and without the parts
+def page_parts(name: str, text: str, company: dict) -> str:
+    """The page `name` of PAGES with the parts for what the company has (a store link, a web app, a price), and without the parts
     for a company that has none. The price goes in its place. It reads the page line by line and fails when a mark is
     missing, not on its own line, inside another part or crossed with one, so an edit of the page cannot drop a store
     or the web app, or cut what stands between two parts, without a word. It also fails when the page that comes out
-    has a link or a price (PUTS) that the company does not have, or lacks one that it has."""
+    has a link or a price (PAGES) that the company does not have, or lacks one that it has."""
     on, marks = switched(company), _marks()
 
     def wrong(what: str) -> companies.CompanyError:
-        return companies.CompanyError(f'site/index.html has a part with a mark that is missing or misplaced: {what} '
+        return companies.CompanyError(f'site/{name} has a part with a mark that is missing or misplaced: {what} '
                                       '(PARTS of scripts/company_site.py).')
     kept, open_part, seen = [], None, set()
     for number, line in enumerate(text.splitlines(keepends=True), 1):
@@ -174,12 +177,12 @@ def page_parts(text: str, company: dict) -> str:
     if open_part is not None:
         raise wrong(f'{open_part[0]} is never closed')
     page = ''.join(kept)
-    for part in PARTS:
+    for part, put in PAGES[name].items():
         if part not in seen:
-            raise companies.CompanyError(f'site/index.html has no part for {part} (PARTS of scripts/company_site.py).')
-        if (PUTS[part] in page) != (part in on):
+            raise companies.CompanyError(f'site/{name} has no part for {part} (PARTS of scripts/company_site.py).')
+        if (put in page) != (part in on):
             found = 'has no {} in' if part in on else 'has {} outside'
-            raise companies.CompanyError(f'site/index.html {found.format(PUTS[part])} the parts of {part} '
+            raise companies.CompanyError(f'site/{name} {found.format(put)} the parts of {part} '
                                          '(PARTS of scripts/company_site.py).')
     return page.replace(PUTS[PRICE], company.get('monthly_price_per_user', ''))
 
@@ -231,7 +234,7 @@ def build(output: Path, company: dict) -> Path:
     shutil.copytree(SITE, output)
     for name in TEXT:
         text = render(name, (SITE / name).read_text(encoding='utf-8'), company)
-        (output / name).write_text(page_parts(text, company) if name == 'index.html' else text, encoding='utf-8')
+        (output / name).write_text(page_parts(name, text, company) if name in PAGES else text, encoding='utf-8')
     rules = output / '_redirects'
     rules.write_text(redirects(rules.read_text(encoding='utf-8'), company), encoding='utf-8')
     (output / 'server.json').write_text(server_file(company), encoding='utf-8')

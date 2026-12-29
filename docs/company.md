@@ -170,7 +170,9 @@ Without `app_updates` the page has no such link, the site has no `/app`, and the
 
 The price switches in the same way, with `monthly_price_per_user`. With it, the page gives the price for each user and
 month on your server, and says that Coconuts is free on a server of your own. Without it, the page says that Coconuts
-charges nothing today. The key only changes the page: it charges nobody.
+charges nothing today. The key also puts the sections on payments into the terms (`site/terms.html`) and the privacy page
+(`site/privacy.html`). Read them before you set it: they are your promise on renewal, refunds and a new price. The key
+only changes these pages: it charges nobody.
 
 The page tells a new person to sign in with GitHub or Google and start a company. So `deploy` refuses a company file
 whose app lets nobody start one: `app_updates.connector` needs `sign_in` or `companies`.
