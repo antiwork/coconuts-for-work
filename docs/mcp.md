@@ -59,7 +59,7 @@ node ~/.coconuts/mcp.cjs refresh
 
 The command waits without calling a model and starts Claude Code for one refresh, or Codex when Claude Code is not
 connected. `node ~/.coconuts/mcp.cjs refresh codex` chooses Codex. It runs until Ctrl-C, one at a time on a computer, and
-takes the widgets that you can edit. Each refresh can cost money. Start it in the folder whose settings the client
+takes the widgets of which you are the author, and those that the company gives everyone. Each refresh can cost money. Start it in the folder whose settings the client
 should use. When a start leaves the widget due, the next start waits a minute, then two, up to an hour.
 
 To have it start each time you sign in to the computer, run this in that folder:
@@ -117,13 +117,18 @@ in your widgets automatically.
   Finish with the returned `key`, content, a short `line` and measured `usage` when known.
   Add `color` only when the person [names one](#the-color).
   A new widget goes first on your list. When another member asked for it, name them in `for`, by `@login` of GitHub, ID or name:
-  it goes first on their list, and not on yours. You stay its author.
+  it goes first on their list, and not on yours, and the app says that they asked. You stay its author and keep it
+  current: only you send its values and set its schedule. They can change its title, content, line and color with their
+  own agent, which leaves out `data`: the widget keeps its values. So a tile that shows a named value keeps its fields, and
+  a page stays a page. They can change its fixed words and the order, and add tiles. The time of the last update stays.
+  When you update the widget, keep what they changed. To name the person on a widget of yours from before, send its key
+  with `for`, once. No list changes.
   To change the title, line, display or schedule, send the key and just the fields to change.
   An empty line clears it. A layout change adds no cost.
 - Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.
   Zero stops it. Each `answer` reports the cost of that refresh. Read widget totals with `bento` or `spend`.
 - `bento` reads yours or another member’s by name or ID.
-  `add_widget` shares a live widget by key. Only its author can edit it. `remove_widget` removes it from your list only.
+  `add_widget` shares a live widget by key. Only its author and the person who asked for it can edit it. `remove_widget` removes it from your list only.
 - `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
   `order` puts the given IDs first. The first visible widget is the Home Screen default.
   Your phone controls placement, frame size and any specific choice.

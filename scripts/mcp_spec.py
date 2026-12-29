@@ -136,7 +136,7 @@ SAVE_WIDGET = ('Make a widget, or change one by its key. A new widget needs a ti
                '(no script, link, frame or http-equiv), or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                'A name like {{open}} shows the value from data, which set_data or a webhook can update later with no AI. '
                'refresh_minutes is the time between AI refreshes, which cost money. The company starts no AI, so a scheduled task in this '
-               'client does them. The answer names the color of the widget, which no later save changes. A new widget goes to your list, or to the list of the member that `for` names. Everyone in the company can see it.')
+               'client does them. The answer names the color of the widget, which only `color` changes later. A new widget goes to your list, or to the list of the member that `for` names. Everyone in the company can see it.')
 
 COLORS = ['green', 'teal', 'blue', 'violet', 'pink', 'orange']  # ACCENTS of app/connector/tiles.ts.
 
@@ -166,8 +166,9 @@ COLOR = {'type': 'string', 'enum': COLORS, 'description': 'Only when the person 
          'A task list takes none: it is gray, and yellow when a task is due soon.'}
 
 # An agent with an account of its own makes widgets for the people of the company.
-PERSON = {**MEMBER, 'description': 'Only for a new widget that another member asked for: their @login of GitHub, ID or name. It goes to their list, not to yours. '
-          'You stay its author, so only you can update it. The answer says whose list it is on.'}
+PERSON = {**MEMBER, 'description': 'Only when another member asked for the widget: their @login of GitHub, ID or name. A new widget goes to their list, not to yours, '
+          'and says that they asked. You stay its author and keep it current. They can change how it looks. With a key, name them once on '
+          'a widget of yours that does not say who asked: no list changes.'}
 
 # Only for a company with no Mac. On a Mac, the command does this.
 PEOPLE_TOOLS = [

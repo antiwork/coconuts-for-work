@@ -5,7 +5,7 @@ import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from
 import { bought, links, names, NOT_OURS, paid, price, renews, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
-import { ACCENTS, fill, prepared, steady, type Display } from './tiles';
+import { ACCENTS, fill, prepared, steady, takes, valued, type Display } from './tiles';
 
 // A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
 
@@ -40,7 +40,9 @@ interface Content { id: string; title: string; display?: Display; page?: Page; t
 interface Widget extends Content {
   // `accent`: the color since the first display. A widget from before has the one of its display.
   // `once`: the time of the first complete save. A widget from before has none.
-  accent?: string; once?: string; question: string; member?: string; asked: string; shown?: string; line?: string; webhook?: string; working?: number; reason?: string;
+  // `member`: its author, who keeps it current. `asker`: the person who asked for it, when that is another one.
+  // `changed`: when that person last changed the content. This is no update, so `shown` stays.
+  accent?: string; once?: string; question: string; member?: string; asker?: string; changed?: string; asked: string; shown?: string; line?: string; webhook?: string; working?: number; reason?: string;
   next?: number; ask?: { id: string; by: string; started: number; saved?: Content };
 }
 type Fields = Record<string, unknown>;
@@ -740,16 +742,18 @@ export class Company {
   private stopped = (widget: Widget) => widget.working !== undefined && widget.working < Date.now() - 30 * minute;
   private busy = (widget: Widget) => !!widget.ask || (widget.working !== undefined && !this.stopped(widget));
 
+  private named = ({ people }: Records, member: string) => ({ member, name: people.find((one) => one.id === member)?.name ?? 'Former member' });
+
   private view({ company }: State, widget: Widget, runs: Run[]) {
-    const { id, title, question, line, display, first, page, member, minutes, data, refresh } = widget, lead = this.face(widget), accent = this.accent(widget);
+    const { id, title, question, line, display, first, page, member, asker, changed = '', minutes, data, refresh } = widget, lead = this.face(widget), accent = this.accent(widget);
     const colored = (one?: Display) => one && { ...one, accent }; // An older app reads the color here.
     const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || page || line ? undefined : NO_ANSWER);
     const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
     const size: Size = (page && !first) || lead?.kind === 'list' ? 'large' : lead?.kind === 'hero' || lead?.bars || lead?.squares || lead?.parts || (lead?.periods as Fields[] | undefined)?.some(({ bars }) => bars) ? 'medium' : 'small';
     return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, accent, display: colored(display) ?? null, ...(first && { first_view: colored(first) }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
       ...(this.busy(widget) ? { state: 'working', reason: undefined } : { state: reason ? 'failed' : 'ready', reason }),
-      as_of: widget.shown ?? widget.asked, shown_at: widget.shown ?? null, asked_at: widget.asked,
-      ...(member && { by: { member, name: company.people.find((one) => one.id === member)?.name ?? 'Former member' } }), ...(data && { data }),
+      as_of: [widget.shown ?? widget.asked, changed].sort()[1], shown_at: widget.shown ?? null, asked_at: widget.asked,
+      ...(member && { by: this.named(company, asker ?? member) }), ...(member && asker && { author: this.named(company, member) }), ...(data && { data }),
       ...this.freshness(widget), ...(this.still(widget) && { still: true }), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
   }
 
@@ -855,10 +859,13 @@ export class Company {
   }
 
   // No agent of the company fills the starters here, so each member can.
+  // The author changes a widget and sends its values. The person who asked for it can change it with `save_widget` too.
   private editable(state: State, me: Person, body: Fields, names: string[]) {
     only(body, ['key', ...names]);
     const widget = this.widget(state, text(body, 'key', 100));
-    if (widget.member && widget.member !== me.id) throw new Refused('Only the member who made this widget can refresh it.', 403);
+    const save = names === SAVE;
+    if (widget.member && ![widget.member, save && widget.asker].includes(me.id))
+      throw new Refused(save ? 'Only the person who asked for this widget, or its author, can change it.' : 'Only the author of this widget can send its values.', 403);
     return widget;
   }
 
@@ -909,7 +916,7 @@ export class Company {
     widget.ask = { id: toHex(random(16)), by: device.token, started: Date.now() };
     await this.save(state, widget);
     const { id, title, question, refresh, page, display, first } = widget;
-    return { id: widget.ask.id, key: id, session: title, question: question || title, asked_by: widget.member ? me.name : null,
+    return { id: widget.ask.id, key: id, session: title, question: question || title, asked_by: widget.member ? this.named(state.company, widget.asker ?? widget.member).name : null,
       original: question, refresh: true, refresh_minutes: refresh, history: [], display: page ? { html: await this.html(widget) } : display ?? null, ...(first && { first_view: first }),
       rules: `Update this widget with save_widget using the key \`${id}\`.${first ? ' Send first_view again with the page.' : ''} Then call answer with the question id and a short line. On failure call answer with failed true and the reason.` };
   }
@@ -945,8 +952,12 @@ export class Company {
     if ('first_view' in body && !('content' in body)) throw new Refused('Send first_view with HTML content.');
     let widget: Widget, to = me; // A new widget goes to the list of the person who asked for it.
     if ('key' in body) {
-      if ('question' in body || 'for' in body) throw new Refused('Give the original question and the person it is for only when making the widget.');
+      if ('question' in body) throw new Refused('Give the original question only when making the widget.');
       widget = this.editable(state, me, body, SAVE);
+      if ('for' in body) { // A widget from before does not know who asked for it. Its author says so once, and no list changes.
+        if (widget.member !== me.id || widget.asker) throw new Refused('Only the author names the person who asked for a widget, and only once.', 409);
+        to = this.person(state.company, text(body, 'for', 100));
+      }
     } else {
       const title = text(body, 'title', 120);
       if ('for' in body) to = this.person(state.company, text(body, 'for', 100));
@@ -958,7 +969,21 @@ export class Company {
       widget = { id: key('ask:'), title, question: 'question' in body ? text(body, 'question', 16000) : title, member: me.id, asked: now(), minutes: 0 };
     }
     const run = this.run(toHex(random(16)), widget, device, Date.now(), body.usage);
-    const next = { ...widget }, content = 'content' in body, bound = content ? 'data' in body : !!widget.data;
+    // The person who asked changes what the widget shows. Its values and its schedule stay with the author.
+    const asks = !!widget.member && widget.member !== me.id, author = this.named(state.company, widget.member ?? me.id).name, content = 'content' in body;
+    if (asks) {
+      if (['data', 'refresh_minutes', 'data_minutes', 'working'].some((name) => name in body))
+        throw new Refused(`${author} keeps this widget current. Leave out data, refresh_minutes, data_minutes and working: the widget keeps its values.`);
+      if (this.busy(widget) || !widget.shown) throw new Refused(`${author} is updating this widget. Try again when it is ready.`, 409);
+      if (content && widget.data) {
+        const before = [widget.template, widget.first_template], tiles = valued(before);
+        if (!takes(!!widget.page, before, [body.content, body.first_view]))
+          throw new Refused(`${author} still sends the same values, so ${widget.page ? 'the page stays a page' : 'each tile that shows one keeps its fields'}. Change its fixed words, the order, the title or the color, or add a tile with no named value.${tiles.length ? ` These show a value: ${JSON.stringify(tiles).slice(0, 4000)}` : ''}`);
+        body = { ...body, data: widget.data };
+      }
+    }
+    const next = { ...widget }, bound = content ? 'data' in body : !!widget.data;
+    if (to.id !== me.id) next.asker = to.id;
     if ('title' in body) next.title = text(body, 'title', 120);
     if ('color' in body) {
       if (!ACCENTS.includes(body.color as string)) throw new Refused(`Choose one of these colors: ${ACCENTS.join(', ')}.`);
@@ -986,7 +1011,9 @@ export class Company {
         this.setPage(made, html && (data ? body.content as string : html));
         if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The list shows it with the answer.
         else this.show(state, to.id, next, made);
-      } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'usage', 'data_minutes', 'refresh_minutes', 'color'].some((name) => name in body))
+        // This is no update: the time, the schedule and a failure of the author stay.
+        if (asks) Object.assign(next, { next: widget.next, shown: widget.shown, reason: widget.reason, working: widget.working, changed: now() });
+      } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'usage', 'data_minutes', 'refresh_minutes', 'color', 'for'].some((name) => name in body))
         throw new Refused('Give content for a new widget or the fields to change with a key.');
       else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * this.minute() : undefined });
     }
@@ -1001,11 +1028,13 @@ export class Company {
     }
     state.widgets.set(next.id, next);
     if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
-    if (!this.busy(next)) this.tell(state, next);
+    // The Home Screen does not show who asked, so that name alone wakes no phone.
+    if (!this.busy(next) && Object.keys(body).some((name) => !['key', 'for'].includes(name))) this.tell(state, next);
     await this.save(state, next);
     if (device.agent && !working && !next.ask) this.used(state); // A refresh on a schedule needs no person.
     const { id, state: status, shown_at, due_at, overdue, cost } = this.view(state, next, await this.history(state));
-    return { id, key: id, member: next.member ?? null, ...('for' in body && { for: { id: to.id, name: to.name, account: to.account } }), color: this.color(next), shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }), ...(this.still(next) && { still: true, next: STILL }) };
+    return { id, key: id, member: next.member ?? null, ...('for' in body && { for: { id: to.id, name: to.name, account: to.account } }), color: this.color(next), shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && !asks && { warning: SCHEDULE }),
+      ...(this.still(next) && { still: true, next: asks ? `Nothing updates this widget yet, and only ${author} can set that up. Say so to the person.` : STILL }) };
   }
 
   private async setData(state: State, widget: Widget, data: unknown) {

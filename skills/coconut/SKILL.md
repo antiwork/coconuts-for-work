@@ -26,7 +26,8 @@ Use the Coconuts MCP tools. `docs/mcp.md` of the source repository says how a cl
   Finish with the returned `key`, `content` and a short `line`. The server names the member it acts for.
 - A new widget belongs on the list of the person who asked for it. When you work with an account of your own and another
   member asked, name them in `for`, by their GitHub `@login` when you know it: two people can have one name. You stay
-  its author and keep it current. They can move or remove it.
+  its author and keep it current. They can move or remove it, and change how it looks with their own agent. When you
+  update it, start from what `bento` returns, so that their title and layout stay.
 - To update a widget, send its existing `key` and just the fields to change.
 - Read current data each time. Use `spend` for the company’s agent costs. For GitHub, Google
   Workspace and other sources use the company’s approved tools. Report a missing permission or a stale source honestly.
@@ -52,6 +53,8 @@ across an organization, for chosen repositories, from Gmail, and from any comman
    own computer does not prove that the job works.
 4. Only then call `save_widget` with the key and `data_minutes`: twice the interval, as a run can be late.
 5. After a no, say that the widget will not change.
+
+Only the author can do this. When `next` names another author, tell the person to ask them.
 
 Choose the place in this order:
 
@@ -141,7 +144,7 @@ Zero minutes stops a widget’s AI schedule. Use `spend` to check costs.
 
 ## Refresh a scheduled widget
 
-A scheduled task of your client does this for the widgets that your member can edit.
+A scheduled task of your client does this for the widgets that your member is the author of, and for the starters.
 
 1. Call `next_question`. Stop if `question` is null. The request ID identifies this run. The key identifies
    the widget. Use the original request, recent changes and current display as context. The request says
