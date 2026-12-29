@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#d0efea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ebf6f3" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1c1a" media="(prefers-color-scheme: dark)">
 <title>Coconuts for Work</title>
 <meta name="description" content="Make a widget in Claude Code or Codex. Add it to your Home Screen. It updates by itself.">
@@ -22,10 +22,10 @@
 <link rel="apple-touch-icon" href="/coconut.png">
 <style>
   /* The page has no script. Its colors are those of a coconut: mint water, a brown husk, white inside, a palm green
-     and one warm yellow. A white card with a gray title is a widget, drawn as the app draws it (app/lib/theme.ts,
-     Tiles of app/App.tsx). A colored tile is the page that speaks. */
+     and one warm yellow. A tile in one light color with its title below it is a widget, drawn as the app draws it
+     (app/lib/theme.ts, Face of app/lib/tiles.tsx). Every other tile is the page that speaks. */
   :root {
-    --canvas: #d0efea; --glow: #eafaf7; --ink: #271910; --soft: #5a493c; --label: #6f4c33; --edge: rgba(39, 25, 16, .42);
+    --canvas: #ebf6f3; --glow: #fbfefd; --ink: #271910; --soft: #5a493c; --label: #6f4c33; --edge: rgba(39, 25, 16, .42);
     --card: #fff; --chip: #eef8f6; --focus: #271910;
     --accent: #271910; --on-accent: #fff; --tint: #8a5a36;
     --husk: #271910; --on-husk: #f7efe6; --on-husk-soft: #cdbcab; --husk-card: rgba(247, 239, 230, .08); --husk-key: #9fdacf;
@@ -34,8 +34,8 @@
     --sand: #fbf2e3; --on-sand: #271910; --on-sand-soft: #5a493c; --ring: rgba(39, 25, 16, .035);
     --code: #1f140d; --on-code: #f1e7dc; --code-key: #9fdacf; --code-soft: #a8998b;
     --shadow: 0 1px 0 rgba(39, 25, 16, .04), 0 24px 48px -28px rgba(18, 70, 62, .5);
-    /* A widget of the app, in the light look. */
-    --w-card: #fff; --w-ink: #111113; --w-soft: #6e6e76; --w-faint: #e4e4e9; --w-good: #1b7c43; --w-bad: #c8372d;
+    /* The red words of a widget. Its color stands with .w below. */
+    --w-bad: #a8201a;
     --w-shadow: 0 1px 0 rgba(39, 25, 16, .05), 0 18px 36px -24px rgba(18, 70, 62, .55);
     --gutter: 24px;
   }
@@ -50,8 +50,7 @@
       --sand: #262a22; --on-sand: #f3ece0; --on-sand-soft: #c2bcae; --ring: rgba(243, 236, 224, .03);
       --code: #0a1412; --on-code: #dcefeb; --code-key: #9fdacf; --code-soft: #8ba39e;
       --shadow: 0 0 0 1px rgba(208, 239, 234, .07);
-      /* The dark look of the app. */
-      --w-card: #1c1c1f; --w-ink: #f5f5f7; --w-soft: #9a9aa3; --w-faint: #2c2c31; --w-good: #42c77a; --w-bad: #ff6a5e;
+      --w-bad: #ffa198;
       --w-shadow: 0 0 0 1px rgba(255, 255, 255, .06);
     }
     .screen img { filter: brightness(.92); }
@@ -117,33 +116,58 @@
   .top nav a { color: var(--soft); text-decoration: none; }
   .top nav a:hover { color: var(--ink); }
 
-  /* A widget, as the app draws one in a list: a title, the tiles and a foot. */
-  .w { display: flex; flex-direction: column; gap: 10px; min-height: 162px; padding: 18px; border-radius: 24px;
-       background: var(--w-card); color: var(--w-ink); box-shadow: var(--w-shadow); font-size: 15px; line-height: 1.3; }
-  .w-t { font-size: 13px; line-height: 17px; font-weight: 600; color: var(--w-soft); }
-  .w-b { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
-  .w-f { font-size: 12px; color: var(--w-soft); }
-  .tiles { display: flex; flex-wrap: wrap; row-gap: 14px; }
-  .tiles p { width: 50%; padding-right: 8px; }
-  .tiles .all { width: 100%; }
-  .n { display: block; font-size: 25px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; }
-  .n.big { font-size: 44px; line-height: 1.14; letter-spacing: -.02em; }
-  .n.good, .d { color: var(--w-good); }
-  .l, .d { display: block; font-size: 13px; }
-  .l { color: var(--w-soft); }
-  .d, .row { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* A widget, as the app draws one in a list: a tile in one color, with its title and its age below it. In the tile the
+     name of a number stands above it, and the bars take the height that is left. */
+  .green { --w-ground: #d5f0e4; --w-ink: #002415; --w-soft: #083f28; --w-line: #a2d0bc; --w-strong: #00693e; --w-rest: #8dc2ac; }
+  .teal { --w-ground: #d2eef3; --w-ink: #002126; --w-soft: #083a42; --w-line: #a0ccd3; --w-strong: #00606f; --w-rest: #8bbec6; }
+  .blue { --w-ground: #dfe6ff; --w-ink: #0b174c; --w-soft: #182c7d; --w-line: #b1bff8; --w-strong: #1f45e0; --w-rest: #9eaff4; }
+  .violet { --w-ground: #eae1ff; --w-ink: #241049; --w-soft: #3f2177; --w-line: #cbb6f5; --w-strong: #6a2fd6; --w-rest: #bea4f1; }
+  .pink { --w-ground: #fde0ee; --w-ink: #3c0a24; --w-soft: #641840; --w-line: #ebb1cf; --w-strong: #b01e6b; --w-rest: #e39ec1; }
+  .orange { --w-ground: #ffe5d2; --w-ink: #391700; --w-soft: #602b08; --w-line: #eabea0; --w-strong: #a84300; --w-rest: #e1ae8b; }
+  @media (prefers-color-scheme: dark) {
+    .green { --w-ground: #0e2b22; --w-ink: #edfbf5; --w-soft: #a4dbc1; --w-line: #1e553e; --w-strong: #4fd897; --w-rest: #276d4e; }
+    .teal { --w-ground: #08292f; --w-ink: #edfafc; --w-soft: #a4d8e0; --w-line: #19515a; --w-strong: #4fd0e4; --w-rest: #236874; }
+    .blue { --w-ground: #121e4e; --w-ink: #f4f6ff; --w-soft: #bfc8eb; --w-line: #313f78; --w-strong: #93a9ff; --w-rest: #435391; }
+    .violet { --w-ground: #27164a; --w-ink: #f8f6ff; --w-soft: #d0c5eb; --w-line: #4b3775; --w-strong: #bda0ff; --w-rest: #604a8f; }
+    .pink { --w-ground: #3b1027; --w-ink: #fff3f9; --w-soft: #ebbcd3; --w-line: #6a2d4d; --w-strong: #ff8ac4; --w-rest: #853e63; }
+    .orange { --w-ground: #3a1c08; --w-ink: #fff6ef; --w-soft: #ebc6a9; --w-line: #693c1c; --w-strong: #ffa35c; --w-rest: #854f28; }
+  }
+  .w { display: flex; flex-direction: column; gap: 8px; }
+  .t { display: flex; flex-direction: column; height: 170px; padding: 16px; border-radius: 24px;
+       background: var(--w-ground); color: var(--w-ink); box-shadow: var(--w-shadow); font-size: 15px; line-height: 20px; }
+  .small .t { height: auto; aspect-ratio: 1; }
+  .large .t { height: 382px; }
+  .w-t { padding-inline: 16px; font-size: 13px; line-height: 16px; font-weight: 600; }
+  .w-t span { display: block; font-size: 11px; line-height: 14px; font-weight: 400; color: var(--soft); }
+  .l { font-size: 13px; line-height: 16px; font-weight: 600; color: var(--w-strong); }
+  .n { margin-top: 4px; font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -.025em; }
+  .large .n { font-size: 48px; line-height: 52px; }
+  .d { font-size: 13px; line-height: 16px; color: var(--w-soft); }
+  .d b { font-weight: 600; color: var(--w-ink); }
+  .large .d { margin-top: 4px; }
+  /* On a medium tile the change stands beside the number. */
+  .beside { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .beside .d { width: calc(50% - 22px); }
   /* The bars of a tile: the newest is last, and the strongest. */
-  .bars { display: flex; align-items: flex-end; gap: 3px; height: 36px; margin-top: 10px; }
-  .bars i { flex: 1; min-height: 2px; border-radius: 3px; background: var(--w-faint); }
-  .bars i:last-child { background: var(--w-ink); }
-  .rows { display: grid; gap: 6px; }
-  .rows .l { font-weight: 600; }
-  .row span { color: var(--w-soft); }
-  .row.late { color: var(--w-bad); }
-  .w-line { font-size: 16px; line-height: 22px; }
-  .w.small { gap: 8px; min-height: 152px; padding: 14px; }
-  .w.small .n { font-size: 27px; }
-  .w.large { min-height: 310px; }
+  .bars { flex: 1; display: flex; align-items: flex-end; gap: 5px; min-height: 36px; margin-top: 12px; border-bottom: 1px solid var(--w-rest); }
+  .bars.many { gap: 3px; }
+  .bars i { flex: 1; background: var(--w-rest); }
+  .bars i:last-child { background: var(--w-strong); }
+  .figures { margin-top: 12px; }
+  .figures p { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 9px; border-top: 1px solid var(--w-line); }
+  .figures b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .rows { flex: 1; display: flex; flex-direction: column; justify-content: space-between; max-height: 320px; margin-top: 8px; }
+  .rows p { font-weight: 600; }
+  .rows span { display: block; font-size: 13px; line-height: 16px; font-weight: 400; color: var(--w-soft); }
+  .rows .late { color: var(--w-bad); }
+  /* Groups of things: one square for each thing. */
+  .halves { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 44px; }
+  .halves > :last-child { display: grid; align-content: end; gap: 4px; }
+  .lane { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 13px; line-height: 16px; color: var(--w-soft); }
+  .lane span { display: flex; flex-wrap: wrap; gap: 3px; }
+  .lane i { width: 7px; height: 7px; background: var(--w-rest); }
+  .lane:first-child { font-weight: 600; color: var(--w-ink); }
+  .lane:first-child i { background: var(--w-strong); }
 
   /* A tile of the page: one color, a few words, and a small drawing. */
   .k { --k-soft: var(--soft); padding: 22px; border-radius: 24px; background: var(--card); box-shadow: var(--shadow); }
@@ -162,7 +186,7 @@
   .spot { flex: 1 1 190px; max-width: 244px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   .spot > i, .spot > img { width: 100%; height: auto; aspect-ratio: 1; border-radius: 24%; background: var(--husk-card); }
   .mini { grid-area: 1 / 1 / 3 / 3; display: flex; flex-direction: column; justify-content: center; padding: 10px 11px; border-radius: 20px;
-          background: var(--w-card); color: var(--w-soft); box-shadow: var(--w-shadow); font-size: 10.5px; line-height: 1.2; }
+          background: var(--w-ground); color: var(--w-strong); box-shadow: var(--w-shadow); font-size: 10.5px; line-height: 1.2; }
   .mini b { color: var(--w-ink); font-size: 23px; line-height: 1.1; letter-spacing: -.01em; }
   .mini .when { margin-top: 6px; font-size: 9px; opacity: .7; }
 
@@ -192,10 +216,12 @@
   .steps h3::before { content: counter(step); display: inline-grid; place-items: center; width: 28px; height: 28px; margin-right: 10px;
                       border-radius: 50%; background: var(--sun); color: var(--on-sun); font-size: 15px; font-weight: 700; vertical-align: 2px; }
   .steps li > p { margin-top: 8px; font-size: 16px; color: var(--on-husk-soft); text-wrap: pretty; }
-  .art { position: relative; display: grid; align-content: center; min-height: 236px; padding: 20px; border-radius: 24px; background: var(--husk-card); }
+  .art { position: relative; display: grid; align-content: center; min-height: 282px; padding: 20px; border-radius: 24px; background: var(--husk-card); }
   /* An arrow from one step to the next. */
   .steps li + li .art::before { content: ""; position: absolute; right: 100%; top: 50%; width: 28px; border-top: 2px dashed var(--on-husk-soft); opacity: .6; }
-  .art .w { width: min(100%, 250px); margin-inline: auto; box-shadow: none; }
+  .art .w { width: min(100%, 170px); margin-inline: auto; }
+  .art .t { box-shadow: none; }
+  .art .w-t span { color: var(--on-husk-soft); }
   .say { font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--on-code); }
   .say b { display: flex; gap: 6px; margin-bottom: 14px; font: 600 12.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--code-soft); }
   .say b::before { content: ""; width: 34px; height: 10px; background: radial-gradient(circle 5px at 5px 5px, var(--code-soft) 96%, transparent) 0 0 / 12px 10px repeat-x; opacity: .55; }
@@ -326,7 +352,6 @@
     .o1 { order: 1; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; } .o5 { order: 5; } .o6 { order: 6; } .o7 { order: 7; } .o8 { order: 8; }
     .board > .note { order: 9; margin-top: 6px; }
     .board .more { display: none; }
-    .o2 .tiles p:first-child { width: 60%; } .o2 .tiles p + p { width: 40%; }
     .steps li { display: block; }
     .steps h3 { margin-top: 20px; }
     .need { grid-template-columns: minmax(0, 1fr); }
@@ -410,71 +435,78 @@
 
   <div class="col c">
     <div class="pair o1">
-      <div class="w small" role="img" aria-label="An example of a small widget. Sales today: 39 sales, with a bar for each of the last seven days. From Ann, updated now.">
-        <p class="w-t">Sales today</p>
-        <div class="w-b"><div class="tiles"><p class="all"><b class="n">39</b><span class="l">Sales</span><span class="bars"><i style="height:33%"></i><i style="height:44%"></i><i style="height:44%"></i><i style="height:67%"></i><i style="height:67%"></i><i style="height:78%"></i><i style="height:100%"></i></span></p></div></div>
-        <p class="w-f">Ann · now</p>
+      <div class="w green small" role="img" aria-label="An example of a small widget. Sales today: 39 sales, with a bar for each of the last seven days. Updated just now.">
+        <div class="t">
+          <p class="l">Sales</p>
+          <p class="n">39</p>
+          <p class="bars"><i style="height:33%"></i><i style="height:44%"></i><i style="height:44%"></i><i style="height:67%"></i><i style="height:67%"></i><i style="height:78%"></i><i style="height:100%"></i></p>
+        </div>
+        <p class="w-t">Sales today<span>Updated just now</span></p>
       </div>
-      <div class="w small" role="img" aria-label="An example of a small widget. Open issues: 12 open. From Ann, updated now.">
-        <p class="w-t">Open issues</p>
-        <div class="w-b"><div class="tiles"><p class="all"><b class="n">12</b><span class="l">Open</span></p></div></div>
-        <p class="w-f">Ann · now</p>
+      <div class="w violet small" role="img" aria-label="An example of a small widget. Open issues: 12 open, with a bar for each of the last seven days. Updated just now.">
+        <div class="t">
+          <p class="l">Open</p>
+          <p class="n">12</p>
+          <p class="bars"><i style="height:100%"></i><i style="height:90%"></i><i style="height:95%"></i><i style="height:81%"></i><i style="height:76%"></i><i style="height:67%"></i><i style="height:57%"></i></p>
+        </div>
+        <p class="w-t">Open issues<span>Updated just now</span></p>
       </div>
     </div>
-    <div class="w large o3" role="img" aria-label="An example of a large widget. Pull requests to review: four wait for a review. The first, Checkout: keep the cart after sign-in, waits for two days and is marked in red. From Ann, updated a minute ago.">
-      <p class="w-t">Pull requests to review</p>
-      <div class="w-b">
+    <div class="w blue large o3" role="img" aria-label="An example of a large widget. Pull requests to review: five wait for a review. The first, Keep the cart after sign-in, waits for two days and is marked in red. Updated a minute ago.">
+      <div class="t">
+        <p class="l">Waiting for a review</p>
         <div class="rows">
-          <p class="l">Waiting for a review · 4</p>
-          <p class="row late">Checkout: keep the cart after sign-in <span>&nbsp;shop · 2 days</span></p>
-          <p class="row">Faster search on the home page <span>&nbsp;site · 5 hours</span></p>
-          <p class="row">Invoices as PDF <span>&nbsp;shop · 1 hour</span></p>
-          <p class="row">A dark look for the receipts <span>&nbsp;shop · 20 minutes</span></p>
+          <p class="late">Keep the cart after sign-in<span>shop · 2 days</span></p>
+          <p>Faster search on the home page<span>site · 5 hours</span></p>
+          <p>Invoices as PDF<span>shop · 1 hour</span></p>
+          <p>A dark look for the receipts<span>shop · 20 minutes</span></p>
+          <p>Gift cards at the counter<span>shop · 3 minutes</span></p>
         </div>
-        <p class="w-line">From the shop and the site.</p>
       </div>
-      <p class="w-f">Ann · 1m</p>
+      <p class="w-t">Pull requests to review<span>Updated 1m ago</span></p>
     </div>
     <div class="k husk o8">
       <h2 class="k-t">On your Home Screen.</h2>
       <p>In the phone app, open a widget or hold it to add it. Your phone decides when it refreshes. Offline, it keeps the last update.</p>
       <div class="home">
         <div class="spot" aria-hidden="true">
-          <p class="mini"><b>39</b>Sales<span class="when">1m ago</span></p>
+          <p class="mini green">Sales<b>39</b><span class="when">1m ago</span></p>
           <i></i><i></i><img src="/coconut.png" width="38" height="38" alt=""><i></i>
         </div>
       </div>
     </div>
-    <div class="w o2" role="img" aria-label="An example of a widget. Support: 212 incoming in 7 days, 8% down on the week before, and 14 open. From the support inbox in Gmail.">
-      <p class="w-t">Support</p>
-      <div class="w-b"><div class="tiles">
-        <p><b class="n">212</b><span class="l">Incoming · 7 days</span><span class="d">↓ 8% on the week before</span><span class="bars"><i style="height:84%"></i><i style="height:76%"></i><i style="height:95%"></i><i style="height:59%"></i><i style="height:81%"></i><i style="height:100%"></i><i style="height:78%"></i></span></p>
-        <p><b class="n">14</b><span class="l">Open</span></p>
+    <div class="w teal o2" role="img" aria-label="An example of a widget. Support: 212 incoming in 7 days, 8% down since last week, with a bar for each day. Updated just now.">
+      <div class="t">
+        <p class="l">Incoming · 7 days</p>
+        <div class="beside"><p class="n">212</p><p class="d"><b>↓ 8%</b> since last week</p></div>
+        <p class="bars"><i style="height:84%"></i><i style="height:76%"></i><i style="height:95%"></i><i style="height:59%"></i><i style="height:81%"></i><i style="height:100%"></i><i style="height:78%"></i></p>
       </div>
-        <p class="w-line">From the support inbox in Gmail.</p>
-      </div>
-      <p class="w-f">now</p>
+      <p class="w-t">Support<span>Updated just now</span></p>
     </div>
-    <div class="w more" role="img" aria-label="An example of a widget. Marketing: 18,430 visitors in 7 days, 6% up on the week before, and 412 signups.">
-      <p class="w-t">Marketing</p>
-      <div class="w-b"><div class="tiles">
-        <p><b class="n">18,430</b><span class="l">Visitors · 7 days</span><span class="d">↑ 6% on the week before</span><span class="bars"><i style="height:67%"></i><i style="height:76%"></i><i style="height:73%"></i><i style="height:85%"></i><i style="height:94%"></i><i style="height:82%"></i><i style="height:100%"></i></span></p>
-        <p><b class="n">412</b><span class="l">Signups</span></p>
-      </div></div>
-      <p class="w-f">now</p>
+    <div class="w pink more" role="img" aria-label="An example of a widget. Marketing: 18,430 visitors in 7 days, 6% up since last week, with a bar for each day. Updated just now.">
+      <div class="t">
+        <p class="l">Visitors · 7 days</p>
+        <div class="beside"><p class="n">18,430</p><p class="d"><b>↑ 6%</b> since last week</p></div>
+        <p class="bars"><i style="height:67%"></i><i style="height:76%"></i><i style="height:73%"></i><i style="height:85%"></i><i style="height:94%"></i><i style="height:82%"></i><i style="height:100%"></i></p>
+      </div>
+      <p class="w-t">Marketing<span>Updated just now</span></p>
     </div>
   </div>
 
   <div class="col a">
-    <div class="w large o5" role="img" aria-label="An example of a large widget. Finance: GMV of 30 days $184,200, 12% up on the 30 days before, with a bar for each of 14 days. GMV of 365 days $1.9M. Revenue $22,104, 9% up. Net income $8,410.">
-      <p class="w-t">Finance</p>
-      <div class="w-b"><div class="tiles">
-        <p class="all"><b class="n big">$184,200</b><span class="l">GMV · 30 days</span><span class="d">↑ 12% on the 30 days before</span><span class="bars"><i style="height:58%"></i><i style="height:62%"></i><i style="height:55%"></i><i style="height:67%"></i><i style="height:71%"></i><i style="height:65%"></i><i style="height:79%"></i><i style="height:74%"></i><i style="height:83%"></i><i style="height:88%"></i><i style="height:82%"></i><i style="height:92%"></i><i style="height:100%"></i><i style="height:95%"></i></span></p>
-        <p><b class="n">$1.9M</b><span class="l">GMV · 365 days</span></p>
-        <p><b class="n">$22,104</b><span class="l">Revenue</span><span class="d">↑ 9%</span></p>
-        <p><b class="n good">$8,410</b><span class="l">Net income</span></p>
-      </div></div>
-      <p class="w-f">now</p>
+    <div class="w green large o5" role="img" aria-label="An example of a large widget. Finance: GMV of 30 days $184,200, 12% up since last month, with a bar for each of 14 days. GMV of 365 days $1.9M. Revenue $22,104. Net income $8,410. Updated just now.">
+      <div class="t">
+        <p class="l">GMV · 30 days</p>
+        <p class="n">$184,200</p>
+        <p class="d"><b>↑ 12%</b> since last month</p>
+        <p class="bars"><i style="height:58%"></i><i style="height:62%"></i><i style="height:55%"></i><i style="height:67%"></i><i style="height:71%"></i><i style="height:65%"></i><i style="height:79%"></i><i style="height:74%"></i><i style="height:83%"></i><i style="height:88%"></i><i style="height:82%"></i><i style="height:92%"></i><i style="height:100%"></i><i style="height:95%"></i></p>
+        <div class="figures">
+          <p>GMV · 365 days<b>$1.9M</b></p>
+          <p>Revenue<b>$22,104</b></p>
+          <p>Net income<b>$8,410</b></p>
+        </div>
+      </div>
+      <p class="w-t">Finance<span>Updated just now</span></p>
     </div>
     <div class="k palm o6">
       <div class="glyphs"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="8" r="2.6"/><path d="M6 8.6v6.8M18 10.6c0 3.4-3.5 4.4-9.3 5.6"/></svg><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.6"/><path d="M3.6 7.6l8.4 6.2 8.4-6.2"/></svg></div>
@@ -490,21 +522,26 @@
       <h2 class="k-t">One screen of widgets.</h2>
       <p>Coconuts is not a chat. The app is a screen of tiles, and each one shows one thing that your company needs to know. A tap opens the rest.</p>
     </div>
-    <div class="w o7" role="img" aria-label="An example of a widget. AI spend: $0.26 today and $0.26 in the last 7 days, with a bar for each day.">
-      <p class="w-t">AI spend</p>
-      <div class="w-b"><div class="tiles">
-        <p><b class="n">$0.26</b><span class="l">AI spend today</span><span class="bars"><i style="height:0"></i><i style="height:0"></i><i style="height:0"></i><i style="height:0"></i><i style="height:0"></i><i style="height:0"></i><i style="height:100%"></i></span></p>
-        <p><b class="n">$0.26</b><span class="l">Last 7 days</span></p>
-      </div></div>
-      <p class="w-f">now</p>
+    <div class="w orange o7" role="img" aria-label="An example of a widget. AI spend: $0.26 today, with a bar for each of the last seven days. Updated just now.">
+      <div class="t">
+        <p class="l">AI spend today</p>
+        <p class="n">$0.26</p>
+        <p class="bars"><i style="height:58%"></i><i style="height:35%"></i><i style="height:77%"></i><i style="height:46%"></i><i style="height:62%"></i><i style="height:31%"></i><i style="height:100%"></i></p>
+      </div>
+      <p class="w-t">AI spend<span>Updated just now</span></p>
     </div>
-    <div class="w more" role="img" aria-label="An example of a widget. Product: 3 wait on a person, and 17 to-dos.">
-      <p class="w-t">Product</p>
-      <div class="w-b"><div class="tiles">
-        <p><b class="n">3</b><span class="l">Waiting on a person</span></p>
-        <p><b class="n">17</b><span class="l">To-dos</span></p>
-      </div></div>
-      <p class="w-f">now</p>
+    <div class="w violet more" role="img" aria-label="An example of a widget. Product: 3 wait on a person, 5 are in work and 9 are done, with one square for each. Updated just now.">
+      <div class="t">
+        <div class="halves">
+          <div><p class="l">Waiting on a person</p><p class="n">3</p></div>
+          <div>
+            <p class="lane">Waiting<span><i></i><i></i><i></i></span></p>
+            <p class="lane">In work<span><i></i><i></i><i></i><i></i><i></i></span></p>
+            <p class="lane">Done<span><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></p>
+          </div>
+        </div>
+      </div>
+      <p class="w-t">Product<span>Updated just now</span></p>
     </div>
   </div>
   <p class="note">Each widget here is an example, with the sample data of a made-up company.</p>
@@ -524,10 +561,12 @@
       </li>
       <li>
         <div class="art">
-          <div class="w small" role="img" aria-label="The widget Open issues shows 17 open. From Ann, updated now.">
-            <p class="w-t">Open issues</p>
-            <div class="w-b"><div class="tiles"><p class="all"><b class="n">17</b><span class="l">Open</span></p></div></div>
-            <p class="w-f">Ann · now</p>
+          <div class="w violet small" role="img" aria-label="The widget Open issues shows 17 open. Updated just now.">
+            <div class="t">
+              <p class="l">Open</p>
+              <p class="n">17</p>
+            </div>
+            <p class="w-t">Open issues<span>Updated just now</span></p>
           </div>
         </div>
         <h3>The widget is in your list</h3>
@@ -536,10 +575,12 @@
       <li>
         <div class="art">
           <p class="sent" aria-hidden="true">{"open": 12}</p>
-          <div class="w small" role="img" aria-label="A script sends the value 12, and the widget Open issues shows 12 open.">
-            <p class="w-t">Open issues</p>
-            <div class="w-b"><div class="tiles"><p class="all"><b class="n">12</b><span class="l">Open</span></p></div></div>
-            <p class="w-f">Ann · now</p>
+          <div class="w violet small" role="img" aria-label="A script sends the value 12, and the widget Open issues shows 12 open.">
+            <div class="t">
+              <p class="l">Open</p>
+              <p class="n">12</p>
+            </div>
+            <p class="w-t">Open issues<span>Updated just now</span></p>
           </div>
           <p class="free">No AI run. No AI charge.</p>
         </div>
@@ -570,12 +611,12 @@
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19.5c.6-3.3 3-5.2 6.2-5.2s5.6 1.9 6.2 5.2"/><circle cx="17.2" cy="9.3" r="2.5"/><path d="M17.4 14.4c2.1.3 3.5 1.8 3.9 4.2"/></svg>
         <h3>No invite needed</h3>
-        <p>People of the same GitHub organization or Google Workspace sign in at the same address.</p>
+        <p>People of your GitHub organization or Google Workspace sign in, and the app opens your company.</p>
       </li>
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg>
         <h3>One widget for everyone</h3>
-        <p>Swipe to a colleague’s list and add a widget from it to yours. One update reaches everyone who has it.</p>
+        <p>Swipe to a colleague’s list and choose <b>Add to My Widgets</b> on a widget. One update reaches everyone who has it.</p>
       </li>
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 11V6.2a1.7 1.7 0 0 1 3.4 0V11m0-1.6a1.7 1.7 0 0 1 3.4 0V11m0-.6a1.7 1.7 0 0 1 3.4 0v4.3c0 3.4-2.3 5.8-5.6 5.8-2.6 0-4-1-5.3-3.2l-2.6-4.4a1.6 1.6 0 0 1 2.7-1.7l.6.9"/></svg>
@@ -654,12 +695,12 @@
           <h3>Open your company</h3>
           <p>
 <!--web-app-->
-            <a href="/app">Open the app</a>,
+            <a href="/app">Open the app</a>
 <!--/web-app-->
 <!--no-web-app:
-            Open the app,
+            Open the app
 :no-web-app-->
-            take an address for your company, and sign in with GitHub or Google. GitHub needs an organization that you belong to. Google needs a Google Workspace account, and the address is then the first part of its domain. If your organization restricts apps, an owner may need to approve Coconuts.</p>
+            and sign in with GitHub or Google. It finds your company. If there is none yet, take an address for it. GitHub needs an organization that you belong to. Google needs a Google Workspace account, and the address is then the first part of its domain. If your organization restricts apps, an owner may need to approve Coconuts.</p>
           <p>Your company opens with four blank widgets: Finance, Product, Support and Marketing.</p>
         </li>
         <li>
@@ -691,7 +732,7 @@
         <a class="button quiet" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/company.md">Run your own server</a>
 :no-web-app-->
       </div>
-      <p class="today">Your teammates open the same address and sign in.</p>
+      <p class="today">Your teammates open the app and sign in. It finds your company for them.</p>
     </div>
   </div>
 </section>
