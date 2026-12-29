@@ -33,6 +33,7 @@ The operator of the address must [turn this on](company.md#companies-on-the-serv
   An invite is a private link that works once for 24 hours: do not put it in a widget. Your agent cannot remove your
   last device with the app, or delete your account. `people` has the link where you do that. An agent that is allowed in has these tools with no other question, so ask it to confirm a removal.
   `invite` and `remove_access` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
+  For the same reason `set_data` then changes no widget of another person.
 
 ## On your computer
 
@@ -118,7 +119,7 @@ in your widgets automatically.
   Add `color` only when the person [names one](#the-color).
   A new widget goes first on your list. When another member asked for it, name them in `for`, by `@login` of GitHub, ID or name:
   it goes first on their list, and not on yours, and the app says that they asked. You stay its author and keep it
-  current: only you send its values and set its schedule. They can change its title, content, line and color with their
+  current: only you make its webhook and set its schedule. Any member can send its values with `set_data`. They can change its title, content, line and color with their
   own agent, which leaves out `data`: the widget keeps its values. So a tile that shows a named value keeps its fields, and
   a page stays a page. They can change its fixed words and the order, and add tiles. The time of the last update stays.
   When you update the widget, keep what they changed. To name the person on a widget of yours from before, send its key
@@ -128,7 +129,7 @@ in your widgets automatically.
 - Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.
   Zero stops it. Each `answer` reports the cost of that refresh. Read widget totals with `bento` or `spend`.
 - `bento` reads yours or another member’s by name or ID.
-  `add_widget` shares a live widget by key. Only its author and the person who asked for it can edit it. When the author deleted their account, a person who has it in their list can, and becomes its author. `remove_widget` removes it from your list only.
+  `add_widget` shares a live widget by key. Only its author and the person who asked for it can edit it. When the author deleted their account, a person who has it in their list can, and becomes its author. Anyone can send its values with `set_data`. `remove_widget` removes it from your list only.
 - `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
   `order` puts the given IDs first. The first visible widget is the Home Screen default.
   Your phone controls placement, frame size and any specific choice.
@@ -289,7 +290,7 @@ runs. It only marks late data. Zero clears the deadline. An event-driven feed ne
 named values stops an old AI schedule unless you explicitly keep it with `refresh_minutes`. Use one interval at a
 time. Data updates never start a paid refresh.
 
-Call `set_data` as the author with `{"key":"<key>","data":{"open":12}}`.
+Anyone in the company can call `set_data`, with any agent: `{"key":"<key>","data":{"open":12}}`.
 
 ## A webhook for one widget
 

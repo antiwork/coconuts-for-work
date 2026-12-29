@@ -842,7 +842,7 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
         </Animated.View>
         <Animated.View style={[{ paddingHorizontal: 16, paddingTop: 24, gap: 12 }, body]}>
           {fact('Updated', <>{time || 'Not yet'}{session.still && <Text testID="still" style={{ color: t.soft }}>{'\n'}Nothing updates this widget yet. Ask {author?.name ?? 'Claude Code or Codex'} to keep it current.</Text>}</>)}
-          {author && fact(session.still ? 'Made by' : 'Updated by', author.name)}
+          {author && fact('Made by', author.name)}
           {fact(by ? 'Asked by' : 'Company', by ? by.name : bento.company)}
           {asked.length > 0 && <View testID="questions" style={{ gap: 12 }}>{asked.map((words, index) => <React.Fragment key={index}>{fact(index ? '' : 'Request', words)}</React.Fragment>)}</View>}
         </Animated.View>

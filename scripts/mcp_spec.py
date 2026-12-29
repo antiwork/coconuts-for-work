@@ -68,7 +68,7 @@ def widget_tools(*, paired, display=DISPLAY):
                'Use self-contained HTML up to 1 MB or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                + DATA_FIRST + ' Report only measured usage.' + ('' if paired else ' For next_question give line and usage to answer.'),
                display),
-        widget('set_data', 'Replace all named values for your widget with one JSON object. Free, no AI. Use the tool bento to see current data.',
+        widget('set_data', 'Replace all named values of a widget with one JSON object. Any member can do this, also for the widget of another member. Free, no AI. Use the tool bento to see current data.',
                {**key, 'data': {'type': 'object'}}, ['key', 'data']),
         widget('webhook', 'Only on request, get the secret URL to POST this widget’s data. Keep it private. '
                'Use rotate to replace it or off to disable it. The hosted Worker sees the data in transit and keeps none.',
