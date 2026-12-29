@@ -33,7 +33,7 @@ class Settings(unittest.TestCase):
 class SignIn(unittest.TestCase):
     def test_the_worker_answers_the_sign_in_before_the_files(self):
         found = tomllib.loads(app.settings(company('https://work.globex.test', rate_limit='7')))
-        self.assertIn('/signin/*', found['assets']['run_worker_first'])
+        self.assertLessEqual({'/signin/*', '/connect/*'}, set(found['assets']['run_worker_first']))
 
     def test_a_server_sells_a_plan_only_with_a_checkout_and_a_price(self):
         found, checkout = company('https://work.globex.test', rate_limit='7'), 'https://store.globex.test/checkout?product=abc'
@@ -64,12 +64,11 @@ class SignIn(unittest.TestCase):
         import company as company_file
         schema = json.loads(company_file.SCHEMA.read_text())
         good = json.loads(company_file.EXAMPLE.read_text())
-        good['app_updates']['connector']['sign_in'] = {'addresses': 'globex.test', 'github': {'client_id': 'Ov23abc', 'app': {'id': '12', 'slug': 'acme-coconuts'}},
+        good['app_updates']['connector']['sign_in'] = {'addresses': 'globex.test', 'github': {'client_id': 'Ov23abc'},
                                                         'google': {'client_id': '1-a.apps.googleusercontent.com', 'domain': 'globex.test'}}
         self.assertEqual(company_file.problems(good, schema), [])
         for change in ({'github': {'organization': 'globex'}}, {'google': {'client_id': 'x', 'domain': 'Globex'}},
-                       {'github': {'client_id': 'a', 'secret': 'x'}}, {'addresses': 'https://globex.test'},
-                       {'github': {'client_id': 'a', 'app': {'id': '12', 'slug': 'x', 'key': 'y'}}}):
+                       {'github': {'client_id': 'a', 'secret': 'x'}}, {'addresses': 'https://globex.test'}):
             bad = copy.deepcopy(good)
             bad['app_updates']['connector']['sign_in'].update(change)
             self.assertNotEqual(company_file.problems(bad, schema), [], change)

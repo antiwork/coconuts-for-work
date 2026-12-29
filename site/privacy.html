@@ -93,7 +93,7 @@
 
 <main class="wrap" id="main">
 <h1>Privacy</h1>
-<p class="muted">Updated December 28, 2026</p>
+<p class="muted">Updated December 29, 2026</p>
 
 <p class="intro">Coconuts for Work shows widgets about your company on your phone and in your browser. This page says what we keep, what we can read and what deletes it.</p>
 
@@ -137,7 +137,7 @@ your Home Screen widgets.</p>
 
 <section>
 <h2>Claude, Codex and other agents</h2>
-<p>Our server runs no AI. Your own Claude Code or Codex reads your sources with the access that you gave it. It may
+<p>Our server runs no AI. Your own Claude Code or Codex reads your other sources with the access that you gave it. It may
 send your request and the business data it works on, such as GitHub issues or mail in Gmail, to its AI provider. The
 terms of that provider apply.</p>
 <p>When an agent connects to your company, our server sees each tool request and reply in the clear. It keeps what the
@@ -146,12 +146,12 @@ after 30 days without use or when you remove the agent.</p>
 </section>
 
 <section>
-<h2>Widgets that read GitHub</h2>
-<p>Sign-in gives us no access to your repositories. An owner of your GitHub organization can install our GitHub App and
-choose repositories. Our server may then read the issues and pull requests there, and nothing else, with no AI. We use
-them only to show the widgets that someone in your company asks for. We keep the search and its result, encrypted: a
-number, or the titles, numbers and links. Everyone in your company can see and search what those repositories hold. When the owner
-removes the app, we read nothing more, and the last values stay until someone changes or removes the widget.</p>
+<h2>Connected sources</h2>
+<p>A member can connect a source, such as GitHub, with an access token. Our server then reads that source every 15
+minutes while a widget shows it. It keeps the token encrypted, sends it only to the address on the page where you gave
+it, and never shows it again. It keeps the values that a widget shows, and not the rest of the answer.</p>
+<p>Everyone in your company can make widgets with a connected source, so they can see what its token can read. Any
+member can remove a source, which deletes its token. The token also goes when the person who gave it has no device left.</p>
 </section>
 
 <section>

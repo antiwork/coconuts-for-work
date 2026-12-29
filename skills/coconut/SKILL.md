@@ -42,6 +42,11 @@ Supply real initial data and the key from the working widget. The examples show 
 [Examples](references/examples.md) has whole widgets to start from, each with its display, script and output:
 across an organization, for chosen repositories, from Gmail, and from any command. Change one or make your own.
 
+**First see if the company can read the numbers itself.** It can when they come from an MCP server that takes a token,
+such as GitHub. Call `connect_source`, give the person the link, and save the widget with `sources` in place of `data`
+([Sources](../../docs/mcp.md#sources)). There is no job, no secret in a repository and no AI. Never take the token in the
+chat. For any other source, do the steps below.
+
 **A widget is finished when something keeps it current, or when the person said no.** `save_widget` answers with
 `still` and `next` while nothing does. So do not wait for a request:
 
@@ -89,11 +94,6 @@ After a yes, configure the source to POST `{"open":11}` as JSON when the count d
 customer details. The company keeps the newest values encrypted. Retry the newest total if the POST fails.
 
 ### A list from GitHub
-
-When `save_widget` has `sources`, the server reads GitHub itself, and nobody makes a job. Prefer that for a number or a
-list of issues or pull requests: `"sources":{"issues":{"github":"is:issue is:open repo:acme/shop","list":4}}` in place of
-`data`. If it answers that an owner must install the app, give the person that link. Everyone in the company sees the
-result. Without `sources`, do this:
 
 For the latest open issues, finish `save_widget` with the first real result.
 

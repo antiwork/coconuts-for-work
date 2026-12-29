@@ -19,8 +19,8 @@ still talks to it through the [tunnel](relay-transport.md).
 | App | Pairing credentials, the current view and a snapshot for Home Screen widgets |
 | Relay | Notification routes, and the encrypted traffic of a phone and a Mac service installed before |
 
-Claude Code or Codex reads GitHub and Google Workspace with the access that the company gave it. For one kind of value
-the server reads GitHub itself, with no agent and no AI: the [sources](#from-a-request-to-a-display) of a widget.
+Claude Code or Codex reads GitHub and Google Workspace with the access that the company gave it. The server reads only
+the [sources](mcp.md#sources) that a member connected with a token, and keeps only the values that a widget shows.
 
 ## The server
 
@@ -36,10 +36,14 @@ member's computer, which pairs as its own device. The app that is open sees each
   A new save with a wrong field is refused. New values for a display from before leave such a field out.
 - **Colors.** A widget gets its color with its first content, from the list where it is, and keeps it (`pick` in
   `company.ts`). The record of the widget holds the color. A widget from before has the one of its display.
-- **A widget that nothing updates.** `still` says that a widget has no AI schedule, no webhook and no `data_minutes`,
+- **A widget that nothing updates.** `still` says that a widget has no source, AI schedule, webhook or `data_minutes`,
   and that its display did not change later than ten minutes after its first complete save. An agent corrects the look
   in those minutes. The app then says how to keep it current. The record of the widget holds the time of that save
   (`once`). One call that made and filled a widget from before gives it two equal times, until its first change.
+- **Sources.** `app/connector/sources.ts` is a small MCP client. Every 15 minutes the alarm of the company makes each
+  different call once and fills the widgets. The token is in the encrypted record of the company, and goes only to the
+  address that the person saw: a redirect is an error. The host name must be public. The server does not check to what IP
+  address it resolves, which matters only for a company on your own computer.
 - **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
   access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such
   a widget, because a picture of HTML needs a browser on a server.
@@ -79,12 +83,6 @@ member's computer, which pairs as its own device. The app that is open sees each
 For a completed run outside a widget, the client calls `record_usage` with a measured `cost_usd` or token counts, the
 client, model, start and end in Unix seconds, and a unique run ID. Report widget work only with `save_widget` or
 `answer`, so it counts once against the widget.
-
-A widget with `sources` has no agent after its first save (`app/connector/sources.ts`). The company searches GitHub as
-the GitHub App that an owner of its organization installed, and fills the named values. A message of GitHub on
-`/webhook/github` only says that something changed there: nothing of it goes to a widget. The company then reads its
-searches 10 seconds later, at most once a minute, and once more after 2 minutes, because the search of GitHub learns of
-a change late. It also reads each hour, after 5 minutes when GitHub did not answer, and never when nobody has a device.
 
 ## Entry points
 

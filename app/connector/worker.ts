@@ -7,7 +7,6 @@ import { authenticate, client, clientName, cookie, digest, drain, fields, id, is
 import { active, DEMO, failed, homeRoute, newRoute, ours } from './company';
 import { price } from './plan';
 import * as enters from './signin';
-import { reads, told } from './sources';
 
 export { Company } from './company';
 
@@ -19,8 +18,6 @@ interface Env {
   START_LIMIT?: Env['MCP_LIMIT'];
   GITHUB_CLIENT_SECRET?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  GITHUB_APP_KEY?: string;
-  GITHUB_APP_WEBHOOK_SECRET?: string;
   GRANTS: { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
   COMPANIES: Env['GRANTS'];
   COUNT_KEY?: string;
@@ -164,20 +161,19 @@ async function sold(request: Request, env: Env) {
   return reply({});
 }
 
-// GitHub says that something changed in an organization. Its companies then read their searches again: nothing of the
-// message goes to a widget. A message that is lost or too long costs nothing, because a company also reads each hour.
-async function changed(request: Request, env: Env) {
-  if (request.method !== 'POST') return reply(null, 405, { Allow: 'POST' });
-  const body = await read(request, 'application/json', 1024 ** 2);
-  if (!await told(body, request.headers.get('x-hub-signature-256'), env.GITHUB_APP_WEBHOOK_SECRET!)) throw new Refused('access_denied', 401);
-  const { installation, organization } = JSON.parse(body), of = organization?.id ?? installation?.account?.id;
-  if (!Number.isSafeInteger(of)) return reply({});
-  const vault = new Vault(env.MCP_KEY), home = 'github:' + of;
-  const ask = (key: string, path: string, data: object) => env.COMPANIES.get(env.COMPANIES.idFromName(homeRoute(vault, key))).fetch(new Request(issuer + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }));
-  const { addresses = [] } = await (await ask(home, '/addresses', {})).json() as { addresses?: string[] };
-  await Promise.all([home, ...addresses.map((one) => 'address:' + one)].map((key) => ask(key, '/changed', { home })));
-  return reply({});
+// The page where a person gives the token of a source (`connect_source`). The address is a secret, and it works once.
+async function token(request: Request, env: Env, url: URL) {
+  const [, route, secret] = /^\/connect\/([a-f0-9]{64})\/([a-f0-9]{64})$/.exec(url.pathname) ?? [];
+  if (!route || url.origin !== issuer || !ours(new Vault(env.MCP_KEY), route)) return reply(null, 404);
+  if (!['GET', 'POST'].includes(request.method)) return reply(null, 405, { Allow: 'GET, POST' });
+  if (request.method === 'POST' && request.headers.get('origin') !== issuer) throw new Refused('access_denied', 403);
+  if (!(await env.MCP_LIMIT.limit({ key: 'connect:' + (request.headers.get('cf-connecting-ip') ?? 'unknown') })).success)
+    return enters.page('Too many tries. Wait a minute and try again.', 429);
+  const form = request.method === 'POST' && fields(new URLSearchParams(await read(request, 'application/x-www-form-urlencoded')));
+  const answer = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/connect', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, ...(form && { token: form.token ?? '' }) }) }));
+  const told = await answer.json() as enters.Told & { error?: string };
+  return answer.ok ? enters.connecting(told) : enters.page(told.error ?? 'The company did not answer.', answer.status);
 }
 
 // Passes a request to the company with no Mac that its path names.
@@ -360,7 +356,7 @@ export async function connector(request: Request, env: Env): Promise<Response | 
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path === '/webhook/sale' && price() && env.CHECKOUT_TOKEN) return sold(request, env).catch(refused);
-  if (path === '/webhook/github' && reads(env) && env.GITHUB_APP_WEBHOOK_SECRET) return changed(request, env).catch(refused);
+  if (path.startsWith('/connect/')) return token(request, env, url).catch(refused);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);
   if (path !== '/mcp' && !path.startsWith('/.well-known/oauth-') && !path.startsWith('/oauth/')) return null;

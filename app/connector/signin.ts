@@ -6,8 +6,7 @@ import { fromBase64Url, text } from '../lib/tunnel';
 export { named };
 
 // `organization` and `domain` are for a server of one company: nobody else comes in.
-// `app`: the GitHub App that reads issues and pull requests for widgets (connector/sources.ts). It signs nobody in.
-interface GitHub { client_id: string; organization?: string; server?: string; app?: { id: string; slug: string } }
+interface GitHub { client_id: string; organization?: string; server?: string }
 interface Google { client_id: string; domain?: string }
 // `addresses`: a zone. Each company has an address in it, `<name>.<zone>`, which the person who starts it chooses.
 declare const SIGNIN: { addresses?: string; github?: GitHub; google?: Google } | null;
@@ -53,11 +52,8 @@ const answer = async (reply: Response): Promise<Record<string, unknown>> => {
 const short = (value: unknown, fallback: string) =>
   (typeof value === 'string' && value.trim() ? value.trim() : fallback).slice(0, 80).replace(/[\uD800-\uDBFF]$/, '').toWellFormed();
 
-const at = (server?: string) => ({ web: server ?? 'https://github.com', api: server ? server + '/api/v3' : 'https://api.github.com' });
-export const githubApp = () => SIGNIN?.github?.app && { ...SIGNIN.github.app, ...at(SIGNIN.github.server) };
-
 const github = ({ client_id, organization, server }: GitHub): Provider => {
-  const { web, api } = at(server);
+  const web = server ?? 'https://github.com', api = server ? server + '/api/v3' : 'https://api.github.com';
   // A token of GitHub is its access token. Where that ends after 8 hours ("Token expiration" of the OAuth app), a space and the refresh token follow it.
   const headers = (token: string) => ({ Authorization: 'Bearer ' + token.split(' ')[0], Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts' });
   const grant = async (fields: Record<string, string>, signal?: AbortSignal) => answer(await fetch(`${web}/login/oauth/access_token`, { method: 'POST', signal,
@@ -253,3 +249,13 @@ export const opened = (link: string, headers: Record<string, string>) => /^cocon
   `<meta http-equiv="refresh" content="0;url=${link}"><h1>You are signed in</h1>
 <p><a class="b t m" href="${link}">Open Coconuts</a></p>`,
   200, headers) : page('The sign-in did not finish. Start again.', 502, headers);
+
+// Where a person gives the token of a source (`connect_source` of docs/mcp.md). An agent chose the name and the address, so
+// the page says where the token goes and who sees what it reads.
+export interface Told { name: string; host: string; company: string; wrong?: string; connected?: boolean }
+export const connecting = ({ name, host, company, wrong, connected }: Told) => connected
+  ? sheet(`<h1>${escaped(name)} is connected</h1><p>Go back to your agent and ask for the widget.</p>`, 200, {})
+  : sheet(`<h1>Connect ${escaped(name)}</h1><p>The widgets of <b>${escaped(company)}</b> will read from <b>${escaped(host)}</b> with your token.</p>
+<p>Everyone in the company can see what the token can read. Use a read-only token for only what they may all see.</p>
+${wrong ? `<p role="alert">${escaped(wrong)}</p>` : ''}<form method="post"><label>Token for ${escaped(host)}<input name="token" type="password" autocomplete="off" required autofocus></label>
+<button class="b t m">Connect</button></form>`, wrong ? 400 : 200, { 'Referrer-Policy': 'same-origin' });

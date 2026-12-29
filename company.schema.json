@@ -93,17 +93,7 @@
                   "properties": {
                     "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$", "description": "The client ID of a GitHub OAuth app whose callback is `url`/signin/github/callback." },
                     "organization": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "description": "For a server of one company: only the members of this GitHub organization come in." },
-                    "server": { "type": "string", "pattern": "^(https://[a-z0-9.-]+|http://127\\.0\\.0\\.1:[0-9]{1,5})$", "description": "The address of a GitHub Enterprise Server, in place of github.com." },
-                    "app": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": ["id", "slug"],
-                      "description": "A GitHub App with which the server itself reads issues and pull requests for widgets (docs/company.md). Its secrets are Worker secrets: GITHUB_APP_KEY and GITHUB_APP_WEBHOOK_SECRET.",
-                      "properties": {
-                        "id": { "type": "string", "pattern": "^[0-9]{1,20}$", "description": "The App ID." },
-                        "slug": { "type": "string", "pattern": "^[a-z0-9-]{1,100}$", "description": "The name of the app in its address, github.com/apps/<slug>." }
-                      }
-                    }
+                    "server": { "type": "string", "pattern": "^(https://[a-z0-9.-]+|http://127\\.0\\.0\\.1:[0-9]{1,5})$", "description": "The address of a GitHub Enterprise Server, in place of github.com." }
                   }
                 },
                 "google": {

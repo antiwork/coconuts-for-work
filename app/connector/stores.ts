@@ -9,7 +9,7 @@ export interface Said { ticket?: string; product: string; live: boolean; held: b
 
 const slow = () => AbortSignal.timeout(5000);
 
-export async function signed(alg: 'ES256' | 'RS256', kid: string | undefined, pem: string, claims: object) {
+async function signed(alg: 'ES256' | 'RS256', kid: string, pem: string, claims: object) {
   const kind = { name: alg === 'ES256' ? 'ECDSA' : 'RSASSA-PKCS1-v1_5', namedCurve: 'P-256', hash: 'SHA-256' };
   const raw = Uint8Array.from(atob(pem.replace(/-----.+?-----|\s/g, '')), (one) => one.charCodeAt(0));
   const key = await crypto.subtle.importKey('pkcs8', raw, kind, false, ['sign']), at = Math.floor(Date.now() / 1000);

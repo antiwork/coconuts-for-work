@@ -1889,86 +1889,89 @@ test('the store tells a company of a sale, and the company believes only what it
   assert.notEqual(await ping(about('one'), { CHECKOUT_TOKEN: '' }), 200);
 });
 
-// The GitHub of an organization that installed the app of this server.
+// An MCP server with a token, and a company with one person who can connect it.
 async function reading(t: { after(work: () => void): void; mock: typeof test.mock }) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 29, 12) });
-  const hub = { installed: true, status: 200, open: 3, titles: ['One', 'Two', 'Three'], asked: [] as string[], scopes: [] as string[] };
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
-  const secrets = { GITHUB_APP_KEY: privateKey, GITHUB_APP_WEBHOOK_SECRET: 'told' }, real = globalThis.fetch;
-  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    if (url.pathname === '/user/memberships/orgs') return Response.json([{ state: 'active', organization: { id: 1, login: 'acme' } }]);
-    if (hub.status !== 200) return Response.json({}, { status: hub.status });
-    if (url.pathname === '/app/installations') return Response.json([{ id: 8, account: { id: 2, login: 'globex' } }, ...(hub.installed ? [{ id: 7, account: { id: 1, login: 'acme' } }] : [])]);
-    if (url.pathname === '/app/installations/7/access_tokens') {
-      hub.scopes.push(String(init!.body));
-      return Response.json({ token: 'short' });
-    }
-    assert.equal(url.pathname, '/search/issues');
-    assert.equal(new Headers(init!.headers).get('authorization'), 'Bearer short');
-    const q = url.searchParams.get('q')!;
-    hub.asked.push(q);
-    if (q.includes('nonsense')) return Response.json({}, { status: 422 });
-    return Response.json({ total_count: hub.open, incomplete_results: false, items: hub.titles.map((title, i) => ({ title, number: i + 1, html_url: `https://github.com/acme/shop/issues/${i + 1}` })).slice(0, Number(url.searchParams.get('per_page'))) });
+  const hub = { token: 'good', status: 200, open: 3 as unknown, titles: ['One', 'Two', 'Three'], error: '', asked: [] as { name: string; arguments: object }[], events: false, session: '', ended: 0 };
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL, init: RequestInit) => {
+    assert.equal(String(input), 'https://mcp.example.com/mcp');
+    assert.equal(init.redirect, 'manual');
+    const headers = new Headers(init.headers);
+    if (headers.get('authorization') !== 'Bearer ' + hub.token) return new Response('', { status: 401 });
+    if (hub.status !== 200) return new Response('', { status: hub.status });
+    if (init.method === 'DELETE') { hub.ended++; return new Response(); }
+    const { id, method, params } = JSON.parse(String(init.body));
+    if (method !== 'initialize') assert.equal(headers.get('mcp-session-id') ?? '', hub.session);
+    if (id === undefined) return new Response(null, { status: 202 });
+    if (method === 'tools/call') hub.asked.push(params);
+    const text = JSON.stringify({ total_count: hub.open, items: hub.titles.map((title, i) => ({ title, number: i + 1, html_url: `https://example.com/${i + 1}`, body: null })) });
+    const result = method === 'initialize' ? { protocolVersion: '2025-06-18' }
+      : method === 'tools/list' ? params.cursor ? { tools: [{ name: 'search', annotations: { readOnlyHint: true } }] } : { tools: [{ name: 'erase', annotations: { destructiveHint: true } }, { name: 'say' }], nextCursor: '2' }
+        : { content: [{ type: 'text', text: hub.error || text }], isError: !!hub.error };
+    const body = JSON.stringify({ jsonrpc: '2.0', id, result }), more = hub.session ? { 'Mcp-Session-Id': hub.session } : undefined;
+    return hub.events ? new Response(`: hello\n\nevent: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\n\nevent: message\ndata: ${body}\n\n`, { headers: { ...more, 'Content-Type': 'text/event-stream' } })
+      : new Response(body, { headers: { ...more, 'Content-Type': 'application/json' } });
   }) as typeof fetch;
+  t.after(() => { globalThis.fetch = real; });
   const made = await duo();
-  Object.assign(env, secrets);
-  build.SIGNIN = { github: { client_id: 'a', app: { id: '12', slug: 'acme-coconuts' } } };
-  t.after(() => {
-    globalThis.fetch = real;
-    for (const name of Object.keys(secrets)) delete (env as Record<string, unknown>)[name];
-    build.SIGNIN = null;
-  });
   const pass = (minutes: number) => t.mock.timers.tick(minutes * 60_000);
   const save = (body: object, status = 200, token = made.token) => made.call(token, 'POST', '/v1/sessions/display', body, status);
+  const source = (body: object = {}, status = 200, token = made.token) => made.call(token, 'POST', '/v1/sessions/connect_source', body, status);
+  const give = (link: string, token?: string, status = 200) => made.call('', 'POST', '/connect', { secret: link.split('/').at(-1), ...(token !== undefined && { token }) }, status);
+  const link = async (token = made.token) => (await source({ name: 'hub', url: 'https://mcp.example.com/mcp' }, 200, token)).link as string;
+  const connect = async (token = made.token) => assert.equal((await give(await link(token), hub.token)).connected, true);
   const shown = async () => (await made.call(made.token, 'GET', '/v1/bento')).widgets.find((one: { sources?: object }) => one.sources);
-  return { ...made, hub, pass, save, shown };
+  return { ...made, hub, pass, save, source, give, link, connect, shown };
 }
-const PULLS = { content: DISPLAY, sources: { open: { github: 'is:pr is:open' } } };
+const OPEN = { from: 'hub', tool: 'search', arguments: { query: 'is:open' }, value: 'total_count' };
+const READS = { content: DISPLAY, sources: { open: OPEN } };
 
-test('the company reads the values of a widget from GitHub itself', async (t) => {
-  const { call, token, hub, pass, save, shown, alarm } = await reading(t);
-  const list = { kind: 'list', label: 'Bugs', rows: '{{bugs}}' };
-  const { key, still } = await save({ title: 'Open', content: { tiles: [...DISPLAY.tiles, list] }, sources: { open: { github: ' is:pr  is:open' }, bugs: { github: 'is:issue label:bug', list: 2 } } });
-  assert.equal(still, undefined); // Something keeps it current.
-  assert.deepEqual(hub.asked.sort(), ['is:issue label:bug org:acme', 'is:pr is:open org:acme']);
-  assert.deepEqual(JSON.parse(hub.scopes[0]), { permissions: { issues: 'read', pull_requests: 'read' } });
+test('the company reads the values of a widget from a source, and nothing else sends them', async (t) => {
+  const { hub, pass, save, shown, alarm, call, token, connect, source } = await reading(t);
+  await connect();
+  const content = { tiles: [...DISPLAY.tiles, { kind: 'list', label: 'Issues', rows: '{{issues}}' }] };
+  const { key } = await save({ title: 'Open', content, sources: { open: OPEN,
+    issues: { ...OPEN, value: 'items', row: { title: 'title', detail: 'number', note: 'body', url: 'html_url' }, limit: 2 } } });
+  assert.equal(hub.asked.length, 1); // One call gives both values.
   let widget = await shown();
   assert.equal(widget.display.tiles[0].value, '3');
-  assert.deepEqual(widget.display.tiles[1].rows.map(({ title, detail, url }: Record<string, string>) => [title, detail, url]),
-    [['One', '#1', 'https://github.com/acme/shop/issues/1'], ['Two', '#2', 'https://github.com/acme/shop/issues/2']]);
-  // The save read it, so the next read is in an hour.
-  pass(59);
+  assert.deepEqual(widget.data.issues, [{ title: 'One', detail: '1', url: 'https://example.com/1' }, { title: 'Two', detail: '2', url: 'https://example.com/2' }]);
+  assert.deepEqual([widget.still ?? false, widget.refresh, (await source()).sources[0].used_by], [false, 'data', [key]]);
+  // It reads again after 15 minutes.
+  hub.open = 5;
+  pass(14);
   assert.equal(await alarm(), false);
-  hub.open = 4;
   pass(1);
   assert.equal(await alarm(), true);
-  widget = await shown();
-  assert.equal(widget.display.tiles[0].value, '4');
-  // GitHub does not answer: the value stays, a read comes after 5 minutes, and after 2 hours the widget is late.
-  Object.assign(hub, { status: 503, open: 5 });
-  pass(60);
+  assert.equal((await shown()).display.tiles[0].value, '5');
+  // A server that is down for a moment changes nothing, and the widget is late after an hour.
+  hub.status = 500;
+  pass(15);
   await alarm();
-  assert.equal((await shown()).display.tiles[0].value, '4');
-  pass(61);
+  widget = await shown();
+  assert.deepEqual([widget.display.tiles[0].value, widget.reason ?? null, widget.overdue], ['5', null, false]);
+  pass(60);
   await alarm();
   assert.equal((await shown()).overdue, true);
   hub.status = 200;
-  pass(5);
-  assert.equal(await alarm(), true);
-  widget = await shown();
-  assert.deepEqual([widget.display.tiles[0].value, !!widget.overdue], ['5', false]);
-  // Nobody else sends its values. An organization that takes the app away sees what to do.
-  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: 9, bugs: [] } }, 409);
-  await call(token, 'POST', '/v1/sessions/webhook', { key }, 409);
-  hub.installed = false;
-  pass(60);
+  pass(15);
   await alarm();
-  assert.match((await shown()).reason, /github\.com\/apps\/acme-coconuts\/installations\/new/);
-  hub.installed = true;
-  pass(60);
+  assert.equal((await shown()).overdue, false);
+  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: 9, issues: [] } }, 409);
+  await call(token, 'POST', '/v1/sessions/webhook', { key }, 409);
+  // The widget says what a person can change, and a new token makes it right at once.
+  hub.token = 'new';
+  pass(15);
+  await alarm();
+  assert.match((await shown()).reason, /hub does not accept its token/);
+  await connect();
   await alarm();
   assert.equal((await shown()).reason ?? null, null);
+  assert.deepEqual((await source({ name: 'hub', off: true })).sources, []);
+  pass(15);
+  await alarm();
+  assert.match((await shown()).reason, /hub is not connected/);
   // Content with data ends the sources.
   await save({ key, content: DISPLAY, data: { open: 1 } });
   assert.equal(await shown(), undefined);
@@ -1978,69 +1981,109 @@ test('the company reads the values of a widget from GitHub itself', async (t) =>
   assert.deepEqual(hub.asked, []);
 });
 
-test('the company refuses a source that it cannot read', async (t) => {
-  const { hub, save, shown } = await reading(t), make = (github: unknown, more = {}) => save({ title: 'Open', ...PULLS, sources: { open: { github } }, ...more }, 400);
-  for (const github of ['', 'is:open', 'is:pr author:@me', 7, 'is:pr ' + 'a'.repeat(256)]) await make(github);
-  for (const more of [{ data: { open: 1 } }, { data_minutes: 5 }, { refresh_minutes: 5 }, { working: true }]) await make('is:pr', more);
-  await save({ title: 'Open', sources: PULLS.sources }, 400);
+test('a source answers with events and a session, and the company ends the session', async (t) => {
+  const { hub, save, shown, connect } = await reading(t);
+  Object.assign(hub, { events: true, session: 'one' });
+  await connect();
+  await save({ title: 'Open', ...READS });
+  assert.equal((await shown()).display.tiles[0].value, '3');
+  assert.equal(hub.ended, 2);
+});
+
+test('the company refuses a source that it cannot read, and says why', async (t) => {
+  const { hub, save, shown, source, connect } = await reading(t);
+  const make = async (change: object, status = 400, more = {}) => (await save({ title: 'Open', ...READS, sources: { open: { ...OPEN, ...change } }, ...more }, status)).error as string;
+  assert.match(await make({}, 409), /connect_source/);
+  await connect();
+  for (const change of [{ tool: '' }, { arguments: 1 }, { value: '' }, { value: 'a..b' }, { row: {} }, { row: { body: 'title' } }, { limit: 3 }, { row: { title: 'title' }, limit: 21 }, { url: 'x' }]) await make(change);
+  for (const more of [{ data: { open: 1 } }, { data_minutes: 5 }, { refresh_minutes: 5 }, { working: true }]) await make({}, 400, more);
+  await save({ title: 'Open', sources: READS.sources }, 400);
+  await save({ title: 'Open', ...READS, sources: { other: OPEN } }, 400); // The tile names no such value.
+  hub.asked.length = 0;
+  for (const tool of ['erase', 'say', 'nothing']) assert.match(await make({ tool }), /read-only.*search/); // No tool that can change something.
   assert.deepEqual(hub.asked, []);
-  await make('is:pr nonsense');
-  await save({ title: 'Open', ...PULLS, sources: { other: PULLS.sources.open } }, 400); // The tile names no such value.
-  hub.installed = false;
-  await save({ title: 'Open', ...PULLS }, 409);
-  Object.assign(hub, { installed: true, status: 500 });
-  await save({ title: 'Open', ...PULLS }, 503);
-  hub.status = 200;
-  delete (env as Record<string, unknown>).GITHUB_APP_KEY;
-  await save({ title: 'Open', ...PULLS }, 409);
+  assert.match(await make({ value: 'count' }), /total_count/);
+  await make({ value: 'constructor' });
+  hub.error = 'The query is wrong.';
+  assert.match(await make({}), /The query is wrong/);
+  hub.status = 500;
+  await make({}, 503);
+  hub.status = 302; // The token follows no redirect.
+  await make({}, 503);
   assert.equal(await shown(), undefined);
+  for (const url of ['http://mcp.example.com/mcp', 'https://mcp.example.com:8443/', 'https://127.0.0.1/', 'https://2130706433/', 'https://[::1]/', 'https://localhost/', 'https://db.internal/', 'https://a:b@mcp.example.com/', 'https://mcp.example.com/?key=1', 'mcp', 7])
+    await source({ name: 'other', url }, 400);
+  for (const body of [{ name: 'A b', url: 'https://mcp.example.com/' }, { name: 'hub', off: false }, { name: 'hub', off: true, url: 'https://mcp.example.com/' }, { name: 'hub', token: 'x' }]) await source(body, 400);
+  await source({ name: 'other', off: true }, 404);
+});
+
+test('a token goes in by a link that works once, and no answer has it', async (t) => {
+  const { hub, save, source, give, link, connect, join, call, token, stored, pass, alarm } = await reading(t), ben = await join('Ben');
+  hub.token = 'secret-token';
+  const first = await link(ben);
+  assert.deepEqual(await give(first), { name: 'hub', host: 'mcp.example.com', company: 'Acme' });
+  assert.match((await give(first, 'wrong')).wrong, /does not accept/);
+  assert.match((await give(first, 'two words')).wrong, /not a token/);
+  assert.deepEqual((await source()).sources, []);
+  assert.equal((await give(first, ' secret-token\n')).connected, true);
+  await give(first, 'secret-token', 404);
+  const late = await link();
+  pass(61);
+  await give(late, undefined, 404);
+  await give('/' + 'f'.repeat(64), undefined, 404);
+  const { key } = await save({ title: 'Open', ...READS });
+  const answers = JSON.stringify([await source(), await call(token, 'GET', '/v1/bento'), await call(token, 'GET', '/v1/people'), ...stored.values()]);
+  assert.ok(!answers.includes('secret-token'));
+  assert.deepEqual((await source()).sources, [{ name: 'hub', url: 'https://mcp.example.com/mcp', by: 'Ben', used_by: [key] }]);
+  // The token goes with the last device of its person.
+  await call(ben, 'DELETE', '/v1/device');
+  assert.deepEqual((await source()).sources, []);
+  await connect();
+  assert.equal((await source()).sources[0].by, 'Ann');
+  await alarm();
 });
 
 test('a widget on an AI schedule takes sources, and the person who asked for it keeps them', async (t) => {
-  const { token, join, save, call, hub, pass, shown, alarm } = await reading(t), ben = await join('Ben');
+  const { token, join, save, call, hub, pass, shown, alarm, connect } = await reading(t), ben = await join('Ben');
+  await connect();
   const { id } = (await call(token, 'GET', '/v1/people')).people.find((one: { name: string }) => one.name === 'Ann');
   const { key } = await save({ title: 'Open', content: { tiles: [{ label: 'Open', value: '1' }] }, refresh_minutes: 60, for: id }, 200, ben);
-  const made = await save({ key, ...PULLS }, 200, ben);
-  assert.deepEqual([made.refresh_minutes, made.data_minutes], [0, 120]);
+  const made = await save({ key, ...READS }, 200, ben);
+  assert.deepEqual([made.refresh_minutes, made.data_minutes], [0, 60]);
   assert.equal((await call(ben, 'POST', '/v1/sessions/next', {})).question ?? null, null);
   await save({ key, content: { tiles: [{ ...DISPLAY.tiles[0], label: 'Pull requests' }] } });
   hub.open = 8;
-  pass(60);
+  pass(15);
   await alarm();
   const { display: { tiles: [tile] } } = await shown();
   assert.deepEqual([tile.label, tile.value], ['Pull requests', '8']);
 });
 
-test('a message of GitHub makes only the companies of its organization read again', async (t) => {
-  const { fetch, hub, pass, save, shown, alarm } = await reading(t), { createHmac } = await import('node:crypto');
+test('the page of a link takes a token from its own form only', async (t) => {
+  const { fetch, hub, link, source } = await reading(t);
   Object.assign(globalThis, { MCP: { versions: [], hosted: { hello: {}, tools: [] } } }); // The build sets it.
-  const { connector } = await import('../connector/worker');
-  const asked: string[] = [];
-  const hosted = { ...env, COMPANIES: { idFromName: (name: string) => name, get: () => ({ fetch: (request: Request) => { asked.push(new URL(request.url).pathname); return fetch(request); } }) }, MCP_LIMIT: { limit: async () => ({ success: true }) } };
-  const push = async (id: number, secret = 'told', more = {}) => {
-    const body = JSON.stringify({ action: 'opened', organization: { id }, issue: { title: 'Pay me' } });
-    return (await connector(new Request('https://app.example.com/webhook/github', { method: 'POST', body,
-      headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex') } }), { ...hosted, ...more } as never))!.status;
+  const { connector } = await import('../connector/worker'), { Vault } = await import('../connector/access'), { newRoute } = await import('../connector/company');
+  let free = true;
+  const hosted = { ...env, COMPANIES: { idFromName: (name: string) => name, get: () => ({ fetch }) }, MCP_LIMIT: { limit: async () => ({ success: free }) } };
+  const visit = async (url: string, body?: string, origin = 'https://app.example.com') => {
+    const answer = (await connector(new Request(url, body === undefined ? {} : { method: 'POST', body: new URLSearchParams({ token: body }), headers: { Origin: origin } }), hosted as never))!;
+    return { status: answer.status, html: await answer.text() };
   };
-  await save({ title: 'Open', ...PULLS });
-  hub.open = 6;
-  assert.equal(await push(1, 'wrong'), 401);
-  assert.deepEqual(asked, []);
-  assert.equal(await push(2), 200);
-  pass(2);
-  assert.equal(await alarm(), false);
-  // Many messages are one read, and one more for what the search of GitHub learns late.
-  hub.asked.length = 0;
-  for (let i = 0; i < 5; i++) assert.equal(await push(1), 200);
-  pass(1 / 6);
-  assert.equal(await alarm(), true);
-  assert.equal((await shown()).display.tiles[0].value, '6');
-  hub.open = 7;
-  pass(2);
-  assert.equal(await alarm(), true);
-  assert.equal((await shown()).display.tiles[0].value, '7');
-  assert.equal(hub.asked.length, 2);
-  pass(30);
-  assert.equal(await alarm(), false);
-  assert.notEqual(await push(1, 'told', { GITHUB_APP_WEBHOOK_SECRET: '' }), 200);
+  const url = (await link()).replace(route, newRoute(new Vault(env.MCP_KEY)));
+  const page = await visit(url);
+  assert.equal(page.status, 200);
+  assert.match(page.html, /mcp\.example\.com/);
+  assert.equal((await visit(url, hub.token, 'https://evil.example.com')).status, 403);
+  const wrong = await visit(url, 'wrong-token');
+  assert.equal(wrong.status, 400);
+  assert.ok(!wrong.html.includes('wrong-token'));
+  free = false;
+  assert.equal((await visit(url, hub.token)).status, 429);
+  free = true;
+  assert.equal((await visit(url.slice(0, -1))).status, 404);
+  assert.equal((await visit(url.replace('/connect/', '/connect/f'))).status, 404);
+  assert.deepEqual((await source()).sources, []);
+  assert.match((await visit(url, hub.token)).html, /is connected/);
+  assert.equal((await visit(url)).status, 404); // It works once.
+  assert.equal((await source()).sources.length, 1);
 });

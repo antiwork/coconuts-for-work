@@ -232,7 +232,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href |
     process.exit(64);
   }
   const secrets = { GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
-    GITHUB_APP_KEY: process.env.GITHUB_APP_KEY, GITHUB_APP_WEBHOOK_SECRET: process.env.GITHUB_APP_WEBHOOK_SECRET,
     SCHEDULE_MINUTE_MS: process.env.SCHEDULE_MINUTE_MS, COUNT_KEY: process.env.COUNT_KEY, UNCOUNTED: process.env.UNCOUNTED,
     DEMO_PASSWORD_HASH: process.env.DEMO_PASSWORD_HASH,
     OPENAI_APPS_CHALLENGE: process.env.OPENAI_APPS_CHALLENGE };

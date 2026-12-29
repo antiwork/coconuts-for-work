@@ -114,7 +114,8 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
           'Actual usage of this run. Omit unknown fields. Never guess a price.': 'Measured usage of this run, with only the fields that are known.',
           'True starts a visible widget before you have data. Finish with key and content.': 'True shows the widget before its data is ready. A later call with the key and content finishes it.',
           'Offer a private webhook address. Write the webhook configuration or short scheduled script for them. ':
-          'A widget is finished when something keeps it current, or when the person said no. So ask one question that names what changes, such as '
+          'A widget is finished when something keeps it current, or when the person said no. When its numbers come from an MCP server that takes a token, such as GitHub, '
+          'offer sources: the company then reads them itself, with no job and no AI (connect_source). Otherwise ask one question that names what changes, such as '
           '“I add a workflow file and one secret to acme/shop, and it runs each hour. Do it?” After a yes, do it all, and start the job where it will run. '
           'Set data_minutes only when bento shows that a delivery from there moved shown_at. First choose a place that always runs, such as GitHub Actions, Google Apps Script or a server of the '
           'company. A job on one laptop is the last choice: say that it stops when the laptop sleeps. Follow the pull request rules of a repository, and never save the GitHub token of the person as a secret. '
@@ -135,6 +136,7 @@ SAVE_WIDGET = ('Make a widget, or change one by its key. A new widget needs a ti
                'before the content is ready. With a key, a field that is left out stays as it is. Content is HTML up to 1 MB with CSS and SVG '
                '(no script, link, frame or http-equiv), or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                'A name like {{open}} shows the value from data, which set_data or a webhook can update later with no AI. '
+              'With sources in place of data, the company reads the values itself. '
                'refresh_minutes is the time between AI refreshes, which cost money. The company starts no AI, so a scheduled task in this '
                'client does them. The answer names the color of the widget, which only `color` changes later. A new widget goes to your list, or to the list of the member that `for` names. Everyone in the company can see it.')
 
@@ -179,7 +181,28 @@ PEOPLE_TOOLS = [
     tool('remove_access', 'Only when the person asks, and after they confirm the exact name, remove one of their devices. Widgets stay. '
          'People are not removed here: who belongs is who is in the GitHub organization or the Google Workspace.',
          {'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
+    tool('connect_source', 'Connect an MCP server that takes a token, so that the company itself reads it for widgets (sources of save_widget). '
+         'Give name and url: the answer has a private link, where the person puts a read-only token. Never ask for a token in this chat. '
+         'With no arguments, read what is connected. GitHub is https://api.githubcopilot.com/mcp/, with a fine-grained token of '
+         'https://github.com/settings/personal-access-tokens/new that only reads the issues and pull requests of chosen repositories. '
+         'Gmail and Google Workspace take no token, so they do not work here.',
+         {'name': {'type': 'string', 'maxLength': 40, 'description': 'A short name in small letters, like github.'},
+          'url': {'type': 'string', 'maxLength': 300, 'description': 'The https address of the MCP server.'},
+          'off': {'type': 'boolean', 'enum': [True], 'description': 'Only when the person asks: remove this source and its token. Its widgets stop.'}}, company=False),
 ]
+
+# What the company reads itself for a widget: `Source` of app/connector/sources.ts.
+SOURCES = {'type': 'object', 'description': 'In place of data: where the company reads each named value itself, every 15 minutes, from a source of connect_source. '
+           'Example: {"open":{"from":"github","tool":"search_issues","arguments":{"query":"repo:acme/shop is:issue is:open","perPage":1},"value":"total_count"}}. '
+           'Give content too. No set_data, webhook, data_minutes or refresh_minutes with it.',
+           'additionalProperties': {'type': 'object', 'required': ['from', 'tool', 'value'], 'additionalProperties': False, 'properties': {
+               'from': {'type': 'string', 'description': 'The name of the source.'},
+               'tool': {'type': 'string', 'description': 'A tool of that server that is marked as read-only. A wrong name gives the list.'},
+               'arguments': {'type': 'object', 'description': 'What the tool gets.'},
+               'value': {'type': 'string', 'description': 'The path to the value in the answer, like total_count or items.0.title.'},
+               'row': {'type': 'object', 'required': ['title'], 'additionalProperties': {'type': 'string'}, 'description': 'For the rows of a list: the value is a list, and this gives the path '
+                       'of title, detail, note, url and due in each item, like {"title":"title","detail":"number","url":"html_url"}.'},
+               'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20, 'description': 'Rows of a list. The default is 5.'}}}}
 
 
 # The title a client shows for each tool, and what the tool does to what is there: `reads` changes nothing, `adds` only
@@ -194,16 +217,15 @@ LABELS = {
     'set_company_settings': ('Set the vision and values', 'changes'),
     'next_question': ('Take the next widget refresh', 'adds'), 'answer': ('Finish a widget refresh', 'changes'),
     'people': ('Read people and devices', 'reads'), 'invite': ('Invite your own device', 'adds'),
-    'remove_access': ('Remove one of your devices', 'changes'),
+    'remove_access': ('Remove one of your devices', 'changes'), 'connect_source': ('Connect a source', 'changes'),
 }
 
 
 def labeled(item):
-    """The tool with its title and its annotations. No tool reaches a service outside the company:
-    `sources` reads only its own GitHub organization."""
+    """The tool with its title and its annotations. Only a source is outside the company."""
     title, does = LABELS[item['name']]
     return {**item, 'title': title, 'annotations': {'title': title, 'readOnlyHint': does == 'reads',
-                                                  'destructiveHint': does == 'changes', 'openWorldHint': False}}
+                                                  'destructiveHint': does == 'changes', 'openWorldHint': item['name'] == 'connect_source'}}
 
 
 def settings_tools(item):
@@ -213,25 +235,14 @@ def settings_tools(item):
              'Omit a field to keep it or send empty text to clear it.'}]
 
 
-# Only where the server reads GitHub itself (app/connector/sources.ts).
-SOURCES = {'type': 'object', 'description': 'With content, in place of data: where the server itself reads each named value, with no AI and no job. '
-           'It reads GitHub again soon after a change there and each hour. {"open":{"github":"is:pr is:open repo:acme/shop"}} gives the number of pull requests, and '
-           '{"open":{"github":"is:issue is:open label:bug","list":5}} gives the first 5 as the rows of a list tile. Each search has is:issue or is:pr and finds only '
-           'what the owner of the organization lets the server read. Everyone in the company sees the result. Such a widget takes no set_data and no webhook.',
-           'additionalProperties': {'type': 'object', 'required': ['github'], 'additionalProperties': False, 'properties': {
-               'github': {'type': 'string', 'maxLength': 256, 'description': 'A search for issues or pull requests, as in the search box of GitHub. Write a login, not @me.'},
-               'list': {'type': 'integer', 'minimum': 1, 'maximum': 20, 'description': 'Rows in place of the number.'}}}}
-SOURCED = ' For counts or lists of GitHub issues and pull requests, give sources in place of data: the server then keeps the widget current itself.'
-
-
-def hosted(sources=False):
-    """The introduction and the tools of a company with no Mac. `sources`: the server reads GitHub itself."""
+def hosted():
+    """The introduction and the tools of a company with no Mac."""
     tools = [tool(name, item['description'], {key: value for key, value in schema['properties'].items() if key not in ('company', 'wait')},
                   schema['required'], company=False)
              for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])]]
     tools = [one for item in tools for one in (settings_tools(item) if item['name'] == 'company_settings' else [item])]
-    display = {**DISPLAY, 'for': PERSON, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW, 'color': COLOR, **({'sources': SOURCES} if sources else {})}
-    widgets = [{**item, 'description': SAVE_WIDGET + (SOURCED if sources else '')} if item['name'] == 'save_widget' else item
+    display = {**DISPLAY, 'for': PERSON, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW, 'color': COLOR, 'sources': SOURCES}
+    widgets = [{**item, 'description': SAVE_WIDGET} if item['name'] == 'save_widget' else item
                for item in widget_tools(paired=True, display=display)]
     tools = [labeled(item) for item in tools + widgets + PEOPLE_TOOLS]
     text = json.dumps({'hello': hello(), 'tools': tools}, ensure_ascii=False)

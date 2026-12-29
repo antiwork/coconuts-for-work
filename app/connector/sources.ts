@@ -1,76 +1,167 @@
-// The values that the server reads itself, with no agent and no AI. GitHub first, through one GitHub App of the server
-// (`app_updates.connector.sign_in.github.app`, docs/company.md): the owner of an organization installs it and chooses the
-// repositories. A company reads only the installation of its own organization.
-import { fromHex, utf8 } from '../lib/tunnel';
+// The values that the server reads itself, with no agent and no AI. Each comes from one tool of an MCP server that a
+// person connected with a token (docs/mcp.md, "Sources"). The server uses only a tool that says it changes nothing.
 import { Refused } from './access';
-import { githubApp } from './signin';
-import { signed } from './stores';
 
-// `github`: a search for issues or pull requests. The value is how many there are, or with `list` the first of them as rows.
-export interface Source { github: string; list?: number }
+// `tool` of the connected server `from`. `value` is the path to the value in its answer. With `row`, the value is a list,
+// and `row` names the path of each field of a row.
+export interface Source { from: string; tool: string; arguments: Fields; value: string; row?: Record<string, string>; limit?: number }
 export type Sources = Record<string, Source>;
-export interface SourceKeys { GITHUB_APP_KEY?: string; GITHUB_APP_WEBHOOK_SECRET?: string }
-// The installation of the organization, and its name now.
-interface Installation { id: number; account?: { id?: number; login?: string }; suspended_at?: string | null }
+export interface Server { url: string; by: string; token: string }
+type Fields = Record<string, unknown>;
+interface Tool { name: string; annotations?: { readOnlyHint?: boolean } }
+interface Message { id?: unknown; result?: Fields; error?: { message?: unknown } }
 
-export const SEARCHES = 20; // Different ones in one company. GitHub answers 30 in a minute.
-const WORDS = 256; // GitHub takes no longer search.
-const slow = () => AbortSignal.timeout(8000);
-const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
-export const same = (one: Source) => JSON.stringify([one.github, one.list ?? 0]);
+export const CALLS = 20; // Different ones in one company.
+const ANSWER = 1024 ** 2, VERSION = '2025-06-18';
+const ROW = ['title', 'detail', 'note', 'url', 'due'];
+const object = (value: unknown): value is Fields => !!value && typeof value === 'object' && !Array.isArray(value);
+const path = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && /^[^\s.]+(\.[^\s.]+)*$/.test(value);
+// Two values can come from one call.
+export const call = ({ from, tool, arguments: given }: Source) => JSON.stringify([from, tool, given]);
+export const whole = ({ value, row, limit, ...one }: Source) => JSON.stringify([call(one as Source), value, row, limit]);
 
-export const reads = (env: SourceKeys) => !!githubApp() && !!env.GITHUB_APP_KEY;
+export function named(value: unknown) {
+  if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(value)) throw new Refused('Give name as 1 to 40 small letters, numbers and hyphens, like github.');
+  return value;
+}
+
+// The address of an MCP server. The person sees its host before they give a token. No name inside a network, and no number.
+export function address(value: unknown) {
+  const url = typeof value === 'string' && value.length <= 300 && URL.canParse(value) ? new URL(value) : undefined;
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash
+    || !/\.[a-z][a-z0-9-]*$/.test(url.hostname) || /\.(local|localhost|internal|lan|home|arpa)$/.test(url.hostname))
+    throw new Refused('Give url as the public https address of an MCP server, with no port, no query and no password.');
+  return url.href;
+}
 
 export function sourced(given: unknown): Sources {
-  if (!object(given) || !Object.keys(given).length) throw new Refused('Give sources as {"open": {"github": "is:issue is:open"}}, with a source for each named value.');
+  if (!object(given) || !Object.keys(given).length) throw new Refused('Give sources as an object with a source for each named value.');
   return Object.fromEntries(Object.entries(given).map(([name, one]) => {
-    if (!object(one) || Object.keys(one).some((key) => key !== 'github' && key !== 'list') || typeof one.github !== 'string')
-      throw new Refused(`Give the source of ${name} as {"github": "<search>"}, and list for the first of them.`);
-    const github = one.github.trim().replace(/\s+/g, ' '), { list } = one;
-    if (!github || github.length > WORDS || !github.isWellFormed()) throw new Refused(`The search of ${name} must contain between 1 and ${WORDS} characters.`);
-    // GitHub answers an app only for one of the two kinds.
-    if (!/(^|\s)(is|type):(issue|pr|pull-request)(\s|$)/i.test(github)) throw new Refused(`Add is:issue or is:pr to the search of ${name}.`);
-    if (/@me\b/i.test(github)) throw new Refused(`The company reads GitHub, and no person does. Write the login in place of @me in the search of ${name}.`);
-    if (list !== undefined && (!Number.isInteger(list) || Number(list) < 1 || Number(list) > 20)) throw new Refused(`Give list of ${name} from 1 to 20.`);
-    return [name, { github, ...(list !== undefined && { list: Number(list) }) }];
+    const wrong = (why: string) => new Refused(`The source of ${name}: ${why}`);
+    if (!object(one) || Object.keys(one).some((key) => !['from', 'tool', 'arguments', 'value', 'row', 'limit'].includes(key))) throw wrong('give from, tool, arguments and value, and row and limit for a list.');
+    const { from, tool, arguments: args = {}, value, row, limit } = one;
+    if (typeof tool !== 'string' || !tool || tool.length > 128) throw wrong('give the name of a tool.');
+    if (!object(args) || JSON.stringify(args).length > 2000) throw wrong('give arguments as an object of at most 2,000 characters.');
+    if (!path(value)) throw wrong('give value as the path in the answer, like total_count or items.0.name.');
+    if (row !== undefined && (!object(row) || !('title' in row) || !Object.entries(row).every(([key, at]) => ROW.includes(key) && path(at)))) throw wrong(`give row as paths for title and optional ${ROW.slice(1).join(', ')}.`);
+    if (limit !== undefined && (!row || !Number.isInteger(limit) || Number(limit) < 1 || Number(limit) > 20)) throw wrong('give limit from 1 to 20, with row.');
+    return [name, { from: named(from), tool, arguments: args, value, ...(row !== undefined && { row: row as Record<string, string>, limit: Number(limit ?? 5) }) }];
   }));
 }
 
-// What each search gives now, by `same`. A refusal says what a person can change. Any other error passes with time.
-export async function found(home: string, searches: Source[], env: SourceKeys): Promise<Map<string, unknown>> {
-  const { id, slug, web, api } = githubApp()!, organization = Number(/^github:(\d+)$/.exec(home)?.[1]);
-  if (!organization) throw new Refused('Only a company of a GitHub organization can read GitHub.');
-  const ask = async (path: string, token: string, body?: object) => fetch(api + path, { method: body ? 'POST' : 'GET', signal: slow(), ...(body && { body: JSON.stringify(body) }),
-    headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts', ...(body && { 'Content-Type': 'application/json' }) } });
-  const read = async <T>(answer: Response) => {
-    if (!answer.ok) throw new Error(`GitHub answered ${answer.status}`);
-    return await answer.json() as T;
-  };
-  const app = await signed('RS256', undefined, env.GITHUB_APP_KEY!, { iss: id });
-  let mine: Installation | undefined;
-  for (let page = 1; !mine; page++) {
-    const some = await read<Installation[]>(await ask(`/app/installations?per_page=100&page=${page}`, app));
-    mine = some.find(({ account }) => account?.id === organization);
-    if (some.length < 100) break;
-  }
-  if (!mine?.account?.login || mine.suspended_at) throw new Refused(`An owner of the GitHub organization must first install the app and choose the repositories that everyone in the company may read: ${web}/apps/${slug}/installations/new`, 409);
-  const { login } = mine.account;
-  const { token } = await read<{ token: string }>(await ask(`/app/installations/${mine.id}/access_tokens`, app, { permissions: { issues: 'read', pull_requests: 'read' } }));
-  const all = new Map(searches.map((one) => [same(one), one]));
-  return new Map(await Promise.all([...all].map(async ([key, { github, list }]) => {
-    // Without the organization, GitHub would also count what is public anywhere.
-    const answer = await ask('/search/issues?' + new URLSearchParams({ q: `${github} org:${login}`, per_page: String(list ?? 1) }), token);
-    if (answer.status === 422) throw new Refused(`GitHub does not understand this search, or cannot read a repository in it: ${github}`);
-    const { total_count, incomplete_results, items } = await read<{ total_count: number; incomplete_results: boolean; items: { title: string; number: number; html_url: string }[] }>(answer);
-    if (incomplete_results || !Number.isInteger(total_count)) throw new Error('GitHub did not finish the search');
-    return [key, list ? items.slice(0, list).map(({ title, number, html_url }) => ({ title, detail: '#' + number, url: html_url })) : total_count] as const;
-  })));
+// What another server says, short enough for one line.
+const quoted = (value: unknown) => String(value).replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 200).toWellFormed();
+
+// The message with this ID. A server answers with JSON or with a stream of events, which it can leave open.
+async function message(answer: Response, id: number): Promise<Message> {
+  const events = answer.headers.get('content-type')?.startsWith('text/event-stream'), reader = answer.body?.getReader(), decoder = new TextDecoder();
+  if (!reader) throw new Error('No answer');
+  let text = '', size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      size += value?.length ?? 0;
+      if (size > ANSWER) throw new Refused('The answer is larger than 1 MB. Ask for less.');
+      text += decoder.decode(value, { stream: !done });
+      if (events) {
+        const parts = text.split(/\r?\n\r?\n/);
+        text = done ? '' : parts.pop()!;
+        for (const part of parts) {
+          const data = part.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5)).join('\n');
+          const found = data.trim() && JSON.parse(data) as Message;
+          if (found && found.id === id) return found;
+        }
+      }
+      if (!done) continue;
+      if (events) throw new Error('No answer');
+      return JSON.parse(text);
+    }
+  } finally { await reader.cancel().catch(() => undefined); }
 }
 
-// Did GitHub sign this message with the secret of the app?
-export async function told(body: string, signature: string | null, secret: string) {
-  const given = fromHex(/^sha256=([a-f0-9]{64})$/.exec(signature ?? '')?.[1] ?? '');
-  if (!given?.length) return false;
-  const key = await crypto.subtle.importKey('raw', utf8(secret) as Uint8Array<ArrayBuffer>, { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
-  return crypto.subtle.verify('HMAC', key, given as Uint8Array<ArrayBuffer>, utf8(body) as Uint8Array<ArrayBuffer>);
+// Opens an MCP server and learns which of its tools change nothing.
+export async function open(name: string, { url, token }: Pick<Server, 'url' | 'token'>) {
+  const signal = AbortSignal.timeout(20_000);
+  let session: string | null = null, version = '', id = 0;
+  const headers = () => ({ Authorization: 'Bearer ' + token, 'User-Agent': 'coconuts', 'X-MCP-Readonly': 'true', // GitHub then has no tool that changes something.
+    ...(session && { 'Mcp-Session-Id': session }), ...(version && { 'MCP-Protocol-Version': version }) });
+  const send = async (body: Fields) => {
+    // The token goes to this address and to no other.
+    const answer = await fetch(url, { method: 'POST', redirect: 'manual', signal, body: JSON.stringify({ jsonrpc: '2.0', ...body }),
+      headers: { ...headers(), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' } });
+    if (answer.status === 401 || answer.status === 403) throw new Refused(`${name} does not accept its token. Connect it again with a new one.`, 409);
+    if (!answer.ok) throw new Error(`${name} answered ${answer.status}`);
+    return answer;
+  };
+  const ask = async (method: string, params: Fields) => {
+    const answer = await send({ id: ++id, method, params });
+    session ??= answer.headers.get('mcp-session-id');
+    const { result, error } = await message(answer, id);
+    if (error) throw new Refused(`${name} says: ${quoted(error.message)}`);
+    if (!object(result)) throw new Error(`${name} gave no result`);
+    return result;
+  };
+  version = String((await ask('initialize', { protocolVersion: VERSION, capabilities: {}, clientInfo: { name: 'coconuts', version: '1' } })).protocolVersion ?? VERSION);
+  await (await send({ method: 'notifications/initialized' })).body?.cancel();
+  const tools: string[] = [];
+  for (let page = 0, cursor: unknown; page < 10 && (!page || cursor); page++) {
+    const some = await ask('tools/list', cursor ? { cursor } : {});
+    tools.push(...(some.tools as Tool[]).filter(({ annotations }) => annotations?.readOnlyHint === true).map((one) => one.name));
+    cursor = some.nextCursor;
+  }
+  return {
+    tools,
+    async call(tool: string, given: Fields): Promise<unknown> {
+      if (!tools.includes(tool)) throw new Refused(`${name} has no tool ${quoted(tool)} that is marked as read-only. ${tools.length ? 'It has: ' + quoted(tools.join(', ')) : 'It has none.'}`);
+      const { structuredContent, content, isError } = await ask('tools/call', { name: tool, arguments: given });
+      const text = (Array.isArray(content) ? content : []).filter((one) => one?.type === 'text').map((one) => one.text).join('\n');
+      if (isError) throw new Refused(`${name} says: ${quoted(text)}`);
+      if (structuredContent !== undefined) return structuredContent;
+      try { return JSON.parse(text); } catch { throw new Refused(`${quoted(tool)} of ${name} answers with text and not with fields, so it gives no value.`); }
+    },
+    close: async () => { if (session) await fetch(url, { method: 'DELETE', redirect: 'manual', signal, headers: headers() }).then((one) => one.body?.cancel()).catch(() => undefined); },
+  };
+}
+
+function at(from: unknown, given: string) {
+  let value = from;
+  for (const key of given.split('.')) {
+    if (value === null || value === undefined || !Object.hasOwn(Object(value), key))
+      throw new Refused(`The answer has no ${quoted(given)}.${object(value) ? ` It has: ${quoted(Object.keys(value).join(', '))}` : ''}`);
+    value = (value as Fields)[key];
+  }
+  return value;
+}
+
+function picked({ value, row, limit }: Source, answer: unknown) {
+  const found = at(answer, value);
+  if (!row) return found;
+  if (!Array.isArray(found)) throw new Refused(`${quoted(value)} is no list.`);
+  return found.slice(0, limit).map((one) => Object.fromEntries(Object.entries(row).map(([key, name]) => [key, at(one, name)] as const)
+    .filter(([key, field]) => key === 'title' || (field !== null && field !== '')).map(([key, field]) => [key, object(field) || Array.isArray(field) ? '' : String(field)])));
+}
+
+const groups = <T>(all: T[], key: (one: T) => string) => {
+  const made = new Map<string, T[]>();
+  for (const one of all) made.set(key(one), [...made.get(key(one)) ?? [], one]);
+  return [...made];
+};
+
+// What each source gives now, by `whole`: its value, or the `Refused` that says what a person can change. A source that is
+// missing here got no answer, which passes with time.
+export async function found(sources: Source[], servers: Record<string, Server>) {
+  const values = new Map<string, unknown>();
+  const each = async (some: Source[], work: () => Promise<unknown>) => { try { await work(); } catch (error) {
+    if (error instanceof Refused) for (const one of some) values.set(whole(one), error);
+  } };
+  await Promise.all(groups(sources, ({ from }) => from).map(([from, some]) => each(some, async () => {
+    if (!Object.hasOwn(servers, from)) throw new Refused(`${from} is not connected. Connect it with connect_source.`, 409);
+    const server = await open(from, servers[from]);
+    await Promise.all(groups(some, call).map(([, same]) => each(same, async () => {
+      const answer = await server.call(same[0].tool, same[0].arguments);
+      for (const one of same) await each([one], async () => values.set(whole(one), picked(one, answer)));
+    })));
+    await server.close();
+  })));
+  return values;
 }

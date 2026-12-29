@@ -17,8 +17,7 @@ def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=N
     server, or with `host` for Node.js on a computer of the company (app/service/host.ts)."""
     if not URL.fullmatch(web) or not URL.fullmatch(relay):
         raise ValueError('Give the addresses of the web app and relay.')
-    spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 
-                       'hosted': hosted(sources='app' in (sign_in or {}).get('github', {}))})
+    spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 'hosted': hosted()})
     defines = [f'--define:{name}={json.dumps(value)}' for name, value in (('CALLBACKS', callbacks), ('SIGNIN', sign_in), ('PLAN', plan))]
     entry = ['mcp.ts', '--platform=node', '--target=node22'] if callbacks is None else [
         'service/host.ts', '--platform=node', '--target=node22', '--format=cjs', *defines] if host else [

@@ -4,7 +4,7 @@ import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './a
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import { bought, links, names, NOT_OURS, paid, price, renews, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
-import { found, reads, same, sourced, SEARCHES, type SourceKeys, type Sources } from './sources';
+import { address, call, CALLS, found, named, open, sourced, whole, type Server, type Sources } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { ACCENTS, fill, prepared, steady, takes, valued, type Display } from './tiles';
 
@@ -33,8 +33,10 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   accounts?: Record<string, Account>; kept?: boolean;
-  // `reading`: when the company reads the sources of its widgets, and when it last did. `again`: GitHub said that something changed.
-  runs?: number; vision?: string; values?: string; reading?: { at: number; last: number; again?: boolean } }
+  // `servers`: the MCP servers that people connected, each with the token of the person `by`. `asked`: links that take such a
+  // token. No answer of the company has either. `reading`: when the company reads the sources of its widgets next.
+  runs?: number; vision?: string; values?: string; servers?: Record<string, Server>; asked?: Asked[]; reading?: number }
+interface Asked { secret: string; name: string; url: string; by: string; until: number }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
 // `sources`: where the company itself reads the named values. They then come from nowhere else.
@@ -52,7 +54,7 @@ type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
 type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
-interface Env extends Keys, SourceKeys { // The secrets of the stores (connector/plan.ts) and of the sources (connector/sources.ts).
+interface Env extends Keys { // The secrets of the stores (connector/plan.ts).
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
@@ -64,13 +66,13 @@ const SIGNED = 10; // Browsers of one person who signs in with an account.
 const PAGES = 500; // Parts of HTML in one company, 100 million characters.
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
-const LATE = 120; // Minutes until a widget that the company reads itself is late. It reads each hour.
+const READ = 15, LATE = 60; // Minutes between two reads of the sources, and until a widget with sources is late.
 const READS = 'The company reads the values of this widget itself. To send them, save its content again with data and no sources.';
 const NO_WIDGET = 'This company has no such widget.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
 const NO_QUESTION = 'This widget has no matching refresh in progress.';
 const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null, or run node ~/.coconuts/mcp.cjs refresh on a paired computer. Each refresh can cost money.';
-const STILL = 'Nothing updates this widget yet: ask the person if you may keep it current, for example with a webhook, or tell them that it will not change.';
+const STILL = 'Nothing updates this widget yet: ask the person if you may keep it current, for example with a source or a webhook, or tell them that it will not change.';
 const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
 const STARTERS = {
   Finance: ['GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'],
@@ -202,6 +204,10 @@ export class Company {
     const values: [string, string][] = [], gone: string[] = [], { accounts = {}, devices, invites } = state.company;
     const live = [...devices, ...invites.filter((one) => one.until > Date.now())];
     for (const id of Object.keys(accounts)) if (!live.some((one) => one.member === id)) delete accounts[id]; // Nothing to unpair.
+    // A token goes with the last device of its person.
+    const here = ({ by }: { by: string }) => devices.some((one) => one.member === by), { servers, asked } = state.company;
+    if (servers) state.company.servers = Object.fromEntries(Object.entries(servers).filter(([, one]) => here(one)));
+    if (asked) state.company.asked = asked.filter((one) => here(one) && one.until > Date.now());
     for (const [name, value] of [['company', state.company], ...widgets.map((widget) => [widget.id, widget]), ...this.staged] as [string, object | null][])
       if (value) values.push([name, await this.vault.lock(this.ctx.id + '/' + name, value)]); else gone.push(name);
     // One call takes 128 names. The storage writes calls with no wait between them all together or not at all.
@@ -210,8 +216,8 @@ export class Company {
     for (let i = 0; i < gone.length; i += 100) writes.push(storage.delete(gone.slice(i, i + 100)));
     // Nobody sees a company with no devices, so it reads nothing until somebody comes back.
     if (!devices.length || !this.sources(state).length) state.company.reading = undefined;
-    else state.company.reading ??= { at: Date.now(), last: 0 }; // A new widget has its first values, and its save sets the hour.
-    const due = Math.min(state.company.reading?.at ?? Infinity, ...devices.map((one) => one.phone?.due ?? Infinity));
+    else state.company.reading ??= Date.now() + READ * minute;
+    const due = Math.min(state.company.reading ?? Infinity, ...devices.map((one) => one.phone?.due ?? Infinity));
     if (due < Infinity) writes.push(storage.setAlarm(due));
     await Promise.all(writes);
   }
@@ -234,7 +240,8 @@ export class Company {
       const page = url.pathname === '/v1/sessions/display';
       if (page) this.device(await this.load(), request); // Only a device of the company sends a page.
       let body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
-      if (page && 'sources' in body) body = await this.filled(body); // GitHub can be slow, and the other requests go on.
+      if (page && 'sources' in body) body = await this.filled(body); // A source can be slow, and the other requests go on.
+      if (url.pathname === '/connect') return reply(await this.connect(body));
       if (this.sells && ['/paid', '/v1/plan'].includes(url.pathname)) {
         const state = await this.load(), company = state?.company, app = url.pathname === '/v1/plan';
         if (app) this.device(state, request); // Nobody else starts a question to the store.
@@ -336,7 +343,6 @@ export class Company {
     if (path === '/enter') return reply(await this.enter(state, body));
     if (path === '/home') return reply({ home: state?.company.home ?? null });
     if (path === '/addresses') return reply({ addresses: await this.addresses(body) });
-    if (path === '/changed') return reply(await this.again(state, body));
     if (path === '/active') return reply({ active: await this.active(body) });
     if (path === '/paid') return reply({});
     if (!state) throw new Refused('This device is no longer paired.', 401);
@@ -353,7 +359,7 @@ export class Company {
     if (home) return this.homeScreen(state, me.id, request);
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     // Another person can write the text of a widget. An agent that refreshes one must not act on it here.
-    if (device.agent && (path === '/v1/device/invite' || (method === 'DELETE' && parts[0] === 'devices') || (path === '/v1/sessions/display' && 'for' in body))
+    if (device.agent && (['/v1/device/invite', '/v1/sessions/connect_source'].includes(path) || (method === 'DELETE' && parts[0] === 'devices') || (path === '/v1/sessions/display' && 'for' in body))
       && [...state.widgets.values()].some(({ ask }) => ask?.by === device.token))
       throw new Refused('Answer the scheduled refresh first. A widget cannot ask for this.', 409);
     switch (method + ' ' + path) {
@@ -373,6 +379,7 @@ export class Company {
       case 'POST /v1/sessions/answer': return reply(await this.finish(state, device, body));
       case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
       case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
+      case 'POST /v1/sessions/connect_source': return reply(await this.connectSource(state, me, body));
       case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
       case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
       case 'GET /v1/people': return reply(this.people(state, device, me));
@@ -530,7 +537,7 @@ export class Company {
   }
 
   async alarm() {
-    let home: string | undefined; // The company reads its sources now.
+    let read = false; // The company reads its sources now.
     const sent = await this.next(async () => {
       const waiting = await this.load();
       if (waiting && !waiting.company.kept && !waiting.company.devices.length && !waiting.company.invites.some((one) => one.until > Date.now())) {
@@ -540,16 +547,14 @@ export class Company {
       const state = waiting, due = state?.company.devices.filter(({ phone }) => phone?.due && phone.due <= Date.now()) ?? [];
       const messages = due.map(({ id, phone }) => ({ id, phone: phone!, tries: phone!.tries, sender: state!.company.sender }));
       for (const { phone } of due) Object.assign(phone!, { due: undefined, tries: undefined });
-      const { reading } = state?.company ?? {};
-      if (reading && reading.at <= Date.now()) {
-        home = state!.company.home;
-        // The search of GitHub knows a change a little later than its message.
-        state!.company.reading = { at: Date.now() + (reading.again ? 2 * minute : hour), last: Date.now() };
+      if (state && (state.company.reading ?? Infinity) <= Date.now()) {
+        read = true;
+        state.company.reading = Date.now() + READ * minute;
       }
       if (state) await this.write(state);
       return messages;
     });
-    const read = home && reads(this.env) ? this.pull(home) : undefined;
+    const pulled = read && this.pull();
     // The company answers its people during a slow message.
     const results = await Promise.all(sent.map(async (one) => ({ ...one, pending: await notify(this.env.RELAY, one.phone, one.id, one.sender, one.tries) })));
     if (results.length) await this.next(async () => {
@@ -562,58 +567,104 @@ export class Company {
       }
       if (state) await this.write(state);
     });
-    await read;
+    await pulled;
   }
 
   // Sources
 
   private sources = ({ widgets }: State) => [...widgets.values()].flatMap(({ sources, ask }) => [sources, ask?.saved?.sources]).flatMap((one) => Object.values(one ?? {}));
 
-  // The first values of a widget with sources. A search that GitHub refuses saves nothing.
+  // Connects an MCP server, removes one, or with no name gives all. The token never goes through an agent: the person puts
+  // it in the page of the link (`connect`). A server that is there keeps its address and its token until then.
+  private async connectSource(state: State, me: Person, body: Fields) {
+    only(body, ['name', 'url', 'off']);
+    const { company } = state, all = () => ({ sources: Object.entries(company.servers ?? {}).map(([name, { url, by }]) =>
+      ({ name, url, by: this.named(company, by).name, used_by: [...state.widgets.values()].filter(({ sources }) => Object.values(sources ?? {}).some(({ from }) => from === name)).map(({ id }) => id) })) });
+    if (!Object.keys(body).length) return all();
+    const name = named(body.name);
+    if ('off' in body) {
+      if (body.off !== true || 'url' in body) throw new Refused('Give name and off as true, or name and url.');
+      if (!Object.hasOwn(company.servers ?? {}, name)) throw new Refused(`${name} is not connected.`, 404);
+      delete company.servers![name];
+      company.asked = company.asked?.filter((one) => one.name !== name);
+      await this.save(state);
+      return all();
+    }
+    const url = address(body.url), secret = toHex(random(32));
+    if (!Object.hasOwn(company.servers ?? {}, name) && Object.keys(company.servers ?? {}).length >= CALLS) throw new Refused(`A company connects ${CALLS} sources at most.`, 409);
+    company.asked = [...(company.asked ?? []).slice(1 - INVITES), { secret, name, url, by: me.id, until: Date.now() + hour }];
+    await this.save(state);
+    return { name, url, link: `${issuer}/connect/${company.route}/${secret}`, message: 'Give this link to the person. They put a read-only token in that page, never in this chat. It works once, for one hour.' };
+  }
+
+  // The page of a link. With a token, it asks the server once and then keeps the token.
+  private async connect(body: Fields) {
+    const find = (state: State | null) => {
+      const one = state?.company.asked?.find(({ secret, until }) => until > Date.now() && matches(secret, String(body.secret)));
+      if (!one) throw new Refused('This link was used, or it is older than one hour. Ask your agent for a new one.', 404);
+      return one;
+    };
+    const state = await this.load(), { name, url } = find(state), told = { name, host: new URL(url).hostname, company: state!.company.name };
+    if (!('token' in body)) return told;
+    const token = String(body.token).trim();
+    if (!/^[\x21-\x7e]{1,4096}$/.test(token)) return { ...told, wrong: 'This is not a token.' };
+    try {
+      const server = await open(name, { url, token });
+      await server.close();
+      if (!server.tools.length) return { ...told, wrong: 'This server has no tool that is marked as read-only, so widgets cannot use it.' };
+    } catch (error) {
+      return { ...told, wrong: !(error instanceof Refused) ? `${told.host} did not answer as an MCP server. Try again, or ask your agent to check the address.`
+        : error.status === 409 ? `${told.host} does not accept this token.` : error.error };
+    }
+    await this.next(async () => {
+      const state = await this.load(), one = find(state), { company } = state!;
+      company.asked = company.asked!.filter((other) => other !== one);
+      company.servers = { ...company.servers, [name]: { url, token, by: one.by } };
+      if (company.reading) company.reading = Date.now(); // A widget that waited for this token is right again.
+      await this.save(state!);
+    });
+    return { ...told, connected: true };
+  }
+
+  // The first values of a widget with sources. A source that refuses saves nothing.
   private async filled(body: Fields) {
     if (!('content' in body)) throw new Refused('Send sources with the content that names their values.');
     if (['data', 'data_minutes', 'refresh_minutes', 'working'].some((name) => name in body))
       throw new Refused('The company reads the values of sources itself. Leave out data, data_minutes, refresh_minutes and working.');
-    if (!reads(this.env)) throw new Refused('This server reads no sources. Send data, and use a webhook to keep it current.', 409);
-    const sources = sourced(body.sources), state = await this.load(), { home = '' } = state!.company;
-    if (new Set([...this.sources(state!), ...Object.values(sources)].map(same)).size > SEARCHES) throw new Refused(`This company reads ${SEARCHES} different searches at most.`, 409);
-    const values = await found(home, Object.values(sources), this.env).catch((error) => {
-      throw error instanceof Refused ? error : new Refused('GitHub did not answer. Try again in a minute.', 503);
-    });
-    return { ...body, sources, data: Object.fromEntries(Object.entries(sources).map(([name, one]) => [name, values.get(same(one))])) };
+    const sources = sourced(body.sources), state = (await this.load())!;
+    if (new Set([...this.sources(state), ...Object.values(sources)].map(call)).size > CALLS) throw new Refused(`This company makes ${CALLS} different calls at most.`, 409);
+    const values = await found(Object.values(sources), state.company.servers ?? {});
+    return { ...body, sources, data: Object.fromEntries(Object.entries(sources).map(([name, one]) => {
+      const value = values.get(whole(one));
+      if (value instanceof Refused) throw value;
+      if (value === undefined) throw new Refused(`${one.from} did not answer. Try again in a minute.`, 503);
+      return [name, value];
+    })) };
   }
 
-  // Reads every source once and fills the widgets that show it. What GitHub does not say stays as it is, and is late in two hours.
-  private async pull(home: string) {
-    const searches = this.sources((await this.load())!);
-    const values = await found(home, searches, this.env).catch((error) => error instanceof Refused ? error.error : undefined);
+  // Reads every source once and fills the widgets that show it. A widget with a source that did not answer stays as it is.
+  private async pull() {
+    const state = (await this.load())!, values = await found(this.sources(state), state.company.servers ?? {});
     await this.next(async () => {
-      const state = await this.load(), widgets = [...state?.widgets.values() ?? []].filter((one) => one.sources && !this.busy(one)), done: Widget[] = [], other: Widget[] = [];
-      if (!state) return;
-      for (const widget of widgets) {
-        const said = typeof values === 'string' ? values : undefined, data = values instanceof Map
-          && Object.fromEntries(Object.entries(widget.sources!).map(([name, one]) => [name, values.get(same(one))]));
-        const before = JSON.stringify([widget.data, widget.reason]);
-        if (said) widget.reason = said;
-        // A source that came during the read has its own first value.
-        else if (data && !Object.values(data).includes(undefined)) await this.put(widget, data);
-        else continue;
+      const state = await this.load(), done: Widget[] = [], other: Widget[] = [];
+      for (const widget of state?.widgets.values() ?? []) {
+        if (!widget.sources || this.busy(widget)) continue;
+        const given = Object.entries(widget.sources).map(([name, one]) => [name, values.get(whole(one))] as const), before = JSON.stringify([widget.data, widget.reason]);
+        const refused = given.map(([, value]) => value).find((value) => value instanceof Refused);
+        if (!refused && given.some(([, value]) => value === undefined)) continue;
+        try {
+          if (refused) throw refused;
+          await this.put(widget, Object.fromEntries(given));
+        } catch (error) {
+          if (!(error instanceof Refused)) throw error;
+          widget.reason = error.error;
+        }
         done.push(widget);
         if (JSON.stringify([widget.data, widget.reason]) !== before) other.push(widget);
       }
-      if (!values && state.company.reading) state.company.reading.at = Math.min(state.company.reading.at, Date.now() + 5 * minute);
-      if (other.length) this.tell(state, ...other); // A phone hears of a change only.
-      await this.save(state, ...done);
+      if (other.length) this.tell(state!, ...other); // A phone hears of a change only.
+      if (done.length) await this.save(state!, ...done);
     });
-  }
-
-  // GitHub said that something changed in this organization. Many messages in one minute are one read.
-  private async again(state: State | null, body: Fields) {
-    const reading = state?.company.home === body.home && state?.company.reading;
-    if (!reading || reading.again) return {};
-    Object.assign(reading, { at: Math.min(reading.at, Math.max(Date.now() + 10_000, reading.last + minute)), again: true });
-    await this.write(state!);
-    return {};
   }
 
   // The plan. Only the people of an organization can come back to a company, so only its company has one.
@@ -1099,7 +1150,6 @@ export class Company {
       state.widgets.delete(old.id);
     }
     state.widgets.set(next.id, next);
-    if (body.sources) state.company.reading ??= { at: Date.now() + hour, last: Date.now() };
     if ((content && !next.ask) || 'usage' in body) await this.record(state, run);
     // The Home Screen does not show who asked, so that name alone wakes no phone.
     if (!this.busy(next) && Object.keys(body).some((name) => !['key', 'for'].includes(name))) this.tell(state, next);
