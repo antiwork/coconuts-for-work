@@ -19,13 +19,28 @@ struct Item: Codable, Hashable {
 // A tile of the first view (lib/data.ts). A snapshot of an older app has none.
 struct Tile: Codable, Hashable {
   struct Delta: Codable, Hashable { let text: String; var up, rise: Bool?; var label: String? }
-  struct Row: Codable, Hashable { let title: String; var detail: String?; var urgent: Bool?; var url: String? }
+  struct Row: Codable, Hashable {
+    let title: String
+    var detail, url, due: String?
+    var urgent: Bool?
+    var id: String { title }
+  }
+  struct Period: Codable, Hashable { let label: String; var value, unit, note, note_tone: String?; var delta: Delta?; var bars: [Double]? }
+  struct Square: Codable, Hashable { let label: String; let value: Int }
+  struct Part: Codable, Hashable { let label: String; var value: String?; var level: Double?; var state: String? }
   let kind, label: String
   var value, unit, note, tone, note_tone, empty: String?
   var delta: Delta?
   var bars: [Double]?
   var rows: [Row]?
   var count: Int?
+  var tasks: Bool?
+  var periods: [Period]?
+  var squares: [Square]?
+  var text: Bool? // The value is a sentence.
+  var before: [Double]? // One for each bar.
+  var level: Double? // From 0 to 1, as in a part.
+  var parts: [Part]?
 }
 
 struct Stock: Codable {
@@ -33,6 +48,20 @@ struct Stock: Codable {
   let as_of: String
   let items: [Item]
   var etag: String? // Of the last answer that a widget read. A list of the app has none.
+}
+
+extension Stock {
+  init(from decoder: Decoder) throws {
+    let all = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(company: try all.decode(String.self, forKey: .company), as_of: try all.decode(String.self, forKey: .as_of),
+      items: try all.decode([Maybe<Item>].self, forKey: .items).compactMap(\.value), etag: try all.decodeIfPresent(String.self, forKey: .etag))
+  }
+}
+
+// A widget that this version cannot read is left out, and the others stay.
+struct Maybe<Value: Decodable>: Decodable {
+  let value: Value?
+  init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
 }
 
 enum Shelf {
@@ -65,13 +94,25 @@ enum Shelf {
     SecItemAdd(item.merging([kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
   }
 
-  static func stock() -> Stock? {
-    guard let folder = folder(), let data = try? Data(contentsOf: folder.appendingPathComponent("widgets.json")) else { return nil }
-    return try? JSONDecoder().decode(Stock.self, from: data)
+  static func stock() -> Stock? { read("widgets.json") }
+
+  static func read<T: Decodable>(_ name: String) -> T? {
+    folder().flatMap { try? Data(contentsOf: $0.appendingPathComponent(name)) }.flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+  }
+
+  static func write(_ value: some Encodable, _ name: String) {
+    guard let folder = folder() else { return }
+    try? JSONEncoder().encode(value).write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
   static func size(_ family: WidgetFamily) -> String {
-    family == .systemSmall ? "small" : family == .systemLarge ? "large" : "medium"
+    if #available(iOS 27.0, *), family == .systemExtraLargePortrait { return "large" }
+    return switch family {
+    case .systemSmall: "small"
+    case .systemLarge: "large"
+    case .accessoryCircular, .accessoryRectangular, .accessoryInline: "lock" // It has no picture of a page.
+    default: "medium"
+    }
   }
 
   static func picture(_ item: Item, family: WidgetFamily, dark: Bool) -> UIImage? {

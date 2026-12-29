@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Platform, ScrollView, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OTHER, Quiet, SIGNIN, SignIn, takeSigned } from './hosted';
 import { Brand, Button, Copy, mobile, PhoneCode, settled } from './invite';
@@ -37,7 +37,7 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
   request: string; mac: Mac | null; onMac: (mac: Mac | null) => void; pair: (first?: React.ReactNode, back?: () => void) => React.ReactNode; loading: React.ReactNode; close: () => void;
 }) {
   const t = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), { height: high } = useWindowDimensions();
   const [prompt, setPrompt] = useState<Prompt>();
   const [member, setMember] = useState<Identity>();
   const [pairing, setPairing] = useState(false);
@@ -120,16 +120,16 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
     }
   };
 
-  const detail = { color: t.soft, fontSize: 16, lineHeight: 23 };
-  const card = { padding: 20, gap: 14, backgroundColor: t.card, borderRadius: 24 };
-  const title = { color: t.ink, fontSize: 25, lineHeight: 30, fontWeight: '700' as const, letterSpacing: -0.5 };
+  const detail = { color: t.soft, fontSize: 17, lineHeight: 24 };
+  const card = { gap: 16 };
+  const title = { color: t.ink, fontSize: 28, lineHeight: 32, fontWeight: '700' as const, letterSpacing: -0.7 };
   const connect = `Connect ${prompt?.name} to Coconuts`;
   const signs = web && SIGNIN.length > 0 && !member;
   const local = !prompt || prompt.name === 'a local app';
   const foreign = prompt && !prompt.phone; // Another device or browser started it, so a stranger can have sent the link.
-  const code = prompt && <View style={{ alignItems: 'center', gap: 6 }}>
-    {!foreign && <Text style={{ ...detail, textAlign: 'center' }}>Check that both devices show this code.</Text>}
-    <Text testID="approval-code" style={{ color: t.ink, fontSize: 25, fontWeight: '600', letterSpacing: 4 }}>{prompt.match}</Text>
+  const code = prompt && <View style={{ alignItems: 'flex-start', gap: 4 }}>
+    {!foreign && <Text style={detail}>Check that both devices show this code.</Text>}
+    <Text testID="approval-code" style={{ color: t.ink, fontSize: 28, fontWeight: '600', letterSpacing: 4 }}>{prompt.match}</Text>
   </View>;
   const warning = foreign && <>
     <Text style={detail}>Another device or browser asks for this. Allow only if you started it there and it shows this code.</Text>
@@ -143,12 +143,12 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
   </>;
   // In the app, a sign-in that comes back after the request expired still signs in.
   if (pairing && !mac && prompt && (!error || !web)) return <>{pair(signs && phone && <View style={card}>
-    <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>{mobile ? 'Have the Coconuts app?' : 'Have a phone that is signed in?'}</Text>
+    <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 20, lineHeight: 24, fontWeight: '600' }}>{mobile ? 'Have the Coconuts app?' : 'Have a phone that is signed in?'}</Text>
     {phone}
   </View>, web ? () => setPairing(false) : undefined)}</>;
-  return <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center',
-    padding: 16, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}>
-    <View style={{ width: '100%', maxWidth: 438, alignSelf: 'center', gap: 16 }}>
+  return <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1,
+    padding: 16, paddingTop: insets.top + Math.max(16, Math.round(high * 0.12)), paddingBottom: insets.bottom + 24 }}>
+    <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center', gap: 32 }}>
       <Brand />
       {answer !== undefined ? <View style={card}>
         <Text accessibilityRole="header" style={title}>{answer ? 'Approved' : 'Declined'}</Text>
@@ -189,7 +189,7 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
             <Button text={web ? 'Use This Browser' : 'Sign In'} onPress={() => setPairing(true)} disabled={busy} secondary={web} />
           </>}
         </View>}
-        {!member && <View style={{ gap: 8 }}>
+        {!member && <View style={{ gap: 8, marginTop: signs ? -24 : 0 }}>
           {signs && <Quiet testID="sign-in-others" text={OTHER} onPress={() => setPairing(true)} />}
           <Quiet text="Decline" onPress={() => decide(false)} disabled={busy} />
         </View>}

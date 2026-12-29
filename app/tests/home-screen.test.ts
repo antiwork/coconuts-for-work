@@ -43,7 +43,7 @@ test('an item carries the tiles of the first view, with short lists and only htt
     { ...page, first_view: { accent: 'teal', tiles: [hero, list] } }, { ...page, display: { tiles: [hero] } }, page]));
   assert.equal(first.accent, 'teal');
   assert.deepEqual(first.tiles![0], hero);
-  assert.deepEqual([first.tiles![1].count, first.tiles![1].rows!.length], [12, 8]);
+  assert.deepEqual([first.tiles![1].count, first.tiles![1].rows!.length], [12, 12]);
   assert.deepEqual(first.tiles![1].rows!.slice(0, 2), [
     { title: 'Fix receipts', detail: '#18', urgent: true, url: row.url }, { title: 'Fix receipts', detail: '#18', urgent: true }]);
   assert.deepEqual(plain.tiles, [hero]);

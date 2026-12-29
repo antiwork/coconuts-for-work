@@ -1,7 +1,7 @@
 # Examples
 
-Each example is a whole widget: the display, the script that reads the source, and the JSON that the script
-prints. The script feeds the display, so an update is free and runs no model.
+Each example is a whole widget: the display, the script that reads the source, and the JSON that the script prints.
+The script feeds the display, so an update runs no AI.
 
 Use them as a start, not as a list to choose from. Every company is different: read what this company runs on,
 then change an example or make a new widget in the same three parts.
@@ -25,18 +25,19 @@ then change an example or make a new widget in the same three parts.
 | [Agent spend](examples/agent-spend.md) | What the agents cost in seven days | Coconuts, through the agent's tool `spend` |
 
 [From a GitHub workflow](examples/from-a-github-workflow.md) sends the data of any of them on a schedule.
-For a richer display, take one of the nine [widget types](widget-types.md) in place of the tiles.
+The nine [widget types](widget-types.md) say which tile fits which question.
 
 ## Make your own
 
-1. **The display.** Tiles, or one HTML file of [widget-types/](widget-types/). Write `{{name}}` where a value changes.
-   The first tile is what the list shows: the main number, with `bars` when the source has a history.
+1. **The display.** Tiles, from one of the [widget types](widget-types.md). Write `{{name}}` where a value changes.
+   The first tile is what the list shows: the main number, with `bars` when the source has a history, or a task list
+   when a person must act. [SKILL.md](../SKILL.md#make-the-display) has periods, squares and colors too.
 2. **The script.** Anything that prints one JSON object with those names: `gh`, `curl`, `psql`, Apps Script, a workflow.
    What the widget covers is in the script: one repository, several, an organization, or a source outside GitHub.
 3. **The delivery.** POST it to the widget's webhook.
 
-Run the script once and check the widget with `bento` before you give it to a scheduler.
-Ask for `refresh_minutes` only when each update needs reading and judgment: that runs a model and costs money.
+Run the script once to see what it prints. Then [keep the widget current](../SKILL.md#keep-a-widget-current). Ask for
+`refresh_minutes` only when each update needs reading and judgment: that runs a model and costs money.
 
 ## The first widgets of a company
 
@@ -47,6 +48,6 @@ When a company starts, or a person asks what to put on their list, do this befor
 2. Propose four to six widgets, one line each, with the source of each. Start from the examples and change them
    to this company. Propose your own where no example fits. Cover what the company starts with: Finance, Product,
    Support and Marketing.
-3. Make the ones the person accepts. For each, save the display, run the script once with real data, and give the
-   person the script and where to schedule it.
+3. Make the ones the person accepts. For each, save the display with real data. Then ask one question for all of them,
+   and [set up the updates yourself](../SKILL.md#keep-a-widget-current).
 4. Say what you could not read and what access would be needed.

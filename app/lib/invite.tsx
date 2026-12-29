@@ -54,9 +54,9 @@ export function useInvite() {
 
 export function Brand() {
   const t = useTheme();
-  return <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 }}>
-    <Image source={require('../assets/icon.png')} style={{ width: 38, height: 38, borderRadius: 11 }} />
-    <Text style={{ color: t.ink, fontSize: 20, fontWeight: '700' }}>Coconuts for Work</Text>
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Image source={require('../assets/icon.png')} style={{ width: 40, height: 40, borderRadius: 10 }} />
+    <Text style={{ color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '600' }}>Coconuts for Work</Text>
   </View>;
 }
 
@@ -64,10 +64,10 @@ export function Button({ text, onPress, secondary, disabled, bad }: { text: stri
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
-      borderRadius: 16, paddingVertical: 13, paddingHorizontal: 12, alignItems: 'center',
-      backgroundColor: secondary ? t.ground : t.mine, opacity: pressed || disabled ? 0.65 : 1,
+      borderRadius: 26, minHeight: 52, padding: 12, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: secondary ? t.faint : t.mine, opacity: pressed || disabled ? 0.65 : 1,
     })}>
-      <Text style={{ color: bad ? t.bad : secondary ? t.ink : t.onMine, fontWeight: '600', fontSize: secondary ? 15 : 16, textAlign: 'center' }}>{text}</Text>
+      <Text style={{ color: bad ? t.bad : secondary ? t.ink : t.onMine, fontWeight: '600', fontSize: 17, textAlign: 'center' }}>{text}</Text>
     </Pressable>
   );
 }
@@ -117,9 +117,9 @@ export function Copy({ value, what, expires, secondary }: { value: string; what:
   };
   return <View style={{ gap: 8 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={expanded ? `Collapse ${what}` : `Show full ${what}`}
-      style={{ borderColor: t.faint, borderWidth: 1, borderRadius: 12, padding: 11 }} onPress={() => expand(!expanded)}>
+      style={{ borderColor: t.faint, borderWidth: 1, borderRadius: 12, padding: 12 }} onPress={() => expand(!expanded)}>
       <Text testID={`connect-${what}`} numberOfLines={expanded ? undefined : 2} selectable style={{
-        color: t.ink, fontFamily: what.endsWith('command') ? 'monospace' : undefined, fontSize: 14, lineHeight: 20,
+        color: t.ink, fontFamily: what.endsWith('command') ? 'monospace' : undefined, fontSize: 13, lineHeight: 16,
         ...(web && { wordBreak: 'break-all' }),
       }}>{value}</Text>
     </Pressable>
@@ -172,7 +172,7 @@ function Command({ link, expires: given, renew }: { link: string; expires?: numb
   if (code && (expired || phone?.status === 404)) return <Text style={{ color: t.bad }}>This code expired or was used. Open Coconuts on your phone and check whether it paired.</Text>;
   if (expired) return renew ? <Button text="Get a New Link" onPress={renew} /> :
     <Text style={{ color: t.bad }}>This link expired. Get a new one from the app.</Text>;
-  const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
+  const soft = { color: t.soft, fontSize: 15, lineHeight: 20 };
   return <View style={{ gap: 12 }}>
     <Text style={soft}>{code ? 'Paste this message into a coding agent on your Mac.' :
       mobile ? 'Send a private link, then paste the message into Claude Code or Codex on your computer.' : 'Paste this sentence into Claude Code or Codex.'}</Text>
@@ -182,8 +182,8 @@ function Command({ link, expires: given, renew }: { link: string; expires?: numb
       {hash === 'error' ? <Text style={{ color: t.bad }}>Couldn’t check the download. Try again.</Text> :
         hash && <Copy what="command" value={terminal(hash, url, code)} expires={expires} secondary />}
     </>}
-    <Text style={{ ...soft, fontSize: 14 }}>Setup verifies the download’s SHA-256 first.</Text>
-    <Text style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>
+    <Text style={{ ...soft, fontSize: 13, lineHeight: 16 }}>Setup verifies the download’s SHA-256 first.</Text>
+    <Text style={{ color: t.soft, fontSize: 13, lineHeight: 16 }}>
       {code && 'Open Coconuts on your phone to finish pairing.\n'}
       {expires ? 'One use · Expires ' + deadline(expires) : phone?.ok || phone?.status === 405 || phone?.status === 501
         ? 'Older relay · One use within 10 minutes of creation.' : 'One use within 24 hours, or 10 minutes on older relays.'}
@@ -194,7 +194,7 @@ function Command({ link, expires: given, renew }: { link: string; expires?: numb
 // A company with no Mac: the agent connects to the address of the app. Nothing to download.
 export function Connector() {
   const t = useTheme();
-  const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
+  const soft = { color: t.soft, fontSize: 15, lineHeight: 20 };
   if (!appAddress) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
   const address = appAddress + '/mcp';
   return <View testID="connector" style={{ gap: 12 }}>
@@ -203,7 +203,7 @@ export function Connector() {
     <Text style={soft}>Or run one command on your computer.</Text>
     <Copy what="Claude Code command" value={`claude mcp add --transport http coconuts ${address}`} secondary />
     <Copy what="Codex command" value={`codex mcp add coconuts --url ${address}`} secondary />
-    <Text style={{ ...soft, fontSize: 14, textAlign: 'center' }}>Coconuts asks you to approve the agent.</Text>
+    <Text style={{ ...soft, fontSize: 13, lineHeight: 16 }}>Coconuts asks you to approve the agent.</Text>
   </View>;
 }
 
@@ -226,14 +226,14 @@ export function Connect({ mac, disconnect, loading }: { mac: Mac; disconnect: ()
     });
     return () => { closed = true; };
   }, [mac, attempt, disconnect]);
-  return <View style={{ gap: 14 }}>
+  return <View style={{ gap: 16 }}>
     {device ? <Command {...device} renew={renew} /> : error ? <>
       <Text style={{ color: t.bad }}>{error}</Text>
       <Button text="Try Again" onPress={renew} secondary />
     </> : <View style={{ alignItems: 'center' }}>{loading}</View>}
-    {!!appAddress && <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
+    {!!appAddress && <View style={{ gap: 12, borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
       <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Claude app or ChatGPT on the web</Text>
-      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Use this address for a custom connector. Choose OAuth and automatic registration.</Text>
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>Use this address for a custom connector. Choose OAuth and automatic registration.</Text>
       <Copy what="address" value={appAddress + '/mcp'} secondary />
     </View>}
   </View>;
@@ -251,12 +251,12 @@ export function PhoneCode({ url }: { url: string }) {
 function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
   const t = useTheme();
   return (
-    <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 310, backgroundColor: t.card, borderRadius: 24, padding: mobile ? 16 : 18, gap: mobile ? 10 : 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 310, backgroundColor: t.card, borderRadius: 24, padding: 16, gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: t.ground }}>
-          <Text style={{ color: t.ink, fontWeight: '600', fontSize: 16 }}>{number}</Text>
+          <Text style={{ color: t.ink, fontWeight: '600', fontSize: 17 }}>{number}</Text>
         </View>
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, letterSpacing: -0.4, fontWeight: '700', flex: 1 }}>{title}</Text>
+        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '600', flex: 1 }}>{title}</Text>
       </View>
       {children}
     </View>
@@ -289,15 +289,15 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
     }
   };
   return (
-    <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: mobile ? 12 : 16 }}>
-      <View style={{ width: '100%', maxWidth: invite?.link ? 800 : 438, alignSelf: 'center', gap: mobile ? 12 : 16 }}>
+    <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, padding: 16, paddingTop: '12%' }}>
+      <View style={{ width: '100%', maxWidth: invite?.link ? 800 : 438, alignSelf: 'center', gap: 32 }}>
         <Brand />
-        {url.includes('#pair/') ? <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 14 }}>
-          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 24, fontWeight: '700' }}>Pair your phone</Text>
+        {url.includes('#pair/') ? <View style={{ gap: 16 }}>
+          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }}>Pair your phone</Text>
           <Command key={url} link={url} />
         </View> : invite || setup ? <>
-          {invite?.link && <Text style={{ color: t.soft, fontSize: 16, textAlign: 'center' }}>{noMac ? 'The invite works once, for 24 hours.' : 'Each step works once for 24 hours.'}</Text>}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+          {invite?.link && <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>{noMac ? 'The invite works once, for 24 hours.' : 'Each step works once for 24 hours.'}</Text>}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
             {invite && <Step number={1} title="Get the app">
               {mac ? <>
                 <Text style={{ color: t.soft }}>This browser is paired.</Text>
@@ -310,7 +310,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
                   {store ? <Button text={android ? 'Get for Android' : 'Get for iPhone'} onPress={() => Linking.openURL(store)} secondary /> :
                     <Text style={{ color: t.soft }}>Ask your company for the phone app or use this browser.</Text>}
                 </> : <>
-                  <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Scan with your phone to open or get Coconuts. Or use this browser.</Text>
+                  <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>Scan with your phone to open or get Coconuts. Or use this browser.</Text>
                   <View style={{ flexGrow: 1, justifyContent: 'center' }}><PhoneCode url={`${location.origin}/setup#phone/${invite.phone.split('/').pop()}`} /></View>
                 </>}
                 <Button text={busy ? 'Pairing…' : 'Pair This Browser'} onPress={join} disabled={busy} secondary />
@@ -321,7 +321,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
               {noMac ? <Connector /> : <Command link={link} expires={invite?.expires ?? setup!.expires} />}
             </Step>}
           </View>
-          <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22, textAlign: 'center' }}>Widgets you make show up on your phone by themselves.</Text>
+          <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Widgets you make show up on your phone by themselves.</Text>
         </> : <>
           <Text style={{ color: t.ink, textAlign: 'center' }}>This invite is invalid. Ask for a new one.</Text>
           <Button text="Open Coconuts" onPress={onClose} />

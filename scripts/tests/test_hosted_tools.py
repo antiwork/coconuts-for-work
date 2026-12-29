@@ -1,5 +1,6 @@
 """The MCP tools of a company with no Mac are those of a paired device, in words that fit."""
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -30,13 +31,20 @@ class HostedTools(unittest.TestCase):
     def test_the_introduction_and_not_save_widget_says_how_to_work(self):
         spec = mcp.hosted()
         saves = json.dumps(next(tool for tool in spec['tools'] if tool['name'] == 'save_widget'))
-        for order in 'Wire the source', 'Offer a private webhook', 'Report only measured usage', 'Get the permission of the person':
+        for order in 'Wire the source', 'After a yes, do it all', 'Never write the webhook address in a chat', 'Report only measured usage', 'Get the permission of the person':
             self.assertNotIn(order, saves)
             self.assertIn(order, spec['hello']['instructions'])
         for order in 'with permission', 'Never guess', 'send only':
             self.assertNotIn(order, saves)
         for fact in 'no script', 'cost money', 'costs money', 'The company starts no AI', 'Everyone in the company':
             self.assertIn(fact, saves)
+
+    def test_save_widget_names_the_colors_of_the_company(self):
+        colors = re.search(r"ACCENTS = \[(.*)\]", (ROOT / 'app/connector/tiles.ts').read_text())[1].replace("'", '').split(', ')
+        given = next(tool for tool in mcp.hosted()['tools'] if tool['name'] == 'save_widget')['inputSchema']['properties']
+        self.assertEqual(given['color']['enum'], colors)
+        self.assertEqual(given['first_view']['properties']['accent']['enum'], colors)
+        self.assertNotIn('color', mcp.widget_tools(paired=True)[0]['inputSchema']['properties'])  # A Mac service from before takes none.
 
     def test_set_data_does_not_say_how_harmless_it_is(self):
         told = next(tool for tool in mcp.hosted()['tools'] if tool['name'] == 'set_data')['description']

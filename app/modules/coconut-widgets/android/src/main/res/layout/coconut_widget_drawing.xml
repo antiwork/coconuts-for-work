@@ -1,0 +1,20 @@
+<!-- A chart as two pictures with no color of their own (Drawing.kt). Each has one color of the widget, so a chart takes the
+     colors of light or dark as the text does. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content">
+
+  <ImageView
+    android:id="@+id/coconut_widget_drawing_rest"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:adjustViewBounds="true"
+    android:scaleType="fitStart" />
+
+  <ImageView
+    android:id="@+id/coconut_widget_drawing_strong"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:adjustViewBounds="true"
+    android:scaleType="fitStart" />
+</FrameLayout>

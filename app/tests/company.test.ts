@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, verify, type KeyObject } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -72,7 +72,7 @@ test('the hosted company draws the tiles that the Mac draws', async () => {
   for (const { name, content, first_view, data, display } of JSON.parse(readFileSync(resolve(import.meta.dirname, 'tiles.json'), 'utf8'))) {
     let got = null;
     try { const { html, display, first } = prepared({ content, first_view, data }); got = display ?? { html, ...(first && { first }) }; } catch (error) { assert.ok('status' in (error as object), `${name}: ${error}`); }
-    assert.deepEqual(got, display, name);
+    assert.deepEqual(JSON.parse(JSON.stringify(got)), display, name);
   }
 });
 
@@ -175,17 +175,6 @@ test('a webhook sets the named values of its widget only', async () => {
   await send({ open: 2 }, 200, next.url.split('/').pop());
   await call(token, 'POST', '/v1/sessions/webhook', { key, off: true });
   await send({ open: 1 }, 404, next.url.split('/').pop());
-});
-
-test('each widget type of the skill works in a company with no Mac', async () => {
-  const { prepared } = await import('../connector/tiles');
-  const folder = resolve(import.meta.dirname, '../../skills/coconut/references');
-  const types = readFileSync(folder + '/widget-types.md', 'utf8').split('\n### ').slice(1);
-  assert.equal(types.length, 9);
-  for (const type of types) {
-    const content = readFileSync(`${folder}/widget-types/${type.split('\n')[0].toLowerCase()}.html`, 'utf8');
-    assert.doesNotMatch(prepared({ content, data: JSON.parse(/```json\n([^]*?)\n```/.exec(type)![1]) }).html!, /\{\{/);
-  }
 });
 
 test('a page of HTML takes new values, and its records leave with it', async () => {
@@ -1007,6 +996,235 @@ test('a widget key reads what the Home Screen draws of its own list, and opens n
   t.mock.timers.tick(60_000);
   await call(agent, 'POST', '/v1/sessions/answer', { id: (await call(agent, 'POST', '/v1/sessions/next')).id, text: 'No access to the bank', failed: true });
   assert.deepEqual(await first(), ['No access to the bank', 'failed', '$5']);
+});
+
+test('each display in the guides is one that a company takes', async () => {
+  const { prepared } = await import('../connector/tiles');
+  const guides = ['skills/coconut/SKILL.md', 'docs/mcp.md'].map((path) => readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8')).join('\n');
+  const given = [...guides.matchAll(/```json\n([^]*?)\n *```/g)].map(([, body]) => JSON.parse(body)).map((one) => one.kind ? { content: { tiles: [one] } } : one.tiles ? { content: one } : one);
+  const lead = given.filter((one) => one.content && (one.data || !JSON.stringify(one.content).includes('{{'))).map((one) => prepared(one).display!.tiles[0]);
+  for (const name of ['tasks', 'periods', 'squares']) assert.equal(lead.filter((tile) => tile[name]).length, 2, name); // One in each guide.
+});
+
+test('what a company answers is what it takes', async () => {
+  const { prepared } = await import('../connector/tiles');
+  const bars = [1, 2], delta = { text: '1', up: true };
+  const tiles = [{ kind: 'list', label: 'Needs me', tasks: true, rows: [{ title: 'A', due: '2027-03-04', url: 'https://example.com/1', note: 'b', late: true }, { title: 'B' }], empty: 'None' },
+    { kind: 'hero', label: 'Sales', periods: [{ label: '7 days', value: 1, unit: 'USD', note: 'a', note_tone: 'bad', delta, bars }, { label: '30 days', value: 2 }] }, { label: 'Now', value: 7, squares: [{ label: 'A', value: 7 }] },
+    { label: 'Then', value: 7, delta, bars, before: bars }, { label: 'Share', value: 7, level: 0.5, parts: [{ label: 'A', value: 1, level: 1, state: 'now' }] }, { label: 'Text', value: 'A', text: true }];
+  const { display } = prepared({ content: { tiles } });
+  assert.deepEqual(prepared({ content: display }).display, display);
+  const [rows, periods, squares, parts] = [display!.tiles[0].rows, display!.tiles[1].periods, display!.tiles[2].squares, display!.tiles[4].parts];
+  const named = prepared({ content: { tiles: [{ ...tiles[0], rows: '{{rows}}' }, { ...tiles[1], periods: '{{periods}}' }, { ...tiles[2], squares: '{{squares}}' }, tiles[3], { ...tiles[4], parts: '{{parts}}' }, tiles[5]] }, data: { rows, periods, squares, parts } });
+  assert.deepEqual(named.display, display);
+});
+
+test('the server and the app give a widget with no color the same one', async () => {
+  const { steady } = await import('../connector/tiles');
+  const lib = resolve(import.meta.dirname, '../lib'), sources = [readFileSync(resolve(lib, '../connector/tiles.ts'), 'utf8'), readdirSync(lib).filter((name) => /\.tsx?$/.test(name)).map((name) => readFileSync(resolve(lib, name), 'utf8')).join('\n')];
+  const [server, app] = sources.map((text) => [/\bSTEADY\b[^=]*= (\[[^\]]*\])/.exec(text)?.[1], /Array\.from\(id\)\.reduce\([^]*?STEADY\.length/.exec(text)?.[0]]);
+  assert.ok(server.every(Boolean));
+  assert.deepEqual(app, server);
+  assert.deepEqual(['finance', 'product', 'support', 'marketing'].map(steady), ['teal', 'teal', 'blue', 'blue']);
+});
+
+const tilesOf = (accent?: string, value: unknown = 1) => ({ ...(accent !== undefined && { accent }), tiles: [{ kind: 'hero', label: 'Open', value }] });
+const TASKS = { tiles: [{ kind: 'list', label: 'Needs me', tasks: true, rows: '{{todo}}', empty: 'All done' }] };
+
+test('a new widget gets a color that no other widget of the list has, and no update changes it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const { call, token, join } = await duo(), ben = await join('Ben');
+  const save = (body: object, status = 200, by = token) => call(by, 'POST', '/v1/sessions/display', body, status);
+  const color = async (key: string) => { const one = await call(token, 'GET', '/v1/sessions/' + key); return [one.accent, (one.first_view ?? one.display)?.accent]; };
+  const made = await save({ title: 'Sales', content: tilesOf('green') });
+  assert.equal(made.color, 'green');
+  assert.equal((await save({ title: 'Costs', content: tilesOf('green') })).color, 'teal'); // Green is in use.
+  assert.equal((await save({ title: 'Of Ben', content: tilesOf('green') }, 200, ben)).color, 'green'); // Another list.
+  assert.equal((await save({ title: 'For Ben', for: 'Ben', content: tilesOf('green') })).color, 'teal');
+  assert.equal((await save({ title: 'Page', content: '<b>1</b>' })).color, 'blue');
+  assert.equal((await save({ title: 'Wrong', content: tilesOf('red') })).color, 'violet');
+
+  // A widget that begins with no content gets its color with the first content, and in the list where it is.
+  const { key, color: none } = await save({ title: 'Later', for: 'Ben', working: true });
+  assert.equal(none, undefined);
+  assert.equal((await save({ key, content: tilesOf('teal') })).color, 'blue');
+
+  // A person names a color, now or later. It can be in use.
+  assert.equal((await save({ title: 'Named', content: tilesOf('green'), color: 'teal' })).color, 'teal');
+  assert.match((await save({ title: 'Named', content: tilesOf(), color: 'yellow' }, 400)).error, /green, teal, blue, violet, pink, orange/);
+
+  // No save, value or refresh changes it.
+  await save({ key: made.key, content: tilesOf('pink', '{{open}}'), data: { open: 2 }, refresh_minutes: 1 });
+  await call(token, 'POST', '/v1/sessions/set_data', { key: made.key, data: { open: 3 } });
+  assert.deepEqual(await color(made.key), ['green', 'green']);
+  t.mock.timers.tick(60_000);
+  const { id } = await call(token, 'POST', '/v1/sessions/next');
+  assert.match((await save({ key: made.key, content: tilesOf('orange'), color: 'orange' }, 400)).error, /keeps the color/);
+  assert.equal((await save({ key: made.key, content: tilesOf('orange') })).color, 'green');
+  await call(token, 'POST', '/v1/sessions/answer', { id, text: 'Four' });
+  assert.deepEqual(await color(made.key), ['green', 'green']);
+  const { color: named, shown_at } = await save({ key: made.key, color: 'pink' });
+  assert.deepEqual([named, shown_at, await color(made.key)], ['pink', new Date().toISOString(), ['pink', 'pink']]);
+
+  // With all six in use the wish stays, and a widget with no wish has the one of its ID.
+  assert.deepEqual([(await save({ title: 'Seventh', content: tilesOf() })).color, (await save({ title: 'Eighth', content: tilesOf() })).color], ['green', 'orange']);
+  assert.equal((await save({ title: 'Ninth', content: tilesOf('blue') })).color, 'blue');
+  const last = await save({ title: 'Tenth', content: tilesOf() });
+  assert.deepEqual(await color(last.key), [last.color, last.color]);
+});
+
+test('a starter takes a color with its first real content, and a task list has none', async () => {
+  const { call, token } = await company(), save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status);
+  const accents = async () => Object.fromEntries((await call(token, 'GET', '/v1/bento')).widgets.map((one: { title: string; accent: string }) => [one.title, one.accent]));
+  assert.equal((await accents()).Finance, '');
+  assert.equal((await save({ key: 'finance', content: tilesOf('green') })).color, 'green');
+  assert.equal((await save({ key: 'finance', content: tilesOf('pink') })).color, 'green');
+  assert.equal((await save({ key: 'support', content: tilesOf('green') })).color, 'teal');
+  const tasks = await save({ title: 'Needs me', content: { ...TASKS, accent: 'blue' }, data: { todo: [] } });
+  assert.equal(tasks.color, 'gray');
+  assert.match((await save({ key: tasks.key, color: 'blue' }, 400)).error, /gray, and yellow/);
+  assert.match((await save({ title: 'More', content: TASKS, data: { todo: [] }, color: 'blue' }, 400)).error, /gray, and yellow/);
+  assert.equal((await save({ title: 'Orders', content: tilesOf('blue') })).color, 'blue'); // A task list takes no color from the others.
+  assert.deepEqual(await accents(), { Finance: 'green', Product: '', Support: 'teal', Marketing: '', 'Needs me': '', Orders: 'blue' });
+  assert.equal((await save({ key: tasks.key, content: tilesOf('green') })).color, 'violet'); // It is no task list any more.
+});
+
+test('a widget from before keeps the color of its display, and shows with no new field', async () => {
+  const { call, token, stored, restart } = await company(), { Vault } = await import('../connector/access');
+  const vault = new Vault(env.MCP_KEY), { key: green } = await call(token, 'POST', '/v1/sessions/display', { title: 'Sales', content: tilesOf('green') });
+  const { key: plain } = await call(token, 'POST', '/v1/sessions/display', { title: 'Open', content: { tiles: [{ kind: 'list', label: 'Open', rows: [{ title: 'A' }] }] } });
+  for (const key of [green, plain]) { // What a server from before kept.
+    const saved = (await vault.unlock<{ accent?: string; display: { accent: string; tiles: object[] } }>('object/' + key, stored.get(key)!))!;
+    delete saved.accent;
+    stored.set(key, await vault.lock('object/' + key, saved));
+  }
+  restart();
+  const list = async () => Object.fromEntries((await call(token, 'GET', '/v1/bento')).widgets.map((one: { id: string; accent: string; display: { tiles: object[] } }) => [one.id, one]));
+  const before = await list();
+  assert.deepEqual([before[green].accent, before[plain].accent, before[plain].display.tiles[0].rows], ['green', '', [{ title: 'A', detail: '', urgent: false }]]);
+  for (const key of [green, plain]) await call(token, 'POST', '/v1/sessions/display', { key, content: tilesOf('pink') });
+  const after = await list();
+  assert.deepEqual([after[green].accent, after[plain].accent], ['green', '']);
+});
+
+test('a widget from before takes new values, also when a field of it has a meaning now', async () => {
+  const { call, token, stored, restart } = await company(), { Vault } = await import('../connector/access'), vault = new Vault(env.MCP_KEY);
+  const content = { tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}', bars: '{{days}}' }, { kind: 'list', label: 'Late', rows: [{ title: 'A' }] }, { kind: 'stat', label: 'Costs', value: '{{open}}' }] };
+  const save = (body: object, status = 200) => call(token, 'POST', '/v1/sessions/display', body, status), data = { open: 1, days: [1, 2] };
+  const { key } = await save({ title: 'Open', content, data }), page = (await save({ title: 'Page', content: '<b>{{open}}</b>', first_view: { tiles: [content.tiles[2]] }, data: { open: 1 } })).key;
+  const old = { tiles: [{ ...content.tiles[0], tasks: true, level: 0.5, parts: [{ name: 'x' }], before: 'last week', text: 'big', note: '{{note}}' },
+    { ...content.tiles[1], tasks: 'yes', rows: [{ title: 'A', due: 'Friday' }, 'no'] }, { ...content.tiles[2], periods: 'month', squares: 3 }] };
+  await save({ title: 'New', content: old, data }, 400); // A new save hears what is wrong.
+  for (const [id, change] of [[key, { template: old }], [page, { first_template: { tiles: [old.tiles[2]] } }]] as const)
+    stored.set(id, await vault.lock('object/' + id, { ...(await vault.unlock<object>('object/' + id, stored.get(id)!))!, ...change }));
+  restart();
+  const set = async (key: string, data: object, status = 200) => { await call(token, 'POST', '/v1/sessions/set_data', { key, data }, status); return call(token, 'GET', '/v1/sessions/' + key); };
+  const { tiles } = (await set(key, { open: 2, days: [3, 4] })).display;
+  assert.deepEqual(tiles[0], { id: '1', kind: 'hero', label: 'Open', value: '2', note: '{{note}}', bars: [3, 4] });
+  assert.deepEqual([tiles[1].count, tiles[1].tasks, tiles[1].rows[0].title, 'due' in tiles[1].rows[0]], [1, undefined, 'A', false]);
+  assert.deepEqual(tiles[2], { id: '3', kind: 'stat', label: 'Costs', value: '2' });
+  assert.equal((await set(page, { open: 5 })).first_view.tiles[0].value, '5');
+  assert.equal((await call(token, 'GET', `/v1/sessions/${page}/html`)).html, '<b>5</b>');
+  // Literal numbers of before stay with the bars. When they no longer fit, the answer says so.
+  const pair = await save({ title: 'Pair', content: { tiles: [{ kind: 'hero', label: 'Sales', bars: '{{days}}', before: [1, 2] }] }, data: { days: [1, 2] } });
+  const told = async (days: number[]) => (await call(token, 'POST', '/v1/sessions/set_data', { key: pair.key, data: { days } })).message;
+  assert.doesNotMatch(await told([3, 4]), /before/);
+  assert.match(await told([3, 4, 5]), /before do not match bars/);
+  // New values are as strict as before.
+  const tasks = await save({ title: 'Needs me', content: TASKS, data: { todo: [] } });
+  await set(tasks.key, { todo: [{ title: 'A', due: 'Friday' }] }, 400);
+  assert.equal((await set(tasks.key, { todo: [{ title: 'A' }] })).display.tiles[0].tasks, true);
+  const status = await save({ title: 'Status', content: { tiles: [{ label: 'Production', value: 'All up', parts: '{{parts}}' }] }, data: { parts: [{ label: 'Web', state: 'good' }] } });
+  await set(status.key, { parts: [{ label: 'Web', state: 'broken' }] }, 400);
+});
+
+test('a widget that nothing keeps current says so, until something does', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  const made = await company(), { call, token, stored, restart } = made, phone = (await call(token, 'POST', '/v1/device/widget-key')).key;
+  const save = (body: object) => call(token, 'POST', '/v1/sessions/display', body), content = { tiles: [{ label: 'Open', value: '{{open}}' }] }, data = { open: 1 };
+  const still = async (key: string) => {
+    const at = [(await call(token, 'GET', '/v1/bento')).widgets, (await (await home(made, phone)).json()).widgets].map((all) => all.find((one: { id: string }) => one.id === key).still);
+    assert.equal(at[0], at[1]);
+    return at[0];
+  };
+  for (const key of ['finance', 'product', 'support', 'marketing']) assert.equal(await still(key), undefined);
+  const one = await save({ title: 'Open', content, data });
+  assert.equal(one.still, true);
+  assert.match(one.next, /^Nothing updates this widget yet: .*will not change\.$/);
+  await save({ key: one.key, title: 'Open issues', line: 'Two' }); // The display is the same.
+  assert.equal(await still(one.key), true);
+  await call(token, 'POST', '/v1/sessions/webhook', { key: one.key });
+  assert.equal(await still(one.key), undefined);
+  await call(token, 'POST', '/v1/sessions/webhook', { key: one.key, off: true });
+  assert.equal(await still(one.key), true);
+  // An agent corrects the look in the first ten minutes. A change after them says that something updates it, also with the same value.
+  const change = { save: (key: string) => save({ key, content, data }), set: (key: string) => call(token, 'POST', '/v1/sessions/set_data', { key, data }) };
+  const two = await save({ title: 'Two', content, data });
+  t.mock.timers.tick(60_000);
+  assert.equal((await change.save(one.key)).still, true);
+  t.mock.timers.tick(540_000); // Ten minutes, and the minutes do not start again with a change.
+  await change.set(one.key);
+  assert.deepEqual([(await change.save(two.key)).still, await still(one.key)], [true, true]);
+  t.mock.timers.tick(1);
+  await change.set(one.key);
+  assert.deepEqual([(await change.save(two.key)).still, await still(one.key)], [undefined, undefined]);
+  const quiet = await save({ title: 'Quiet', content, data });
+  t.mock.timers.tick(86_400_000);
+  assert.equal((await save({ key: quiet.key, title: 'Quiet day' })).still, true); // Time alone does not end it.
+
+  // It starts with no content, or with one of the two schedules.
+  const { key, still: early, next } = await save({ title: 'Later', working: true });
+  assert.deepEqual([early, next, await still(key)], [undefined, undefined, undefined]);
+  t.mock.timers.tick(660_000); // The minutes start with the content.
+  assert.equal((await save({ key, content, data })).still, true);
+  assert.equal((await save({ key, data_minutes: 30 })).still, undefined);
+  assert.equal((await save({ key, data_minutes: 0 })).still, true);
+  t.mock.timers.tick(660_000);
+  assert.equal((await save({ key, content, data })).still, undefined);
+  assert.equal((await save({ title: 'Judged', content, data, refresh_minutes: 60 })).still, undefined);
+  assert.equal((await save({ key: 'finance', content, data })).still, true); // The first real content of a starter.
+  t.mock.timers.tick(660_000);
+  assert.equal((await save({ key: 'finance', content, data })).still, undefined);
+
+  // A widget from before has no record of it. Only one that a single call made and nothing changed later says it.
+  const { Vault } = await import('../connector/access'), vault = new Vault(env.MCP_KEY);
+  const from = async (shown: string, member = true) => {
+    const { key } = await save({ title: 'Before', content, data }), saved = (await vault.unlock<Record<string, unknown>>('object/' + key, stored.get(key)!))!;
+    stored.set(key, await vault.lock('object/' + key, { ...saved, once: undefined, asked: '2026-12-01T10:00:00.000Z', shown, ...(!member && { member: undefined }) }));
+    restart();
+    return still(key);
+  };
+  const single = await save({ title: 'Single', content, data }), record = (await vault.unlock<Record<string, unknown>>('object/' + single.key, stored.get(single.key)!))!;
+  stored.set(single.key, await vault.lock('object/' + single.key, { ...record, once: undefined }));
+  restart();
+  assert.equal(await still(single.key), true);
+  t.mock.timers.tick(60_000);
+  assert.equal((await change.save(single.key)).still, undefined); // Nothing proves when its first content came.
+  assert.deepEqual([await from('2026-12-01T10:00:00.004Z'), await from('2026-12-01T10:03:00.000Z'), await from('2026-12-01T10:00:00.004Z', false)], [true, undefined, undefined]);
+});
+
+test('the Home Screen and the list carry due dates, periods and squares', async () => {
+  const made = await company(), { call, token } = made, { key } = await call(token, 'POST', '/v1/device/widget-key');
+  const periods = [{ label: '7 days', value: '$12,480', delta: { text: '8%', up: true }, bars: [3, 5] }, { label: '30 days', value: '$51,200' }], squares = [{ label: 'Review', value: 7 }];
+  const save = (title: string, tile: object, data: object) => call(token, 'POST', '/v1/sessions/display', { title, content: { tiles: [tile] }, data });
+  await save('Needs me', TASKS.tiles[0], { todo: [{ title: 'Pick the new logo' }, { title: 'Approve the spring email', due: '2027-03-04', note: 'secret' }] });
+  await save('Sales', { kind: 'hero', label: 'Sales', periods: '{{sales}}' }, { sales: periods });
+  const reviews = await save('Reviews', { kind: 'stat', label: 'Waiting', value: 7, squares: '{{now}}' }, { now: squares });
+  const read = await home(made, key), text = await read.text(), [review, sales, needs] = JSON.parse(text).widgets;
+  assert.deepEqual([review.tiles[0].squares, review.size, review.accent], [squares, 'medium', 'teal']);
+  assert.deepEqual([sales.tiles[0].value, sales.tiles[0].bars, sales.tiles[0].periods[1]], ['$12,480', [3, 5], periods[1]]);
+  assert.deepEqual([needs.accent, needs.tiles[0].tasks, needs.tiles[0].rows.map((row: { title: string; due?: string }) => [row.title, row.due])],
+    ['', true, [['Approve the spring email', '2027-03-04'], ['Pick the new logo', undefined]]]);
+  assert.doesNotMatch(text, /secret/);
+  const list = (await call(token, 'GET', '/v1/bento')).widgets;
+  assert.deepEqual([list[0].display.tiles[0].squares, list[1].display.tiles[0].periods.length, list[2].display.tiles[0].rows[0].due], [squares, 2, '2027-03-04']);
+  // The bars of any period ask for the wider tile.
+  const { key: later } = await save('Later', { kind: 'stat', label: 'Sales', periods: '{{sales}}' }, { sales: [...periods].reverse() });
+  assert.equal((await call(token, 'GET', '/v1/sessions/' + later)).size, 'medium');
+  // Each new field makes the answer new, also when only it changed.
+  const tag = read.headers.get('etag')!;
+  await call(token, 'POST', '/v1/sessions/display', { key: reviews.key, color: 'pink' });
+  assert.equal((await home(made, key, tag)).status, 200);
 });
 
 test('a widget key ends with a new key, with its device and with the membership of its person', async (t) => {

@@ -12,7 +12,7 @@ import Animated, { Easing, LinearTransition, ReduceMotion, interpolate, scrollTo
   FadeIn, ZoomIn, useDerivedValue, useFrameCallback, useReducedMotion, useScrollOffset, useSharedValue, withDelay, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, hasAgent, loadBento, loadSession, moved, onHomeScreen, putOrder, remove, toTop, updated, type Bento, type Session } from './lib/data';
+import { add, dueOf, hasAgent, loadBento, loadSession, moved, onHomeScreen, putOrder, remove, toTop, updated, type Bento, type Session } from './lib/data';
 import { EDGE, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
@@ -27,7 +27,7 @@ import { Control, Glass } from './lib/glass';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
 import { Pager, type Shown } from './lib/pager';
 import { useTheme } from './lib/theme';
-import { Connection, Face, LARGEST, Picture, Tiles, labelHigh } from './lib/tiles';
+import { Connection, Face, LARGEST, Picture, Tiles, labelHigh, useLook } from './lib/tiles';
 import { BOX, MARK, holes } from './lib/juggle';
 import { hosted, type Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
@@ -43,7 +43,7 @@ const noCamera = () => [null, async () => ({ granted: false })] as const;
 const useCameraPermissions = Camera?.useCameraPermissions ?? noCamera;
 const THIS = 'Coconuts on ' + (MAC ? 'Mac' : Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android' : 'the web');
 
-function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) {
+function Juggle({ size = 22, fill = false, color }: { size?: number; fill?: boolean; color?: string }) {
   const t = useTheme();
   const still = useReducedMotion();
   const [seconds, setSeconds] = useState(0);
@@ -57,10 +57,10 @@ function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) 
     return () => cancelAnimationFrame(frame);
   }, [still]);
   // A mark that stands still looks as if the app stopped. The indicator of the system is right with Reduce Motion.
-  const juggler = still && !WEB ? <ActivityIndicator accessibilityLabel="Loading" color={t.soft} /> : (
+  const juggler = still && !WEB ? <ActivityIndicator accessibilityLabel="Loading" color={color ?? t.soft} /> : (
     <View testID="juggle" accessibilityRole="progressbar" accessibilityLabel="Loading" style={{ width: BOX.width * size, height: BOX.height * size, overflow: 'hidden' }}>
       {(still ? MARK : holes(seconds)).map((hole, index) => (
-        <View key={index} style={{ position: 'absolute', left: (hole.x - 0.5) * size, top: (hole.y - 0.5) * size, width: size, height: size, borderRadius: size / 2, backgroundColor: t.ink }} />
+        <View key={index} style={{ position: 'absolute', left: (hole.x - 0.5) * size, top: (hole.y - 0.5) * size, width: size, height: size, borderRadius: size / 2, backgroundColor: color ?? t.ink }} />
       ))}
     </View>
   );
@@ -71,6 +71,7 @@ function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) 
 function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void; first?: React.ReactNode; back?: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: high } = useWindowDimensions();
   const [message, show] = useState<Message>();
   const [note, setNote] = useState('');
   const [link, setLink] = useState('');
@@ -149,15 +150,15 @@ function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => vo
     else setNote('Allow camera access in Settings or paste your invite.');
   };
 
-  const said = note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>{note}</Text>;
+  const said = note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{note}</Text>;
   const macCard = (
-    <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Pair with your Mac</Text>
-      {message && <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>}
+    <View style={{ gap: 16 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }}>Pair with your Mac</Text>
+      {message && <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>}
       {message ? <Send key={message.url} {...message} copy /> : !appAddress ?
         <Text style={{ color: t.bad }}>Check the company’s app address.</Text> :
         !note && <View style={{ alignItems: 'center' }}><Juggle size={10} /></View>}
-      {message && <Text style={{ color: t.soft, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>
+      {message && <Text style={{ color: t.soft, fontSize: 13, lineHeight: 16 }}>
         {message.legacy && 'Older relay · 10 minutes only\n'}
         One use · Expires {deadline(message.expires)}
         {'\n'}Reopen Coconuts by then to finish pairing.
@@ -167,14 +168,15 @@ function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => vo
   );
   return (
     <ScrollView style={{ flex: 1, backgroundColor: t.ground }} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}>
-      <View style={{ width: '100%', maxWidth: 438, alignSelf: 'center', gap: 16 }}>
+      contentContainerStyle={{ flexGrow: 1, padding: 16, paddingTop: insets.top + Math.max(16, Math.round(high * 0.12)), paddingBottom: insets.bottom + 24 }}>
+      {/* It hangs from one line, so a step with more in it does not move the title. */}
+      <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center', gap: 32 }}>
         <Brand />
         {!others ? <><SignIn />{said}</> : <>
           {first}
           {START ? <Start device={THIS} onMac={onStart} /> : !HOSTED && macCard}
-          <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
-            <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>Have an invite?</Text>
+          <View style={{ gap: 16 }}>
+            <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 20, lineHeight: 24, fontWeight: '600' }}>Have an invite?</Text>
             {scanning ? <>
               <View style={{ height: 280, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000000' }}>
                 {Camera && <Camera.CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a Coconuts invite.'); }} />}
@@ -183,16 +185,16 @@ function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => vo
             </> : Camera && <Button text="Scan QR Code" onPress={scan} secondary />}
             <TextInput
               value={link} onChangeText={pasted} accessibilityLabel="Pairing link" clearButtonMode="while-editing" placeholder="Or paste a pairing link" placeholderTextColor={t.soft} autoCapitalize="none" autoCorrect={false}
-              style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }}
+              style={{ backgroundColor: t.faint, color: t.ink, borderRadius: 16, padding: 16, fontSize: 17 }}
             />
             {!withMac && said}
           </View>
           {HOSTED && (withMac ? macCard : (
-            <Quiet testID="pair-mac" text="Pair with a Mac" onPress={() => openMac(true)} />
+            <View style={{ marginTop: -24 }}><Quiet testID="pair-mac" text="Pair with a Mac" onPress={() => openMac(true)} /></View>
           ))}
         </>}
-        {(back || SIGNIN.length > 0) && <Quiet testID="sign-in-others" text={others ? 'Back' : OTHER}
-          onPress={() => { setScanning(false); if (back) back(); else showOthers(!others); }} />}
+        {(back || SIGNIN.length > 0) && <View style={{ marginTop: -24 }}><Quiet testID="sign-in-others" text={others ? 'Back' : OTHER}
+          onPress={() => { setScanning(false); if (back) back(); else showOthers(!others); }} /></View>}
       </View>
     </ScrollView>
   );
@@ -289,12 +291,17 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
   return { enabled, lifted, moving, views, lift, begin, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, from, target };
 }
 
-function Working() {
-  const t = useTheme();
+function Working({ color }: { color: string }) {
   return <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-    <Juggle size={7} /><Text style={{ color: t.soft, fontSize: 15, flexShrink: 1 }}>Working…</Text>
+    <Juggle size={7} color={color} /><Text style={{ color, fontSize: 15, flexShrink: 1 }}>Working…</Text>
   </View>;
 }
+
+// Why a task list is yellow, for a person who does not see the color.
+const soon = ({ first_view, display }: Session) => {
+  const lead = (first_view ?? display)?.tiles[0];
+  return lead?.tasks && dueOf(lead.rows?.[0]?.due)?.word;
+};
 
 // One widget of a list: the first view on its tile, and below it the name and when it last refreshed. A tap opens all of it.
 // `drags`: its list feels the hold. A right click and the menu key of a browser open the same menu.
@@ -320,15 +327,15 @@ function Widget({ session, box, hint, acts, lifted = false, moving = false, drag
         event.preventDefault();
         menu?.();
       } }}
-      accessibilityRole="button" accessibilityLabel={[...new Set([title, lineOf(session), when])].filter(Boolean).join('. ')} accessibilityHint={hint}
+      accessibilityRole="button" accessibilityLabel={[...new Set([title, soon(session), lineOf(session), when])].filter(Boolean).join('. ')} accessibilityHint={hint}
       accessibilityActions={acts.map(({ text }) => ({ name: text, label: text }))} onAccessibilityAction={({ nativeEvent: { actionName } }) => acts.find(({ text }) => text === actionName)?.onPress?.()}
       style={({ pressed }) => ({ width: box.width, opacity: pressed && !lifted && !gives ? 0.7 : 1, ...noSelect })}>
       <Animated.View style={[{ borderRadius: 24, opacity: open ? 0 : 1, boxShadow: moving ? '0 8px 24px rgba(0,0,0,0.25)' : 'none' }, card]}>
         <Face session={session} width={box.width} height={box.height} working={<Juggle size={12} />} />
       </Animated.View>
-      <View style={{ height: labelHigh(), paddingTop: 6, alignItems: 'center' }}>
-        <Text maxFontSizeMultiplier={LARGEST} numberOfLines={1} style={{ color: t.ink, fontSize: 13, lineHeight: 17, fontWeight: '500' }}>{title}</Text>
-        <Text testID="updated" maxFontSizeMultiplier={LARGEST} numberOfLines={1} style={{ color: t.soft, fontSize: 11, lineHeight: 14 }}>{when}</Text>
+      <View style={{ height: labelHigh(), paddingTop: 8, paddingHorizontal: 16 }}>
+        <Text maxFontSizeMultiplier={LARGEST} numberOfLines={1} style={{ color: t.ink, fontSize: 13, lineHeight: 16, fontWeight: '600' }}>{title}</Text>
+        <Text testID="updated" maxFontSizeMultiplier={LARGEST} numberOfLines={1} style={{ color: t.soft, fontSize: 11, lineHeight: 12 }}>{when}</Text>
       </View>
     </Pressable>
   );
@@ -397,15 +404,15 @@ function Movable({ session, box, acts, open, onOpen, drag }: { session: Session;
 }
 
 // What scrolls below the top edge of the screen fades there, and the title of the page stays as a small one. `past`: where
-// the large title has left.
-function Edge({ offset, title, top, past }: { offset: SharedValue<number>; title: string; top: number; past: number }) {
+// the large title has left. Without it the title always stands there.
+function Edge({ offset, title, top, past }: { offset?: SharedValue<number>; title: string; top: number; past?: number }) {
   const t = useTheme();
-  const style = useAnimatedStyle(() => ({ opacity: interpolate(offset.value, [past - 16, past], [0, 1], 'clamp') }));
+  const style = useAnimatedStyle(() => ({ opacity: !offset || !past ? 1 : interpolate(offset.value, [past - 16, past], [0, 1], 'clamp') }));
   return (
-    <Animated.View testID="edge" pointerEvents="none" aria-hidden style={[{ position: 'absolute', zIndex: 1, top: 0, left: 0, right: 0, paddingTop: top, paddingBottom: 12,
+    <Animated.View testID="edge" pointerEvents="none" aria-hidden={!!offset} style={[{ position: 'absolute', zIndex: 1, top: 0, left: 0, right: 0, paddingTop: top, paddingBottom: 12,
       backgroundImage: `linear-gradient(${t.ground} ${top + 28}px, ${t.ground}00)` }, style]}>
       <View style={{ height: 44, justifyContent: 'center' }}>
-        <Text maxFontSizeMultiplier={1.4} numberOfLines={1} style={{ marginHorizontal: EDGE + 56, color: t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
+        <Text accessibilityRole={offset ? undefined : 'header'} maxFontSizeMultiplier={1.2} numberOfLines={2} style={{ marginHorizontal: EDGE + 56, color: t.ink, fontSize: 17, lineHeight: 20, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
       </View>
     </Animated.View>
   );
@@ -420,7 +427,7 @@ function List({ page, top, offset, foot = page.foot, more, sessions, tile, pulli
   const { boxes, width, height } = gridOf(page.width, sessions.map((session) => session.size ?? 'medium'), labelHigh());
   const grown = Math.min(1.6, useWindowDimensions().fontScale); // The name grows this much at most with the text size of the phone.
   const name = page.at === 0 ? 'My Widgets' : page.person.name;
-  const size = Math.max(24, fit(name, width / grown, 34));
+  const size = fit(name, width / grown, [34, 28]);
   return (
     <View style={{ flex: 1 }}>
     <Edge offset={offset} title={name} top={top} past={size} />
@@ -428,8 +435,8 @@ function List({ page, top, offset, foot = page.foot, more, sessions, tile, pulli
     <Animated.ScrollView {...scroll} scrollsToTop={page.top} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingBottom: foot, alignItems: 'center' }}
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={onRefresh} />}>
       {/* A smaller name takes the height of a full one, so the grid does not jump during a swipe. */}
-      <View style={{ width, minHeight: Math.max(44, 41 * grown) + 12, justifyContent: 'flex-end', paddingBottom: 12 }}>
-        <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} numberOfLines={3} style={{ marginRight: more ? 56 : 0, color: t.ink, fontSize: size, lineHeight: Math.round(size * 1.2), fontWeight: '700' }}>{name}</Text>
+      <View style={{ width, minHeight: Math.max(44, 40 * grown) + 16, justifyContent: 'flex-end', paddingBottom: 16 }}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} numberOfLines={3} style={{ marginRight: more ? 56 : 0, color: t.ink, fontSize: size, lineHeight: size === 34 ? 40 : 32, letterSpacing: -size * 0.025, fontWeight: '700' }}>{name}</Text>
         {page.person.signed_in === false && <Text maxFontSizeMultiplier={1.6} style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{`${name} is not signed in on a device.`}</Text>}
       </View>
       <View style={{ width, height }}>{sessions.map((session, i) => tile(session, boxes[i]))}</View>
@@ -476,14 +483,14 @@ function Theirs({ mac, page, top, change, tile, disconnect }: {
 
 // All that a widget shows, at full size.
 function Display({ session }: { session: Session }) {
-  const t = useTheme();
+  const c = useLook(session);
   const { display, picture, line, state, reason } = session;
   return (
     <>
       {display && <Tiles session={session} />}
       {picture && <Picture session={session} />}
-      {!!line && <Text selectable style={{ color: t.ink, fontSize: 18, lineHeight: 25 }}>{line}</Text>}
-      {state === 'failed' && <Text style={{ color: t.bad, fontSize: 15 }}>{reason || 'The last update failed.'}</Text>}
+      {!!line && <Text selectable style={{ color: c.ink, fontSize: 17, lineHeight: 24 }}>{line}</Text>}
+      {state === 'failed' && <Text style={{ color: c.bad, fontSize: 15 }}>{reason || 'The last update failed.'}</Text>}
     </>
   );
 }
@@ -507,13 +514,13 @@ function HomeSteps({ title, request }: { title: string; request?: Promise<boolea
   const web = Platform.OS === 'web';
   const ios = Platform.OS === 'ios' || web && /iPhone|iPad|iPod/.test(navigator.userAgent);
   const android = Platform.OS === 'android' || web && /Android/.test(navigator.userAgent);
-  const line = { color: t.ink, fontSize: 16, lineHeight: 23 };
+  const line = { color: t.ink, fontSize: 17, lineHeight: 24 };
   const steps = (name: string, lines: string[]) => (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 12 }}>
       <Text style={{ ...line, fontWeight: '700' }}>{name}</Text>
       {lines.map((words, i) => (
-        <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
-          <Text style={{ ...line, color: t.soft }}>{i + 1}.</Text>
+        <View key={i} style={{ flexDirection: 'row', gap: 12 }}>
+          <Text style={{ ...line, width: 20, color: t.soft }}>{i + 1}</Text>
           <Text style={{ ...line, flex: 1 }}>{words}</Text>
         </View>
       ))}
@@ -539,7 +546,7 @@ function HomeSteps({ title, request }: { title: string; request?: Promise<boolea
         'Hold an empty spot on your Home Screen and tap Widgets.',
         `Find Coconuts, drag it into place and choose “${title}”.`,
       ])}
-      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Choose “First on my list” to follow the order you set in Coconuts.</Text>
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>Choose “First on my list” to follow the order you set in Coconuts.</Text>
     </View>
   );
 }
@@ -598,7 +605,7 @@ function Drawn({ menu: { title, choices }, at, onClose }: { menu: MenuOf; at: Pl
         <Glass style={{ alignItems: 'stretch', padding: 10, borderRadius: 31 }}>
           {choices.map(({ text, testID, bad, onPress }) => (
             <Pressable key={text} role={WEB ? 'menuitem' : 'button'} disabled={!onPress} testID={testID ?? `menu-${text}`} onPress={() => { onClose(); onPress?.(); }}
-              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ minHeight: ROW, justifyContent: 'center', paddingLeft: 18, paddingRight: 6, paddingVertical: 8, borderRadius: 21, backgroundColor: onPress && (pressed || hovered) ? 'rgba(128,128,128,0.2)' : undefined })}>
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ minHeight: ROW, justifyContent: 'center', paddingLeft: 16, paddingRight: 8, paddingVertical: 8, borderRadius: 21, backgroundColor: onPress && (pressed || hovered) ? 'rgba(128,128,128,0.2)' : undefined })}>
               <Text style={{ color: bad ? t.bad : onPress ? t.ink : t.soft, fontSize: onPress ? 17 : 13 }}>{text}</Text>
             </Pressable>
           ))}
@@ -679,9 +686,9 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
             width: '100%', maxWidth: 488, maxHeight: height - insets.top, alignSelf: 'center' }}>
             <View style={{ padding: 10, gap: 4 }}>
               <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{menu.title}</Text>
-              {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={menu.strong ? { color: t.ink, fontSize: 15, lineHeight: 21, textAlign: 'center', paddingTop: 4 } : { color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
+              {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={menu.strong ? { color: t.ink, fontSize: 15, lineHeight: 20, textAlign: 'center', paddingTop: 4 } : { color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
             </View>
-            {menu.body && <ScrollView style={{ maxHeight: Math.max(120, height - insets.top - insets.bottom - 144), backgroundColor: t.card, borderRadius: 18 }} contentContainerStyle={{ padding: 18 }}>{menu.body}</ScrollView>}
+            {menu.body && <ScrollView style={{ maxHeight: Math.max(120, height - insets.top - insets.bottom - 144), backgroundColor: t.card, borderRadius: 16 }} contentContainerStyle={{ padding: 16 }}>{menu.body}</ScrollView>}
             {menu.body && <Pressable accessibilityRole="button" onPress={onClose} style={{ alignItems: 'center', padding: 12 }}>
               <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Done</Text>
             </Pressable>}
@@ -697,8 +704,9 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
   );
 }
 
-// `now`: a link opened it, so it is the first thing on the screen and does not grow.
-type Opened = Session & { now?: boolean };
+// `now`: a link opened it, so it is the first thing on the screen and does not grow. `theirs`: the person opened it in the list of
+// another member.
+type Opened = Session & { now?: boolean; theirs?: boolean };
 const GROW = { duration: 380, easing: Easing.bezier(0.2, 0, 0, 1) }, SHRINK = { duration: 300, easing: GROW.easing };
 const FADE = { duration: 200, reduceMotion: ReduceMotion.Never }; // With Reduce Motion it fades and nothing moves.
 
@@ -713,6 +721,7 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
   const [detail, setDetail] = useState<Session>(opened);
   const listed = bento.sessions.find((s) => s.id === opened.id);
   const session = listed ?? detail;
+  const c = useLook(session);
   const { id, title, state, by } = session;
   const at = session.shown_at === undefined ? session.as_of : session.shown_at;
   const asked = [...new Set([session.question, ...(detail.history ?? []).map((item) => item.question)].filter(Boolean))];
@@ -786,12 +795,17 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
   const above = useAnimatedStyle(() => ({ transform: [{ translateY: still ? 0 : (grown.value - 1) * (head + 8) }] }));
   const below = useAnimatedStyle(() => ({ transform: [{ translateY: still ? 0 : (1 - grown.value) * (insets.bottom + 80) }] }));
   const column = { width: '100%', maxWidth: 720, alignSelf: 'center' } as const;
-  const meta = { color: t.soft, fontSize: 14 };
+  const fact = (name: string, says: React.ReactNode) => (
+    <View style={{ flexDirection: 'row', gap: 16 }}>
+      <Text style={{ width: 72, color: t.soft, fontSize: 15, lineHeight: 20 }}>{name}</Text>
+      <Text selectable style={{ flex: 1, color: t.ink, fontSize: 15, lineHeight: 20 }}>{says}</Text>
+    </View>
+  );
 
   const screen = (
     <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
       <Animated.View style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: t.ground }, ground]} />
-      <Edge offset={offset} title={title} top={insets.top + 12} past={56} />
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', zIndex: 1, top: 0, left: 0, right: 0 }, above]}><Edge title={title} top={insets.top + 12} /></Animated.View>
       <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', zIndex: 2, top: 0, left: 0, right: 0, paddingTop: insets.top + 12 }, above]}>
         <View pointerEvents="box-none" style={{ ...column, paddingHorizontal: EDGE, alignItems: 'flex-start' }}>
           <Control testID="session-close" accessibilityLabel="Back" onPress={back} style={ROUND}>
@@ -806,37 +820,32 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
       </View>}
       <Animated.ScrollView ref={view} style={{ flex: 1 }} contentContainerStyle={{ ...column, paddingTop: head, paddingHorizontal: EDGE, paddingBottom: insets.bottom + (press ? 76 : 12) }}>
         <Animated.View style={room}>
-        <Animated.View style={[{ backgroundColor: t.card, overflow: 'hidden', transformOrigin: 'top left' }, card]}>
-        <Animated.View testID="full-widget" onLayout={(e) => { full.value = e.nativeEvent.layout.height; }} style={[{ padding: 20, paddingTop: 16, gap: 16 }, body]}>
-          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 22, fontWeight: '700' }}>{title}</Text>
+        <Animated.View style={[{ backgroundColor: c.ground, transitionProperty: 'backgroundColor', transitionDuration: 250, overflow: 'hidden', transformOrigin: 'top left' }, card]}>
+        <Animated.View testID="full-widget" onLayout={(e) => { full.value = e.nativeEvent.layout.height; }} style={[{ padding: 16, gap: 24 }, body]}>
           <Display session={session} />
-          {state === 'working' && <Working />}
+          {state === 'working' && <Working color={c.soft} />}
           {session.pinned && [['Vision', bento.vision], ['Values', bento.values]].map(([label, words]) => words ? (
-            <View key={label} style={{ gap: 5 }}>
-              <Text accessibilityRole="header" style={{ color: t.soft, fontSize: 14, fontWeight: '600' }}>{label}</Text>
-              <Text selectable style={{ color: t.ink, fontSize: 16, lineHeight: 23 }}>{words}</Text>
+            <View key={label} style={{ gap: 4 }}>
+              <Text accessibilityRole="header" style={{ color: c.strong, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>{label}</Text>
+              <Text selectable style={{ color: c.ink, fontSize: 17, lineHeight: 24 }}>{words}</Text>
             </View>
           ) : null)}
-          <View style={{ borderTopColor: t.faint, borderTopWidth: 1, paddingTop: 14, gap: 5 }}>
-            <Text style={meta}>{time ? `Updated ${time}` : 'No update yet'}</Text>
-            <Text style={meta}>{by ? `Asked by ${by.name}` : bento.company}</Text>
-            {asked.length > 0 && (
-              <View testID="questions" style={{ gap: 5, paddingTop: 5 }}>
-                {asked.map((words, index) => <Text key={index} selectable style={{ color: t.ink, fontSize: 15, lineHeight: 21 }}>{words}</Text>)}
-              </View>
-            )}
-          </View>
         </Animated.View>
         {moving && tile && <Animated.View pointerEvents="none" aria-hidden style={[{ position: 'absolute', left: 0, top: 0, transformOrigin: 'top left', transform: [{ scale: wide / tile.width }] }, face]}>
-          <Face session={{ ...session, size: opened.size }} width={tile.width} height={tile.height} working={<Juggle size={12} />} />
+          <Face session={{ ...session, size: opened.size }} width={tile.width} height={tile.height} working={<Juggle size={12} color={c.ink} />} />
         </Animated.View>}
         </Animated.View>
+        </Animated.View>
+        <Animated.View style={[{ paddingHorizontal: 16, paddingTop: 24, gap: 12 }, body]}>
+          {fact('Updated', <>{time || 'Not yet'}{session.still && <Text testID="still" style={{ color: t.soft }}>{'\n'}Nothing updates this widget yet. Ask Claude Code or Codex to keep it current.</Text>}</>)}
+          {fact(by ? 'Asked by' : 'Company', by ? by.name : bento.company)}
+          {asked.length > 0 && <View testID="questions" style={{ gap: 12 }}>{asked.map((words, index) => <React.Fragment key={index}>{fact(index ? '' : 'Request', words)}</React.Fragment>)}</View>}
         </Animated.View>
       </Animated.ScrollView>
       {press && <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 12 }, below]}>
         <View style={{ ...column, paddingHorizontal: EDGE }}>
           <Control tint={t.mine} onPress={press} style={{ minHeight: 52, borderRadius: 26, paddingHorizontal: 20 }}>
-            <Text maxFontSizeMultiplier={1.6} style={{ color: t.onMine, fontSize: 16, fontWeight: '600', textAlign: 'center' }}>{press === onAdd ? ADD : HOME}</Text>
+            <Text maxFontSizeMultiplier={1.6} style={{ color: t.onMine, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{press === onAdd ? ADD : HOME}</Text>
           </Control>
         </View>
       </Animated.View>}
@@ -866,7 +875,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, onUnpaired }: 
   const openSession = useCallback((session: Session, view: HostInstance | null = null) => {
     opener.current = view;
     setMenu(null);
-    setOpen(session);
+    setOpen(view ? { ...session, theirs: true } : session);
   }, []);
   const close = useCallback(() => { opener.current = null; setOpen(null); }, []);
   const gone = useCallback((error: unknown) => {
@@ -1017,6 +1026,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, onUnpaired }: 
     work.then(changed).catch((error) => setMenu({ title: 'The change was not saved.', note: failureOf(error, mac.hosted), choices: [] }));
   };
   const [saving, setSaving] = useState(false);
+  const list = bento ?? latest.current;
   const home = (session: Session) => setMenu({ title: HOME, choices: [],
     body: <HomeSteps title={session.title} request={homeScreen?.pin?.(session.id).catch(() => false)} /> });
   const adopt = (session: Session) => act(add(mac, session.id).then(() => setMenu({ title: session.title, note: 'It is in your widgets.',
@@ -1075,11 +1085,10 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, onUnpaired }: 
   const [placed, setPlaced] = useState<Placed[] | null>(homeScreen?.configured ? null : []);
   useEffect(() => { homeScreen?.configured?.().catch(() => []).then(setPlaced); }, [change]);
   useEffect(() => { if (bento && placed && request.current >= 0) keepCopy(bento, placed).catch(() => undefined); }, [bento, placed]);
-  const list = bento ?? saved;
   const onHome = !placed || !!list && onHomeScreen(list.sessions, placed).some(({ id }) => id === open?.id);
   const mine = (page: Shown) => (
     <View style={{ flex: 1 }}>
-      <List page={page} top={top} offset={drag.offset} foot={invites ? invited : page.foot} more={<More testID="company-menu" choices={company} onOpen={(at) => setMenu({ title: mac.name, at, choices: company })} />} sessions={bento?.sessions ?? []} pulling={pulling} onRefresh={refresh}
+      <List page={page} top={top} offset={drag.offset} foot={invites ? invited : page.foot} more={<More testID="company-menu" choices={company} onOpen={(at) => setMenu({ title: mac.name, at, choices: company })} />} sessions={bento && list ? list.sessions : []} pulling={pulling} onRefresh={refresh}
         tile={(session, box) => <Movable key={session.id} session={session} box={box} acts={actsOf(session)} open={open?.id === session.id} onOpen={() => openSession(session)} drag={drag} />}
         ref={drag.scroller} scrollEnabled={drag.lifted === null} onScroll={drag.onScroll}
         onContentSizeChange={(_, h) => { drag.content.value = h; }} onLayout={(e) => { drag.viewport.value = e.nativeEvent.layout.height; }}>
@@ -1090,7 +1099,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, onUnpaired }: 
           paddingTop: 44, gap: 12, alignItems: 'center', backgroundImage: `linear-gradient(${t.ground}00, ${t.ground} 32px)` }}>
           <Text style={{ color: t.soft, fontSize: 15, textAlign: 'center' }}>{agent ? TRY : MAKE}</Text>
           {!agent && <Control tint={t.mine} onPress={connect} style={{ minHeight: 52, borderRadius: 26, paddingHorizontal: 20 }}>
-            <Text maxFontSizeMultiplier={1.6} style={{ color: t.onMine, fontSize: 16, fontWeight: '600', textAlign: 'center' }}>{CONNECT}</Text>
+            <Text maxFontSizeMultiplier={1.6} style={{ color: t.onMine, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{CONNECT}</Text>
           </Control>}
         </View>
       )}

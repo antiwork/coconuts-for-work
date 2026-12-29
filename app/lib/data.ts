@@ -1,10 +1,37 @@
 import type { Mac } from './mac';
 
-export interface Tile {
-  id: string; kind: 'hero' | 'stat' | 'list'; label: string; value?: string; unit?: string; note?: string; aside?: string;
-  tone?: string; note_tone?: string; delta?: { text: string; up: boolean; rise: boolean; label?: string }; bars?: number[];
-  count?: number; empty?: string;
-  rows?: { title: string; detail: string; urgent: boolean; note?: string; url?: string }[];
+interface Figure {
+  value?: string; unit?: string; note?: string; note_tone?: string; bars?: number[]; before?: number[];
+  delta?: { text: string; up: boolean; rise: boolean; label?: string };
+}
+// `due` is a day.
+export interface Row { title: string; detail: string; urgent: boolean; note?: string; url?: string; due?: string }
+// One part of a number. `level`, from 0 to 1, is how full its bar is.
+export interface Part { label: string; value?: string; level?: number; state?: keyof typeof STATES }
+// What a person who hears the app hears in place of the sign of a part.
+export const STATES = { good: 'Up', bad: 'Problem', done: 'Done', now: 'Now', todo: 'To do' };
+// The parts for a place that has room for some of them. A problem is never the one that is left out.
+export const partsIn = (parts: Part[], most: number): Part[] => {
+  const rank = ({ state }: Part) => state === 'bad' ? 0 : state === 'now' ? 1 : state === 'todo' ? 2 : state === 'done' ? 4 : 3;
+  return parts.length <= most ? parts : [...parts].sort((a, b) => rank(a) - rank(b)).slice(0, most);
+};
+// The rows for a place of this height. An urgent one gets its room first, and those that are shown keep their order.
+export const rowsIn = <T extends { urgent?: boolean }>(rows: T[], space: number, need: (row: T, shown: T[]) => number): T[] => {
+  const shown: T[] = [];
+  for (const row of [...rows].sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent))) {
+    const high = need(row, shown);
+    if (high > space) break;
+    space -= high;
+    shown.push(row);
+  }
+  return rows.filter((row) => shown.includes(row));
+};
+// `tasks`: the rows are things to do. `periods`: the same number over other times. `squares`: one square is one thing.
+export interface Tile extends Figure {
+  id: string; kind: 'hero' | 'stat' | 'list'; label: string; aside?: string; tone?: string;
+  periods?: (Figure & { label: string })[]; squares?: { label: string; value: number }[];
+  text?: boolean; level?: number; parts?: Part[]; // `text`: the value is a sentence.
+  count?: number; empty?: string; tasks?: boolean; rows?: Row[];
 }
 
 export interface Display { accent?: string; tiles: Tile[] }
@@ -23,6 +50,8 @@ export interface Session {
   display?: Display | null;
   picture?: boolean;
   first_view?: Display; // What the list shows in place of the page.
+  accent?: string; // Its color. An older server does not send it.
+  still?: boolean; // Nothing keeps it current.
   state: 'working' | 'ready' | 'failed';
   reason?: string;
   pinned: boolean;
@@ -41,6 +70,32 @@ interface Snapshot {
   vision?: string; values?: string;
   room: string; name: string; agent: Person | null; me: Person; people?: Person[]; widgets: Session[];
 }
+
+// The rows of a list, and how many things it counts: the server sends up to 25 rows.
+export const listOf = ({ rows = [], count = rows.length }: Tile) => ({ rows, count });
+
+const DAY = 86_400_000;
+// A due day beside today where the phone is. "Due soon" is today or tomorrow, and a day before today is "Late".
+export const dueOf = (due = '', now = new Date()) => {
+  const at = /^\d{4}-\d\d-\d\d$/.test(due) ? Date.parse(due) : NaN;
+  if (Number.isNaN(at)) return null;
+  const days = Math.round((at - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / DAY);
+  const [week, day, month] = new Date(at).toUTCString().split(/[, ]+/), number = String(Number(day));
+  // Below the number of a day in another month stands the month, because a weekday alone could mean this month.
+  return { word: days < 0 ? 'Late' : days < 2 ? 'Due soon' : '', date: `${week}, ${month} ${number}`, number, below: days < 0 || days > 27 ? month : week };
+};
+
+const COLORS = ['green', 'teal', 'blue', 'violet', 'pink', 'orange'] as const, STEADY = ['blue', 'orange', 'violet', 'teal', 'pink'] as const;
+export type ColorName = (typeof COLORS)[number] | 'gray' | 'yellow';
+
+// The color of a widget. A task list is yellow while its first row is due soon or late, else gray. Any other widget has the color
+// that the server keeps for it, or one that its ID always gives. What a widget says never changes its color.
+export const colorOf = ({ id, accent, display, first_view = display ?? undefined }: Pick<Session, 'id' | 'accent' | 'display' | 'first_view'>, now?: Date): ColorName => {
+  const lead = first_view?.tiles[0], named = accent ?? first_view?.accent;
+  if (lead?.tasks) return dueOf(lead.rows?.[0]?.due, now)?.word ? 'yellow' : 'gray';
+  return COLORS.find((color) => color === named)
+    ?? STEADY[Array.from(id).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 9973, 7) % STEADY.length];
+};
 
 const enc = encodeURIComponent;
 const pathOf = (id: string) => `/v1/sessions/${enc(id)}`;

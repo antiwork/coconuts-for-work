@@ -7,13 +7,13 @@ For an app that runs its jobs with Sidekiq. The longest wait says more than the 
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Job queue", "content": {"tiles": [{"kind": "stat", "label": "Longest wait", "value": "{{wait}}"}, {"kind": "stat", "label": "Jobs waiting", "value": "{{waiting}}"}, {"kind": "list", "label": "Queues by wait", "rows": "{{queues}}", "empty": "All queues are empty"}]}, "data": {"wait": "12 s", "waiting": 48, "queues": [{"title": "low", "detail": "12 s · 40 jobs"}, {"title": "default", "detail": "1 s · 8 jobs"}]}, "data_minutes": 15}
+{"title": "Job queue", "content": {"tiles": [{"kind": "stat", "label": "Longest wait", "value": "{{wait}}"}, {"kind": "stat", "label": "Jobs waiting", "value": "{{waiting}}"}, {"kind": "list", "label": "Queues by wait", "rows": "{{queues}}", "empty": "All queues are empty"}]}, "data": {"wait": "12 s", "waiting": 48, "queues": [{"title": "low", "detail": "12 s · 40 jobs"}, {"title": "default", "detail": "1 s · 8 jobs"}]}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example every 5 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this every 5 minutes on a server that reaches Redis, with the address of `webhook` as
+`WEBHOOK`. A GitHub workflow works only when it can reach Redis too.
 
 ```sh
 set -eo pipefail

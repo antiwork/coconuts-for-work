@@ -7,13 +7,13 @@ For anything that a command or an address can answer: sales today from the datab
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Sales today", "content": {"tiles": [{"kind": "hero", "label": "Sales today", "value": "{{sales}}"}, {"kind": "stat", "label": "Orders", "value": "{{orders}}"}]}, "data": {"sales": "$1240", "orders": 31}, "data_minutes": 60}
+{"title": "Sales today", "content": {"tiles": [{"kind": "hero", "label": "Sales today", "value": "{{sales}}"}, {"kind": "stat", "label": "Orders", "value": "{{orders}}"}]}, "data": {"sales": "$1240", "orders": 31}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example every 15 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this each hour [in a GitHub workflow](from-a-github-workflow.md), with the address of
+`webhook` as `WEBHOOK`.
 
 ```sh
 curl -fsS -H "Authorization: Bearer $REPORT_TOKEN" https://reports.example.com/today |
@@ -32,4 +32,4 @@ curl -fsS -H "Authorization: Bearer $REPORT_TOKEN" https://reports.example.com/t
 - Any source works: `psql -At -c "select …"`, a CSV with `awk`, another command with `--json`. The last step is always
   one JSON object with the names of the widget.
 - Keep the token in the environment of the scheduler, never in the script and never in the widget.
-- A failed read leaves the last good value, and a missed deadline shows Overdue.
+- A failed read leaves the last good value, and with `data_minutes` a missed deadline shows Overdue.

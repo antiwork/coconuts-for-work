@@ -7,13 +7,13 @@ For an owner who wants nothing to rot. It lists the oldest first.
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Stale", "content": {"tiles": [{"kind": "hero", "label": "Open and quiet for 7 days", "value": "{{stale}}"}, {"kind": "list", "label": "Oldest first", "rows": "{{oldest}}", "empty": "Nothing is stale"}]}, "data": {"stale": 2, "oldest": [{"title": "Move the mail to a queue", "detail": "shop #4"}, {"title": "Dark mode", "detail": "site #2"}]}, "data_minutes": 720}
+{"title": "Stale", "content": {"tiles": [{"kind": "hero", "label": "Open and quiet for 7 days", "value": "{{stale}}"}, {"kind": "list", "label": "Oldest first", "rows": "{{oldest}}", "empty": "Nothing is stale"}]}, "data": {"stale": 2, "oldest": [{"title": "Move the mail to a queue", "detail": "shop #4"}, {"title": "Dark mode", "detail": "site #2"}]}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example every 15 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this each hour [in a GitHub workflow](from-a-github-workflow.md), with the address of
+`webhook` as `WEBHOOK`.
 
 ```sh
 before=$(date -u -v-7d +%F 2>/dev/null || date -u -d '7 days ago' +%F)
@@ -32,5 +32,5 @@ gh search prs --owner acme --state open --updated "<$before" --sort updated --or
 
 - Leave drafts out: add `--draft=false`.
 - Issues with no answer: `gh search issues --owner acme --state open --comments 0`.
-- Once or twice a day is enough for this one.
+- Once a day is enough for this one.
 - It reads the 100 oldest. Above that the number stays 100.

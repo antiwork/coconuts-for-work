@@ -1,6 +1,6 @@
 import type { Choice, Shelf } from '../modules/coconut-widgets';
-import { pictureOf, type Bento, type Session, type Tile } from './data';
-import { appAddress, type Mac } from './mac';
+import { dueOf, listOf, partsIn, pictureOf, STATES, type Bento, type Session, type Tile } from './data';
+import { Unpaired, appAddress, type Mac } from './mac';
 
 export const SIZES = ['small', 'medium', 'large'] as const;
 export const APPEARANCES = ['light', 'dark'] as const;
@@ -16,7 +16,7 @@ export interface Item {
   at: string;
   caption: string;
   url: string;
-  // What the iPhone widget draws, as `Face` of lib/tiles.tsx does. Android shows `line`.
+  // What the widget of the phone draws, as `Face` of lib/tiles.tsx does.
   accent?: string;
   tiles?: Tile[];
   // `<size>-<appearance>` -> the file of the picture, for an HTML display.
@@ -57,12 +57,20 @@ const countTitle = (title: string, rows: NonNullable<Tile['rows']>): string => {
 };
 
 const tileLine = (tile: Tile): string => {
+  if (tile.tasks) {
+    // The date itself, because these words can stay on a Home Screen past midnight, and "Due soon" would then be wrong.
+    const { rows, count } = listOf(tile), dated = rows.slice(0, 3).map((row) => [dueOf(row.due)?.date, row.title].filter(Boolean).join(': '));
+    return count > 0 ? [`${count} need${count === 1 ? 's' : ''} you`, ...dated].join('\n') : tile.empty ?? 'Nothing to do';
+  }
   if (tile.kind === 'list') {
     const rows = (tile.rows ?? []).slice(0, 3).map((row) => row.title);
     return [tile.label, ...(rows.length ? rows : [tile.empty ?? 'Nothing yet'])].join('\n');
   }
   const value = [tile.value, tile.unit].filter(Boolean).join(' ');
-  return [[tile.label, value].filter(Boolean).join(': '), tile.note].filter(Boolean).join('\n');
+  const label = [tile.label, tile.periods?.[0]?.label].filter(Boolean).join(', '), groups = tile.squares ?? [];
+  // One group is the number itself.
+  return [[label, value].filter(Boolean).join(': '), tile.note, groups.length > 1 && groups.map((one) => `${one.label} ${one.value}`).join(', '),
+    partsIn(tile.parts ?? [], 3).map(({ label: name, value: is, state }) => [name, (state === 'bad' || !is) && state && STATES[state], is].filter(Boolean).join(' ')).join(', ')].filter(Boolean).join('\n');
 };
 
 const countOf = (text = ''): number =>
@@ -114,12 +122,13 @@ const hash = (text: string): string => {
 export const pictureName = (s: Session, size: Size, appearance: Appearance): string =>
   `${s.id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40)}-${hash(`${s.id}\n${s.as_of}`)}-${size}-${appearance}.png`;
 
-// The first view without what no size of a widget shows. An address that is not https opens nothing.
+// The first view without what no size of a widget shows. An address that is not https opens nothing. A list keeps all its rows,
+// because a person goes through them on the Home Screen.
 const tilesOf = (s: Session): Pick<Item, 'accent' | 'tiles'> => {
   const first = s.first_view ?? s.display;
-  return !first?.tiles.length ? {} : { accent: first.accent, tiles: first.tiles.map(({ aside, rows, ...tile }) => !rows ? tile : {
+  return !first?.tiles.length ? {} : { accent: s.accent ?? first.accent, tiles: first.tiles.map(({ aside, rows, ...tile }) => !rows ? tile : {
     ...tile, count: tile.count ?? rows.length,
-    rows: rows.slice(0, 8).map(({ title, detail, urgent, url }) => ({ title, detail, urgent, ...(url?.startsWith('https://') && { url }) })),
+    rows: rows.map(({ title, detail, urgent, url, due }) => ({ title, detail, urgent, ...(url?.startsWith('https://') && { url }), ...(due && { due }) })),
   }) };
 };
 

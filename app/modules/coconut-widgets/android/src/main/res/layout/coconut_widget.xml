@@ -26,6 +26,17 @@
       android:layout_height="match_parent"
       android:scaleType="fitCenter"
       android:visibility="@integer/coconut_widget_dark_visibility" />
+
+    <TextView
+      android:id="@+id/coconut_widget_chip"
+      style="@style/CoconutWidgetDetail"
+      android:layout_width="wrap_content"
+      android:layout_gravity="bottom|end"
+      android:layout_margin="8dp"
+      android:paddingStart="6dp"
+      android:paddingEnd="6dp"
+      android:background="@color/coconut_widget_chip"
+      android:textColor="@color/coconut_widget_soft" />
   </FrameLayout>
 
   <LinearLayout
@@ -37,35 +48,25 @@
 
     <TextView
       android:id="@+id/coconut_widget_title"
-      android:layout_width="match_parent"
-      android:layout_height="wrap_content"
+      style="@style/CoconutWidgetRow"
       android:maxLines="3"
       android:ellipsize="end"
       android:textColor="@color/coconut_widget_text"
-      android:textSize="16sp"
       android:textStyle="bold" />
 
     <TextView
       android:id="@+id/coconut_widget_line"
-      android:layout_width="match_parent"
+      style="@style/CoconutWidgetDetail"
       android:layout_height="0dp"
       android:layout_weight="1"
       android:layout_marginTop="4dp"
-      android:layout_marginBottom="24dp"
       android:ellipsize="end"
-      android:textColor="@color/coconut_widget_soft"
-      android:textSize="14sp" />
-  </LinearLayout>
+      android:textColor="@color/coconut_widget_soft" />
 
-  <TextView
-    android:id="@+id/coconut_widget_time"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
-    android:layout_gravity="bottom|end"
-    android:layout_margin="8dp"
-    android:paddingStart="6dp"
-    android:paddingEnd="6dp"
-    android:background="@color/coconut_widget_chip"
-    android:textColor="@color/coconut_widget_soft"
-    android:textSize="11sp" />
+    <TextView
+      android:id="@+id/coconut_widget_time"
+      style="@style/CoconutWidgetDetail"
+      android:layout_marginTop="8dp"
+      android:textColor="@color/coconut_widget_soft" />
+  </LinearLayout>
 </FrameLayout>

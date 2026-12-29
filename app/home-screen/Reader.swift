@@ -5,10 +5,10 @@ import WidgetKit
 // What `GET /v1/home-screen` answers (docs/app.md, "Home Screen widgets").
 private struct Answer: Decodable {
   struct One: Decodable { let id, title, state: String; let size, line, shown_at, accent: String?; let tiles: [Tile]? }
-  let widgets: [One]
+  let widgets: [Maybe<One>]
 
   var items: [Item] {
-    widgets.map { one in
+    widgets.compactMap(\.value).map { one in
       Item(id: one.id, kind: "session", size: one.size, title: one.title, line: one.line ?? "", at: one.shown_at ?? "",
         caption: one.shown_at == nil ? "" : ["working": "Refreshing…", "failed": "Update failed"][one.state] ?? "",
         url: "coconut://widget/\(one.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")", pictures: [:], accent: one.accent, tiles: one.tiles)
@@ -19,9 +19,8 @@ private struct Answer: Decodable {
 // The last read of this phone. The app removes the file when it saves a list of its own.
 struct Tried: Codable {
   var at = Date.now, wait = Date.distantPast, failed = false
-  private static var file: URL? { Shelf.folder()?.appendingPathComponent("tried.json") }
-  static var last: Tried? { file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Tried.self, from: $0) } }
-  func save() { if let file = Self.file { try? JSONEncoder().encode(self).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) } }
+  static var last: Tried? { Shelf.read("tried.json") }
+  func save() { Shelf.write(self, "tried.json") }
 }
 
 // Reads the list of the member with the key of the widgets. One read serves all the widgets of the phone.
@@ -56,10 +55,8 @@ actor Reader {
       tried.failed = false
       // The app saved its own list, or cleared it, while this read ran. That one stays.
       guard Shelf.stock()?.as_of == stock.as_of else { return }
-      let file = folder.appendingPathComponent("widgets.json")
-      let next = Stock(company: stock.company, as_of: Date.now.formatted(.iso8601), items: answer.items, etag: http?.value(forHTTPHeaderField: "ETag"))
-      try? JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-      if Shelf.key() != key { try? FileManager.default.removeItem(at: file) }
+      Shelf.write(Stock(company: stock.company, as_of: Date.now.formatted(.iso8601), items: answer.items, etag: http?.value(forHTTPHeaderField: "ETag")), "widgets.json")
+      if Shelf.key() != key { try? FileManager.default.removeItem(at: folder.appendingPathComponent("widgets.json")) }
     case 304: tried.failed = false
     case 401: if Shelf.key() == key { Shelf.keep(nil) } // The app asks for a new one.
     case 429: tried.wait = now.addingTimeInterval(min(3600, max(60, http?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 60)))

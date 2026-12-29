@@ -7,13 +7,13 @@ For whoever pays the bill. Yesterday as far as AWS has counted it, 30 days of ba
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "AWS cost", "content": {"accent": "blue", "tiles": [{"kind": "hero", "label": "{{day}}", "value": "{{cost}}", "bars": "{{days}}", "delta": "{{change}}"}]}, "data": {"day": "Mar 14", "cost": "$42", "days": [40, 40, 37, 41, 39, 40, 44, 42], "change": {"text": "5%", "up": false, "rise": true, "label": "vs last week"}}, "data_minutes": 2880}
+{"title": "AWS cost", "content": {"accent": "orange", "tiles": [{"kind": "hero", "label": "{{day}}", "value": "{{cost}}", "bars": "{{days}}", "delta": "{{change}}"}]}, "data": {"day": "Mar 14", "cost": "$42", "days": [40, 40, 37, 41, 39, 40, 44, 42], "change": {"text": "5%", "up": false, "rise": true, "label": "vs last week"}}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example once a day, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this once a day [in a GitHub workflow](from-a-github-workflow.md), with the address of
+`webhook` as `WEBHOOK`.
 
 ```sh
 aws ce get-cost-and-usage --output json --granularity DAILY --metrics UnblendedCost \

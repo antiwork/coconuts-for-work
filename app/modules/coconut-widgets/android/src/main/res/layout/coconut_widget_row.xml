@@ -1,0 +1,76 @@
+<!-- A part or a row of a list. TileViews.kt gives the space above it and measures with the numbers of this file. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/coconut_widget_row"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:orientation="vertical">
+
+  <ImageView
+    android:id="@+id/coconut_widget_row_rule"
+    android:layout_width="match_parent"
+    android:layout_height="1dp" />
+
+  <LinearLayout
+    android:id="@+id/coconut_widget_row_words"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:baselineAligned="false">
+
+    <ImageView
+      android:id="@+id/coconut_widget_row_mark"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content" />
+
+    <LinearLayout
+      android:id="@+id/coconut_widget_row_date"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginEnd="8dp"
+      android:orientation="vertical">
+
+      <TextView
+        android:id="@+id/coconut_widget_row_day"
+        style="@style/CoconutWidgetRow" />
+
+      <TextView
+        android:id="@+id/coconut_widget_row_below"
+        style="@style/CoconutWidgetDetail" />
+    </LinearLayout>
+
+    <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:orientation="vertical">
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+          android:id="@+id/coconut_widget_row_title"
+          style="@style/CoconutWidgetRow"
+          android:layout_width="0dp"
+          android:layout_weight="1" />
+
+        <TextView
+          android:id="@+id/coconut_widget_row_value"
+          style="@style/CoconutWidgetRow"
+          android:layout_width="wrap_content"
+          android:layout_marginStart="8dp"
+          android:maxLines="1" />
+      </LinearLayout>
+
+      <TextView
+        android:id="@+id/coconut_widget_row_detail"
+        style="@style/CoconutWidgetDetail"
+        android:ellipsize="end" />
+    </LinearLayout>
+  </LinearLayout>
+
+  <FrameLayout
+    android:id="@+id/coconut_widget_row_bar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="4dp" />
+</LinearLayout>

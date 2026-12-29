@@ -12,7 +12,7 @@ const { catalyst } = require('./mac');
 const path = require('node:path');
 
 const NAME = 'CoconutHomeScreen';
-const SOURCES = ['CoconutWidget.swift', 'Reader.swift', 'TileFace.swift', 'WidgetChoice.swift'];
+const SOURCES = ['CoconutWidget.swift', 'TileFace.swift', 'LockFace.swift', 'Shapes.swift', 'Buttons.swift', 'Paint.swift', 'Reader.swift', 'WidgetChoice.swift'];
 // AppIntentConfiguration, the way a person picks what a widget shows, needs iOS 17.
 const TARGET = '17.0';
 

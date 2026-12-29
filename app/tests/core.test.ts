@@ -68,8 +68,8 @@ test('a widget says when it was last updated', () => {
 
 test('the tiles of a list lie as on a Home Screen, and a later small one fills a gap', () => {
   const boxes = (room: number) => gridOf(room, ['small', 'medium', 'small', 'large']).boxes.map(({ left, top, width, height }) => [left, top, width, height]);
-  assert.deepEqual(boxes(390), [[0, 0, 172, 172], [0, 224, 358, 172], [186, 0, 172, 172], [0, 448, 358, 396]]);
-  assert.deepEqual(boxes(820), [[0, 0, 186, 186], [200, 0, 386, 186], [600, 0, 186, 186], [0, 238, 386, 424]]);
+  assert.deepEqual(boxes(390), [[0, 0, 171, 171], [0, 231, 358, 171], [187, 0, 171, 171], [0, 462, 358, 402]]);
+  assert.deepEqual(boxes(820), [[0, 0, 185, 185], [201, 0, 386, 185], [603, 0, 185, 185], [0, 245, 386, 430]]);
 });
 
 test('a choice on the Home Screen with no id shows the first widget of the list', () => {

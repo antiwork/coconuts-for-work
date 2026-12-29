@@ -42,14 +42,24 @@ deploys ([company.md](company.md)).
   Marketing are company widgets. You ask your agent for every other widget.
   Tap the red band to retry a lost connection.
 - A tile shows only the [first view](mcp.md#the-first-view) of its widget. What does not fit is left out, and nothing scrolls.
+  It has no buttons: it shows the first task and the first period. When not all parts of a number fit, a problem comes
+  first and the last line says how many more there are.
+- One color fills the whole widget, on its tile, opened and on the Home Screen (`colorOf` in `lib/data.ts`). The server keeps the color of a widget
+  (`accent`). With an older server the ID of the widget chooses it. Bad news is red and never changes the
+  color. A task list is gray, and yellow while its first task is due soon or late. A widget with no answer yet, and a
+  page with no first view, stand on a plain card.
+- A task says **Due soon** today and tomorrow, and **Late** after its day, by the clock of the phone.
+- The open widget shows all rows and parts, and a control for the period. A task has no
+  checkbox: a tap opens its address, and it leaves the list when the agent no longer sends it.
+- When nothing keeps a widget current (`still`), the open widget says so below the time of its update.
 - Your own list comes first. Swipe to the side for the next person, those with widgets of their own first. The title
   says whose list it is and the dots below it say which one of them. With more than nine people, a count such as
   “3 of 24” between two arrows stands in place of the dots. The dots are equal, and the solid one is
   the open list: it changes with the finger during a swipe. On a phone, a tap to the left or the right of it opens the
   list before or after, and a finger that moves along the dots goes through the lists. In a browser a click on a dot opens
   its list, and the left and right arrow keys do the same as a swipe. The app reads the list of a person when it comes near
-  (`GET /v1/bento?member=<id>`). Each member has a page, but not a person who left the organization. `signed_in` is
-  false for a member with no device with the app.
+  (`GET /v1/bento?member=<id>`). Each member has a page, but not a person of whom GitHub or
+  Google said that they left. `signed_in` is false for a member with no device with the app.
 - Tap a widget to open it at full size (`GET /v1/sessions/<id>`): the display, when it updated, who asked and
   the requests. A company widget also shows the vision and values. Go back with the control at the top left,
   the Android back button, a swipe from the left edge on iPhone or the browser’s back. The list is where you
@@ -87,7 +97,7 @@ deploys ([company.md](company.md)).
   keys and Escape work, and on an iPhone for a widget of your own list, because a system menu there ends the drag.
 - The app follows Apple’s Human Interface Guidelines. The words of buttons and menus are in title style, and those of
   headings and sentences are not. Text in a tile grows up to 1.4 times with the text size of the phone, and the open widget
-  grows with all of it. With Increase Contrast the gray words are darker, and with Reduce Motion a widget fades in and out
+  grows with all of it. With Increase Contrast the quiet words, lines and bars are stronger, and with Reduce Motion a widget fades in and out
   in place of growing from its tile.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
@@ -295,10 +305,12 @@ is on the Home Screen. The phone controls the
 frame size and final placement. Tap a Home Screen widget to open it in the app
 (`coconut://widget/<id>`). On iPhone, a row with an address opens that address from the medium and the large size.
 
-The iPhone widget draws the first view itself (`home-screen/TileFace.swift`), as the tile of the list does: the main
-number, its change, its bars or its gauge, and the next numbers and rows that fit
-([sizes](mcp.md#the-first-view)). An HTML page with no `first_view` shows its title and a line. Android shows the
-title and a line for every widget. The last line of the iPhone widget has the title and the time of the update, such as
+The iPhone widget draws the first view itself (`home-screen/TileFace.swift`), as the tile of the list does: the color, the main
+number or task, its chart, and the next numbers and rows that fit ([sizes](mcp.md#the-first-view)). It also has buttons
+for the next page of a list and for the period. The Lock Screen has three sizes (`home-screen/LockFace.swift`), with no color and no
+buttons, and iOS 27 or later adds an extra large size on the Home Screen. Android draws the same main thing with its chart, parts and rows. It has no
+buttons and no Lock Screen widget, and it shows less of the tiles after the first.
+An HTML page with no `first_view` shows its title and a line. The last line of the iPhone widget has the title and the time of the update, such as
 “Finance · Updated 12:28”, with the weekday or the date when it is not of today. The small size shows only the time.
 
 - On [iPhone or iPad](https://support.apple.com/en-us/118610), hold the Home Screen, tap **Edit**,
@@ -313,7 +325,7 @@ title and a line for every widget. The last line of the iPhone widget has the ti
   through reorders. Use `order` in your MCP client or drag in the app to change the default.
 
 The app owns the pairing keys. Whenever the app reads your list, `lib/home-screen.ts` passes a
-snapshot to `modules/coconut-widgets/`. It includes the title, a short line, the tiles, the last successful update and
+snapshot to `modules/coconut-widgets/`. It includes the title, a short line, the color, the tiles, the last successful update and
 the pictures that a Mac service installed before drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a widget prompts the member to choose another. Unpairing clears the snapshot and images.

@@ -1,0 +1,22 @@
+<!-- The type scale. The sizes of the main text stand in TileViews.kt. There is no other size. The space brings a line to 16 and to 20. -->
+<resources>
+  <dimen name="coconut_widget_detail">13sp</dimen>
+  <dimen name="coconut_widget_detail_space">0.8sp</dimen>
+  <dimen name="coconut_widget_row">15sp</dimen>
+  <dimen name="coconut_widget_row_space">2.4sp</dimen>
+
+  <style name="CoconutWidgetDetail">
+    <item name="android:layout_width">match_parent</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:includeFontPadding">false</item>
+    <item name="android:lineSpacingExtra">@dimen/coconut_widget_detail_space</item>
+    <item name="android:paddingBottom">@dimen/coconut_widget_detail_space</item>
+    <item name="android:textSize">@dimen/coconut_widget_detail</item>
+  </style>
+
+  <style name="CoconutWidgetRow" parent="CoconutWidgetDetail">
+    <item name="android:lineSpacingExtra">@dimen/coconut_widget_row_space</item>
+    <item name="android:paddingBottom">@dimen/coconut_widget_row_space</item>
+    <item name="android:textSize">@dimen/coconut_widget_row</item>
+  </style>
+</resources>

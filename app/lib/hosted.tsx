@@ -49,8 +49,8 @@ export const hostedFailure = (error: unknown): string =>
 export function Quiet({ text, onPress, disabled, testID }: { text: string; onPress: () => void; disabled?: boolean; testID?: string }) {
   const t = useTheme();
   return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
-    alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, marginVertical: -6, opacity: pressed ? 0.65 : 1 })}>
-    <Text style={{ color: t.soft, fontSize: 15 }}>{text}</Text>
+    alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', marginVertical: -8, opacity: pressed ? 0.65 : 1 })}>
+    <Text style={{ color: t.ink, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>{text}</Text>
   </Pressable>;
 }
 
@@ -81,15 +81,15 @@ export function SignIn({ title = 'Sign in', line = 'See the widgets of your comp
   const [header, detail] = step === 'account' ? [title, line] : step === 'company' ? [`Sign in to ${name}`, `${name}.${ZONE}`]
     : ['Your company’s address', 'Sign in to your company, or take a new address to start one.'];
   return (
-    <View testID="sign-in" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>{header}</Text>
-      <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>{detail}</Text>
+    <View testID="sign-in" style={{ gap: 16 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }}>{header}</Text>
+      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>{detail}</Text>
       {step === 'address' ? <>
-        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: t.ground, borderRadius: 16, paddingRight: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: t.faint, borderRadius: 16, paddingRight: 16 }}>
           <TextInput testID="sign-in-company" accessibilityLabel={`Name of your company in its address, before .${ZONE}`} placeholder="your-company" placeholderTextColor={t.soft}
             value={company} onChangeText={setCompany} clearButtonMode="while-editing" maxLength={39} autoFocus={!mobile} autoCapitalize="none" autoCorrect={false} returnKeyType="go"
-            onSubmitEditing={() => { if (ready) show('company'); }} style={{ flex: 1, minWidth: 0, color: t.ink, padding: 14, fontSize: 16 }} />
-          <Text numberOfLines={1} style={{ color: t.soft, fontSize: 16, flexShrink: 0 }}>.{ZONE}</Text>
+            onSubmitEditing={() => { if (ready) show('company'); }} style={{ flex: 1, minWidth: 0, color: t.ink, padding: 16, fontSize: 17 }} />
+          <Text numberOfLines={1} style={{ color: t.soft, fontSize: 17, flexShrink: 0 }}>.{ZONE}</Text>
         </View>
         <Button text="Continue" onPress={() => show('company')} disabled={!ready} />
       </> : SIGNIN.map((account, index) => <Button key={account} text={going === account ? 'Opening…' : `Continue with ${ACCOUNTS[account]}`} secondary={index > 0}
@@ -120,11 +120,11 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
       setBusy(false);
     }
   };
-  const field = { backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 };
+  const field = { backgroundColor: t.faint, color: t.ink, borderRadius: 16, padding: 16, fontSize: 17 };
   return (
-    <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 25, letterSpacing: -0.5, fontWeight: '700' }}>Start your company</Text>
-      <Text style={{ color: t.soft, fontSize: 16, lineHeight: 22 }}>Then connect Claude or Codex as its agent.</Text>
+    <View style={{ gap: 16 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }}>Start your company</Text>
+      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Then connect Claude or Codex as its agent.</Text>
       <TextInput testID="start-company" accessibilityLabel="Company name" placeholder="Company name" placeholderTextColor={t.soft}
         value={company} onChangeText={setCompany} clearButtonMode="while-editing" maxLength={80} autoFocus={!mobile} autoCapitalize="words" autoCorrect={false}
         autoComplete="organization" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => second.current?.focus()} style={field} />
@@ -132,7 +132,7 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
         value={member} onChangeText={setMember} clearButtonMode="while-editing" maxLength={80} autoCapitalize="words" autoCorrect={false}
         autoComplete="name" returnKeyType="go" blurOnSubmit={false} onSubmitEditing={go} style={field} />
       <Button text={busy ? 'Starting…' : 'Start'} onPress={go} disabled={busy || !ready} />
-      {error !== '' && <Text testID="start-error" accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 21 }}>{error}</Text>}
+      {error !== '' && <Text testID="start-error" accessibilityRole="alert" style={{ color: t.bad, fontSize: 15, lineHeight: 20 }}>{error}</Text>}
     </View>
   );
 }
@@ -150,11 +150,11 @@ function Pass({ url, expires, line, send }: { url: string; expires: number; line
   return (
     <View style={{ gap: 12 }}>
       <PhoneCode url={url} />
-      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21, textAlign: 'center' }}>{line}</Text>
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{line}</Text>
       {shares && <Button text={send} onPress={share} />}
       <Copy what="link" value={url} expires={expires} secondary={shares} />
       {failed && <Text style={{ color: t.bad }}>This device could not share the link.</Text>}
-      <Text style={{ color: t.soft, fontSize: 14, textAlign: 'center' }}>One use · Expires {deadline(expires)}</Text>
+      <Text style={{ color: t.soft, fontSize: 13 }}>One use · Expires {deadline(expires)}</Text>
     </View>
   );
 }
@@ -167,7 +167,7 @@ function Join({ url, by, company }: { url: string; by: string; company: string }
   const share = () => Share.share({ message: url }).catch((e) => { if ((e as Error).name !== 'AbortError') fail(true); });
   return (
     <View testID="join-address" style={{ gap: 8 }}>
-      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Anyone in {company} on {by} can join. Send them this address and they sign in.</Text>
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>Anyone in {company} on {by} can join. Send them this address and they sign in.</Text>
       {shares && <Button text="Invite Someone" onPress={share} />}
       <Copy what="link" value={url} secondary={shares} />
       {failed && <Text style={{ color: t.bad }}>This device could not share the link.</Text>}
@@ -220,14 +220,14 @@ export function People({ mac, disconnect, loading }: Panel) {
     <Button text="Try Again" onPress={() => { setError(''); retry(attempt + 1); }} secondary />
   </View> : <View style={{ alignItems: 'center' }}>{loading}</View>;
   return (
-    <View testID="people" style={{ gap: 14 }}>
+    <View testID="people" style={{ gap: 16 }}>
       {list.join && <Join {...list.join} company={mac.name} />}
       <View>
         {list.people.map((person, index) => (
-          <View key={person.id} testID={`people-${person.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10,
-            borderTopWidth: index ? 1 : 0, borderTopColor: t.faint, paddingVertical: 14 }}>
-            <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: '600', flex: 1 }}>{person.name}</Text>
-            <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>{person.me ? 'You' : ''}</Text>
+          <View key={person.id} testID={`people-${person.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12,
+            borderTopWidth: index ? 1 : 0, borderTopColor: t.faint, paddingVertical: 12 }}>
+            <Text numberOfLines={1} style={{ color: t.ink, fontSize: 17, fontWeight: '600', flex: 1 }}>{person.name}</Text>
+            <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{person.me ? 'You' : ''}</Text>
           </View>
         ))}
       </View>

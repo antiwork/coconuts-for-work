@@ -7,13 +7,13 @@ For a company that sorts its work with labels, such as finance, support and prod
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Open work", "content": {"tiles": [{"kind": "stat", "label": "Finance", "value": "{{finance}}"}, {"kind": "stat", "label": "Support", "value": "{{support}}"}, {"kind": "stat", "label": "Product", "value": "{{product}}"}]}, "data": {"finance": 3, "support": 11, "product": 24}, "data_minutes": 60}
+{"title": "Open work", "content": {"tiles": [{"kind": "stat", "label": "Finance", "value": "{{finance}}"}, {"kind": "stat", "label": "Support", "value": "{{support}}"}, {"kind": "stat", "label": "Product", "value": "{{product}}"}]}, "data": {"finance": 3, "support": 11, "product": 24}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example every 15 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this each hour [in a GitHub workflow](from-a-github-workflow.md), with the address of
+`webhook` as `WEBHOOK`.
 
 ```sh
 count() { gh api -X GET search/issues -f q="org:acme is:issue is:open label:$1" --jq .total_count; }

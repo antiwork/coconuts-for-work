@@ -47,6 +47,7 @@ public class CoconutWidgetsModule: Module {
         try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
       }
       try Data(json.utf8).write(to: folder.appendingPathComponent("widgets.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      if Shelf.stock()?.items.isEmpty != false { try? files.removeItem(at: folder.appendingPathComponent("turns.json")) } // The member signed out.
       try? files.removeItem(at: folder.appendingPathComponent("tried.json"))
       let named = Self.named(in: json)
       for file in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] where file.hasSuffix(".png") && !named.contains(file) {

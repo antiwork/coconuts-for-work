@@ -7,13 +7,13 @@ For a team that wants to see what it shipped. One number for the organization.
 Finish `save_widget` with this, and the first real result as `data`.
 
 ```json
-{"title": "Shipped", "content": {"tiles": [{"kind": "hero", "label": "Merged in 7 days", "value": "{{merged}}"}]}, "data": {"merged": 42}, "data_minutes": 120}
+{"title": "Shipped", "content": {"tiles": [{"kind": "hero", "label": "Merged in 7 days", "value": "{{merged}}"}]}, "data": {"merged": 42}}
 ```
 
 ## Script
 
-Only if the person asks, call `webhook` with the widget key, and keep its URL in `WEBHOOK`. Run the script on a
-schedule, for example every 15 minutes, on any computer or [in a GitHub workflow](from-a-github-workflow.md).
+When the person agrees, run this each hour [in a GitHub workflow](from-a-github-workflow.md), with the address of
+`webhook` as `WEBHOOK`.
 
 ```sh
 since=$(date -u -v-7d +%F 2>/dev/null || date -u -d '7 days ago' +%F)

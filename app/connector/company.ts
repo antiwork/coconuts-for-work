@@ -5,7 +5,7 @@ import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from
 import { bought, links, names, NOT_OURS, paid, price, renews, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
-import { fill, prepared, type Display } from './tiles';
+import { ACCENTS, fill, prepared, steady, type Display } from './tiles';
 
 // A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
 
@@ -38,7 +38,9 @@ interface Page { at: string; parts: number }
 // The list shows `first` in place of the page, and `first_template` is its template.
 interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; first?: Display; first_template?: unknown; data?: Fields; minutes: number; refresh?: number }
 interface Widget extends Content {
-  question: string; member?: string; asked: string; shown?: string; line?: string; webhook?: string; working?: number; reason?: string;
+  // `accent`: the color since the first display. A widget from before has the one of its display.
+  // `once`: the time of the first complete save. A widget from before has none.
+  accent?: string; once?: string; question: string; member?: string; asked: string; shown?: string; line?: string; webhook?: string; working?: number; reason?: string;
   next?: number; ask?: { id: string; by: string; started: number; saved?: Content };
 }
 type Fields = Record<string, unknown>;
@@ -61,6 +63,7 @@ const NO_WIDGET = 'This company has no such widget.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
 const NO_QUESTION = 'This widget has no matching refresh in progress.';
 const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null, or run node ~/.coconuts/mcp.cjs refresh on a paired computer. Each refresh can cost money.';
+const STILL = 'Nothing updates this widget yet: ask the person if you may keep it current, for example with a webhook, or tell them that it will not change.';
 const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
 const STARTERS = {
   Finance: ['GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'],
@@ -69,7 +72,7 @@ const STARTERS = {
   Marketing: ['Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'],
 };
 const FIXED = Object.keys(STARTERS).map((title) => title.toLowerCase());
-const SAVE = ['key', 'data', 'title', 'question', 'for', 'content', 'first_view', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
+const SAVE = ['key', 'data', 'title', 'question', 'for', 'content', 'first_view', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working', 'color'];
 
 const now = () => new Date().toISOString();
 const key = (kind: string) => kind + toHex(random(16));
@@ -728,7 +731,7 @@ export class Company {
   private async html(widget: Widget) {
     if (!widget.page) throw new Refused('This widget has no page.', 404);
     const page = await this.template(widget);
-    return widget.data ? fill(page, widget.data, widget.first_template).html : page;
+    return widget.data ? fill(page, widget.data, widget.first_template, widget.data).html : page;
   }
 
   // One minute of a refresh schedule. A scratch company sets a shorter one, so that its tests do not wait for the clock.
@@ -738,15 +741,38 @@ export class Company {
   private busy = (widget: Widget) => !!widget.ask || (widget.working !== undefined && !this.stopped(widget));
 
   private view({ company }: State, widget: Widget, runs: Run[]) {
-    const { id, title, question, line, display, first, page, member, minutes, data, refresh } = widget, lead = (first ?? display)?.tiles[0];
+    const { id, title, question, line, display, first, page, member, minutes, data, refresh } = widget, lead = this.face(widget), accent = this.accent(widget);
+    const colored = (one?: Display) => one && { ...one, accent }; // An older app reads the color here.
     const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (display || page || line ? undefined : NO_ANSWER);
     const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
-    const size: Size = (page && !first) || lead?.kind === 'list' ? 'large' : lead?.kind === 'hero' || lead?.bars ? 'medium' : 'small';
-    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, ...(first && { first_view: first }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
+    const size: Size = (page && !first) || lead?.kind === 'list' ? 'large' : lead?.kind === 'hero' || lead?.bars || lead?.squares || lead?.parts || (lead?.periods as Fields[] | undefined)?.some(({ bars }) => bars) ? 'medium' : 'small';
+    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, accent, display: colored(display) ?? null, ...(first && { first_view: colored(first) }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
       ...(this.busy(widget) ? { state: 'working', reason: undefined } : { state: reason ? 'failed' : 'ready', reason }),
       as_of: widget.shown ?? widget.asked, shown_at: widget.shown ?? null, asked_at: widget.asked,
       ...(member && { by: { member, name: company.people.find((one) => one.id === member)?.name ?? 'Former member' } }), ...(data && { data }),
-      ...this.freshness(widget), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
+      ...this.freshness(widget), ...(this.still(widget) && { still: true }), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
+  }
+
+  // Colors. A task list has none of its own: the apps draw it gray, or yellow when a task is due soon.
+  private face = ({ first, display }: Partial<Content>) => (first ?? display)?.tiles[0];
+  private accent = (widget: Widget) => this.face(widget)?.tasks ? '' : widget.accent ?? (widget.first ?? widget.display)?.accent ?? '';
+  // No agent filled this widget yet. A starter then has the time that it was made.
+  private blank = (widget: Widget) => !widget.shown || (!widget.member && widget.shown === widget.asked && widget.once === undefined);
+  // Nothing gave this widget a color yet.
+  private plain = (widget: Widget) => widget.accent === undefined && (this.blank(widget) || !!this.face(widget)?.tasks);
+  private color = (widget: Widget) => this.face(widget)?.tasks ? 'gray' : this.plain(widget) ? undefined : this.accent(widget) || steady(widget.id);
+
+  // Nothing keeps this widget current, so its first numbers stay. An agent can correct the look in the first ten minutes: only a
+  // later change shows that something updates it. A widget from before is one of these when a single call made and filled it,
+  // and nothing changed it: its two times are then the same.
+  private still = (widget: Widget) => !widget.refresh && !widget.minutes && !widget.webhook && !this.blank(widget)
+    && (widget.once ? Date.parse(widget.shown!) - Date.parse(widget.once) <= 600_000 : !!widget.member && Date.parse(widget.shown!) - Date.parse(widget.asked) < 1000);
+
+  // The color of a new widget: the wish of its agent when no other widget of the list has it, else the first free one.
+  private pick(state: State, widget: Widget, member: string, wish = '') {
+    const lists = widget.member ? Object.keys(state.company.bentos).filter((one) => state.company.bentos[one].ids.includes(widget.id)) : [];
+    const used = new Set((lists.length ? lists : [member]).flatMap((one) => this.ids(state, one)).filter((id) => id !== widget.id).map((id) => this.color(state.widgets.get(id)!)));
+    return wish && !used.has(wish) ? wish : ACCENTS.find((one) => !used.has(one)) ?? (wish || steady(widget.id));
   }
 
   private freshness = ({ data, minutes, refresh = 0 }: Widget) => ({ refresh: refresh ? 'ai' : data ? 'data' : 'manual',
@@ -758,10 +784,10 @@ export class Company {
   // What the Home Screen draws of the member's own list. Name each field here: a new field of a widget stays out until then.
   // It keeps a waiting message to the phone (`due`), so whoever has the key cannot hold one back.
   private homeScreen(state: State, member: string, request: Request) {
-    const widgets = this.listed(state, member, []).map(({ id, title, line, reason, size, state, shown_at, overdue, first_view, display }) => {
-      const { accent = '', tiles = [] } = first_view ?? display ?? {};
-      return { id, title, line: reason ?? line, size, state, shown_at, overdue, accent, tiles: tiles.map(({ rows, ...tile }) => ({ ...tile,
-        ...(Array.isArray(rows) && { rows: rows.map(({ title, detail, urgent, url }) => ({ title, detail, urgent, url })) }) })) };
+    const widgets = this.listed(state, member, []).map(({ id, title, line, reason, size, state: status, shown_at, overdue, still, accent, first_view, display }) => {
+      const { tiles = [] } = first_view ?? display ?? {};
+      return { id, title, line: reason ?? line, size, state: status, shown_at, overdue, still, accent, tiles: tiles.map(({ rows, ...tile }) => ({ ...tile,
+        ...(Array.isArray(rows) && { rows: rows.map(({ title, detail, urgent, url, due }) => ({ title, detail, urgent, url, due })) }) })) };
     });
     const ETag = `"${digest(JSON.stringify(widgets))}"`; // A proxy can add `W/`.
     return request.headers.get('if-none-match')?.includes(ETag) ? reply(null, 304, { ETag }) : reply({ widgets }, 200, { ETag });
@@ -772,7 +798,7 @@ export class Company {
     const members = this.members(company), word = given.trim().toLowerCase(), byId = members.find(({ id }) => id === given);
     const found = byId ? [byId] : members.filter(({ name, account }) => word === '@' + account?.toLowerCase()
       || (!word.startsWith('@') && [name, account].some((one) => one?.toLowerCase() === word)));
-    if (!found.length) throw new Refused('This company has no such person.', 404);
+    if (!found.length) throw new Refused(`This company has no such person.${word.startsWith('@') ? ' A login works after their next sign-in: give their name.' : ''}`, 404);
     if (found.length > 1) throw new Refused(`More than one person fits. Give one of these: ${found.map(({ id, account }) => account ? '@' + account : id).join(', ')}.`, 409);
     return found[0];
   }
@@ -784,7 +810,7 @@ export class Company {
     const own = (one: Person) => Number(this.ids(state, one.id).some((id) => !FIXED.includes(id)));
     return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: now(), view_seconds: 60, vision: company.vision, values: company.values, widgets,
       me, agent: null, people: members.filter((one) => one !== me).sort((a, b) => own(b) - own(a))
-        .map((one) => ({ ...one, signed_in: company.devices.some((device) => !device.agent && device.member === one.id) })) };
+        .map(({ id, name, account }) => ({ id, name, account, signed_in: company.devices.some((device) => !device.agent && device.member === id) })) };
   }
 
   // A saved list can name a widget that the company does not have.
@@ -792,7 +818,7 @@ export class Company {
 
   private keep(company: Records, member: string, ids: string[]) {
     if (ids.length > MOST + FIXED.length) throw new Refused('This list is full. Remove one first.', 409);
-    company.bentos[member] = { sizes: company.bentos[member]?.sizes ?? {}, ids };
+    company.bentos[member] = { ...(company.bentos[member] ?? { sizes: {} }), ids };
   }
 
   private async arrange(state: State, me: Person, method: string, id: string | undefined, body: Fields) {
@@ -822,7 +848,7 @@ export class Company {
       result = { removed: id };
     } else throw new Refused('Send a widget to add, resize or remove, or the order of the list.');
     this.keep(company, me.id, ids);
-    company.bentos[me.id].sizes = sizes;
+    Object.assign(company.bentos[me.id], { sizes });
     this.tell(state, me);
     await this.save(state);
     return result;
@@ -855,10 +881,13 @@ export class Company {
     return gone;
   }
 
-  // One save of an agent is in the list from now on.
-  private show(widget: Widget, content: Content) {
+  // One save of an agent is in the list from now on. Its color stays from the first one on, so an update never changes it.
+  private show(state: State, member: string, widget: Widget, content: Content) {
     const { data, refresh } = content;
-    Object.assign(widget, content, { shown: now(), next: refresh ? Date.now() + refresh * this.minute() : undefined, working: undefined, reason: undefined, ask: undefined });
+    const shown = now(), once = this.blank(widget) ? shown : widget.once;
+    if (!this.plain(widget)) widget.accent ??= this.accent(widget);
+    else if (!this.face(content)?.tasks) widget.accent = this.pick(state, widget, member, (content.first ?? content.display)?.accent);
+    Object.assign(widget, content, { once, shown, next: refresh ? Date.now() + refresh * this.minute() : undefined, working: undefined, reason: undefined, ask: undefined });
     if (!data) widget.webhook = undefined;
   }
 
@@ -896,7 +925,7 @@ export class Company {
     else {
       if (!saved) throw new Refused('Save the widget before answering.', 409);
       this.setPage(widget);
-      this.show(widget, saved);
+      this.show(state, device.member, widget, saved);
       widget.line = line;
     }
     await this.record(state, run);
@@ -931,6 +960,10 @@ export class Company {
     const run = this.run(toHex(random(16)), widget, device, Date.now(), body.usage);
     const next = { ...widget }, content = 'content' in body, bound = content ? 'data' in body : !!widget.data;
     if ('title' in body) next.title = text(body, 'title', 120);
+    if ('color' in body) {
+      if (!ACCENTS.includes(body.color as string)) throw new Refused(`Choose one of these colors: ${ACCENTS.join(', ')}.`);
+      next.accent = body.color as string;
+    }
     if (working) {
       if (this.busy(widget) || ['content', 'line', 'usage', 'refresh_minutes', 'data_minutes'].some((name) => name in body))
         throw new Refused('Start once with a title or key. Send content when ready.', 409);
@@ -945,17 +978,19 @@ export class Company {
       if (minutes && (!bound || refresh)) throw new Refused('Use data_minutes with named values and no AI schedule.');
       if (ask && ask.by !== device.token) throw new Refused(NO_QUESTION, 409);
       if (ask && ('line' in body || 'usage' in body)) throw new Refused('Give the line and usage to answer for this refresh.');
+      if (ask && 'color' in body) throw new Refused('A scheduled refresh keeps the color. Send it without color.');
       if ('line' in body) next.line = body.line === '' ? '' : text(body, 'line', 500);
       if (content) {
         const { html, display, first, template, first_template, data } = prepared(body);
         const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, first, first_template, data, page: ask ? ask.saved?.page : widget.page };
         this.setPage(made, html && (data ? body.content as string : html));
         if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The list shows it with the answer.
-        else this.show(next, made);
-      } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'usage', 'data_minutes', 'refresh_minutes'].some((name) => name in body))
+        else this.show(state, to.id, next, made);
+      } else if (this.busy(widget) || !(widget.display || widget.page) || !['title', 'line', 'usage', 'data_minutes', 'refresh_minutes', 'color'].some((name) => name in body))
         throw new Refused('Give content for a new widget or the fields to change with a key.');
       else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * this.minute() : undefined });
     }
+    if ('color' in body && this.face(next)?.tasks) throw new Refused('A task list is gray, and yellow when a task is due soon. Send it without color.');
     if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
     const gone = this.room(state, next);
     if (!('key' in body)) this.keep(state.company, to.id, [next.id, ...this.ids(state, to.id)]);
@@ -970,17 +1005,18 @@ export class Company {
     await this.save(state, next);
     if (device.agent && !working && !next.ask) this.used(state); // A refresh on a schedule needs no person.
     const { id, state: status, shown_at, due_at, overdue, cost } = this.view(state, next, await this.history(state));
-    return { id, key: id, member: next.member ?? null, ...('for' in body && { for: { id: to.id, name: to.name, account: to.account } }), shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
+    return { id, key: id, member: next.member ?? null, ...('for' in body && { for: { id: to.id, name: to.name, account: to.account } }), color: this.color(next), shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }), ...(this.still(next) && { still: true, next: STILL }) };
   }
 
   private async setData(state: State, widget: Widget, data: unknown) {
     if (!widget.data) throw new Refused(TEMPLATE);
     if (this.busy(widget)) throw new Refused('This widget is being edited. Try again when it is ready.', 409);
-    const { display, first } = fill(await this.template(widget), data, widget.first_template), shown = now();
+    const page = await this.template(widget), { display, first } = fill(page, data, widget.first_template, widget.data), shown = now();
+    const lost = (page as { tiles?: Fields[] }).tiles?.some(({ before, squares }, i) => before && !squares && !display?.tiles[i]?.before);
     Object.assign(widget, { display, first, data, shown, reason: undefined, working: undefined });
     this.tell(state, widget);
     await this.save(state, widget);
-    return { key: widget.id, shown_at: shown, cost_usd: 0, message: 'Data updated for free. No AI used.' };
+    return { key: widget.id, shown_at: shown, cost_usd: 0, message: 'Data updated for free. No AI used.' + (lost ? ' The numbers of before do not match bars, so they are left out.' : '') };
   }
 
   private async webhook(state: State, me: Person, body: Fields) {
