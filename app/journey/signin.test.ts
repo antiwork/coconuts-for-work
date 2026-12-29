@@ -13,7 +13,7 @@ import { site, startScratch, stopScratch } from './scratch';
 // GitHub Enterprise Server that this test plays says who the person is and which organizations they are in.
 const GITHUB = 'http://127.0.0.1:8796';
 interface Account { id: number; login: string; name: string | null; orgs: string[] }
-const ORGS = ['acme', 'globex', 'initech', 'umbra', 'hooli'];
+const ORGS = ['acme', 'globex', 'initech', 'umbra', 'hooli', 'vandelay'];
 let account: Account;
 let seen: { redirect_uri?: string; scope?: string; secret?: string } = {};
 let github: Server, service: ChildProcess, browser: Browser;
@@ -309,6 +309,42 @@ test('the phone app signs in in the browser of the phone, and only its secret pa
   await fresh.goto(`${site}/signin/github?app=${challenge}`);
   await fresh.getByRole('button', { name: 'Continue' }).click();
   await fresh.getByText('You are signed in').waitFor();
+});
+
+test('the public link signs a person in, says what goes, and deletes the account after one question', { timeout: 120_000 }, async () => {
+  account = { id: 21, login: 'uma', name: 'Uma', orgs: ['vandelay'] };
+  const page = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage(), signs = async () => {
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click();
+    const start = page.getByRole('button', { name: 'Continue', exact: true }), list = page.getByTestId('widget-finance').first();
+    await start.or(list).first().waitFor({ timeout: 60_000 });
+    if (await start.isVisible()) await start.click();
+    await list.waitFor({ timeout: 60_000 });
+  };
+  await page.goto(site + '/delete-account');
+  await page.getByText('Delete your account', { exact: true }).waitFor();
+  await signs();
+  await page.getByText('Delete your account and vandelay?').waitFor();
+  await page.getByTestId('menu-Cancel').click();
+  await page.reload(); // It asks once.
+  await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  assert.equal(await page.getByTestId('delete-confirm').count(), 0);
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+
+  // The menu asks the same. A second person keeps the company.
+  account = { id: 22, login: 'vic', name: 'Vic', orgs: ['vandelay'] };
+  const other = await open();
+  await other.getByRole('button', { name: 'Continue with GitHub' }).click();
+  await other.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  await page.getByTestId('company-menu').click();
+  await page.getByTestId('delete-account').click();
+  await page.getByText('Delete your account in vandelay?').waitFor();
+  await page.getByText(/^This deletes your name and your list\. It also signs out all your devices and agents\.\s+You cannot undo this\.$/).waitFor();
+  await page.getByTestId('delete-confirm').click();
+  await page.getByText('Your account is deleted').waitFor();
+  assert.equal(await people(other, 'Vic'), 1);
+  await page.reload();
+  await page.getByTestId('sign-in').waitFor();
+  assert.equal(await page.getByText('Your account is deleted').count(), 0);
 });
 
 test('a made-up answer, an unknown account kind and a bad address are refused', { timeout: 120_000 }, async () => {

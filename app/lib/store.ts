@@ -115,9 +115,13 @@ export const keepCopy = async (bento: Bento, choices: { id: string }[]): Promise
 };
 export const keptCopy = (): Promise<Bento | null> => stored<Bento>(COPY);
 
-export const forget = async (): Promise<void> => {
+export const forgetCopy = (): Promise<void> => {
   copied = '';
-  await keep(COPY, null);
+  return keep(COPY, null);
+};
+
+export const forget = async (): Promise<void> => {
+  await forgetCopy();
   await keep(SAVED, null);
 };
 

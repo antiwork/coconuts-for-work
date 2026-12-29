@@ -5,7 +5,7 @@ import { homeScreen } from '../modules/coconut-widgets';
 import { loadBento } from './data';
 import { clearWidgets, publish, widgetRevision } from './home-screen';
 import { Unpaired } from './mac';
-import { allowWidgetRefresh, savedMac } from './store';
+import { allowWidgetRefresh, forgetCopy, savedMac } from './store';
 
 const task = 'coconut-widget-refresh';
 export const widgetScale = () => Math.min(3, Math.max(1, Math.round(PixelRatio.get())));
@@ -35,7 +35,9 @@ export async function refreshWidgets() {
     if (start === widgetRevision()) await publish(mac, bento, homeScreen, widgetScale(), pinned);
   } catch (error) {
     if (!(error instanceof Unpaired)) throw error;
-    if (start === widgetRevision()) await clearWidgets(homeScreen);
+    if (start !== widgetRevision()) return;
+    await clearWidgets(homeScreen);
+    await forgetCopy();
   } finally {
     mac.close();
   }
