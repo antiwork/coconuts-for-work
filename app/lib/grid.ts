@@ -3,16 +3,17 @@ import type { Size } from './data';
 export interface Box { left: number; top: number; width: number; height: number }
 
 const SPAN: Record<Size, [number, number]> = { small: [1, 1], medium: [2, 1], large: [2, 2] };
-const MARGIN = 16, GAP = 14, LEAST = 160, MOST = 200;
+export const EDGE = 16; // The left and right edge of what a screen shows.
+const GAP = 14, LEAST = 160, MOST = 200;
 export const LABEL = 38; // The name of a widget and its age, on two lines below its tile.
 
 // The list is a grid, as the Home Screen of a phone is. Small is one square, medium is two beside each other and large is
 // two by two. A widget takes the first free place in the order of the list, so a later small one fills a gap.
-export const gridOf = (room: number, sizes: Size[]): { boxes: Box[]; width: number; height: number } => {
-  const inner = room - 2 * MARGIN;
+export const gridOf = (room: number, sizes: Size[], label = LABEL): { boxes: Box[]; width: number; height: number } => {
+  const inner = room - 2 * EDGE;
   const columns = 2 * Math.max(1, Math.min(3, Math.floor((inner + GAP) / (2 * (LEAST + GAP)))));
   const cell = Math.max(1, Math.min(MOST, Math.floor((inner + GAP) / columns - GAP)));
-  const step = cell + GAP, row = cell + LABEL + GAP;
+  const step = cell + GAP, row = cell + label + GAP;
   const taken = new Set<string>();
   let rows = 0;
   const boxes = sizes.map((size) => {
@@ -22,7 +23,7 @@ export const gridOf = (room: number, sizes: Size[]): { boxes: Box[]; width: numb
     while (x + w > columns || places(x, y).some((place) => taken.has(place))) [x, y] = x + 1 < columns ? [x + 1, y] : [0, y + 1];
     places(x, y).forEach((place) => taken.add(place));
     rows = Math.max(rows, y + h);
-    return { left: x * step, top: y * row, width: w * step - GAP, height: h * row - LABEL - GAP };
+    return { left: x * step, top: y * row, width: w * step - GAP, height: h * row - label - GAP };
   });
   return { boxes, width: columns * step - GAP, height: Math.max(0, rows * row - GAP) };
 };

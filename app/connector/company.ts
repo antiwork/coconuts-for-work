@@ -15,8 +15,12 @@ interface Storage {
   setAlarm(at: number): Promise<void>;
 }
 // `identity`: the account that the person signed in with at the server, for example `github:1234`.
-interface Person { id: string; name: string; identity?: string }
-interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending }
+// `account`: the GitHub login of the person now, which tells two people with one name apart. The server does not keep a Google
+// address (site/privacy.html), so a person with Google has none.
+// `left`: the provider said that this person is not in the organization any more. They have no page until they pair again.
+interface Person { id: string; name: string; identity?: string; account?: string; left?: boolean }
+// `widget`: the hash of the key that the Home Screen of this phone reads with. It leaves with the device.
+interface Device { id: string; member: string; name: string; token: string; agent: boolean; phone?: Phone & Pending; widget?: string }
 // `challenge`: the hash of a secret of the phone app that signed in. Only that secret pairs with this invite.
 interface Invite { member: string; from?: string; code: string; until: number; agent: boolean; challenge?: string; token?: string }
 // `token` asks the provider whether the person still belongs. `checked`: the last time that they did. The answers of the
@@ -65,7 +69,7 @@ const STARTERS = {
   Marketing: ['Visitors · 7 days', 'Signups', 'Emails sent', 'Posts'],
 };
 const FIXED = Object.keys(STARTERS).map((title) => title.toLowerCase());
-const SAVE = ['key', 'data', 'title', 'question', 'content', 'first_view', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
+const SAVE = ['key', 'data', 'title', 'question', 'for', 'content', 'first_view', 'line', 'usage', 'refresh_minutes', 'data_minutes', 'working'];
 
 const now = () => new Date().toISOString();
 const key = (kind: string) => kind + toHex(random(16));
@@ -240,9 +244,14 @@ export class Company {
     return answer;
   }
 
-  private device(state: State | null, request: Request) {
-    const token = /^Bearer ([\w-]{43})$/.exec(request.headers.get('authorization') ?? '')?.[1];
-    const found = token && state?.company.devices.find((one) => one.token === digest(token));
+  private holder(state: State | null, request: Request, kind: 'token' | 'widget') {
+    const secret = (kind === 'token' ? /^Bearer ([\w-]{43})$/ : /^Widget ([a-f0-9]{64})$/).exec(request.headers.get('authorization') ?? '')?.[1];
+    return secret ? state?.company.devices.find((one) => one[kind] === digest(secret)) : undefined;
+  }
+
+  // Every route takes the token of a device. Only GET /v1/home-screen takes a widget key, and it takes nothing else.
+  private device(state: State | null, request: Request, kind: 'token' | 'widget' = 'token') {
+    const found = this.holder(state, request, kind);
     if (!found) throw new Refused('This device is no longer paired.', 401);
     return found;
   }
@@ -251,9 +260,8 @@ export class Company {
   // last check: the account of the person who asks, or the one that waits longest, whose person may never open the app.
   // Only the first makes the request wait. A device that leaves checks nobody else: it can erase the company.
   private async belongs(request: Request, leaving: boolean) {
-    const state = await this.load(), { accounts = {}, devices = [] } = state?.company ?? {};
-    const token = /^Bearer ([\w-]{43})$/.exec(request.headers.get('authorization') ?? '')?.[1];
-    const me = token && devices.find((one) => one.token === digest(token))?.member;
+    const state = await this.load(), { accounts = {} } = state?.company ?? {};
+    const me = (this.holder(state, request, 'token') ?? this.holder(state, request, 'widget'))?.member;
     if (!me) return;
     const due = Object.keys(accounts).filter((id) => accounts[id].checked <= Date.now() - hour).sort((a, b) => accounts[a].checked - accounts[b].checked);
     const id = [me, ...(leaving ? [] : due)].find((one) => due.includes(one) && (this.checks.get(one)?.at ?? 0) <= Date.now() - 5 * minute);
@@ -274,7 +282,7 @@ export class Company {
       account.token = token = next;
       await this.write(state);
     });
-    const still = demo ? token === digest(this.env.DEMO_PASSWORD_HASH ?? '') : await provider!.still(token, identity!, home, secret!, renewed).catch(() => undefined);
+    const still = demo ? token === digest(this.env.DEMO_PASSWORD_HASH ?? '') || null : await provider!.still(token, identity!, home, secret!, renewed).catch(() => undefined);
     await this.next(async () => {
       const state = await this.load(), account = state?.company.accounts?.[id];
       if (!state || account?.token !== token) return; // The person signed in again or left.
@@ -284,8 +292,9 @@ export class Company {
       } else if (still === undefined && !account.failed) {
         account.failed = Date.now();
         await this.write(state);
-      } else if (still === false || account.failed! <= Date.now() - day) { // No clear answer for a day is a no.
+      } else if (still !== undefined || account.failed! <= Date.now() - day) { // No clear answer for a day is a no.
         const { company } = state;
+        if (still === false) company.people.find((one) => one.id === id)!.left = true;
         delete company.accounts![id];
         company.devices = company.devices.filter((one) => one.member !== id);
         company.invites = company.invites.filter((one) => one.member !== id || (one.token && one.token !== token)); // A new sign-in counts.
@@ -318,16 +327,18 @@ export class Company {
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
-    const device = this.device(state, request), me = state.company.people.find((one) => one.id === device.member)!;
+    const home = method === 'GET' && path === '/v1/home-screen';
+    const device = this.device(state, request, home ? 'widget' : 'token'), me = state.company.people.find((one) => one.id === device.member)!;
     const late = [...state.widgets.values()].filter(({ ask }) => ask && ask.started <= Date.now() - 30 * minute);
     for (const widget of late) this.fail(widget, NO_ANSWER, widget.ask!.started + 30 * minute);
     if (late.length) {
       this.tell(state, ...late);
       await this.save(state, ...late);
     }
+    if (home) return this.homeScreen(state, me.id, request);
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     // Another person can write the text of a widget. An agent that refreshes one must not act on it here.
-    if (device.agent && (path === '/v1/device/invite' || (method === 'DELETE' && parts[0] === 'devices'))
+    if (device.agent && (path === '/v1/device/invite' || (method === 'DELETE' && parts[0] === 'devices') || (path === '/v1/sessions/display' && 'for' in body))
       && [...state.widgets.values()].some(({ ask }) => ask?.by === device.token))
       throw new Refused('Answer the scheduled refresh first. A widget cannot ask for this.', 409);
     switch (method + ' ' + path) {
@@ -335,6 +346,7 @@ export class Company {
       case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
       case 'GET /v1/push/config': return reply(await setup(device.id, state.company.sender));
       case 'PUT /v1/device/push': case 'DELETE /v1/device/push': return reply(await this.push(state, device, method === 'PUT' ? phone(body) : undefined));
+      case 'POST /v1/device/widget-key': return reply(await this.widgetKey(state, device, body));
       case 'GET /v1/bento':
         if (device.phone?.due && (url.searchParams.get('member') || me.id) === me.id) { // The phone has the news now.
           device.phone.due = undefined;
@@ -426,6 +438,8 @@ export class Company {
   // one starts the company. The answer is a link that pairs one device of that person, once, in the next five minutes.
   private async enter(found: State | null, body: Fields) {
     const identity = text(body, 'identity', 120), name = text(body, 'member', 80), home = text(body, 'home', 120), until = Math.floor(Date.now() / 1000) + 300;
+    const token = text(body, 'token', 2048), account = 'account' in body ? text(body, 'account', 80) : undefined;
+    const challenge = 'challenge' in body ? text(body, 'challenge', 43) : undefined;
     // The first person gives the company its organization. After that only its people come in.
     if (found && found.company.home !== home) throw new Refused('This company belongs to another organization.', 403);
     const state = found ?? this.fresh(body, { id: key('person:'), name, identity }), { company } = state;
@@ -437,11 +451,14 @@ export class Company {
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const person = known ?? { id: key('person:'), name, identity };
     person.name = name; // Each sign-in says how the person is called now.
+    if (account) { // GitHub gives a login that is free again to another person.
+      for (const one of company.people) if (one.account?.toLowerCase() === account.toLowerCase()) delete one.account;
+      person.account = account;
+    }
     if (!known) company.people.push(person);
     const secret = random(32);
     company.invites = company.invites.filter((one) => one.until > Date.now()).slice(1 - INVITES);
-    const challenge = 'challenge' in body ? text(body, 'challenge', 43) : undefined;
-    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, token: text(body, 'token', 2048) });
+    company.invites.push({ member: person.id, code: digest(toBase64Url(secret)), until: until * 1000, agent: false, challenge, token });
     await this.save(state, ...(found ? [] : state.widgets.values()));
     // A company that nobody pairs with leaves, and its address is free again.
     if (!company.devices.length) await this.ctx.storage.setAlarm(until * 1000 + minute);
@@ -462,7 +479,10 @@ export class Company {
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
     const token = toBase64Url(random(32));
     company.invites.splice(company.invites.indexOf(found), 1);
-    if (found.token) (company.accounts ??= {})[found.member] = { token: found.token, checked: Date.now() };
+    if (found.token) {
+      (company.accounts ??= {})[found.member] = { token: found.token, checked: Date.now() };
+      delete company.people.find((one) => one.id === found.member)!.left;
+    }
     if (!found.agent) company.kept = undefined;
     company.devices.push({ id: toHex(random(16)), member: found.member, name, token: digest(token), agent: found.agent });
     await this.save({ company, ...rest });
@@ -476,6 +496,16 @@ export class Company {
     device.phone = given && { after: device.phone?.after, ...given };
     await this.write(state);
     return { registered: !!given, configured: true };
+  }
+
+  // One key for one phone: a new key ends the old one. The app asks for it, because the pairing key never goes to a widget.
+  private async widgetKey(state: State, device: Device, body: Fields) {
+    only(body, []);
+    if (device.agent) throw new Refused('Only a device with the app has a Home Screen.', 403);
+    const secret = toHex(random(32));
+    device.widget = digest(secret);
+    await this.write(state);
+    return { key: secret };
   }
 
   // The next save sets the time of the message to each phone that has one of these widgets in its list.
@@ -566,6 +596,8 @@ export class Company {
       ...(!device.agent && this.lead(company)?.id === device.member && links(ticket, people, this.env, one)) };
   }
 
+  private members = ({ people }: Records) => people.filter((one) => !one.left);
+
   // The first person who still has the app.
   private lead = ({ people, devices }: Records) => people.find((one) => devices.some((device) => !device.agent && device.member === one.id));
 
@@ -581,9 +613,9 @@ export class Company {
   // `last`: the company is erased when this device leaves.
   private people({ company }: State, device: Device, me: Person) {
     const lead = this.lead(company), join = this.join(company);
-    return { ...(join && { join }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: company.people.map(({ id, name }) => {
+    return { ...(join && { join }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: this.members(company).map(({ id, name, account }) => {
       const devices = company.devices.filter((one) => one.member === id);
-      return { id, name, me: id === me.id, lead: id === lead?.id, devices: devices.length,
+      return { id, name, account, me: id === me.id, lead: id === lead?.id, devices: devices.length,
         ...(id === me.id && { paired: devices.map((one) => ({ id: one.id, name: one.name, agent: one.agent, this: one === device })) }) };
     }) };
   }
@@ -711,7 +743,7 @@ export class Company {
     const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
     const size: Size = (page && !first) || lead?.kind === 'list' ? 'large' : lead?.kind === 'hero' || lead?.bars ? 'medium' : 'small';
     return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, display: display ?? null, ...(first && { first_view: first }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
-      ...(this.busy(widget) ? { state: 'working' } : reason ? { state: 'failed', reason } : { state: 'ready' }),
+      ...(this.busy(widget) ? { state: 'working', reason: undefined } : { state: reason ? 'failed' : 'ready', reason }),
       as_of: widget.shown ?? widget.asked, shown_at: widget.shown ?? null, asked_at: widget.asked,
       ...(member && { by: { member, name: company.people.find((one) => one.id === member)?.name ?? 'Former member' } }), ...(data && { data }),
       ...this.freshness(widget), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
@@ -720,23 +752,46 @@ export class Company {
   private freshness = ({ data, minutes, refresh = 0 }: Widget) => ({ refresh: refresh ? 'ai' : data ? 'data' : 'manual',
     refresh_minutes: refresh, data_minutes: minutes, ...(data && !refresh ? { update_cost_usd: 0 } : {}) });
 
+  private listed = (state: State, member: string, runs: Run[]) => this.ids(state, member).map((id) => this.view(state, this.widget(state, id), runs))
+    .map((one) => ({ ...one, size: state.company.bentos[member]?.sizes[one.id] ?? one.size }));
+
+  // What the Home Screen draws of the member's own list. Name each field here: a new field of a widget stays out until then.
+  // It keeps a waiting message to the phone (`due`), so whoever has the key cannot hold one back.
+  private homeScreen(state: State, member: string, request: Request) {
+    const widgets = this.listed(state, member, []).map(({ id, title, line, reason, size, state, shown_at, overdue, first_view, display }) => {
+      const { accent = '', tiles = [] } = first_view ?? display ?? {};
+      return { id, title, line: reason ?? line, size, state, shown_at, overdue, accent, tiles: tiles.map(({ rows, ...tile }) => ({ ...tile,
+        ...(Array.isArray(rows) && { rows: rows.map(({ title, detail, urgent, url }) => ({ title, detail, urgent, url })) }) })) };
+    });
+    const ETag = `"${digest(JSON.stringify(widgets))}"`; // A proxy can add `W/`.
+    return request.headers.get('if-none-match')?.includes(ETag) ? reply(null, 304, { ETag }) : reply({ widgets }, 200, { ETag });
+  }
+
+  // By ID, by `@login`, or by a login or name that fits only one person.
+  private person(company: Records, given: string) {
+    const members = this.members(company), word = given.trim().toLowerCase(), byId = members.find(({ id }) => id === given);
+    const found = byId ? [byId] : members.filter(({ name, account }) => word === '@' + account?.toLowerCase()
+      || (!word.startsWith('@') && [name, account].some((one) => one?.toLowerCase() === word)));
+    if (!found.length) throw new Refused('This company has no such person.', 404);
+    if (found.length > 1) throw new Refused(`More than one person fits. Give one of these: ${found.map(({ id, account }) => account ? '@' + account : id).join(', ')}.`, 409);
+    return found[0];
+  }
+
   private async bento(state: State, me: Person, id: string) {
-    const { company } = state, of = company.people.find((one) => one.id === id);
-    if (!of) throw new Refused('This company has no such person.', 404);
-    const sizes = company.bentos[id]?.sizes ?? {}, runs = await this.history(state);
-    const widgets = this.ids(state, id).map((one) => this.view(state, this.widget(state, one), runs)).map((one) => ({ ...one, size: sizes[one.id] ?? one.size }));
+    const { company } = state, members = this.members(company), of = this.person(company, id);
+    const widgets = this.listed(state, of.id, await this.history(state));
     // The app turns from list to list in this order, so people with widgets of their own come first.
     const own = (one: Person) => Number(this.ids(state, one.id).some((id) => !FIXED.includes(id)));
     return { room: company.route, name: company.name, member: of.id, member_name: of.name, as_of: now(), view_seconds: 60, vision: company.vision, values: company.values, widgets,
-      me, agent: null,
-      people: company.people.filter((one) => one !== me && company.devices.some((device) => device.member === one.id)).sort((a, b) => own(b) - own(a)) };
+      me, agent: null, people: members.filter((one) => one !== me).sort((a, b) => own(b) - own(a))
+        .map((one) => ({ ...one, signed_in: company.devices.some((device) => !device.agent && device.member === one.id) })) };
   }
 
   // A saved list can name a widget that the company does not have.
   private ids = ({ company, widgets }: State, member: string) => [...new Set([...company.bentos[member]?.ids ?? [], ...FIXED])].filter((id) => widgets.has(id));
 
   private keep(company: Records, member: string, ids: string[]) {
-    if (ids.length > MOST + FIXED.length) throw new Refused(`This list has ${MOST} widgets that the member added. Remove one first.`, 409);
+    if (ids.length > MOST + FIXED.length) throw new Refused('This list is full. Remove one first.', 409);
     company.bentos[member] = { sizes: company.bentos[member]?.sizes ?? {}, ids };
   }
 
@@ -817,7 +872,7 @@ export class Company {
     only(body, ['peek']);
     const { peek = false } = body;
     if (typeof peek !== 'boolean') throw new Refused('Give peek as true or false.');
-    const kept = new Set([...FIXED, ...Object.values(state.company.bentos).flatMap(({ ids }) => ids)]);
+    const kept = new Set([...FIXED, ...this.members(state.company).flatMap(({ id }) => state.company.bentos[id]?.ids ?? [])]);
     const widget = [...state.widgets.values()].filter((one) => one.refresh && one.next! <= Date.now() && !this.busy(one) && kept.has(one.id)
       && (one.member ?? me.id) === me.id).sort((a, b) => a.next! - b.next!)[0];
     if (peek) return { ready: !!widget, key: widget?.id ?? null }; // A job waits with this and takes nothing (app/mcp.ts).
@@ -859,12 +914,18 @@ export class Company {
     if (typeof working !== 'boolean') throw new Refused('Give working as true or false.');
     if ('data' in body && !('content' in body)) throw new Refused('Use set_data to update values without changing the display.');
     if ('first_view' in body && !('content' in body)) throw new Refused('Send first_view with HTML content.');
-    let widget: Widget;
+    let widget: Widget, to = me; // A new widget goes to the list of the person who asked for it.
     if ('key' in body) {
-      if ('question' in body) throw new Refused('Give the original question only when making the widget.');
+      if ('question' in body || 'for' in body) throw new Refused('Give the original question and the person it is for only when making the widget.');
       widget = this.editable(state, me, body, SAVE);
     } else {
       const title = text(body, 'title', 120);
+      if ('for' in body) to = this.person(state.company, text(body, 'for', 100));
+      if (to !== me) { // One author never fills the list of another person.
+        const there = this.ids(state, to.id).filter((id) => !FIXED.includes(id));
+        if (there.length >= MOST || there.filter((id) => state.widgets.get(id)!.member === me.id).length >= MOST / 2)
+          throw new Refused(`The list of ${to.name} has no room for one more widget from you. Only ${to.name} can remove one.`, 409);
+      }
       widget = { id: key('ask:'), title, question: 'question' in body ? text(body, 'question', 16000) : title, member: me.id, asked: now(), minutes: 0 };
     }
     const run = this.run(toHex(random(16)), widget, device, Date.now(), body.usage);
@@ -897,7 +958,7 @@ export class Company {
     }
     if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
     const gone = this.room(state, next);
-    if (!('key' in body)) this.keep(state.company, me.id, [next.id, ...this.ids(state, me.id)]);
+    if (!('key' in body)) this.keep(state.company, to.id, [next.id, ...this.ids(state, to.id)]);
     for (const old of gone) {
       this.setPage(old);
       this.staged.set(old.id, null);
@@ -909,7 +970,7 @@ export class Company {
     await this.save(state, next);
     if (device.agent && !working && !next.ask) this.used(state); // A refresh on a schedule needs no person.
     const { id, state: status, shown_at, due_at, overdue, cost } = this.view(state, next, await this.history(state));
-    return { id, key: id, member: next.member ?? null, shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
+    return { id, key: id, member: next.member ?? null, ...('for' in body && { for: { id: to.id, name: to.name, account: to.account } }), shown_at, state: status, cost, ...this.freshness(next), due_at, overdue, ...(next.refresh && { warning: SCHEDULE }) };
   }
 
   private async setData(state: State, widget: Widget, data: unknown) {

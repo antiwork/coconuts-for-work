@@ -265,6 +265,68 @@ test('a member reads the list of another member, and people with widgets of thei
   await call('', 'GET', '/v1/bento?member=' + people[0].id, undefined, 401);
 });
 
+test('a new widget goes to the list of the person who asked, and stays with its author', async () => {
+  const { call, token, join } = await duo(), ben = await join('Ben');
+  const mine = async (one: string) => (await call(one, 'GET', '/v1/bento')).widgets.map((it: { title: string }) => it.title);
+  const save = (body: object, status = 200) => call(ben, 'POST', '/v1/sessions/display', body, status);
+  const starters = await mine(token), people = (await call(ben, 'GET', '/v1/people')).people, ann = people.find((one: { name: string }) => one.name === 'Ann').id;
+  const { key } = await save({ title: 'For Ann', working: true, for: ' ann ' });
+  await save({ key, content: DISPLAY, data: { open: 3 } });
+  await save({ title: 'By ID', content: DISPLAY, data: { open: 1 }, for: ann });
+  assert.deepEqual([await mine(token), await mine(ben)], [['By ID', 'For Ann', ...starters], starters]);
+  await call(token, 'POST', '/v1/sessions/display', { key, line: 'Mine' }, 403);
+  await save({ key, for: ann, line: 'Moved' }, 400);
+  await save({ title: 'Nobody', content: DISPLAY, data: { open: 1 }, for: 'Zed' }, 404);
+  await call(token, 'DELETE', '/v1/bento/' + key);
+  await save({ key, data: { open: 4 }, content: DISPLAY });
+  assert.deepEqual(await mine(token), ['By ID', ...starters]); // A widget that they removed does not come back.
+  assert.equal((await call(ben, 'GET', '/v1/bento?member=Ann')).member_name, 'Ann');
+  await join('Ann'); // The same account again. It adds no second person.
+  await save({ title: 'For me', content: DISPLAY, data: { open: 1 }, for: 'Ben' });
+  assert.equal((await mine(ben))[0], 'For me');
+  // One author never fills the list of another person, and Ann still adds her own.
+  const plain = { title: 'More', content: DISPLAY, data: { open: 1 }, for: ann };
+  assert.deepEqual((await save(plain)).for, { id: ann, name: 'Ann' });
+  for (let i = 0; i < 8; i++) await save(plain);
+  assert.match((await save(plain, 409)).error, /Only Ann can remove one/);
+  await call(token, 'POST', '/v1/sessions/display', { title: 'Mine', content: DISPLAY, data: { open: 1 } });
+});
+
+test('a GitHub login tells two people with one name apart', async () => {
+  const { call, token, pair } = await duo(), route = (await call(token, 'GET', '/v1/bento')).room;
+  const enter = async (id: number, account: string, member = 'Ben') => pair((await call('', 'POST', '/enter',
+    { route, name: 'Acme', home: 'github:1', identity: 'github:' + id, account, member, token: 'token-of-' + id })).link);
+  const save = (who: string, status = 200) => call(token, 'POST', '/v1/sessions/display', { title: 'Late orders', content: DISPLAY, data: { open: 1 }, for: who }, status);
+  await enter(7, 'ben-ray');
+  await enter(8, 'Ben-Fox');
+  assert.match((await save('Ben', 409)).error, /Give one of these: @ben-ray, @Ben-Fox\./);
+  const { people } = await call(token, 'GET', '/v1/people'), id = (login: string) => people.find((one: { account?: string }) => one.account === login).id;
+  assert.deepEqual((await save('@ben-fox')).for, { id: id('Ben-Fox'), name: 'Ben', account: 'Ben-Fox' });
+  assert.equal((await call(token, 'GET', '/v1/bento?member=ben-ray')).member, id('ben-ray'));
+  await enter(9, 'mallory', 'ben-ray'); // A person chooses their name, and it does not take the login of another person.
+  await save('ben-ray', 409);
+  assert.equal((await save('@ben-ray')).for.id, id('ben-ray'));
+  await enter(8, 'fox'); // A new login, and then another person takes the old one.
+  await enter(10, 'ben-fox', 'Cy');
+  assert.deepEqual([(await save('fox')).for.id, (await save('Ben-Fox')).for.name], [id('Ben-Fox'), 'Cy']);
+});
+
+test('each other member has a page, also one with no device or with only an agent', async () => {
+  const { call, token, join, enter, pair, restart } = await duo(), [ben, cy] = [await join('Ben'), await join('Cy')];
+  await enter('github:1', 200, 'Dee'); // She signed in and never paired.
+  await call(ben, 'POST', '/v1/sessions/display', { title: 'Prints', content: { tiles: [{ label: 'Sold', value: 7 }] } });
+  await pair((await call(cy, 'POST', '/v1/device/invite', {})).link);
+  for (const one of [ben, cy]) await call(one, 'DELETE', '/v1/device');
+  restart();
+  const { people } = await call(token, 'GET', '/v1/bento'), shown = people.map((one: { name: string; signed_in: boolean }) => [one.name, one.signed_in]);
+  assert.deepEqual(shown, [['Ben', false], ['Cy', false], ['Dee', false]]);
+  const list = async (at: number) => (await call(token, 'GET', '/v1/bento?member=' + people[at].id)).widgets.map((one: { title: string }) => one.title);
+  assert.deepEqual([(await list(0))[0], await list(2)], ['Prints', ['Finance', 'Product', 'Support', 'Marketing']]);
+  assert.equal((await call(token, 'GET', '/v1/people')).lead, true); // Who leads and who is the last still count devices with the app.
+  await join('Cy');
+  assert.deepEqual((await call(token, 'GET', '/v1/bento')).people.map((one: { signed_in: boolean }) => one.signed_in), [false, true, false]);
+});
+
 test('the agent of a member takes a due refresh once, and its save shows with the answer', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const { call, token, pair, join, stored, restart } = await duo();
@@ -394,6 +456,7 @@ test('an agent gives no access during a refresh, after its removal or to a perso
   t.mock.timers.tick(3600_000);
   const ask = await call(agent, 'POST', '/v1/sessions/next');
   await call(agent, 'POST', '/v1/device/invite', { phone: true }, 409);
+  await call(agent, 'POST', '/v1/sessions/display', { title: 'For Ben', content: '<p>Read me</p>', for: 'Ben' }, 409);
   await call(agent, 'DELETE', '/v1/devices/' + ann.paired[0].id, {}, 409);
   await call(token, 'POST', '/v1/device/invite', {}); // The app still can.
   await call(agent, 'POST', '/v1/sessions/answer', { id: ask.id, text: 'No access', failed: true });
@@ -556,7 +619,7 @@ test('a person who left the organization loses their devices at the first reques
   await call(ann, 'GET', '/v1/state');
   await setImmediate();
   const people = await names(ann);
-  assert.deepEqual([asked, people], [['Ann', 'Ben'], [['Ann', 1], ['Ben', 0]]]);
+  assert.deepEqual([asked, people], [['Ann', 'Ben'], [['Ann', 1]]]);
   assert.ok(![JSON.stringify([bento, people]), ...stored.values()].join().includes('token-of-'));
   for (const token of [ben, agent]) await call(token, 'GET', '/v1/bento', undefined, 401);
   // Ben comes back as the same person.
@@ -564,6 +627,38 @@ test('a person who left the organization loses their devices at the first reques
   const again = await pair(await enter('github:1', 200, 'Ben'));
   assert.deepEqual(await names(again), [['Ann', 1], ['Ben', 1]]);
   assert.equal(asked.length, 2);
+});
+
+test('a person has no page when the organization does not name them any more, and keeps it when only the sign-in ended', async (t) => {
+  const { call, said, ann, ben, names, enter, pair, restart } = await membership(t);
+  const { key } = await call(ben, 'POST', '/v1/sessions/display', { title: 'Prints', content: { tiles: [{ label: 'Sold', value: 7 }] } });
+  const pages = async () => (await call(ann, 'GET', '/v1/bento')).people.map((one: { name: string; signed_in: boolean }) => [one.name, one.signed_in]);
+  const { id } = (await call(ann, 'GET', '/v1/bento')).people[0];
+  await call(ann, 'POST', '/v1/sessions/display', { title: 'Orders', content: DISPLAY, data: { open: 1 }, refresh_minutes: 60, for: 'Ben' });
+  const ready = async () => (await call(ann, 'POST', '/v1/sessions/next', { peek: true })).ready;
+  const check = async (answer: number[] | number, token: string, hours = 1) => {
+    said.Ben = answer;
+    t.mock.timers.tick(hours * 60 * 60_000);
+    await call(token, 'GET', '/v1/bento', undefined, hours === 1 && answer === 503 ? 200 : 401);
+    restart();
+    return pages();
+  };
+  const back = async () => pair(await enter('github:1', 200, 'Ben'));
+  assert.deepEqual(await check(401, ben), [['Ben', false]]); // The token ended or was taken back.
+  let again = await back();
+  assert.deepEqual(await check(503, again), [['Ben', true]]); // GitHub gives no clear answer, and for a day.
+  assert.deepEqual(await check(503, again, 24), [['Ben', false]]);
+  again = await back();
+  assert.equal(await ready(), true);
+  assert.deepEqual([await check([2], again), await names(ann)], [[], [['Ann', 1]]]);
+  assert.equal(await ready(), false); // Nobody sees the list of a person who left, so its refreshes cost nothing.
+  await call(ann, 'GET', '/v1/bento?member=' + id, undefined, 404);
+  assert.equal((await call(ann, 'GET', '/v1/sessions/' + key)).by.name, 'Ben'); // A widget says who made it.
+  await enter('github:1', 200, 'Ben');
+  assert.deepEqual(await pages(), []); // Not before a device pairs.
+  said.Ben = [1];
+  const { widgets, me } = await call(await back(), 'GET', '/v1/bento');
+  assert.deepEqual([widgets[1].id, me.id, me.left, await pages()], [key, id, undefined, [['Ben', true]]]);
 });
 
 test('a device that waits for news of the company is checked too, and an account that GitHub does not know is out', async (t) => {
@@ -835,14 +930,116 @@ test('a phone hears once of a change of its bento, and the relay cannot read it'
   await alarm();
   assert.equal(sent.length, 4);
 
+  // The read of a Home Screen holds no message back: the key of one widget cannot make the others late.
+  const { key: widgetKey } = await call(token, 'POST', '/v1/device/widget-key');
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 8 } });
+  await call(widgetKey, 'GET', '/v1/home-screen', undefined, 200, 'Widget');
+  t.mock.timers.tick(15_000);
+  assert.deepEqual([await alarm(), sent.length], [true, 5]);
+  t.mock.timers.tick(15_000);
+
   answer = { status: 410, reason: 'Unregistered' };
   await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 6 } });
   t.mock.timers.tick(1000);
   await alarm();
   await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 7 } });
   t.mock.timers.tick(1000);
-  assert.deepEqual([await alarm(), sent.length], [false, 5]);
+  assert.deepEqual([await alarm(), sent.length], [false, 6]);
   assert.doesNotMatch([...stored.values()].join(), new RegExp(`${hex('c')}|F{40}`));
+});
+
+// The one read of a Home Screen, with its own key.
+const home = async ({ fetch }: { fetch(request: Request): Promise<Response> }, key: string, seen?: string, query = '') =>
+  fetch(new Request('https://company/v1/home-screen' + query, { headers: { Authorization: 'Widget ' + key, ...(seen && { 'If-None-Match': seen }) } }));
+
+test('a widget key reads what the Home Screen draws of its own list, and opens nothing else', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const made = await duo(), { call, token, pair, join, stored } = made, ben = await join('Ben');
+  const agent = await pair((await call(token, 'POST', '/v1/device/invite', {})).link);
+  await call(agent, 'POST', '/v1/device/widget-key', {}, 403);
+  await call(token, 'POST', '/v1/device/widget-key', { member: 'ben' }, 400);
+  const { key } = await call(token, 'POST', '/v1/device/widget-key');
+  assert.match(key, /^[a-f0-9]{64}$/);
+
+  const rows = [{ title: 'Checkout fails', detail: '3 days', note: 'hidden', url: 'https://example.com/18', urgent: true }, { title: 'No link', url: 'javascript:hidden' }];
+  const mine = await call(token, 'POST', '/v1/sessions/display', { title: 'Orders', question: 'hidden?', content: '<p>hidden {{open}}</p>', data: { open: 3, rows },
+    first_view: { accent: 'blue', tiles: [{ kind: 'list', label: 'Oldest', rows: '{{rows}}' }] }, line: 'Two are late', usage: { cost_usd: 5, model: 'hidden' } });
+  await call(token, 'POST', '/v1/sessions/webhook', { key: mine.key });
+  await call(token, 'PUT', '/v1/bento/' + mine.key, { size: 'large' });
+  await call(ben, 'POST', '/v1/sessions/display', { title: 'Of Ben', content: DISPLAY, data: { open: 9 } });
+  const before = JSON.stringify([...stored]), answer = await home(made, key), text = await answer.text(), { widgets, ...rest } = JSON.parse(text);
+  assert.deepEqual([rest, widgets.length], [{}, 5]);
+  assert.deepEqual(widgets[0], { id: mine.key, title: 'Orders', line: 'Two are late', size: 'large', state: 'ready', shown_at: mine.shown_at, overdue: false, accent: 'blue',
+    tiles: [{ id: '1', kind: 'list', label: 'Oldest', count: 2, rows: [{ title: 'Checkout fails', detail: '3 days', urgent: true, url: 'https://example.com/18' }, { title: 'No link', detail: '', urgent: false }] }] });
+  assert.doesNotMatch(text, /hidden|Ben|Ann|person:|cost|webhook/);
+  const id = (await call(token, 'GET', '/v1/bento')).people[0].id; // The key takes no other member.
+  assert.equal(await (await home(made, key, undefined, '?member=' + id)).text(), text);
+
+  // An unchanged list is an empty answer, also when a proxy marks the tag as weak.
+  const tag = answer.headers.get('etag')!, same = await home(made, key, 'W/' + tag);
+  assert.deepEqual([same.status, await same.text(), same.headers.get('etag')], [304, '', tag]);
+  assert.equal(JSON.stringify([...stored]), before); // A read writes nothing.
+
+  // Each other route refuses the key, as a widget key and as the token of a device. The code gives each route that it writes as 'METHOD /path'. Add any other route here by hand.
+  const code = readFileSync(resolve(import.meta.dirname, '../connector/company.ts'), 'utf8'), other = 'sessions/finance';
+  const routes = [...code.matchAll(/'(GET|POST|PUT|DELETE) (\/v1\/[\w/-]+)'/g)].map(([, method, path]) => [method, path]);
+  assert.ok(routes.length > 15);
+  for (const [method, path] of [...routes, ['GET', '/v1/updates'], ['GET', '/v1/' + other], ['GET', `/v1/${other}/html`], ['GET', '/v1/bento?member=' + id], ['POST', '/v1/bento'], ['PUT', '/v1/bento'],
+    ['PUT', '/v1/bento/finance'], ['DELETE', '/v1/bento/' + mine.key], ['DELETE', '/v1/devices/1'], ['GET', `/v1/team/rooms/${route}/spend`], ['PUT', `/v1/team/rooms/${route}/settings`],
+    ['GET', `/v1/team/rooms/${route}/settings`], ['POST', '/v1/home-screen'], ['DELETE', '/v1/home-screen'], ['GET', '/v1/home-screen/']])
+    for (const scheme of ['Widget', 'Bearer']) await call(key, method, path, {}, 401, scheme);
+  await call(key, 'POST', '/v1/widget-data', { open: 1 }, 404, 'Webhook');
+  await call(key, 'POST', '/v1/pair', { code: key, device_name: 'Eve' }, 401, 'Widget');
+  await call(token, 'GET', '/v1/home-screen', undefined, 401); // And the token of the phone does not belong in a widget.
+  await call(token, 'GET', '/v1/home-screen', undefined, 401, 'Widget');
+  await call(key, 'GET', '/v1/home-screen', undefined, 401);
+  assert.equal(JSON.stringify([...stored]), before);
+
+  const { Vault } = await import('../connector/access');
+  assert.ok(!JSON.stringify(await new Vault(env.MCP_KEY).unlock('object/company', stored.get('company')!)).includes(key)); // Only its hash is kept.
+  await call(token, 'POST', '/v1/sessions/set_data', { key: mine.key, data: { open: 3, rows: [] } });
+  assert.equal((await home(made, key, tag)).status, 200);
+
+  // A refresh that failed says why in place of the line, and the tiles stay.
+  await call(agent, 'POST', '/v1/sessions/display', { key: 'finance', content: { tiles: [{ label: 'Cash', value: '$5' }] }, line: 'Plenty', refresh_minutes: 1 });
+  const first = async () => { const { line, state, tiles } = JSON.parse(await (await home(made, key)).text()).widgets[1]; return [line, state, tiles[0].value]; };
+  assert.deepEqual(await first(), ['Plenty', 'ready', '$5']);
+  t.mock.timers.tick(60_000);
+  await call(agent, 'POST', '/v1/sessions/answer', { id: (await call(agent, 'POST', '/v1/sessions/next')).id, text: 'No access to the bank', failed: true });
+  assert.deepEqual(await first(), ['No access to the bank', 'failed', '$5']);
+});
+
+test('a widget key ends with a new key, with its device and with the membership of its person', async (t) => {
+  const made = await membership(t), { call, said, asked, ann, ben, enter, pair, restart } = made;
+  const ask = async (token: string) => (await call(token, 'POST', '/v1/device/widget-key')).key as string;
+  const status = async (key: string) => (await home(made, key)).status;
+  const old = await ask(ben), key = await ask(ben), hers = await ask(ann);
+  restart();
+  assert.deepEqual([await status(old), await status(key), await status(hers)], [401, 200, 200]);
+
+  // It unpairs, another device of the person removes it, or a sign-in takes its place.
+  const phone = await pair(await enter('github:1', 200, 'Ben')), lost = await pair(await enter('github:1', 200, 'Ben'));
+  const [left, removed] = [await ask(phone), await ask(lost)];
+  await call(phone, 'DELETE', '/v1/device');
+  await call(ben, 'DELETE', '/v1/devices/' + (await call(ben, 'GET', '/v1/people')).people[1].paired[1].id);
+  assert.deepEqual([await status(left), await status(removed), await status(key)], [401, 401, 200]);
+  const cat = await ask(await pair(await enter('github:1', 200, 'Cat')));
+  for (let i = 0; i < 10; i++) await pair(await enter('github:1', 200, 'Cat'));
+  assert.equal(await status(cat), 401);
+
+  // A phone that only shows its Home Screen is checked as its app is. GitHub decides, and a read does not renew anything.
+  said.Cat = [1];
+  t.mock.timers.tick(59 * 60_000);
+  assert.deepEqual([await status(key), asked], [200, []]);
+  said.Ben = [2];
+  t.mock.timers.tick(60_000);
+  assert.deepEqual([await status(key), asked[0], await status(hers)], [401, 'Ben', 200]);
+  await call(ben, 'GET', '/v1/bento', undefined, 401);
+
+  // The last app erases the company.
+  const alone = await company(), last = (await alone.call(alone.token, 'POST', '/v1/device/widget-key')).key;
+  await alone.call(alone.token, 'DELETE', '/v1/device');
+  assert.equal((await home(alone, last)).status, 401);
 });
 
 test('a refused save changes no page, also when a phone message saves the company', async (t) => {

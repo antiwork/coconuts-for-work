@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Brand, Button, mobile, PhoneCode } from './invite';
-import { appAddress, type Mac } from './mac';
+import { OTHER, Quiet, SIGNIN, SignIn, takeSigned } from './hosted';
+import { Brand, Button, Copy, mobile, PhoneCode, settled } from './invite';
+import { appAddress, InvalidCode, setupOfLink, Unpaired, type Mac } from './mac';
+import { disconnectPhone } from './notify';
+import { pair as pairWith } from './store';
 import { useTheme } from './theme';
 
 interface Prompt { name: string; host: string; match: string; until: number; phone?: string }
@@ -10,7 +13,8 @@ interface Result { done?: boolean; redirect?: string; waiting?: boolean }
 interface Identity { member_name: string; name: string }
 
 const web = Platform.OS === 'web';
-const expired = 'This request expired. Start again in the app you want to connect.';
+const expired = 'This request expired.';
+class Unfinished extends Error {}
 
 async function send<T>(request: string, action: string, data = {}): Promise<T> {
   if (!appAddress || !/^[\w-]{43}(?:\.[\w-]{43})?$/.test(request)) throw new Error(expired);
@@ -25,11 +29,12 @@ async function send<T>(request: string, action: string, data = {}): Promise<T> {
 function redirect(result: Result, host: string) {
   const url = new URL(result.redirect!);
   if (!web || url.host !== host || !['http:', 'https:'].includes(url.protocol)) throw new Error(expired);
+  settled();
   window.location.replace(url.href);
 }
 
-export function Approval({ request, mac, pair, loading, close }: {
-  request: string; mac: Mac | null; pair: React.ReactNode; loading: React.ReactNode; close: () => void;
+export function Approval({ request, mac, onMac, pair, loading, close }: {
+  request: string; mac: Mac | null; onMac: (mac: Mac | null) => void; pair: (first?: React.ReactNode, back?: () => void) => React.ReactNode; loading: React.ReactNode; close: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -41,22 +46,46 @@ export function Approval({ request, mac, pair, loading, close }: {
   const [answer, setAnswer] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
-  const fail = (e: unknown) => setError(e instanceof Error && e.message === expired ? expired :
-    (mac ? mac.hosted : process.env.EXPO_PUBLIC_COCONUTS_START === '1') ? 'Couldn’t connect. Check your connection and that this device is paired.' :
-    'Couldn’t connect. Check that the company’s Mac is online and this device is paired.');
+  const entering = useRef<string>(undefined);
+  entering.current ??= takeSigned();
+  const fail = (e: unknown) => {
+    if (e instanceof Unfinished) return setError(e.message);
+    if (!(e instanceof Error) || e.message !== expired) return setError(mac && !mac.hosted ?
+      'Couldn’t connect. Check that the company’s Mac is online. Then try again.' : 'Couldn’t connect. Check your connection. Then try again.');
+    settled();
+    setError(expired);
+  };
   useEffect(() => {
     let stopped = false, timer: ReturnType<typeof setTimeout>;
     setPrompt(undefined);
     setError('');
     (async () => {
+      // The sign-in came back here with a link that signs in this browser, once. The person still chooses Allow.
+      if (!mac && entering.current) {
+        const setup = setupOfLink(entering.current);
+        try {
+          const made = await pairWith(setup!, 'Coconuts on the web');
+          entering.current = '';
+          return onMac(made);
+        } catch (e) {
+          const over = !setup || e instanceof InvalidCode; // If not, the link still works.
+          if (over) entering.current = '';
+          throw new Unfinished(`The sign-in did not finish. ${setup ? (e as Error).message + ' ' : ''}${over ? 'Sign in' : 'Try'} again.`);
+        }
+      }
       const info = await send<Prompt>(request, 'prompt');
-      const who = await mac?.member();
+      const who = await mac?.member().catch(async (e) => {
+        if (!(e instanceof Unpaired)) throw e;
+        await disconnectPhone(mac); // Another device signed this one out.
+        onMac(null);
+        return undefined;
+      });
       if (stopped) return;
       setMember(who);
       setPrompt(info);
       const wait = async () => {
         if (stopped || acting.current) return;
-        if (Date.now() >= info.until) return setError(expired);
+        if (Date.now() >= info.until) return fail(new Error(expired));
         const result = await send<Result>(request, 'finish');
         if (stopped || acting.current) return;
         if (!result.waiting) return redirect(result, info.host);
@@ -68,7 +97,7 @@ export function Approval({ request, mac, pair, loading, close }: {
         }), 1500);
       };
       if (!mac && info.phone) poll();
-      else timer = setTimeout(() => setError(expired), Math.max(0, info.until - Date.now()));
+      else timer = setTimeout(() => fail(new Error(expired)), Math.max(0, info.until - Date.now()));
     })().catch((e) => { if (!stopped) fail(e); });
     return () => { stopped = true; clearTimeout(timer); };
   }, [request, mac, attempt]);
@@ -80,8 +109,10 @@ export function Approval({ request, mac, pair, loading, close }: {
     try {
       const device = approve ? await mac!.send<{ link: string }>('POST', '/v1/device/invite', {}) : null;
       const result = await send<Result>(request, 'decide', { approve, link: device?.link });
-      if (result.done) setAnswer(approve);
-      else redirect(result, prompt.host);
+      if (result.done) {
+        settled();
+        setAnswer(approve);
+      } else redirect(result, prompt.host);
     } catch (e) {
       acting.current = false;
       setBusy(false);
@@ -89,46 +120,80 @@ export function Approval({ request, mac, pair, loading, close }: {
     }
   };
 
-  if (pairing && !mac) return <>{pair}</>;
   const detail = { color: t.soft, fontSize: 16, lineHeight: 23 };
+  const card = { padding: 20, gap: 14, backgroundColor: t.card, borderRadius: 24 };
   const title = { color: t.ink, fontSize: 25, lineHeight: 30, fontWeight: '700' as const, letterSpacing: -0.5 };
-  const phone = prompt?.phone ?? request;
+  const connect = `Connect ${prompt?.name} to Coconuts`;
+  const signs = web && SIGNIN.length > 0 && !member;
+  const local = !prompt || prompt.name === 'a local app';
+  const foreign = prompt && !prompt.phone; // Another device or browser started it, so a stranger can have sent the link.
+  const code = prompt && <View style={{ alignItems: 'center', gap: 6 }}>
+    {!foreign && <Text style={{ ...detail, textAlign: 'center' }}>Check that both devices show this code.</Text>}
+    <Text testID="approval-code" style={{ color: t.ink, fontSize: 25, fontWeight: '600', letterSpacing: 4 }}>{prompt.match}</Text>
+  </View>;
+  const warning = foreign && <>
+    <Text style={detail}>Another device or browser asks for this. Allow only if you started it there and it shows this code.</Text>
+    {code}
+  </>;
+  const phone = prompt && web && (mobile || prompt.phone) && <>
+    <Text style={detail}>{mobile ? 'Open Coconuts on this phone, then choose Allow there.' : 'Scan this with a phone that is signed in to Coconuts. Then choose Allow on the phone.'}</Text>
+    {mobile ? <Button text="Open Coconuts" onPress={() => Linking.openURL(`coconut://approve/${prompt.phone ?? request}`).catch(fail)} /> :
+      <PhoneCode url={`${appAddress}/#approve/${prompt.phone}`} />}
+    {!foreign && code}
+  </>;
+  // In the app, a sign-in that comes back after the request expired still signs in.
+  if (pairing && !mac && prompt && (!error || !web)) return <>{pair(signs && phone && <View style={card}>
+    <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>{mobile ? 'Have the Coconuts app?' : 'Have a phone that is signed in?'}</Text>
+    {phone}
+  </View>, web ? () => setPairing(false) : undefined)}</>;
   return <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center',
     padding: 16, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}>
-    <View style={{ width: '100%', maxWidth: 446, alignSelf: 'center', gap: 20 }}>
+    <View style={{ width: '100%', maxWidth: 438, alignSelf: 'center', gap: 16 }}>
       <Brand />
-      <View style={{ padding: 22, gap: 16, backgroundColor: t.card, borderRadius: 24 }}>
-        {answer !== undefined ? <>
-          <Text accessibilityRole="header" style={title}>{answer ? 'Approved' : 'Declined'}</Text>
-          <Text style={detail}>Go back to {prompt?.name} to finish.</Text>
-          <Button text="Done" onPress={close} />
-        </> : error ? <>
-          <Text accessibilityRole="alert" style={detail}>{error}</Text>
-          {error !== expired && <Button text="Try again" onPress={() => retry(attempt + 1)} />}
-          <Button text="Close" onPress={close} secondary />
-        </> : !prompt ? <View style={{ alignItems: 'center' }}>{loading}</View> : <>
-          <Text accessibilityRole="header" style={title}>{member ?
-            `Let ${prompt.name} make widgets for you in ${member.name}?` : `Connect ${prompt.name} to Coconuts`}</Text>
-          {member ? <>
-            <Text style={detail}>You’re connecting as {member.member_name}. {prompt.name} can read company widgets and spending, {mac?.hosted ?
-              'edit and arrange your widgets, and add and remove your devices.' :
-              'and edit and arrange your widgets.'}</Text>
-            <Text style={detail}>The hosted connector can read tool calls and replies. It saves an encrypted device pairing.</Text>
-            <Text style={detail}>Only approve a connection you started. Sign-in returns to {prompt.host}.</Text>
-          </> : <>
-            <Text style={detail}>{web && !mobile && prompt.phone ? 'Scan with your paired phone to approve in Coconuts.' : 'Approve this request in Coconuts on a paired device.'}</Text>
-            {web && mobile ? <Button text="Open in Coconuts" onPress={() => Linking.openURL(`coconut://approve/${phone}`).catch(fail)} /> :
-              web && prompt.phone ? <PhoneCode url={`${appAddress}/#approve/${phone}`} /> : null}
-          </>}
-          {(!member || !prompt.phone) && <View style={{ alignItems: 'center', gap: 6 }}>
-            <Text style={{ ...detail, textAlign: 'center' }}>Check the code on both devices.</Text>
-            <Text testID="approval-code" style={{ color: t.ink, fontSize: 25, fontWeight: '600', letterSpacing: 4 }}>{prompt.match}</Text>
-          </View>}
-          {member ? <Button text={busy ? 'Connecting…' : 'Allow'} onPress={() => decide(true)} disabled={busy} /> :
-            <Button text={web ? 'Pair this browser' : 'Pair this device'} onPress={() => setPairing(true)} disabled={busy} secondary />}
-          <Button text="Decline" onPress={() => decide(false)} disabled={busy} secondary />
+      {answer !== undefined ? <View style={card}>
+        <Text accessibilityRole="header" style={title}>{answer ? 'Approved' : 'Declined'}</Text>
+        <Text style={detail}>Go back to {prompt?.name} to finish.</Text>
+        <Button text="Done" onPress={close} />
+      </View> : error === expired ? <View style={card}>
+        <Text accessibilityRole="header" style={title}>This request expired</Text>
+        <Text accessibilityRole="alert" style={detail}>{!prompt ? 'Go back to the app you want to connect and start again.'
+          : local ? 'Run the command again on your computer.' : `Go back to ${prompt.name} and connect again.`} Then choose Allow within 10 minutes.</Text>
+        {local && <>
+          {!prompt && <Text style={detail}>If you used a command, run it again:</Text>}
+          <Copy what="Claude Code command" value="claude mcp login coconuts" />
+          <Copy what="Codex command" value="codex mcp login coconuts" secondary />
         </>}
-      </View>
+        <Quiet text="Open Coconuts" onPress={close} />
+      </View> : error ? <View style={card}>
+        <Text accessibilityRole="alert" style={detail}>{error}</Text>
+        <Button text="Try Again" onPress={() => retry(attempt + 1)} />
+        <Button text="Close" onPress={close} secondary />
+      </View> : !prompt ? <View style={{ ...card, alignItems: 'center' }}>{loading}</View> : <>
+        {signs && foreign && <View style={card}>
+          <Text accessibilityRole="header" style={title}>{connect}</Text>
+          {warning}
+        </View>}
+        {signs && <SignIn title={foreign ? undefined : connect} line="Sign in first. Then choose Allow." />}
+        {!signs && <View style={card}>
+          <Text accessibilityRole="header" style={title}>{member ? `Let ${prompt.name} make widgets for you in ${member.name}?` : connect}</Text>
+          {member ? <>
+            {warning || <Text style={detail}>Choose Allow to finish. Only allow a connection that you started.</Text>}
+            <Text style={detail}>You are {member.member_name}. The connection can read company widgets and spending, {mac?.hosted ?
+              'edit and arrange your widgets, and add and remove your devices.' : 'and edit and arrange your widgets.'}</Text>
+            <Text style={detail}>The Coconuts server can read what goes through the connection, and keeps its key encrypted.{!foreign && ` Allow takes you back to ${prompt.host}.`}</Text>
+            <Button text={busy ? 'Connecting…' : 'Allow'} onPress={() => decide(true)} disabled={busy} />
+            <Button text="Decline" onPress={() => decide(false)} disabled={busy} secondary />
+          </> : <>
+            {warning}
+            {phone || <Text style={detail}>Sign in first. Then choose Allow.</Text>}
+            <Button text={web ? 'Use This Browser' : 'Sign In'} onPress={() => setPairing(true)} disabled={busy} secondary={web} />
+          </>}
+        </View>}
+        {!member && <View style={{ gap: 8 }}>
+          {signs && <Quiet testID="sign-in-others" text={OTHER} onPress={() => setPairing(true)} />}
+          <Quiet text="Decline" onPress={() => decide(false)} disabled={busy} />
+        </View>}
+      </>}
     </View>
   </ScrollView>;
 }

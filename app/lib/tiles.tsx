@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, Linking, Platform, Pressable, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
+import { Image, Linking, PixelRatio, Platform, Pressable, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { pageOf, pictureOf, type Session, type Size, type Tile } from './data';
 import { ems, fit } from './grid';
 import type { Mac } from './mac';
@@ -17,8 +17,9 @@ const hasBars = (tile: Tile) => (tile.bars ?? []).some((bar) => bar !== 0);
 // The bars of a tile, the newest last and the strongest. They stand on zero, and one below zero hangs from it.
 function Bars({ bars, height, hue: [strong, rest] }: { bars: number[]; height: number; hue: string[] }) {
   const top = Math.max(...bars, 0), scale = height / (top - Math.min(...bars, 0) || 1);
+  const said = `Chart of ${bars.length} values. The newest is ${bars[bars.length - 1]}, the highest ${Math.max(...bars)} and the lowest ${Math.min(...bars)}.`;
   return (
-    <View testID="bars" style={{ flexDirection: 'row', gap: bars.length > 16 ? 2 : 4, height }}>
+    <View testID="bars" accessible role="img" aria-label={said} style={{ flexDirection: 'row', gap: bars.length > 16 ? 2 : 4, height }}>
       {bars.map((bar, i) => (
         <View key={i} style={{ flex: 1, marginTop: Math.min(height - 2, (top - Math.max(bar, 0)) * scale), height: Math.max(2, Math.abs(bar) * scale), borderRadius: 3, backgroundColor: i === bars.length - 1 ? strong : rest }} />
       ))}
@@ -37,7 +38,7 @@ export function Tiles({ session: { id, display } }: { session: Session }) {
     <View style={{ gap: 14 }}>
       {numbers.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 }}>
         {numbers.map((tile, i) => (
-          <View key={tile.id} style={{ width: primary && i === 0 ? '100%' : '50%', paddingRight: 8 }}>
+          <View key={tile.id} style={{ width: primary && i === 0 ? '100%' : '50%', paddingRight: primary && i === 0 ? 0 : 8 }}>
             <Text style={{ color: toneOf(t, tile.tone), fontSize: primary && i === 0 ? 34 : 24, fontWeight: '700' }}>
               {tile.value ?? NONE}<Text style={{ fontSize: 14, fontWeight: '500', color: t.soft }}>{tile.unit ? ` ${tile.unit}` : ''}</Text>
             </Text>
@@ -66,7 +67,7 @@ export function Tiles({ session: { id, display } }: { session: Session }) {
             return row.url
               ? <Pressable key={i} testID={`row-${tile.id}-${i}`} accessibilityRole="link" accessibilityLabel={[row.title, row.detail, row.note, 'Opens the link.'].filter(Boolean).join('. ')}
                   onPress={() => { if (row.url!.startsWith('https://')) Linking.openURL(row.url!).catch(() => undefined); }}
-                  style={({ pressed }) => ({ paddingVertical: 6, opacity: pressed ? 0.6 : 1 })}>{body}</Pressable>
+                  style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', paddingVertical: 4, opacity: pressed ? 0.6 : 1 })}>{body}</Pressable>
               : <View key={i} style={{ paddingVertical: 6 }}>{body}</View>;
           })}
         </View>
@@ -117,7 +118,9 @@ export function Picture({ session, tile }: { session: Session; tile?: { width: n
 }
 
 const PAD = 14;
-export const LARGEST = 1.2; // Text in a tile grows this much at most with the text size of the phone. The full widget grows with all of it.
+// The height of the name and the age below a tile.
+export const labelHigh = () => Math.round(6 + 32 * Math.min(LARGEST, PixelRatio.getFontScale()));
+export const LARGEST = 1.4; // Text in a tile grows this much at most with the text size of the phone. The full widget grows with all of it.
 
 interface Item { title: string; unit?: string; detail?: string; urgent?: boolean; row?: boolean; head?: string; share?: number | null }
 

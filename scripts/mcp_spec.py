@@ -114,6 +114,7 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
           'Actual usage of this run. Omit unknown fields. Never guess a price.': 'Measured usage of this run, with only the fields that are known.',
           'True starts a visible widget before you have data. Finish with key and content.': 'True shows the widget before its data is ready. A later call with the key and content finishes it.',
           'The hosted Worker sees the data in transit and keeps none.': 'The company keeps the data encrypted.',
+          'Member ID or unambiguous name.': 'The @login of GitHub, member ID or unambiguous name.',
           'Without it, the clock of the Mac.': 'Without it, UTC.',
           'delta, rows or HTML text.': 'delta, rows, bars or HTML text.',
           'Fit the main number in 170 × 170 points. Medium is': 'The list shows only the first view of a widget, as the Home Screen of a phone does, and a tap opens the full widget. '
@@ -126,7 +127,7 @@ SAVE_WIDGET = ('Make a widget, or change one by its key. A new widget needs a ti
                '(no script, link, frame or http-equiv), or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                'A name like {{open}} shows the value from data, which set_data or a webhook can update later with no AI. '
                'refresh_minutes is the time between AI refreshes, which cost money. The company starts no AI, so a scheduled task in this '
-               'client does them. Everyone in the company can see the widget.')
+               'client does them. A new widget goes to your list, or to the list of the member that `for` names. Everyone in the company can see it.')
 
 # What a tile can have, and the first view of a page.
 TILES = {'type': 'object', 'required': ['tiles'], 'properties': {
@@ -138,9 +139,13 @@ TILES = {'type': 'object', 'required': ['tiles'], 'properties': {
 FIRST_VIEW = {**TILES, 'description': 'Only with HTML content: the tiles that the list shows in place of the page. Send it again each time you send '
               'the page. With tiles as content, the first of them are the first view.'}
 
+# An agent with an account of its own makes widgets for the people of the company.
+PERSON = {**MEMBER, 'description': 'Only for a new widget that another member asked for: their @login of GitHub, ID or name. It goes to their list, not to yours. '
+          'You stay its author, so only you can update it. The answer says whose list it is on.'}
+
 # Only for a company with no Mac. On a Mac, the command does this.
 PEOPLE_TOOLS = [
-    tool('people', 'Read the people of the company and your paired devices.', {}, company=False),
+    tool('people', 'Read the people of the company, with their GitHub logins, and your paired devices.', {}, company=False),
     tool('invite', 'Only when the person asks, make a private link that pairs another device of this person. It works once for 24 hours. '
          'Other people need no link: they sign in at the address of the company. Give the link to the person who asked. Never put it in a widget.',
          {}, company=False),
@@ -186,7 +191,7 @@ def hosted():
                   schema['required'], company=False)
              for item in TOOLS[:4] for name, schema in [(item['name'], item['inputSchema'])]]
     tools = [one for item in tools for one in (settings_tools(item) if item['name'] == 'company_settings' else [item])]
-    display = {**DISPLAY, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW}
+    display = {**DISPLAY, 'for': PERSON, 'content': {'oneOf': [STRING, TILES]}, 'first_view': FIRST_VIEW}
     widgets = [{**item, 'description': SAVE_WIDGET} if item['name'] == 'save_widget' else item
                for item in widget_tools(paired=True, display=display)]
     tools = [labeled(item) for item in tools + widgets + PEOPLE_TOOLS]

@@ -3,14 +3,22 @@ import React, { useEffect, useState } from 'react';
 import { Image, Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { toQR } from 'toqr';
 import { appAddress, computerLink, RELAY, Unpaired, inviteOf, pairLink, setupOfLink, type Mac } from './mac';
-import { pair } from './store';
+import { SAVED, pair } from './store';
 import { boxOf, fromBase32, hosted } from './tunnel';
 import { useTheme } from './theme';
 
 export const CONNECT = 'Connect Claude Code or Codex';
 const web = Platform.OS === 'web';
 export const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const here = () => web && /^#(pair|invite|connect|phone|approve)\//.test(location.hash) ? location.href : '';
+// A request to connect an agent stays in this tab through a sign-in or a reload, until `settled`. It allows nothing by itself.
+const ASKED = 'coconuts.approval';
+export const settled = () => { if (web) sessionStorage.removeItem(ASKED); };
+const here = () => {
+  if (!web) return '';
+  if (!/^#(pair|invite|connect|phone|approve)\//.test(location.hash)) return sessionStorage.getItem(ASKED) ?? '';
+  if (location.hash.startsWith('#approve/')) sessionStorage.setItem(ASKED, location.href);
+  return location.href;
+};
 const sentence = (url: string) => `Set up Coconuts for me: ${url}`;
 const copyText = (text: string, expires?: number) =>
   Clipboard.setStringAsync(text, expires ? { ios: { expiresAt: new Date(expires * 1000) } } : {}).catch(() => false);
@@ -31,11 +39,17 @@ export function useInvite() {
       history.replaceState(history.state, '', '/');
     };
     read();
+    const out = ({ key, newValue }: StorageEvent) => {
+      if (key !== SAVED || newValue !== null || !sessionStorage.getItem(ASKED)) return;
+      settled(); // A sign-out in another tab ends the request here too.
+      set('');
+    };
     window.addEventListener('hashchange', read);
-    return () => window.removeEventListener('hashchange', read);
+    window.addEventListener('storage', out);
+    return () => { window.removeEventListener('hashchange', read); window.removeEventListener('storage', out); };
   }, []);
   const approval = url.split(web ? '#approve/' : 'coconut://approve/')[1];
-  return { url, approval, close: () => set('') };
+  return { url, approval, close: () => { settled(); set(''); } };
 }
 
 export function Brand() {
@@ -90,6 +104,8 @@ function useFlash<T>(): [T | undefined, (value: T | undefined) => void] {
   return [flash, set];
 }
 
+const titled = (words: string) => words.replace(/(^| )[a-z]/g, (letter) => letter.toUpperCase());
+
 export function Copy({ value, what, expires, secondary }: { value: string; what: string; expires?: number; secondary?: boolean }) {
   const t = useTheme();
   const [expanded, expand] = useState(false);
@@ -101,13 +117,13 @@ export function Copy({ value, what, expires, secondary }: { value: string; what:
   };
   return <View style={{ gap: 8 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={expanded ? `Collapse ${what}` : `Show full ${what}`}
-      style={{ backgroundColor: t.ground, borderRadius: 12, padding: 12 }} onPress={() => expand(!expanded)}>
+      style={{ borderColor: t.faint, borderWidth: 1, borderRadius: 12, padding: 11 }} onPress={() => expand(!expanded)}>
       <Text testID={`connect-${what}`} numberOfLines={expanded ? undefined : 2} selectable style={{
         color: t.ink, fontFamily: what.endsWith('command') ? 'monospace' : undefined, fontSize: 14, lineHeight: 20,
         ...(web && { wordBreak: 'break-all' }),
       }}>{value}</Text>
     </Pressable>
-    <Button text={copied || `Copy ${what}`} onPress={copy} secondary={secondary} />
+    <Button text={copied || `Copy ${titled(what)}`} onPress={copy} secondary={secondary} />
   </View>;
 }
 
@@ -124,7 +140,7 @@ export function Send({ url, expires, copy }: { url: string; expires?: number; co
     }
   };
   return <>
-    <Button text="Send to my computer" onPress={() => send(false)} />
+    <Button text="Send to My Computer" onPress={() => send(false)} />
     {copy && <Button text={result === 'copied' ? 'Copied' : 'Copy'} onPress={() => send(true)} secondary />}
     {!copy && result === 'copied' && <Text style={{ color: t.soft }}>Copied. Send it privately to your computer.</Text>}
     {result === 'failed' && <Text style={{ color: t.bad }}>This device could not share the link.</Text>}
@@ -154,7 +170,7 @@ function Command({ link, expires: given, renew }: { link: string; expires?: numb
   if (!url) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
   if (phone?.status === 409) return <Text style={{ color: t.ink }}>Setup is waiting. Open Coconuts on your phone to finish pairing.</Text>;
   if (code && (expired || phone?.status === 404)) return <Text style={{ color: t.bad }}>This code expired or was used. Open Coconuts on your phone and check whether it paired.</Text>;
-  if (expired) return renew ? <Button text="Get a new link" onPress={renew} /> :
+  if (expired) return renew ? <Button text="Get a New Link" onPress={renew} /> :
     <Text style={{ color: t.bad }}>This link expired. Get a new one from the app.</Text>;
   const soft = { color: t.soft, fontSize: 15, lineHeight: 21 };
   return <View style={{ gap: 12 }}>
@@ -213,7 +229,7 @@ export function Connect({ mac, disconnect, loading }: { mac: Mac; disconnect: ()
   return <View style={{ gap: 14 }}>
     {device ? <Command {...device} renew={renew} /> : error ? <>
       <Text style={{ color: t.bad }}>{error}</Text>
-      <Button text="Try again" onPress={renew} secondary />
+      <Button text="Try Again" onPress={renew} secondary />
     </> : <View style={{ alignItems: 'center' }}>{loading}</View>}
     {!!appAddress && <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
       <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Claude app or ChatGPT on the web</Text>
@@ -285,7 +301,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
             {invite && <Step number={1} title="Get the app">
               {mac ? <>
                 <Text style={{ color: t.soft }}>This browser is paired.</Text>
-                <Button text="Open my widgets" onPress={onClose} />
+                <Button text="Open My Widgets" onPress={onClose} />
               </> : expired ? (
                 <Text style={{ color: t.bad }}>This invite expired. Ask for a new one.</Text>
               ) : <>
@@ -297,7 +313,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
                   <Text style={{ color: t.soft, fontSize: 15, lineHeight: 21 }}>Scan with your phone to open or get Coconuts. Or use this browser.</Text>
                   <View style={{ flexGrow: 1, justifyContent: 'center' }}><PhoneCode url={`${location.origin}/setup#phone/${invite.phone.split('/').pop()}`} /></View>
                 </>}
-                <Button text={busy ? 'Pairing…' : 'Pair this browser'} onPress={join} disabled={busy} secondary />
+                <Button text={busy ? 'Pairing…' : 'Pair This Browser'} onPress={join} disabled={busy} secondary />
                 {error !== '' && <Text style={{ color: t.bad }}>{error}</Text>}
               </>}
             </Step>}

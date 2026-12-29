@@ -23,7 +23,8 @@ function line(value: unknown, most = TEXT) {
   return letters.length <= most ? clean : letters.slice(0, most - 1).join('').trimEnd() + '…';
 }
 
-// One row of a list. The note and the address show in the expanded widget only, and only an https address is kept.
+// One row of a list. The note shows in the expanded widget only. The address also goes to the Home Screen, and only an
+// https address is kept.
 function row(given: Row) {
   const out: Row = { title: line(given.title), detail: line(given.detail), urgent: !!(given.urgent || given.late) };
   const note = line(given.note, NOTE), url = given.url;

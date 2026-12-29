@@ -73,11 +73,15 @@ test('the operator reads how many companies a person used in the last 7 days, an
     assert.equal((await send('/company/active', 'wrong')).status, 401);
     assert.deepEqual(await count(), { active: 0 });
 
-    // A browser on a computer, a list that a phone reads by itself and new numbers from a webhook do not count.
+    // A browser on a computer, a list that a phone or its Home Screen reads by itself and new numbers from a webhook do not count.
     const web = await start('Coconuts on the web'), phone = await start('Coconuts on iPhone');
     const { key } = (await send(web.at + '/sessions/display', web.token, widget)).body;
     await send(`${web.at}/sessions/${key}`, web.token);
     await send(phone.at + '/bento', phone.token);
+    const { key: home } = (await send(phone.at + '/device/widget-key', phone.token, {})).body;
+    const read = (seen = '') => fetch(service.address + phone.at + '/home-screen', { headers: { 'User-Agent': 'Coconuts on iPhone', Authorization: 'Widget ' + home, 'If-None-Match': seen } });
+    const first = await read();
+    assert.deepEqual([(await first.json()).widgets.length, (await read(first.headers.get('etag')!)).status], [4, 304]);
     const { url } = (await send(web.at + '/sessions/webhook', web.token, { key })).body;
     assert.equal((await send(new URL(url).pathname, undefined, { open: 38 })).status, 200);
     assert.deepEqual(await count(), { active: 0 });

@@ -1,4 +1,5 @@
-import { useColorScheme } from 'react-native';
+import { useSyncExternalStore } from 'react';
+import { AccessibilityInfo, Platform, useColorScheme } from 'react-native';
 
 // A colour of a widget, on a card: its words and its newest bar in the first (4.5:1), its other bars in the second (3:1).
 // Red says bad and green says good, so a widget gets them only from its own words.
@@ -15,7 +16,24 @@ const dark: typeof light = { ground: '#000000', card: '#1C1C1F', ink: '#F5F5F7',
 } };
 
 export type Theme = typeof light;
-export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light);
+// A switch in the accessibility settings of the phone: read once, and again when it changes.
+export const setting = (ask: () => Promise<boolean>, change: 'darkerSystemColorsChanged' | 'reduceTransparencyChanged') => {
+  let on = false;
+  const readers = new Set<() => void>();
+  const set = (now: boolean) => { on = now; readers.forEach((read) => read()); };
+  if (Platform.OS === 'ios') {
+    ask().then(set).catch(() => undefined);
+    AccessibilityInfo.addEventListener(change, set);
+  }
+  return () => useSyncExternalStore((read) => { readers.add(read); return () => { readers.delete(read); }; }, () => on, () => false);
+};
+// With Increase Contrast, the quiet words and the lines are stronger.
+const useContrast = setting(() => AccessibilityInfo.isDarkerSystemColorsEnabled(), 'darkerSystemColorsChanged');
+const strong = [{ ...light, soft: '#3A3A40', faint: '#85858C' }, { ...dark, soft: '#D6D6DC', faint: '#75757D' }];
+export const useTheme = (): Theme => {
+  const night = useColorScheme() === 'dark', more = useContrast();
+  return more ? strong[night ? 1 : 0] : night ? dark : light;
+};
 
 const TONES: Record<string, Hue> = { good: 'green', bad: 'red', calm: 'blue', alt: 'violet', warm: 'orange' };
 const STEADY: Hue[] = ['blue', 'orange', 'violet', 'teal', 'pink'];

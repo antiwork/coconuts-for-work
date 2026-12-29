@@ -10,9 +10,9 @@ on a Mac for the company. A Mac is a client, like a phone.
 ## Devices and agents
 
 With [a sign-in](company.md#sign-in-with-an-account-of-the-company), the people of your organization need no invite:
-the menu of the company, **Invite people**, **Invite someone** shares the address of the company, and they sign in there.
+the menu of the company, **Invite People**, **Invite Someone** shares the address of the company, and they sign in there.
 
-For another device or an agent of your own, use **Add another device**, or ask your agent, which calls the MCP tool
+For another device or an agent of your own, use **Add Another Device**, or ask your agent, which calls the MCP tool
 `invite`. The private link works once for 24 hours.
 
 1. **Get the app**. Open the link in the [phone app](iphone-install.md), or pair a browser with it.

@@ -24,6 +24,9 @@ Use the Coconuts MCP tools. `docs/mcp.md` of the source repository says how a cl
   `resize_widget` and `order` with the widget IDs from `bento`.
 - Call `save_widget` with `title`, the original `question` and `working: true` before gathering data.
   Finish with the returned `key`, `content` and a short `line`. The server names the member it acts for.
+- A new widget belongs on the list of the person who asked for it. When you work with an account of your own and another
+  member asked, name them in `for`, by their GitHub `@login` when you know it: two people can have one name. You stay
+  its author and keep it current. They can move or remove it.
 - To update a widget, send its existing `key` and just the fields to change.
 - Read current data each time. Use `spend` for the company’s agent costs. For GitHub, Google
   Workspace and other sources use the company’s approved tools. Report a missing permission or a stale source honestly.

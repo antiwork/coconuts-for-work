@@ -8,7 +8,7 @@ export { named };
 // `organization` and `domain` are for a server of one company: nobody else comes in.
 interface GitHub { client_id: string; organization?: string; server?: string }
 interface Google { client_id: string; domain?: string }
-// `addresses`: a zone. Each company has an address in it, `<name>.<zone>`, which a person chooses first.
+// `addresses`: a zone. Each company has an address in it, `<name>.<zone>`, which the person who starts it chooses.
 declare const SIGNIN: { addresses?: string; github?: GitHub; google?: Google } | null;
 
 export const zone = () => SIGNIN?.addresses ?? '';
@@ -21,18 +21,18 @@ export function entry(host: string, home: string): string | null | undefined {
 }
 
 // `key` never changes for an organization or a domain. `name` is what people read.
-// `address`: the company that "Find my company" found.
+// `address`: the company that a sign-in with no address found.
 export interface Home { key: string; name: string; address?: string }
 // `kept`: why the person cannot take the address that they asked for, when it has no company yet.
 // `organization`: that address is the name of an organization in which the server does not see the person.
 // `token`: asks the provider later whether the person still belongs (`still`). Only the provider reads it.
-export interface Person { identity: string; name: string; homes: Home[]; token: string; kept?: string; organization?: string }
+export interface Person { identity: string; account?: string; name: string; homes: Home[]; token: string; kept?: string; organization?: string }
 export interface Provider {
   authorize(state: string, redirect: string): string;
   who(code: string, redirect: string, secret: string, address?: string): Promise<Person>;
   // Is this account still in the organization or the domain? It throws when the provider gives no clear answer.
-  // `renewed` keeps the token that takes the place of this one.
-  still(token: string, identity: string, home: string, secret: string, renewed: (token: string) => Promise<void>): Promise<boolean>;
+  // Null: the sign-in ended, and that says nothing of the organization. `renewed` keeps the token that takes the place of this one.
+  still(token: string, identity: string, home: string, secret: string, renewed: (token: string) => Promise<void>): Promise<boolean | null>;
   // The pages where an owner approves the app, and where a member asks for it. For an organization that limits apps.
   approval?(organization?: string): Approval;
 }
@@ -88,12 +88,13 @@ const github = ({ client_id, organization, server }: GitHub): Provider => {
       if (!homes && refresh_token) {
         // It works once, and an answer that comes too late loses the next one. So this waits longer than a check.
         const next = await grant({ client_secret, refresh_token, grant_type: 'refresh_token' }, AbortSignal.timeout(20_000));
-        if (next.error === 'bad_refresh_token') return false; // The person or GitHub took it back, or nobody used it for 6 months.
+        if (next.error === 'bad_refresh_token') return null; // The person or GitHub took it back, or nobody used it for 6 months.
         await renewed(token = given(next));
         homes = await homesOf(token);
         if (!homes) throw new Error('GitHub refused its new token');
       }
-      return !!homes?.some((one) => one.key === home);
+      // An organization that blocks this app is not in the list either, so GitHub then says the same as for a person who left.
+      return homes && homes.some((one) => one.key === home);
     },
     authorize: (state, redirect_uri) => `${web}/login/oauth/authorize?` + new URLSearchParams({ client_id, redirect_uri, scope: 'read:org', state, allow_signup: 'false' }),
     async who(code, redirect_uri, client_secret, address) {
@@ -113,7 +114,7 @@ const github = ({ client_id, organization, server }: GitHub): Provider => {
       }
       if (!homes.length) throw new Denied(organization ? `${user.login} is not a member of ${organization} on GitHub that Coconuts can see.`
         : `${user.login} is in no organization on GitHub that Coconuts can see.`, other);
-      return { identity: 'github:' + user.id, name: short(user.name, user.login), homes, token, kept, organization: other };
+      return { identity: 'github:' + user.id, account: user.login, name: short(user.name, user.login), homes, token, kept, organization: other };
     },
   };
 };
@@ -156,7 +157,7 @@ const google = ({ client_id, domain }: Google): Provider => ({
     const reply = await fetch(TOKEN, { method: 'POST', signal: slow(),
       body: new URLSearchParams({ refresh_token, client_id, client_secret, grant_type: 'refresh_token' }) });
     // The account is gone or suspended, or the person took the token back.
-    if (reply.status === 400 && (await reply.clone().json().catch(() => null) as { error?: string } | null)?.error === 'invalid_grant') return false;
+    if (reply.status === 400 && (await reply.clone().json().catch(() => null) as { error?: string } | null)?.error === 'invalid_grant') return null;
     const { iss, aud, sub, hd } = (await token(reply)).claims;
     if ((iss !== 'https://accounts.google.com' && iss !== 'accounts.google.com') || aud !== client_id || 'google:' + sub !== identity) throw new Error('Google named another account');
     if (typeof hd !== 'string') throw new Error('Google named no domain');
@@ -197,11 +198,13 @@ const approving = ({ owner, member, organization }: Approval) => `<p><b>${organi
 <p><b>An owner</b> opens <a href="${escaped(owner)}" target="_blank" rel="noreferrer">${organization ? `the OAuth app policy of ${escaped(organization)}` : 'their organizations on GitHub'}</a>${organization ? '' : ', then Settings, then OAuth app policy (under Third-party Access),'} and approves Coconuts.</p>
 <p><b>A member</b> opens <a href="${escaped(member)}" target="_blank" rel="noreferrer">Coconuts on GitHub</a> and asks for access.</p>`;
 // `again`: begins the same sign-in once more. `approval`: how the server gets to see an organization.
-export interface Help { again?: string; approval?: Approval }
+// `other`: the same sign-in with no address, for a person whose address was refused.
+export interface Help { again?: string; approval?: Approval; other?: string }
 // After an error, "Try again" is the one thing to do. Under a list that worked (`listed`) it is quiet, apart from the rows, and a line says what it is for.
-const helped = ({ again, approval }: Help, listed = false) => {
-  const help = (approval ? approving(approval) : listed && again ? '<p><b>Is one missing?</b></p>' : '')
-    + (again ? `<p><a class="b t${listed ? '' : ' m'}" href="${escaped(again)}">Try again</a></p>` : '');
+const helped = ({ again, approval, other }: Help, listed = false) => {
+  const help = (approval ? approving(approval) : listed && again ? '<p><b>Is your company missing?</b></p>' : '')
+    + (again ? `<p><a class="b t${listed ? '' : ' m'}" href="${escaped(again)}">Try Again</a></p>` : '')
+    + (other ? `<p><a class="b t" href="${escaped(other)}">Use Another Address</a></p>` : '');
   return listed && help ? `<aside>${help}</aside>` : help;
 };
 
@@ -215,12 +218,30 @@ export const choice = (homes: Home[], address: (index: number) => string, title 
     `<li><a class="b" href="${escaped(address(index))}">${escaped(home.address ? `${home.address}.${zone()}` : home.name)}</a></li>`).join('')}</ul>${helped(help, true)}`,
   200, {});
 
+// No organization of the person has a company here, so they start one. The address goes through the same sign-in once
+// more: the provider checks it, and each rule of an address holds. `taken`: who signs in to the company that has the name
+// of their organization as its address. With Google that name is the only one, so another one needs GitHub.
+export const starting = (homes: Home[], account: string, app: string, taken: string | undefined, headers: Record<string, string>, help: Help) => {
+  const own = homes.length === 1 ? homes[0].name.toLowerCase().split('.')[0] : '', free = named(own) && !taken;
+  const form = (address: string) => `<form action="/signin/${account}">${app && `<input type="hidden" name="app" value="${escaped(app)}">`}${address}<button class="b t m">Continue</button></form>`;
+  const github = (company = '') => escaped(`/signin/github?${new URLSearchParams({ ...(company && { company }), ...(app && { app }) })}`);
+  const other = providers().github ? `<p>To start a company at another address, use GitHub.</p><p><a class="b t m" href="${github()}">Continue with GitHub</a></p>` : '';
+  const domain = escaped(homes[0].name), start = '<h1>Start your company</h1><p>Your organization has no company here yet.';
+  return sheet((account !== 'google' ? `${start} Choose its address, then select Continue.</p>${form(`<label>Name before .${escaped(zone())}
+<input name="company" value="${free ? own : ''}" placeholder="your-company" maxlength="39" pattern="[A-Za-z0-9]([A-Za-z0-9\\-]*[A-Za-z0-9])?" title="Letters, numbers and hyphens" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>`)}`
+    : free ? `${start} Its address will be <b>${own}.${escaped(zone())}</b>.</p>${form(`<input type="hidden" name="company" value="${own}">`)}`
+    : taken === 'github' ? `<h1>Sign in with GitHub</h1><p><b>${own}</b> already has a company that signs in with GitHub.</p><p><a class="b t m" href="${github(own)}">Continue with GitHub</a></p>
+<p>Not your company? <a href="${github()}">Start one at another address</a>.</p>`
+    : `<h1>This address cannot be used</h1><p>With Google, the address of ${domain} can only be <b>${escaped(own)}</b>. ${taken ? 'Another company has it.' : 'Coconuts does not give out that name.'}</p>${other}`)
+    + helped(help, true), 200, headers);
+};
+
 // The sign-in of the demo company (docs/company.md, "A demo company for a reviewer"). A form sends no `Origin` under
 // `no-referrer`, and the server asks for it.
 export const demo = (wrong = false) => sheet(
   `<h1>Open the demo company</h1><p>Use the login and password you were given. The company has sample data.</p>
 ${wrong ? '<p role="alert">The login or the password is wrong.</p>' : ''}<form method="post"><label>Login<input name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
-<label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="b t m">Sign in</button></form>`,
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label><button class="b t m">Sign In</button></form>`,
   wrong ? 403 : 200, { 'Referrer-Policy': 'same-origin' });
 
 // The end of a sign-in that the phone app began: the link opens the app and pairs it, once.

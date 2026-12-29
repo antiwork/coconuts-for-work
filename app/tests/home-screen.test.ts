@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Bento, Session } from '../lib/data';
 import type { Mac } from '../lib/mac';
-import { idOfLink, itemsOf, lineOf, linkOf, pictureName, publish } from '../lib/home-screen';
+import { clearWidgets, idOfLink, itemsOf, lineOf, linkOf, pictureName, publish } from '../lib/home-screen';
 import type { Shelf } from '../modules/coconut-widgets';
 
 const session = (fields: Partial<Session> & Pick<Session, 'id' | 'title'>): Session => ({
@@ -32,6 +32,22 @@ test('each thing of the bento becomes an item, a display with a picture name for
   assert.notEqual(pictureName(growth, 'small', 'light'), pictureName({ ...growth, as_of: '2026-12-16T11:00:00Z' }, 'small', 'light'));
   assert.equal(lineOf(session({ id: 'x', title: 't', line: 'w'.repeat(400) })).length, 280);
   assert.equal(lineOf({ ...growth, first_view: { tiles: [{ id: 'a', kind: 'hero', label: 'Signups', value: '37', note: 'this week' }] } }), 'Signups: 37\nthis week');
+});
+
+test('an item carries the tiles of the first view, with short lists and only https addresses', () => {
+  const row = { title: 'Fix receipts', detail: '#18', urgent: true, note: 'Lee asked again', url: 'https://github.com/acme/shop/issues/18' };
+  const list = { id: '2', kind: 'list' as const, label: 'Open issues', rows: [row, { ...row, url: 'http://acme.example' }, ...Array(10).fill(row)] };
+  const hero = { id: '1', kind: 'hero' as const, label: 'Open', value: '12', bars: [3, 2] };
+  const page = session({ id: 'x', title: 'Issues', picture: true });
+  const [first, plain, html] = itemsOf(bento([
+    { ...page, first_view: { accent: 'teal', tiles: [hero, list] } }, { ...page, display: { tiles: [hero] } }, page]));
+  assert.equal(first.accent, 'teal');
+  assert.deepEqual(first.tiles![0], hero);
+  assert.deepEqual([first.tiles![1].count, first.tiles![1].rows!.length], [12, 8]);
+  assert.deepEqual(first.tiles![1].rows!.slice(0, 2), [
+    { title: 'Fix receipts', detail: '#18', urgent: true, url: row.url }, { title: 'Fix receipts', detail: '#18', urgent: true }]);
+  assert.deepEqual(plain.tiles, [hero]);
+  assert.equal(html.tiles, undefined); // A page with no first view keeps its picture or its line.
 });
 
 test('the Home Screen lets the total and repository counts wrap together, including zero', () => {
@@ -223,4 +239,43 @@ test('text can reach the Home Screen before pictures, and late drawings cannot u
   await publish(mac, bento([{ ...spend, as_of: '2026-12-16T10:01:00Z' }]), kept, 2);
   assert.equal(kept.saved.length, 2);
   assert.deepEqual(JSON.parse(kept.saved[1].json).items.map((item: { id: string }) => item.id), ['spend']);
+});
+
+test('the widgets get a key of their own, once for each pairing, and it goes with the pairing', async () => {
+  const kept = shelf(), asked: string[] = [], held = { address: '', key: '' };
+  let answer = async () => ({ key: `k${asked.length}` });
+  const mac = { hosted: true, send: async (method: string, path: string) => { asked.push(`${method} ${path}`); return answer(); } } as unknown as Mac;
+  kept.key = (address, key) => {
+    if (key || held.address !== address) Object.assign(held, { address: key ? address : '', key: key ?? '' });
+    return held.key !== '';
+  };
+  const show = async (company = 'acme') => { await publish(mac, { ...bento([]), companyId: company }, kept, 2); await new Promise(setImmediate); };
+  await Promise.all([show(), show()]);
+  await show();
+  assert.deepEqual(asked, ['POST /v1/device/widget-key']);
+  assert.match(held.address, /\/company\/acme\/v1\/home-screen#m1$/);
+  await show('other');
+  assert.deepEqual([asked.length, held.key], [2, 'k2']);
+  // A key that comes after the phone signed out is not kept.
+  held.key = held.address = '';
+  let give = (_: { key: string }) => {};
+  answer = () => new Promise((done) => { give = done; });
+  await show();
+  await clearWidgets(kept);
+  give({ key: 'late' });
+  await new Promise(setImmediate);
+  assert.equal(held.key, '');
+  // An older server has no such key. The app asks it once.
+  answer = async () => { throw Object.assign(new Error('no'), { status: 404 }); };
+  const before = asked.length;
+  await show();
+  await show();
+  assert.equal(asked.length, before + 1);
+  // A phone that cannot keep the key is asked once too, not at each read of the list.
+  answer = async () => ({ key: 'lost' });
+  kept.key = () => false;
+  await show('third');
+  await show('third');
+  await show('third');
+  assert.equal(asked.length, before + 2);
 });

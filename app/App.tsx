@@ -1,35 +1,40 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AppState, BackHandler, Dimensions, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
-  useWindowDimensions, type HostInstance,
+  ActionSheetIOS, ActivityIndicator, Alert, AppState, BackHandler, Dimensions, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
+  useColorScheme, useWindowDimensions, type HostInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
+import * as Updates from 'expo-updates';
 import { GestureDetector, GestureHandlerRootView, usePanGesture, type PanGestureConfig } from 'react-native-gesture-handler';
-import Animated, { LinearTransition, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle,
-  useDerivedValue, useFrameCallback, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, LinearTransition, ReduceMotion, interpolate, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle,
+  FadeIn, ZoomIn, useDerivedValue, useFrameCallback, useReducedMotion, useScrollOffset, useSharedValue, withDelay, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { add, loadBento, loadSession, moved, putOrder, remove, toTop, updated, type Bento, type Session } from './lib/data';
-import { LABEL, fit, gridOf, type Box } from './lib/grid';
+import { add, hasAgent, loadBento, loadSession, moved, onHomeScreen, putOrder, remove, toTop, updated, type Bento, type Session } from './lib/data';
+import { EDGE, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, deadline, useInvite } from './lib/invite';
-import { DEVICE, Device, HOSTED, LEAVE, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, hostedFailure, leaving, signedIn } from './lib/hosted';
-import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message } from './lib/store';
+import { DEVICE, Device, HOSTED, INVITE, PEOPLE, People, OTHER, Quiet, SIGNIN, START, SignIn, Start, hostedFailure, leaving, takeSigned } from './lib/hosted';
+import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
-import { homeScreen } from './modules/coconut-widgets';
+import { MenuView, type MenuComponentRef } from '@expo/ui/community/menu';
+import { homeScreen, type Choice as Placed } from './modules/coconut-widgets';
+import { Control, Glass } from './lib/glass';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
 import { Pager, type Shown } from './lib/pager';
 import { useTheme } from './lib/theme';
-import { Connection, Face, LARGEST, Picture, Tiles } from './lib/tiles';
+import { Connection, Face, LARGEST, Picture, Tiles, labelHigh } from './lib/tiles';
 import { BOX, MARK, holes } from './lib/juggle';
 import { hosted, type Setup } from './lib/tunnel';
 import { build, useUpdates } from './lib/updates';
 
 // A company with no Mac never reads the word.
 const failureOf = (error: unknown, noMac = false): string => noMac ? hostedFailure(error) : (error instanceof TypeError ? 'Your Mac is not reachable.' : (error instanceof Error ? error.message : String(error)));
+const IOS = Platform.OS === 'ios', WEB = Platform.OS === 'web';
 // The Mac build is the iPhone app with Mac Catalyst (plugins/mac.js). Its widgets go on the desktop. expo-camera does
 // not build for Mac Catalyst, so the Mac has no camera module and takes an invite as a pasted link.
 const MAC = Platform.OS === 'ios' && Platform.isMacCatalyst;
@@ -51,7 +56,8 @@ function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) 
     });
     return () => cancelAnimationFrame(frame);
   }, [still]);
-  const juggler = (
+  // A mark that stands still looks as if the app stopped. The indicator of the system is right with Reduce Motion.
+  const juggler = still && !WEB ? <ActivityIndicator accessibilityLabel="Loading" color={t.soft} /> : (
     <View testID="juggle" accessibilityRole="progressbar" accessibilityLabel="Loading" style={{ width: BOX.width * size, height: BOX.height * size, overflow: 'hidden' }}>
       {(still ? MARK : holes(seconds)).map((hole, index) => (
         <View key={index} style={{ position: 'absolute', left: (hole.x - 0.5) * size, top: (hole.y - 0.5) * size, width: size, height: size, borderRadius: size / 2, backgroundColor: t.ink }} />
@@ -61,7 +67,8 @@ function Juggle({ size = 22, fill = false }: { size?: number; fill?: boolean }) 
   return fill ? <View style={{ height: Dimensions.get('window').height * 0.7, alignItems: 'center', justifyContent: 'center' }}>{juggler}</View> : juggler;
 }
 
-function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void }) {
+// `first` and `back`: the page that connects an agent opens this at the other ways to sign in, with one of its own.
+function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void; first?: React.ReactNode; back?: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [message, show] = useState<Message>();
@@ -73,8 +80,9 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
   // Where a company can start, the Mac stays closed, with no code and no polling, until the person opens it
   // or a code from an earlier visit still waits for its Mac.
   const [withMac, openMac] = useState(!HOSTED);
+  const [others, showOthers] = useState(SIGNIN.length === 0 || back !== undefined);
   useEffect(() => {
-    if (HOSTED) kept('coconuts.code').then((saved) => { if (JSON.parse(saved ?? 'null')?.expires * 1000 > Date.now()) openMac(true); }).catch(() => undefined);
+    if (HOSTED) kept('coconuts.code').then((saved) => { if (JSON.parse(saved ?? 'null')?.expires * 1000 > Date.now()) { openMac(true); showOthers(true); } }).catch(() => undefined);
   }, []);
 
   const finish = useCallback(async (setup: Setup, fromCode = false) => {
@@ -125,7 +133,7 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
   }, [finish]);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return void (signedIn && take(signedIn));
+    if (Platform.OS === 'web') return void take(takeSigned());
     Linking.getInitialURL().then((url) => url && take(url)).catch(() => undefined);
     const heard = Linking.addEventListener('url', ({ url }) => take(url));
     return () => heard.remove();
@@ -162,46 +170,54 @@ function Pair({ onMac, onStart = onMac }: { onMac: (mac: Mac) => void; onStart?:
       contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 16, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 }}>
       <View style={{ width: '100%', maxWidth: 438, alignSelf: 'center', gap: 16 }}>
         <Brand />
-        {SIGNIN.length > 0 && <SignIn />}
-        {START ? <Start device={THIS} onMac={onStart} /> : !HOSTED && macCard}
-        <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
-          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>Have an invite?</Text>
-          {scanning ? <>
-            <View style={{ height: 280, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000000' }}>
-              {Camera && <Camera.CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a Coconuts invite.'); }} />}
-            </View>
-            <Button text="Cancel" onPress={() => setScanning(false)} secondary />
-          </> : Camera && <Button text="Scan the QR code" onPress={scan} secondary />}
-          <TextInput
-            value={link} onChangeText={pasted} placeholder="Or paste a pairing link" placeholderTextColor={t.soft} autoCapitalize="none" autoCorrect={false}
-            style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }}
-          />
-          {!withMac && said}
-        </View>
-        {HOSTED && (withMac ? macCard : (
-          <Pressable testID="pair-mac" accessibilityRole="button" onPress={() => openMac(true)} style={({ pressed }) => ({ alignSelf: 'center', padding: 10, opacity: pressed ? 0.65 : 1 })}>
-            <Text style={{ color: t.soft, fontSize: 15 }}>Pair with a Mac</Text>
-          </Pressable>
-        ))}
+        {!others ? <><SignIn />{said}</> : <>
+          {first}
+          {START ? <Start device={THIS} onMac={onStart} /> : !HOSTED && macCard}
+          <View style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 12 }}>
+            <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 18, fontWeight: '600' }}>Have an invite?</Text>
+            {scanning ? <>
+              <View style={{ height: 280, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000000' }}>
+                {Camera && <Camera.CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a Coconuts invite.'); }} />}
+              </View>
+              <Button text="Cancel" onPress={() => setScanning(false)} secondary />
+            </> : Camera && <Button text="Scan QR Code" onPress={scan} secondary />}
+            <TextInput
+              value={link} onChangeText={pasted} accessibilityLabel="Pairing link" clearButtonMode="while-editing" placeholder="Or paste a pairing link" placeholderTextColor={t.soft} autoCapitalize="none" autoCorrect={false}
+              style={{ backgroundColor: t.ground, color: t.ink, borderRadius: 16, padding: 14, fontSize: 16 }}
+            />
+            {!withMac && said}
+          </View>
+          {HOSTED && (withMac ? macCard : (
+            <Quiet testID="pair-mac" text="Pair with a Mac" onPress={() => openMac(true)} />
+          ))}
+        </>}
+        {(back || SIGNIN.length > 0) && <Quiet testID="sign-in-others" text={others ? 'Back' : OTHER}
+          onPress={() => { setScanning(false); if (back) back(); else showOthers(!others); }} />}
       </View>
     </ScrollView>
   );
 }
 
 const settle = LinearTransition.duration(180);
-// A browser sends a click this soon after a hold or a drag. It is not a tap, and it would close a menu.
+// A browser sends a click this soon after a hold or a drag. It is not a tap.
 const CLICK = 100;
-const afterClick = (open: () => void) => { if (Platform.OS === 'web') setTimeout(open, CLICK); else open(); };
-const haptic = () => {
-  if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => undefined);
+// A hold is felt clearly, and a new place in the list lightly.
+const haptic = (hold = false) => {
+  if (Platform.OS !== 'web') (hold ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium) : Haptics.selectionAsync()).catch(() => undefined);
 };
+
+// The dropdown of Android takes the touches of the screen, so there it waits until the finger lifts.
+const LATE = Platform.OS === 'android';
+const SLOP = 10; // A finger that rests on the glass moves this much.
 
 type Rect = { id: string; x: number; y: number; w: number; h: number };
 type Drag = ReturnType<typeof useDrag>;
 
-function useDrag(enabled: boolean, move: (from: string, to: string) => void, hold: (s: Session) => void) {
+// A hold opens the menu of a widget. When the finger then moves, `leave` closes it and the widget follows the finger.
+function useDrag(enabled: boolean, move: (from: string, to: string) => void, hold: (s: Session, view: HostInstance) => void, leave: () => void) {
   const { height } = useWindowDimensions();
   const [lifted, setLifted] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
   const views = useRef(new Map<string, HostInstance>()).current;
   const rects = useSharedValue<Rect[]>([]);
   const scroller = useAnimatedRef<Animated.ScrollView>();
@@ -210,6 +226,7 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
   const viewport = useSharedValue(0);
   const start = useSharedValue(0);
   const finger = useSharedValue({ x: 0, y: 0, dx: 0, dy: 0 });
+  const from = useSharedValue<{ x: number; y: number } | null>(null); // Where the finger began to move the widget.
   const onScroll = useAnimatedScrollHandler((e) => { offset.value = e.contentOffset.y; });
   const edge = useFrameCallback(({ timeSincePreviousFrame }) => {
     const { y, dx, dy } = finger.value;
@@ -244,25 +261,32 @@ function useDrag(enabled: boolean, move: (from: string, to: string) => void, hol
     }
     return to;
   });
-  const lift = (id: string) => {
-    setLifted(id);
-    haptic();
+  const show = (session: Session) => { const view = views.get(session.id); if (view) hold(session, view); };
+  const lift = (session: Session) => {
+    setLifted(session.id);
+    haptic(true);
+    if (!LATE) show(session);
     rects.value = Array.from(views, ([key, view]) => {
       const { x, y, width: w, height: h } = view.getBoundingClientRect();
       return { id: key, x, y, w, h };
     });
   };
+  const begin = () => {
+    setMoving(true);
+    leave();
+  };
   const finish = (session: Session, to: string, moved: boolean, canceled: boolean) => {
     setLifted(null);
+    setMoving(false);
     rects.value = [];
     if (canceled) return;
-    if (!moved) return afterClick(() => hold(session));
+    if (!moved) return LATE ? show(session) : undefined;
     if (to && session.id !== to) {
       haptic();
       move(session.id, to);
     }
   };
-  return { enabled, lifted, views, lift, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, target };
+  return { enabled, lifted, moving, views, lift, begin, finish, hold, scroller, onScroll, offset, content, viewport, start, finger, from, target };
 }
 
 function Working() {
@@ -272,34 +296,37 @@ function Working() {
   </View>;
 }
 
-// A long press opens a menu. In a browser it opens after the release.
-function useHold(open: () => void) {
-  const held = useRef<(() => void) | null>(null);
-  return {
-    onLongPress: () => { if (Platform.OS === 'web') held.current = open; else open(); },
-    onPressOut: () => { if (held.current) afterClick(held.current); held.current = null; },
-  };
-}
-
-interface Act { text: string; onPress: () => void }
-
 // One widget of a list: the first view on its tile, and below it the name and when it last refreshed. A tap opens all of it.
-function Widget({ session, box, hint, act, lifted = false, onOpen, onHold }: {
-  session: Session; box: Box; hint?: string; act: Act; lifted?: boolean; onOpen: () => void; onHold: () => void;
+// `drags`: its list feels the hold. A right click and the menu key of a browser open the same menu.
+function Widget({ session, box, hint, acts, lifted = false, moving = false, drags = false, open = false, onOpen, onHold }: {
+  session: Session; box: Box; hint?: string; acts: Choice[]; lifted?: boolean; moving?: boolean; drags?: boolean; open?: boolean; onOpen: (view: HostInstance | null) => void; onHold?: (view: HostInstance) => void;
 }) {
   const t = useTheme();
   const { id, title, state } = session;
+  const view = useRef<HostInstance>(null);
+  const menu = onHold && (() => { if (view.current) onHold(view.current); });
+  // Under the finger the card gets smaller until the hold is felt, and then it comes back. The system does this itself for its own menu.
+  const size = useSharedValue(1), gives = !useReducedMotion() && (drags || !IOS);
+  const press = (down: boolean) => { if (gives || !down) size.value = down ? withDelay(60, withTiming(0.95, { duration: 390 })) : withSpring(1, { duration: 300, dampingRatio: 0.75 }); };
+  useEffect(() => { if (lifted) press(false); }, [lifted]);
+  const card = useAnimatedStyle(() => ({ transform: [{ scale: size.value }] }));
   const answered = !!(session.line || session.display || session.picture);
   const when = state === 'working' ? (answered ? 'Refreshing…' : 'Working…') : state === 'failed' && answered ? 'Update failed' : updated(session);
   return (
-    <Pressable testID={`widget-${id}`} onPress={onOpen} {...useHold(onHold)}
+    <Pressable ref={view} testID={`widget-${id}`} onPress={() => onOpen(view.current)} onPressIn={() => press(true)} onPressOut={() => press(false)}
+      onLongPress={() => { if (!drags && menu) { haptic(true); press(false); menu(); } }}
+      {...WEB && { 'aria-haspopup': 'menu', onContextMenu: (event: React.MouseEvent<HTMLElement, PointerEvent>) => {
+        if (event.nativeEvent.pointerType === 'touch') return;
+        event.preventDefault();
+        menu?.();
+      } }}
       accessibilityRole="button" accessibilityLabel={[...new Set([title, lineOf(session), when])].filter(Boolean).join('. ')} accessibilityHint={hint}
-      accessibilityActions={[{ name: 'act', label: act.text }]} onAccessibilityAction={act.onPress}
-      style={({ pressed }) => ({ width: box.width, opacity: pressed && !lifted ? 0.7 : 1, ...noSelect })}>
-      <View style={{ borderRadius: 24, boxShadow: lifted ? '0 8px 24px rgba(0,0,0,0.25)' : 'none' }}>
+      accessibilityActions={acts.map(({ text }) => ({ name: text, label: text }))} onAccessibilityAction={({ nativeEvent: { actionName } }) => acts.find(({ text }) => text === actionName)?.onPress?.()}
+      style={({ pressed }) => ({ width: box.width, opacity: pressed && !lifted && !gives ? 0.7 : 1, ...noSelect })}>
+      <Animated.View style={[{ borderRadius: 24, opacity: open ? 0 : 1, boxShadow: moving ? '0 8px 24px rgba(0,0,0,0.25)' : 'none' }, card]}>
         <Face session={session} width={box.width} height={box.height} working={<Juggle size={12} />} />
-      </View>
-      <View style={{ height: LABEL, paddingTop: 6, alignItems: 'center' }}>
+      </Animated.View>
+      <View style={{ height: labelHigh(), paddingTop: 6, alignItems: 'center' }}>
         <Text maxFontSizeMultiplier={LARGEST} numberOfLines={1} style={{ color: t.ink, fontSize: 13, lineHeight: 17, fontWeight: '500' }}>{title}</Text>
         <Text testID="updated" maxFontSizeMultiplier={LARGEST} numberOfLines={1} style={{ color: t.soft, fontSize: 11, lineHeight: 14 }}>{when}</Text>
       </View>
@@ -308,14 +335,14 @@ function Widget({ session, box, hint, act, lifted = false, onOpen, onHold }: {
 }
 
 // On the member's own list a hold lifts a widget, and it goes to the place where the finger leaves it.
-function Movable({ session, box, act, onOpen, drag }: { session: Session; box: Box; act: Act; onOpen: () => void; drag: Drag }) {
+function Movable({ session, box, acts, open, onOpen, drag }: { session: Session; box: Box; acts: Choice[]; open: boolean; onOpen: () => void; drag: Drag }) {
   const lifted = drag.lifted === session.id;
   const { id } = session;
-  const { enabled, lift, finish, offset, start, finger, target } = drag;
+  const { enabled, moving, lift, begin, finish, offset, start, finger, from, target } = drag;
   const held = useRef(false);
-  const begin = () => {
+  const hold = () => {
     held.current = true;
-    lift(id);
+    lift(session);
   };
   const end = (to: string, moved: boolean, canceled: boolean) => {
     setTimeout(() => { held.current = false; }, CLICK);
@@ -329,16 +356,22 @@ function Movable({ session, box, act, onOpen, drag }: { session: Session; box: B
     onActivate: (e) => {
       'worklet';
       start.value = offset.value;
+      from.value = null;
       finger.value = { x: e.absoluteX, y: e.absoluteY, dx: 0, dy: 0 };
-      scheduleOnRN(begin);
+      scheduleOnRN(hold);
     },
     onUpdate: (e) => {
       'worklet';
-      finger.value = { x: e.absoluteX, y: e.absoluteY, dx: e.translationX, dy: e.translationY };
+      if (!from.value) {
+        if (Math.hypot(e.translationX, e.translationY) < SLOP) return;
+        from.value = { x: e.translationX, y: e.translationY };
+        scheduleOnRN(begin);
+      }
+      finger.value = { x: e.absoluteX, y: e.absoluteY, dx: e.translationX - from.value.x, dy: e.translationY - from.value.y };
     },
     onDeactivate: (e) => {
       'worklet';
-      scheduleOnRN(end, target.value, Math.hypot(e.translationX, e.translationY) >= 6, e.canceled);
+      scheduleOnRN(end, target.value, from.value !== null, e.canceled);
     },
   };
   const pan = usePanGesture(config);
@@ -347,7 +380,7 @@ function Movable({ session, box, act, onOpen, drag }: { session: Session; box: B
     transform: [
       { translateX: lifted ? finger.value.dx : 0 },
       { translateY: lifted ? finger.value.dy + offset.value - start.value : 0 },
-      { scale: withTiming(lifted && !reduced ? 1.035 : 1, { duration: 130 }) },
+      { scale: withTiming(lifted && moving && !reduced ? 1.035 : 1, { duration: 130 }) },
     ],
   }));
   return (
@@ -355,34 +388,54 @@ function Movable({ session, box, act, onOpen, drag }: { session: Session; box: B
       ref={(view: HostInstance | null) => { if (view) drag.views.set(id, view); else drag.views.delete(id); }}>
       <GestureDetector gesture={pan} {...web}>
         <View>
-          <Widget session={session} box={box} hint="Hold to arrange this widget" act={act} lifted={lifted}
-            onOpen={() => { if (!held.current) onOpen(); }} onHold={() => { if (!enabled) drag.hold(session); }} />
+          <Widget session={session} box={box} hint="Touch and hold to arrange." acts={acts} lifted={lifted} moving={lifted && moving} open={open}
+            onOpen={() => { if (!held.current) onOpen(); held.current = false; }} drags={enabled} onHold={(view) => drag.hold(session, view)} />
         </View>
       </GestureDetector>
     </Animated.View>
   );
 }
 
+// What scrolls below the top edge of the screen fades there, and the title of the page stays as a small one. `past`: where
+// the large title has left.
+function Edge({ offset, title, top, past }: { offset: SharedValue<number>; title: string; top: number; past: number }) {
+  const t = useTheme();
+  const style = useAnimatedStyle(() => ({ opacity: interpolate(offset.value, [past - 16, past], [0, 1], 'clamp') }));
+  return (
+    <Animated.View testID="edge" pointerEvents="none" aria-hidden style={[{ position: 'absolute', zIndex: 1, top: 0, left: 0, right: 0, paddingTop: top, paddingBottom: 12,
+      backgroundImage: `linear-gradient(${t.ground} ${top + 28}px, ${t.ground}00)` }, style]}>
+      <View style={{ height: 44, justifyContent: 'center' }}>
+        <Text maxFontSizeMultiplier={1.4} numberOfLines={1} style={{ marginHorizontal: EDGE + 56, color: t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
+      </View>
+    </Animated.View>
+  );
+}
+
 // One page of the pager: whose list it is, its widgets in a grid, and what comes below them.
-function List({ page, top, sessions, tile, pulling, onRefresh, children, ...scroll }: {
-  page: Shown; top: number; sessions: Session[]; tile: (session: Session, box: Box) => React.ReactNode;
+function List({ page, top, offset, foot = page.foot, more, sessions, tile, pulling, onRefresh, children, ...scroll }: {
+  page: Shown; top: number; offset: SharedValue<number>; foot?: number; more?: React.ReactNode; sessions: Session[]; tile: (session: Session, box: Box) => React.ReactNode;
   pulling: boolean; onRefresh: () => void; children?: React.ReactNode;
 } & Pick<React.ComponentProps<typeof Animated.ScrollView>, 'ref' | 'scrollEnabled' | 'onScroll' | 'onContentSizeChange' | 'onLayout'>) {
   const t = useTheme();
-  const { boxes, width, height } = gridOf(page.width, sessions.map((session) => session.size ?? 'medium'));
+  const { boxes, width, height } = gridOf(page.width, sessions.map((session) => session.size ?? 'medium'), labelHigh());
   const grown = Math.min(1.6, useWindowDimensions().fontScale); // The name grows this much at most with the text size of the phone.
-  const name = page.at === 0 ? 'My widgets' : page.person.name;
+  const name = page.at === 0 ? 'My Widgets' : page.person.name;
   const size = Math.max(24, fit(name, width / grown, 34));
   return (
-    <Animated.ScrollView {...scroll} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingBottom: page.at === 0 ? 0 : page.foot, alignItems: 'center' }}
+    <View style={{ flex: 1 }}>
+    <Edge offset={offset} title={name} top={top} past={size} />
+    {more && <View style={{ position: 'absolute', zIndex: 2, top, right: (page.width - width) / 2 }}>{more}</View>}
+    <Animated.ScrollView {...scroll} scrollsToTop={page.top} scrollEventThrottle={16} style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingTop: top, paddingBottom: foot, alignItems: 'center' }}
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={onRefresh} />}>
       {/* A smaller name takes the height of a full one, so the grid does not jump during a swipe. */}
-      <View style={{ width, minHeight: 41 * grown + 12, justifyContent: 'flex-end', paddingBottom: 12 }}>
-        <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} numberOfLines={3} style={{ color: t.ink, fontSize: size, lineHeight: Math.round(size * 1.2), fontWeight: '700' }}>{name}</Text>
+      <View style={{ width, minHeight: Math.max(44, 41 * grown) + 12, justifyContent: 'flex-end', paddingBottom: 12 }}>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} numberOfLines={3} style={{ marginRight: more ? 56 : 0, color: t.ink, fontSize: size, lineHeight: Math.round(size * 1.2), fontWeight: '700' }}>{name}</Text>
+        {page.person.signed_in === false && <Text maxFontSizeMultiplier={1.6} style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{`${name} is not signed in on a device.`}</Text>}
       </View>
       <View style={{ width, height }}>{sessions.map((session, i) => tile(session, boxes[i]))}</View>
       {children}
     </Animated.ScrollView>
+    </View>
   );
 }
 
@@ -395,6 +448,7 @@ function Theirs({ mac, page, top, change, tile, disconnect }: {
   const [failure, setFailure] = useState('');
   const [pulling, setPulling] = useState(false);
   const read = useRef(-1), turn = useRef(0);
+  const view = useAnimatedRef<Animated.ScrollView>(), offset = useScrollOffset(view);
   const load = () => {
     const current = ++turn.current;
     read.current = change;
@@ -409,9 +463,11 @@ function Theirs({ mac, page, top, change, tile, disconnect }: {
     }).finally(() => { if (current === turn.current) setPulling(false); });
   };
   useEffect(() => { if (page.active ? read.current !== change : page.near && read.current < 0) load(); });
+  // A list that comes back starts at its top, so the small title must not stay.
+  useEffect(() => { if (!page.near) offset.value = 0; }, [page.near, offset]);
   if (!page.near) return null;
   return (
-    <List page={page} top={top} sessions={sessions ?? []} tile={tile} pulling={pulling} onRefresh={() => { setPulling(true); load(); }}>
+    <List ref={view} offset={offset} page={page} top={top} sessions={sessions ?? []} tile={tile} pulling={pulling} onRefresh={() => { setPulling(true); load(); }}>
       {sessions === null && (failure === '' ? <Juggle fill />
         : <Pressable accessibilityRole="button" onPress={load} style={{ padding: 28 }}><Text style={{ color: t.soft, fontSize: 15, textAlign: 'center' }}>{`${failure} Tap to try again.`}</Text></Pressable>)}
     </List>
@@ -432,14 +488,17 @@ function Display({ session }: { session: Session }) {
   );
 }
 
-interface Choice { text: string; testID?: string; bad?: boolean; onPress: () => void }
-interface MenuOf { title: string; note?: string; strong?: boolean; choices: Choice[]; body?: React.ReactNode }
+// A choice with nothing to press only says something. With `at` a menu opens there, else a sheet comes from the bottom.
+interface Choice { text: string; testID?: string; bad?: boolean; onPress?: () => void }
+interface Place { x: number; y: number; width: number; height: number; card?: boolean }
+interface MenuOf { title: string; at?: Place; note?: string; strong?: boolean; choices: Choice[]; body?: React.ReactNode }
 const MAKE = 'Make widgets in Claude Code or Codex';
+const TRY = 'Try in Claude Code or Codex:\n“Make a widget of our open pull requests.”';
 const noSelect = Platform.OS === 'web' ? { userSelect: 'none', WebkitTouchCallout: 'none' } as const : {};
 
 const PLACE = MAC ? 'Desktop' : 'Home Screen';
 const HOME = `Add to ${PLACE}`;
-const ADD = 'Add to my widgets';
+const ADD = 'Add to My Widgets';
 
 function HomeSteps({ title, request }: { title: string; request?: Promise<boolean> }) {
   const t = useTheme();
@@ -471,7 +530,7 @@ function HomeSteps({ title, request }: { title: string; request?: Promise<boolea
       {!android && !MAC && steps('iPhone or iPad', [
         'Hold an empty spot on your Home Screen. Tap Edit, then Add Widget.',
         'Find Coconuts, choose a size and tap Add Widget.',
-        `${offered ? 'If needed, hold' : 'Hold'} the widget, tap Edit Widget and set Shows to “${title}”.`,
+        `On the card that opens, set Shows to “${title}”. If no card opens, hold the widget and tap Edit Widget.`,
       ])}
       {!ios && !MAC && steps('Android', offered ? [
         `Confirm the launcher’s request to add “${title}”.`,
@@ -485,15 +544,134 @@ function HomeSteps({ title, request }: { title: string; request?: Promise<boolea
   );
 }
 
+// The menu of the system, for a thing that it draws around (iPhone) or below (Android).
+const system = (choices: Choice[], pick = (choice: Choice) => choice.onPress?.()) => ({
+  actions: choices.map(({ text, bad, onPress }) => ({ id: text, title: text, attributes: { destructive: bad, disabled: !onPress } })),
+  onPressAction: ({ nativeEvent }: { nativeEvent: { event: string } }) => { const choice = choices.find(({ text }) => text === nativeEvent.event); if (choice) pick(choice); },
+});
+
+function Dropdown({ menu: { choices }, at, onClose }: { menu: MenuOf; at: Place; onClose: () => void }) {
+  const view = useRef<MenuComponentRef>(null);
+  const picked = useRef<Choice>(null);
+  useEffect(() => { view.current?.show(); }, []);
+  return (
+    <MenuView ref={view} style={{ position: 'absolute', left: at.x, top: at.y }} {...system(choices, (choice) => { picked.current = choice; })}
+      onCloseMenu={() => { onClose(); picked.current?.onPress?.(); }}>
+      <View style={{ width: at.width, height: at.height }} />
+    </MenuView>
+  );
+}
+
+// The menu that the app draws: in a browser, and on an iPhone for a widget that a hold can also move. It copies the
+// menu of iOS: the card stays bright, the rest goes darker, and the menu opens below it when there is room.
+const WIDE = 250, ROW = 42;
+const cardOf = (view: HostInstance): Place => {
+  const { x, y, width, height } = view.getBoundingClientRect();
+  return { x, y, width, height: height - labelHigh(), card: true };
+};
+function Drawn({ menu: { title, choices }, at, onClose }: { menu: MenuOf; at: Place; onClose: () => void }) {
+  const t = useTheme();
+  const dark = useColorScheme() === 'dark';
+  const insets = useSafeAreaInsets();
+  const screen = useWindowDimensions();
+  const [tall, setTall] = useState(choices.length * ROW + 20);
+  const pressed = useRef(false); // A browser also sends a click for the touch that opened the menu.
+  const gap = at.card ? 16 : 8, end = screen.height - insets.bottom - 8;
+  const below = at.y + at.height + gap, above = at.y - gap - tall, fits = below + tall <= end;
+  const middle = at.x + at.width / 2;
+  const left = at.width > WIDE ? middle - WIDE / 2 : middle <= screen.width / 2 ? at.x : at.x + at.width - WIDE;
+  const keys = (event: React.KeyboardEvent<HTMLElement>) => {
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]:not([aria-disabled=true])'));
+    const now = rows.indexOf(document.activeElement as HTMLElement);
+    const to = ({ ArrowDown: now + 1, ArrowUp: now < 0 ? -1 : now - 1, Home: 0, End: -1 } as Record<string, number>)[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    rows[(to + rows.length) % rows.length]?.focus();
+  };
+  return (
+    <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={{ position: 'absolute', zIndex: 20, top: 0, right: 0, bottom: 0, left: 0 }}>
+      {/* First, so the keyboard begins in it. A browser hides it before an animation, and then it takes no focus. */}
+      <Animated.View entering={WEB ? undefined : ZoomIn.duration(180)} role={WEB ? 'menu' : undefined} aria-label={WEB ? title : undefined}
+        onLayout={(e) => setTall(e.nativeEvent.layout.height)} {...WEB && { onKeyDown: keys } as object}
+        style={{ position: 'absolute', zIndex: 1, width: WIDE, left: Math.max(EDGE, Math.min(left, screen.width - EDGE - WIDE)),
+          top: fits ? below : above >= insets.top ? above : Math.max(insets.top, end - tall), transformOrigin: fits ? 'top' : 'bottom' }}>
+        <Glass style={{ alignItems: 'stretch', padding: 10, borderRadius: 31 }}>
+          {choices.map(({ text, testID, bad, onPress }) => (
+            <Pressable key={text} role={WEB ? 'menuitem' : 'button'} disabled={!onPress} testID={testID ?? `menu-${text}`} onPress={() => { onClose(); onPress?.(); }}
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ minHeight: ROW, justifyContent: 'center', paddingLeft: 18, paddingRight: 6, paddingVertical: 8, borderRadius: 21, backgroundColor: onPress && (pressed || hovered) ? 'rgba(128,128,128,0.2)' : undefined })}>
+              <Text style={{ color: bad ? t.bad : onPress ? t.ink : t.soft, fontSize: onPress ? 17 : 13 }}>{text}</Text>
+            </Pressable>
+          ))}
+        </Glass>
+      </Animated.View>
+      <Pressable testID="menu-close" accessibilityRole="button" accessibilityLabel="Close" onPressIn={() => { pressed.current = true; }}
+        onPress={() => { if (pressed.current || !WEB) onClose(); }} style={{ flex: 1, overflow: 'hidden' }}>
+        {at.card && <Animated.View entering={FadeIn.duration(150)} style={{ position: 'absolute', left: at.x, top: at.y, width: at.width, height: at.height, borderRadius: 24,
+          boxShadow: `0 6px 32px rgba(0,0,0,0.25), 0 0 0 3000px rgba(0,0,0,${dark ? 0.5 : 0.2})` }} />}
+      </Pressable>
+    </View>
+  );
+}
+
+// "…", for the company, and for an open widget of the member's own list. The iPhone opens its menu from the button itself. `MenuView` cannot name a button.
+const UI = IOS ? { ...require('@expo/ui/swift-ui') as typeof import('@expo/ui/swift-ui'), ...require('@expo/ui/swift-ui/modifiers') as typeof import('@expo/ui/swift-ui/modifiers') } : null;
+const ROUND = { width: 44, height: 44, borderRadius: 22, flexDirection: 'row', gap: 4 } as const;
+function More({ choices, testID, onOpen }: { choices: Choice[]; testID: string; onOpen: (at: Place) => void }) {
+  const t = useTheme();
+  const view = useRef<HostInstance>(null);
+  const dots = [0, 1, 2].map((dot) => <View key={dot} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: t.ink }} />);
+  // What only says something is the title of the last group, which has the choice that ends something.
+  const row = ({ text, bad, onPress }: Choice) => UI && <UI.Button key={text} label={text} role={bad ? 'destructive' : undefined} onPress={onPress} />;
+  if (UI) return (
+    <UI.Host testID={testID} style={{ width: 44, height: 44 }} ignoreSafeArea="all">
+      <UI.Menu label={<UI.RNHostView matchContents><Glass style={ROUND}>{dots}</Glass></UI.RNHostView>} modifiers={[UI.accessibilityLabel('More')]}>
+        {choices.filter(({ bad, onPress }) => onPress && !bad).map(row)}
+        <UI.Section title={choices.find(({ onPress }) => !onPress)?.text}>{choices.filter(({ bad }) => bad).map(row)}</UI.Section>
+      </UI.Menu>
+    </UI.Host>
+  );
+  return <Control ref={view} testID={testID} accessibilityLabel="More" aria-haspopup="menu" style={ROUND}
+    onPress={() => { if (view.current) onOpen(view.current.getBoundingClientRect()); }}>{dots}</Control>;
+}
+
 function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  // On an iPhone, a question before a loss is the action sheet of the system, and a thing to know is its alert.
+  useEffect(() => {
+    if (!IOS || !menu || menu.at || menu.body) return;
+    const { title, note, choices } = menu, bad = choices.findIndex((choice) => choice.bad);
+    const pick = (choice?: Choice) => { onClose(); choice?.onPress?.(); };
+    if (bad < 0) Alert.alert(title, note, (choices.length ? choices : [{ text: 'OK' }] as Choice[]).map((choice) => ({ text: choice.text, onPress: () => pick(choice) })));
+    else ActionSheetIOS.showActionSheetWithOptions({ title, message: note, options: choices.map(({ text }) => text), destructiveButtonIndex: bad, cancelButtonIndex: choices.length - 1 }, (i) => pick(choices[i]));
+  }, [menu]);
+  const sheet = useRef(menu); // It keeps its words while it goes down.
+  if (menu?.body) sheet.current = menu;
   // On the web, a closed sheet gives the focus back to its button, and the browser scrolls to that button. This does it at
   // once. After a fade the list may have moved, and it would lose its place.
-  if (Platform.OS === 'web' && menu === null) return null;
+  if (WEB && menu === null) return null;
+  if (Platform.OS === 'android' && menu?.at) return <Dropdown menu={menu} at={menu.at} onClose={onClose} />;
+  // In the same window on an iPhone, because the finger that opened it still moves the widget.
+  const drawn = menu?.at && <Drawn menu={menu} at={menu.at} onClose={onClose} />;
+  if (IOS) return <>
+    {drawn}
+    <Modal visible={!!menu?.body} presentationStyle="pageSheet" animationType="slide" allowSwipeDismissal onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: t.card }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: EDGE }}>
+          <Control testID="sheet-close" accessibilityLabel="Close" onPress={onClose} style={ROUND}>
+            {['45deg', '-45deg'].map((rotate) => <View key={rotate} style={{ position: 'absolute', width: 18, height: 2.5, borderRadius: 2, backgroundColor: t.ink, transform: [{ rotate }] }} />)}
+          </Control>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} numberOfLines={2} style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{sheet.current?.title}</Text>
+          <View style={{ width: 44 }} />
+        </View>
+        <ScrollView contentContainerStyle={{ width: '100%', maxWidth: 520, alignSelf: 'center', padding: EDGE, paddingBottom: insets.bottom + EDGE }}>{sheet.current?.body}</ScrollView>
+      </View>
+    </Modal>
+  </>;
   return (
-    <Modal visible={menu !== null} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={menu !== null} transparent animationType={menu?.at ? 'none' : 'fade'} onRequestClose={onClose}>
+      {drawn ||
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
         <Pressable testID="menu-close" accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ flex: 1 }} />
         {menu !== null && (
@@ -508,80 +686,128 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
               <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Done</Text>
             </Pressable>}
             {menu.choices.length > 0 && <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>{menu.choices.map((choice, index) => (
-              <Pressable key={index} accessibilityRole="button" testID={choice.testID ?? `menu-${choice.text}`} onPress={() => { onClose(); choice.onPress(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+              <Pressable key={index} accessibilityRole="button" testID={choice.testID ?? `menu-${choice.text}`} onPress={() => { onClose(); choice.onPress?.(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
                 <Text style={{ color: choice.bad ? t.bad : t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{choice.text}</Text>
               </Pressable>
             ))}</ScrollView>}
           </View>
         )}
-      </View>
+      </View>}
     </Modal>
   );
 }
 
-function Expanded({ mac, bento, session: opened, onAdd, onHome, onClose }: {
-  mac: Mac; bento: Bento; session: Session; onAdd: () => void; onHome: (session: Session) => void; onClose: () => void;
+// `now`: a link opened it, so it is the first thing on the screen and does not grow.
+type Opened = Session & { now?: boolean };
+const GROW = { duration: 380, easing: Easing.bezier(0.2, 0, 0, 1) }, SHRINK = { duration: 300, easing: GROW.easing };
+const FADE = { duration: 200, reduceMotion: ReduceMotion.Never }; // With Reduce Motion it fades and nothing moves.
+
+// `onHome` is absent when the widget is on the Home Screen already.
+function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, onHome, onGone, onClose }: {
+  mac: Mac; bento: Bento; session: Opened; acts: Choice[]; placeOf: () => Place | null; onMore: (at: Place, acts: Choice[]) => void; onAdd: () => void; onHome?: (session: Session) => void; onGone: (error: unknown) => void; onClose: () => void;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const still = useReducedMotion();
-  const [detail, setDetail] = useState(opened);
+  const [detail, setDetail] = useState<Session>(opened);
   const listed = bento.sessions.find((s) => s.id === opened.id);
   const session = listed ?? detail;
   const { id, title, state, by } = session;
   const at = session.shown_at === undefined ? session.as_of : session.shown_at;
   const asked = [...new Set([session.question, ...(detail.history ?? []).map((item) => item.question)].filter(Boolean))];
   const time = at && new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  const mine = !!listed || session.pinned;
+  const press = listed || session.pinned ? onHome && (() => onHome(session)) : onAdd;
 
   useEffect(() => {
     let current = true; // Also for a widget of the company itself: the server counts that a person opened one.
-    loadSession(mac, id).then((found) => { if (current) setDetail(found); }).catch(() => undefined);
+    loadSession(mac, id).then((found) => { if (current) setDetail(found); }).catch((error) => { if (current) onGone(error); });
     return () => { current = false; };
-  }, [mac, id, by?.member, listed?.state, listed?.as_of, listed ? null : bento]);
+  }, [mac, id, by?.member, listed?.state, listed?.as_of, listed ? null : bento, onGone]);
 
-  // It comes in from the right and goes back there: the back control, the Android back button and the edge swipe.
-  const x = useSharedValue(still ? 0 : width);
-  useEffect(() => { x.value = withTiming(0, { duration: 220 }); }, [x]);
-  const back = useCallback(() => {
-    if (still) return onClose();
-    x.value = withTiming(width, { duration: 180 }, () => {
+  // The card grows from its tile in the list and goes back there: the back control, the Android back button and the edge
+  // swipe. With no tile on the screen it fades. `grown` goes from 0, the tile, to 1, the whole screen.
+  const [tile, setTile] = useState(() => still || opened.now ? null : placeOf());
+  const [moving, setMoving] = useState(!opened.now);
+  const grown = useSharedValue(moving ? 0 : 1), full = useSharedValue(0);
+  const view = useAnimatedRef<Animated.ScrollView>(), offset = useScrollOffset(view);
+  const open = useCallback(() => {
+    grown.value = withTiming(1, still ? FADE : GROW, (done) => {
       'worklet';
-      scheduleOnRN(onClose);
+      if (done) scheduleOnRN(setMoving, false);
     });
-  }, [still, width, x, onClose]);
+  }, [grown, still]);
+  useEffect(open, [open]);
+  const aim = useCallback(() => { setTile(still ? null : placeOf()); setMoving(true); }, [still, placeOf]);
+  const back = useCallback(() => {
+    aim();
+    grown.value = withTiming(0, still ? FADE : SHRINK, (done) => {
+      'worklet';
+      if (done) scheduleOnRN(onClose);
+    });
+  }, [still, aim, grown, onClose]);
   useEffect(() => {
     const heard = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
     return () => heard.remove();
   }, [back]);
   const swipe = usePanGesture({
     hitSlop: { left: 0, width: 28 }, activeOffsetX: 12, failOffsetY: [-20, 20],
+    onActivate: () => {
+      'worklet';
+      if (!still) scheduleOnRN(aim);
+    },
     onUpdate: (e) => {
       'worklet';
-      x.value = Math.max(0, e.translationX);
+      if (!still) grown.value = 1 - 0.5 * Math.max(0, e.translationX) / width;
     },
     onDeactivate: (e) => {
       'worklet';
       if (!e.canceled && (e.translationX > width / 3 || e.velocityX > 600)) scheduleOnRN(back);
-      else x.value = withTiming(0, { duration: 150 });
+      else if (!still) scheduleOnRN(open);
     },
   });
-  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  // After a change of the list, the person sees the list.
+  const menu = acts.map((choice) => choice.text === HOME ? choice : { ...choice, onPress: () => { back(); choice.onPress?.(); } });
+  const wide = Math.min(width, 720) - 2 * EDGE, side = (width - wide) / 2, head = insets.top + 68;
+  // Its height is cut, not its layout, so the words do not wrap again on the way.
+  const card = useAnimatedStyle(() => {
+    const left = 1 - grown.value;
+    if (left <= 0 || !tile) return { opacity: tile ? 1 : grown.value, minHeight: 0, maxHeight: 1e5, borderRadius: 24, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: still ? 1 : 1 - 0.06 * left }] };
+    const top = head - offset.value, small = tile.width / wide, scale = 1 + (small - 1) * left, whole = Math.min(full.value || height, height - top);
+    const start = tile.height / small, cut = whole + (start - whole) * left;
+    return { opacity: 1, minHeight: full.value ? cut : start * left, maxHeight: cut, borderRadius: 24 / scale,
+      transform: [{ translateX: (tile.x - side) * left }, { translateY: (tile.y - top) * left }, { scale }] };
+  });
+  const room = useAnimatedStyle(() => ({ minHeight: full.value })); // The scroll view keeps its place while the card is cut.
+  const ground = useAnimatedStyle(() => ({ opacity: interpolate(grown.value, [0, 0.8], [0, 1], 'clamp') }));
+  const face = useAnimatedStyle(() => ({ opacity: interpolate(grown.value, [0, 0.28], [1, 0], 'clamp') }));
+  const body = useAnimatedStyle(() => ({ opacity: tile ? interpolate(grown.value, [0.22, 0.55], [0, 1], 'clamp') : 1 }));
+  // Glass does not fade, so the controls come in from the edges.
+  const above = useAnimatedStyle(() => ({ transform: [{ translateY: still ? 0 : (grown.value - 1) * (head + 8) }] }));
+  const below = useAnimatedStyle(() => ({ transform: [{ translateY: still ? 0 : (1 - grown.value) * (insets.bottom + 80) }] }));
   const column = { width: '100%', maxWidth: 720, alignSelf: 'center' } as const;
   const meta = { color: t.soft, fontSize: 14 };
 
   const screen = (
-    <Animated.View style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: t.ground }, slide]}>
-      <View style={{ ...column, paddingTop: insets.top + 4, paddingHorizontal: 8 }}>
-        <Pressable testID="session-close" accessibilityRole="button" accessibilityLabel="Back to widgets" onPress={back} hitSlop={8}
-          style={({ pressed }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, paddingHorizontal: 8, opacity: pressed ? 0.6 : 1 })}>
-          <Text style={{ color: t.ink, fontSize: 30, lineHeight: 32, marginTop: -4 }}>‹</Text>
-          <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Widgets</Text>
-        </Pressable>
-      </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ ...column, padding: 12, paddingTop: 4 }}>
-        <View testID="full-widget" style={{ backgroundColor: t.card, borderRadius: 24, padding: 20, gap: 16 }}>
+    <View style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}>
+      <Animated.View style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: t.ground }, ground]} />
+      <Edge offset={offset} title={title} top={insets.top + 12} past={56} />
+      <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', zIndex: 2, top: 0, left: 0, right: 0, paddingTop: insets.top + 12 }, above]}>
+        <View pointerEvents="box-none" style={{ ...column, paddingHorizontal: EDGE, alignItems: 'flex-start' }}>
+          <Control testID="session-close" accessibilityLabel="Back" onPress={back} style={ROUND}>
+            {/* Two sides of a turned square. */}
+            <View style={{ width: 12, height: 12, marginLeft: 5, borderColor: t.ink, borderLeftWidth: 2.5, borderBottomWidth: 2.5, transform: [{ rotate: '45deg' }] }} />
+          </Control>
+        </View>
+      </Animated.View>
+      {/* It stands still, on the "…" of the list. One that comes in from outside the screen stays hidden to VoiceOver. */}
+      {listed && menu.length > 0 && <View pointerEvents="box-none" style={{ position: 'absolute', zIndex: 2, top: insets.top + 12, left: side, right: side, alignItems: 'flex-end' }}>
+        <More testID="widget-menu" choices={menu} onOpen={(at) => onMore(at, menu)} />
+      </View>}
+      <Animated.ScrollView ref={view} style={{ flex: 1 }} contentContainerStyle={{ ...column, paddingTop: head, paddingHorizontal: EDGE, paddingBottom: insets.bottom + (press ? 76 : 12) }}>
+        <Animated.View style={room}>
+        <Animated.View style={[{ backgroundColor: t.card, overflow: 'hidden', transformOrigin: 'top left' }, card]}>
+        <Animated.View testID="full-widget" onLayout={(e) => { full.value = e.nativeEvent.layout.height; }} style={[{ padding: 20, paddingTop: 16, gap: 16 }, body]}>
           <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 22, fontWeight: '700' }}>{title}</Text>
           <Display session={session} />
           {state === 'working' && <Working />}
@@ -600,36 +826,54 @@ function Expanded({ mac, bento, session: opened, onAdd, onHome, onClose }: {
               </View>
             )}
           </View>
+        </Animated.View>
+        {moving && tile && <Animated.View pointerEvents="none" aria-hidden style={[{ position: 'absolute', left: 0, top: 0, transformOrigin: 'top left', transform: [{ scale: wide / tile.width }] }, face]}>
+          <Face session={{ ...session, size: opened.size }} width={tile.width} height={tile.height} working={<Juggle size={12} />} />
+        </Animated.View>}
+        </Animated.View>
+        </Animated.View>
+      </Animated.ScrollView>
+      {press && <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 12 }, below]}>
+        <View style={{ ...column, paddingHorizontal: EDGE }}>
+          <Control tint={t.mine} onPress={press} style={{ minHeight: 52, borderRadius: 26, paddingHorizontal: 20 }}>
+            <Text maxFontSizeMultiplier={1.6} style={{ color: t.onMine, fontSize: 16, fontWeight: '600', textAlign: 'center' }}>{press === onAdd ? ADD : HOME}</Text>
+          </Control>
         </View>
-      </ScrollView>
-      <View style={{ ...column, padding: 12, paddingBottom: insets.bottom + 12 }}>
-        <Pressable accessibilityRole="button" onPress={mine ? () => onHome(session) : onAdd}
-          style={({ pressed }) => ({ backgroundColor: t.mine, borderRadius: 24, padding: 14, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
-          <Text style={{ color: t.onMine, fontSize: 16, fontWeight: '600' }}>{mine ? HOME : ADD}</Text>
-        </Pressable>
-      </View>
-    </Animated.View>
+      </Animated.View>}
+    </View>
   );
   return Platform.OS === 'ios' ? <GestureDetector gesture={swipe}>{screen}</GestureDetector> : screen;
 }
 
-function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; onUnpaired: () => void }) {
+// The widget that a tap on the Home Screen opened the app for, and what the phone keeps of the widgets there.
+interface Launch { id: string | null; saved: Bento | null }
+
+function Home({ mac, launch: { id: asked, saved }, fresh = false, onUnpaired }: { mac: Mac; launch: Launch; fresh?: boolean; onUnpaired: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [bento, setBento] = useState<Bento | null>(null);
   const [failure, setFailure] = useState('');
-  const [open, setOpen] = useState<Session | null>(null);
+  const latest = useRef(saved); // The last list that this phone knows.
+  const known = (id: string): Opened | null => { const found = latest.current?.sessions.find((s) => s.id === id); return found ? { ...found, now: true } : null; };
+  const [open, setOpen] = useState<Opened | null>(() => asked ? known(asked) : null);
   const [change, setChange] = useState(0);
   const [pulling, setPulling] = useState(false);
   const [menu, setMenu] = useState<MenuOf | null>(null);
   const [invited, setInvited] = useState(0); // The height of the block that says how to make widgets.
   const [shown, show] = useState<string | null>(null); // The member whose list is in view. Null is this one.
 
-  const openSession = useCallback((session: Session) => {
+  const opener = useRef<HostInstance | null>(null); // The widget in the list of another member that the person opened.
+  const openSession = useCallback((session: Session, view: HostInstance | null = null) => {
+    opener.current = view;
     setMenu(null);
     setOpen(session);
   }, []);
-  const close = useCallback(() => setOpen(null), []);
+  const close = useCallback(() => { opener.current = null; setOpen(null); }, []);
+  const gone = useCallback((error: unknown) => {
+    if ((error as { status?: number }).status !== 404) return;
+    close();
+    setMenu({ title: 'This widget no longer exists.', choices: [] });
+  }, [close]);
 
   // The browser's back button returns from the expanded widget to the list.
   const expanded = open !== null;
@@ -645,8 +889,8 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
     return () => window.removeEventListener('popstate', close);
   }, [close]);
 
-  // The id of a widget that a notification or a Home Screen widget asked for, until the next read opens it.
-  const pending = useRef<string | null>(null);
+  // The id of a widget that a notification or a Home Screen widget asked for and that this phone does not know. The next read opens it.
+  const pending = useRef(open ? null : asked);
   const changed = useCallback(() => setChange((n) => n + 1), []);
   // "Updated 5m ago" stays true while the app is open.
   useEffect(() => {
@@ -675,13 +919,14 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
     try {
       const found = await loadBento(mac);
       if (current !== request.current) return;
+      latest.current = found;
       setBento(found);
       const id = pending.current;
       pending.current = null;
       if (id) {
         const target = found.sessions.find((s) => s.id === id);
         if (target) openSession(target);
-        else loadSession(mac, id).then(setOpen).catch(() => undefined);
+        else loadSession(mac, id).then((found) => openSession(found)).catch(gone);
       }
       setFailure('');
       publish(mac, found, homeScreen, widgetScale()).catch(() => undefined);
@@ -695,7 +940,7 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
         setPulling(false);
       }
     }
-  }, [mac, disconnect, openSession]);
+  }, [mac, disconnect, openSession, gone]);
 
   useEffect(() => {
     let going = true;
@@ -730,60 +975,61 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
   useEffect(() => {
     register(mac).catch(() => undefined);
     const token = onToken(mac);
-    // A notification and a Home Screen widget both open their widget on the refreshed list.
+    // A notification and a Home Screen widget both open their widget: at once when this phone knows it, else after a read.
     const take = (id: string | null | undefined | false) => {
       if (!id) return;
-      pending.current = id;
+      const found = known(id);
+      pending.current = found ? null : id;
+      if (found) openSession(found);
       changed();
     };
     const tap = onTap(take);
-    const widget = (url: string | null | undefined) => take(url && idOfLink(url));
-    Linking.getInitialURL().then(widget).catch(() => undefined);
-    const heard = Linking.addEventListener('url', ({ url }) => widget(url));
+    const heard = Linking.addEventListener('url', ({ url }) => take(idOfLink(url)));
     return () => {
       heard.remove();
       token();
       tap();
     };
-  }, [mac, changed]);
+  }, [mac, changed, openSession]);
 
   const connect = () => setMenu({ title: CONNECT, choices: [],
     body: mac.hosted ? <Connector /> : <Connect mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
   const addDevice = () => setMenu({ title: DEVICE, choices: [], body: <Device mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
-  const leave = () => void leaving(mac).then((note) => setMenu({ title: LEAVE + '?', note, strong: true, choices: [
-    { text: LEAVE, bad: true, onPress: disconnect }, { text: 'Cancel', onPress: () => undefined },
-  ] }));
-  const deviceMenu = () => setMenu(mac.hosted ? { title: mac.name, note: build(), choices: [
-    { text: CONNECT, onPress: connect },
+  const leave = async () => setMenu({ title: mac.hosted ? `Sign out of ${mac.name}?` : 'Unpair This Phone?', strong: true,
+    note: mac.hosted ? await leaving(mac) : 'To come back, pair it with your Mac again.',
+    choices: [{ text: mac.hosted ? 'Sign Out' : 'Unpair', bad: true, onPress: disconnect }, { text: 'Cancel' }] });
+  // A build with no update shows the version of the app. A browser with none shows no version.
+  const version = Updates.createdAt ? build() : nativeApplicationVersion && `${nativeApplicationVersion} (${nativeBuildVersion})`;
+  const about = [!mac.hosted && mac.name, version && 'Version ' + version].filter(Boolean).join(' · ');
+  const company: Choice[] = [{ text: 'Connect an Agent', onPress: connect }, ...(mac.hosted ? [
     { text: INVITE, onPress: () => setMenu({ title: PEOPLE, choices: [], body: <People mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> }) },
-    { text: DEVICE, onPress: addDevice }, { text: LEAVE, bad: true, onPress: leave },
-  ] } : { title: MAKE, note: [mac.name, build()].filter(Boolean).join(' · '), choices: [
-    { text: CONNECT, onPress: connect }, { text: 'Unpair this phone', bad: true, onPress: disconnect },
-  ] });
+    { text: DEVICE, onPress: addDevice }, { text: `Sign Out of ${mac.name}`, testID: 'sign-out', bad: true, onPress: leave },
+  ] : [{ text: 'Unpair This Phone', bad: true, onPress: leave }]), ...(about ? [{ text: about }] : [])];
 
   // Said after the start. The company would be lost with this device.
   const only = fresh && bento !== null;
   useEffect(() => {
     if (only) setMenu({ title: mac.name, strong: true, note: `${mac.name} is only on this device. Add a second one, so you cannot lose it.`,
-      choices: [{ text: DEVICE, onPress: addDevice }, { text: 'Later', onPress: () => undefined }] });
+      choices: [{ text: DEVICE, onPress: addDevice }, { text: 'Later' }] });
   }, [only]);
 
   const act = (work: Promise<unknown>): void => {
-    work.then(changed).catch((error) => setMenu({ title: 'Not done', note: failureOf(error, mac.hosted), choices: [] }));
+    work.then(changed).catch((error) => setMenu({ title: 'The change was not saved.', note: failureOf(error, mac.hosted), choices: [] }));
   };
   const [saving, setSaving] = useState(false);
   const home = (session: Session) => setMenu({ title: HOME, choices: [],
     body: <HomeSteps title={session.title} request={homeScreen?.pin?.(session.id).catch(() => false)} /> });
   const adopt = (session: Session) => act(add(mac, session.id).then(() => setMenu({ title: session.title, note: 'It is in your widgets.',
-    choices: [{ text: HOME, onPress: () => home(session) }] })));
+    choices: [{ text: HOME, onPress: () => home(session) }, { text: 'Done' }] })));
   // What a person can do with a widget from any list: it goes to the Home Screen from the member's own list.
-  const next = (session: Session): Act => bento?.sessions.some(({ id }) => id === session.id)
+  const next = (session: Session): Choice => bento?.sessions.some(({ id }) => id === session.id)
     ? { text: HOME, onPress: () => home(session) } : { text: ADD, onPress: () => adopt(session) };
-  const hold = (session: Session): void => setMenu({ title: session.title, choices: [
+  const actsOf = (session: Session): Choice[] => !bento?.sessions.some(({ id }) => id === session.id) ? [next(session)] : [
     next(session),
-    { text: 'Move to the top', onPress: () => { if (bento) act(toTop(mac, bento, session.id)); } },
-    ...(session.pinned ? [] : [{ text: 'Remove from my widgets', testID: 'menu-Remove from my bento', bad: true, onPress: () => act(remove(mac, session.id)) }]),
-  ] });
+    ...(bento.sessions[0].id === session.id ? [] : [{ text: 'Move to Top', onPress: () => act(toTop(mac, bento, session.id)) }]),
+    ...(session.pinned ? [] : [{ text: 'Remove from My Widgets', testID: 'menu-Remove from my bento', bad: true, onPress: () => act(remove(mac, session.id)) }]),
+  ];
+  const hold = (session: Session, view: HostInstance): void => setMenu({ title: session.title, at: cardOf(view), choices: actsOf(session) });
 
   const drag = useDrag(!saving && !!bento, (id, to) => {
     if (!bento) return;
@@ -792,7 +1038,14 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
     setBento({ ...bento, sessions: order.map((one) => byId.get(one) as Session) });
     setSaving(true);
     act(putOrder(mac, order).finally(() => setSaving(false)));
-  }, hold);
+  }, hold, () => setMenu(null));
+
+  // The card of the open widget in the list, when the person can see it there.
+  const { views } = drag, screen = useWindowDimensions();
+  const placeOf = useCallback(() => {
+    const view = opener.current ?? views.get(open?.id ?? ''), at = view && cardOf(view);
+    return at && at.width > 0 && at.x >= 0 && at.x < screen.width && at.y < screen.height && at.y + at.height > 0 ? at : null;
+  }, [views, open?.id, screen.width, screen.height]);
 
   const refresh = () => {
     if (request.current < 0) return;
@@ -813,43 +1066,43 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
   const away = people.findIndex(({ id }) => id === shown) > 0;
   const cancelUpdate = useUpdates(!open && !menu && !pulling && !drag.lifted && !away ? bento : null);
   const top = failure !== '' ? 12 : insets.top + 12;
-  const space = useHold(deviceMenu);
   const alone = !!bento && bento.sessions.every((s) => s.pinned);
+  const [agent, setAgent] = useState<boolean>(); // Read once, and only while the list has nothing of this person.
+  useEffect(() => { if (alone && agent === undefined) hasAgent(mac).catch(() => false).then(setAgent); }, [mac, alone]);
+  const invites = alone && agent !== undefined;
+
+  // The widgets on the Home Screen can change while the app is away. Until the phone answers, nothing is offered.
+  const [placed, setPlaced] = useState<Placed[] | null>(homeScreen?.configured ? null : []);
+  useEffect(() => { homeScreen?.configured?.().catch(() => []).then(setPlaced); }, [change]);
+  useEffect(() => { if (bento && placed && request.current >= 0) keepCopy(bento, placed).catch(() => undefined); }, [bento, placed]);
+  const list = bento ?? saved;
+  const onHome = !placed || !!list && onHomeScreen(list.sessions, placed).some(({ id }) => id === open?.id);
   const mine = (page: Shown) => (
     <View style={{ flex: 1 }}>
-      <List page={page} top={top} sessions={bento?.sessions ?? []} pulling={pulling} onRefresh={refresh}
-        tile={(session, box) => <Movable key={session.id} session={session} box={box} act={next(session)} onOpen={() => openSession(session)} drag={drag} />}
+      <List page={page} top={top} offset={drag.offset} foot={invites ? invited : page.foot} more={<More testID="company-menu" choices={company} onOpen={(at) => setMenu({ title: mac.name, at, choices: company })} />} sessions={bento?.sessions ?? []} pulling={pulling} onRefresh={refresh}
+        tile={(session, box) => <Movable key={session.id} session={session} box={box} acts={actsOf(session)} open={open?.id === session.id} onOpen={() => openSession(session)} drag={drag} />}
         ref={drag.scroller} scrollEnabled={drag.lifted === null} onScroll={drag.onScroll}
         onContentSizeChange={(_, h) => { drag.content.value = h; }} onLayout={(e) => { drag.viewport.value = e.nativeEvent.layout.height; }}>
         {bento === null && failure === '' && <Juggle fill />}
-        {mac.hosted && bento !== null && (
-          <Pressable testID="company-menu" accessibilityRole="button" accessibilityLabel={`${mac.name}: people and devices`} onPress={deviceMenu}
-            style={({ pressed }) => ({ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16, opacity: pressed ? 0.65 : 1 })}>
-            <Text numberOfLines={1} style={{ flexShrink: 1, color: t.soft, fontSize: 15, fontWeight: '600' }}>{mac.name}</Text>
-            <View style={{ flexDirection: 'row', gap: 3 }}>
-              {[0, 1, 2].map((dot) => <View key={dot} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: t.soft }} />)}
-            </View>
-          </Pressable>
-        )}
-        <Pressable testID="space" accessibilityLabel="This phone" style={{ alignSelf: 'stretch', flexGrow: 1, minHeight: 48 + (alone ? invited : page.foot), ...noSelect }} {...space} />
       </List>
-      {alone && (
+      {invites && (
         <View pointerEvents="box-none" onLayout={(e) => setInvited(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: page.foot + 4, paddingHorizontal: 16,
           paddingTop: 44, gap: 12, alignItems: 'center', backgroundImage: `linear-gradient(${t.ground}00, ${t.ground} 32px)` }}>
-          <Text style={{ color: t.soft, fontSize: 15, textAlign: 'center' }}>{MAKE}</Text>
-          <Pressable accessibilityRole="button" onPress={connect} style={({ pressed }) => ({ backgroundColor: t.mine,
-            borderRadius: 24, paddingVertical: 14, paddingHorizontal: 20, opacity: pressed ? 0.7 : 1 })}>
-            <Text style={{ color: t.onMine, fontSize: 16, fontWeight: '600', textAlign: 'center' }}>{CONNECT}</Text>
-          </Pressable>
+          <Text style={{ color: t.soft, fontSize: 15, textAlign: 'center' }}>{agent ? TRY : MAKE}</Text>
+          {!agent && <Control tint={t.mine} onPress={connect} style={{ minHeight: 52, borderRadius: 26, paddingHorizontal: 20 }}>
+            <Text maxFontSizeMultiplier={1.6} style={{ color: t.onMine, fontSize: 16, fontWeight: '600', textAlign: 'center' }}>{CONNECT}</Text>
+          </Control>}
         </View>
       )}
     </View>
   );
   const theirs = (session: Session, box: Box) => {
     const act = next(session);
+    const widget = <Widget session={session} box={box} acts={[act]} open={open?.id === session.id} onOpen={(view) => openSession(session, view)}
+      onHold={IOS ? undefined : (view) => setMenu({ title: session.title, at: cardOf(view), choices: [act] })} />;
     return (
       <View key={session.id} style={{ position: 'absolute', left: box.left, top: box.top }}>
-        <Widget session={session} box={box} act={act} onOpen={() => openSession(session)} onHold={() => setMenu({ title: session.title, choices: [act] })} />
+        {IOS ? <MenuView shouldOpenOnLongPress style={{ width: box.width, height: box.height + labelHigh() }} {...system([act])}>{widget}</MenuView> : widget}
       </View>
     );
   };
@@ -857,8 +1110,8 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
     <Connection.Provider value={mac}>
       <View onTouchStart={cancelUpdate} style={{ flex: 1, backgroundColor: t.ground }}>
       {failure !== '' && (
-        <Pressable testID="band" onPress={changed} style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
-          <Text numberOfLines={1} style={{ color: '#ffffff', fontSize: 15 }}>
+        <Pressable testID="band" onPress={changed} accessibilityRole="button" accessibilityHint="Tries again." style={{ backgroundColor: '#d70015', paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 18 }}>
+          <Text numberOfLines={3} style={{ color: '#ffffff', fontSize: 15 }}>
             <Text style={{ fontWeight: '700' }}>Not connected</Text>{`  ${failure}`}
           </Text>
         </Pressable>
@@ -868,8 +1121,8 @@ function Home({ mac, fresh = false, onUnpaired }: { mac: Mac; fresh?: boolean; o
           {(page) => page.at === 0 ? mine(page) : <Theirs mac={mac} page={page} top={top} change={change} tile={theirs} disconnect={disconnect} />}
         </Pager>
       </View>
-      {open !== null && bento !== null && (
-        <Expanded key={open.id} mac={mac} bento={bento} session={open} onAdd={() => act(add(mac, open.id))} onHome={home} onClose={close} />
+      {open !== null && list !== null && (
+        <Expanded key={open.id} mac={mac} bento={list} session={open} acts={bento ? actsOf(open) : []} placeOf={placeOf} onMore={(at, choices) => setMenu({ title: open.title, at, choices })} onAdd={() => act(add(mac, open.id))} onHome={onHome ? undefined : home} onGone={gone} onClose={close} />
       )}
       <Menu menu={menu} onClose={() => setMenu(null)} />
       </View>
@@ -882,9 +1135,13 @@ function Root() {
   const invite = useInvite();
   const [mac, setMac] = useState<Mac | null | undefined>(undefined);
   const [fresh, setFresh] = useState(false);
+  const [launch, setLaunch] = useState<Launch>({ id: null, saved: null });
   const started = useCallback((made: Mac) => { setFresh(true); setMac(made); }, []);
   useEffect(() => {
-    const restore = () => savedMac().then(setMac);
+    const restore = () => Promise.all([savedMac(), Linking.getInitialURL().catch(() => null), keptCopy().catch(() => null)]).then(([found, url, saved]) => {
+      setLaunch({ id: url ? idOfLink(url) : null, saved });
+      setMac(found);
+    });
     restore();
     if (Platform.OS !== 'web') return;
     const changed = (event: StorageEvent) => { if (event.key === SAVED) restore(); };
@@ -899,15 +1156,17 @@ function Root() {
     if (mac === null) clearWidgets(homeScreen).catch(() => undefined);
   }, [mac]);
   if (mac === undefined) return <View style={{ flex: 1, backgroundColor: t.ground }} />;
-  if (invite.approval) return <Approval key={invite.approval} request={invite.approval} mac={mac} close={invite.close}
-    pair={<Pair onMac={setMac} onStart={started} />} loading={<Juggle size={12} />} />;
-  if (invite.url) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={invite.close} />;
+  // The widget that the app started for does not open once more.
+  const close = () => { setLaunch({ id: null, saved: null }); invite.close(); };
+  if (invite.approval) return <Approval key={invite.approval} request={invite.approval} mac={mac} onMac={setMac} close={close}
+    pair={(first, back) => <Pair onMac={setMac} onStart={started} first={first} back={back} />} loading={<Juggle size={12} />} />;
+  if (invite.url) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={close} />;
   if (mac === null) {
     return RELAY === ''
       ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>{HOSTED ? 'This build has no server, so it reaches no company.' : 'This build has no company, so it reaches no Mac.'}</Text></View>
       : <Pair onMac={setMac} onStart={started} />;
   }
-  return <Home mac={mac} fresh={fresh} onUnpaired={() => { setFresh(false); setMac(null); }} />;
+  return <Home mac={mac} launch={launch} fresh={fresh} onUnpaired={() => { setFresh(false); setMac(null); close(); }} />;
 }
 
 export default function App() {

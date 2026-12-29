@@ -12,7 +12,7 @@ const { catalyst } = require('./mac');
 const path = require('node:path');
 
 const NAME = 'CoconutHomeScreen';
-const SOURCES = ['CoconutWidget.swift', 'WidgetChoice.swift'];
+const SOURCES = ['CoconutWidget.swift', 'Reader.swift', 'TileFace.swift', 'WidgetChoice.swift'];
 // AppIntentConfiguration, the way a person picks what a widget shows, needs iOS 17.
 const TARGET = '17.0';
 
@@ -46,7 +46,8 @@ const entitlements = (bundle, mac) => `<?xml version="1.0" encoding="UTF-8"?>
 <dict>
   <key>com.apple.security.application-groups</key>
   <array><string>${appGroup(bundle)}</string></array>${mac ? `
-  <key>com.apple.security.app-sandbox</key><true/>` : ''}
+  <key>com.apple.security.app-sandbox</key><true/>
+  <key>com.apple.security.network.client</key><true/>` : ''}
 </dict>
 </plist>
 `;

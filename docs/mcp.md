@@ -37,9 +37,9 @@ The operator of the address must [turn this on](company.md#companies-on-the-serv
 ## On your computer
 
 With an [invite](install-and-update.md#devices-and-agents), open it in Coconuts or pair a browser.
-Choose **Send to my computer**, then paste the private sentence into Claude Code or Codex.
-On a computer use **Copy sentence** or **Copy command** for Terminal. Hold the empty space
-below your widgets for a fresh link.
+Choose **Send to My Computer**, then paste the private sentence into Claude Code or Codex.
+On a computer use **Copy Sentence** or **Copy Command** for Terminal. Choose **…** and
+**Connect an Agent** for a fresh link.
 
 Each step works once for 24 hours. The server never receives the URL fragment.
 Keep links out of chat logs and shell history. Pass the original member link on standard input.
@@ -81,9 +81,9 @@ Everyone in the company can see it. Use the app to arrange your widgets. Ask you
 
 ## In Claude or ChatGPT
 
-Start with a paired phone or browser. Choose **Connect Claude Code or Codex** on an
-empty list, or hold the empty space below your widgets. Under the app heading,
-choose **Copy address**. Only use the public HTTPS address ending in `/mcp` here.
+In a phone or browser that is signed in, choose **Connect Claude Code or Codex** on an
+empty list, or **…** and **Connect an Agent** at any time. Under the app heading,
+choose **Copy Address**. Only use the public HTTPS address ending in `/mcp` here.
 Keep the private setup sentence for your own computer.
 
 - **Claude app**. Add a custom web connector in [Claude’s connector settings](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
@@ -97,10 +97,13 @@ Keep the private setup sentence for your own computer.
   that uses OAuth with a local callback. Check the loopback address before approving
   a request from a local app. Use one Coconuts connection per client.
 
-Check the member and company in Coconuts. On a phone choose **Open in Coconuts**.
-On another computer scan the QR code with the paired phone. Check the code on both
-screens and approve only a sign-in you started. A paired browser can approve directly.
-Go back to the original sign-in screen to finish. In the connected app ask
+In a browser that is not signed in, choose **Continue with GitHub** or **Continue with Google**. Then check the member
+and the company, and choose **Allow**. Allow only a connection that you started. A request lasts 10 minutes. After that
+the page gives the command to run again: `claude mcp login coconuts` or `codex mcp login coconuts`.
+
+A phone that is signed in can allow it too. Choose **Other Ways to Sign In** and scan the QR code. On a phone
+choose **Open Coconuts** there. Check that both devices show the same code. Then go back to the
+screen where you started. In the connected app ask
 “Make a Coconuts widget showing the number of open issues in acme/shop”
 or “Make a Coconuts widget showing how much support mail in Gmail needs a reply.”
 Your client needs access to the source you ask it to read, such as GitHub or Gmail. Coconuts shows the result
@@ -112,6 +115,8 @@ in your widgets automatically.
   [first view](#the-first-view) say the main thing. Start with
   `title`, the original `question` and `working: true` before gathering data so people can see progress.
   Finish with the returned `key`, content, a short `line` and measured `usage` when known.
+  A new widget goes first on your list. When another member asked for it, name them in `for`, by `@login` of GitHub, ID or name:
+  it goes first on their list, and not on yours. You stay its author.
   To change the title, line, display or schedule, send the key and just the fields to change.
   An empty line clears it. A layout change adds no cost.
 - Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.

@@ -12,12 +12,27 @@ struct Item: Codable, Hashable {
   var caption: String?
   let url: String
   let pictures: [String: String]
+  var accent: String?
+  var tiles: [Tile]?
+}
+
+// A tile of the first view (lib/data.ts). A snapshot of an older app has none.
+struct Tile: Codable, Hashable {
+  struct Delta: Codable, Hashable { let text: String; var up, rise: Bool?; var label: String? }
+  struct Row: Codable, Hashable { let title: String; var detail: String?; var urgent: Bool?; var url: String? }
+  let kind, label: String
+  var value, unit, note, tone, note_tone, empty: String?
+  var delta: Delta?
+  var bars: [Double]?
+  var rows: [Row]?
+  var count: Int?
 }
 
 struct Stock: Codable {
   let company: String
   let as_of: String
   let items: [Item]
+  var etag: String? // Of the last answer that a widget read. A list of the app has none.
 }
 
 enum Shelf {
@@ -27,25 +42,27 @@ enum Shelf {
     return root.appendingPathComponent("widgets", isDirectory: true)
   }
 
-  struct Suggestion: Codable {
-    let id: String
-    let until: Date
+  // The key that the widgets read the list with. It opens nothing else, and it is not the key of the pairing. The App Group
+  // is its access group, so only the app and the extension have it. The part of the address after `#` names the member.
+  struct Key: Codable, Equatable { let address, key: String }
+
+  private static var item: [CFString: Any]? {
+    (Bundle.main.object(forInfoDictionaryKey: "CoconutAppGroup") as? String).map {
+      [kSecClass: kSecClassGenericPassword, kSecAttrService: "coconut-widgets", kSecAttrAccessGroup: $0, kSecUseDataProtectionKeychain: true]
+    }
   }
 
-  static func suggest(_ id: String) throws -> Bool {
-    guard let folder = folder() else { return false }
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let value = Suggestion(id: id, until: Date().addingTimeInterval(300))
-    try JSONEncoder().encode(value).write(to: folder.appendingPathComponent("suggestion.json"), options: [.atomic, .completeFileProtection])
-    return true
+  static func key() -> Key? {
+    var found: CFTypeRef?
+    guard let item, SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found) == errSecSuccess else { return nil }
+    return (found as? Data).flatMap { try? JSONDecoder().decode(Key.self, from: $0) }
   }
 
-  static func suggestion() -> String? {
-    guard let file = folder()?.appendingPathComponent("suggestion.json"),
-          let data = try? Data(contentsOf: file),
-          let choice = try? JSONDecoder().decode(Suggestion.self, from: data),
-          choice.until > Date() else { return nil }
-    return choice.id
+  static func keep(_ key: Key?) {
+    guard let item else { return }
+    SecItemDelete(item as CFDictionary)
+    guard let data = key.flatMap({ try? JSONEncoder().encode($0) }) else { return }
+    SecItemAdd(item.merging([kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
   }
 
   static func stock() -> Stock? {
@@ -91,10 +108,7 @@ struct Things: EntityQuery {
     return [.first] + items
   }
 
-  func defaultResult() async -> Thing? {
-    guard let id = Shelf.suggestion(), let found = try? await entities(for: [id]).first else { return .first }
-    return found
-  }
+  func defaultResult() async -> Thing? { .first }
 }
 
 @available(iOS 17.0, *)

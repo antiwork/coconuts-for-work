@@ -87,7 +87,7 @@ if (native) {
 }
 
 // Registers this phone with the relay and the company, once at each start of the bento and at each new token. A phone
-// that refuses notifications, or a Mac before `device_id`, gets none, and the app works as before.
+// that refuses the alerts of a Mac, or a Mac before `device_id`, gets none, and the app works as before.
 const subscriptions = new WeakMap<Mac, boolean>();
 export const register = async (mac: Mac, changed?: Notifications.DevicePushToken, resume = false): Promise<string> => {
   if (!native) return '';
@@ -96,8 +96,13 @@ export const register = async (mac: Mac, changed?: Notifications.DevicePushToken
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Messages', importance: Notifications.AndroidImportance.HIGH });
   }
-  const permission = resume || changed ? await Notifications.getPermissionsAsync() : await Notifications.requestPermissionsAsync();
-  if (!permission.granted) return 'Notifications are off for Coconuts in Settings.';
+  // A company with no Mac sends only quiet signals, which need no permission. A Mac also sends alerts: ask one time,
+  // when the first widget is on the Home Screen.
+  if (!mac.hosted) {
+    let permission = await Notifications.getPermissionsAsync();
+    if (widgets && !changed && permission.status === 'undetermined') permission = await Notifications.requestPermissionsAsync();
+    if (!permission.granted) return 'Notifications are off for Coconuts in Settings.';
+  }
   const device = changed ?? await Notifications.getDevicePushTokenAsync();
   if (revoked.has(mac)) return '';
   const config = await mac.get<PushConfig & { device_id?: string }>('/v1/push/config');

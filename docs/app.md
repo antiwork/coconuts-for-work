@@ -19,6 +19,7 @@ deploys ([company.md](company.md)).
 | `mcp.ts`, `lib/member.ts`, `../scripts/connect.py` | The member’s MCP server and installer |
 | `connector/` | The server of the companies on the updates Worker: the companies, the MCP endpoint, OAuth and encrypted connector pairings |
 | `lib/data.ts` | Widget data and requests to the service |
+| `lib/glass.tsx` | The controls: Liquid Glass, or solid where there is none |
 | `lib/hosted.tsx` | Starting a company, its people and devices |
 | `lib/mac.ts` | The pairing and the connection to the company, or through the relay to a Mac service installed before |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
@@ -27,8 +28,8 @@ deploys ([company.md](company.md)).
 | `lib/page.tsx`, `lib/page-html.ts` | A widget of HTML: what a page can hold, and the closed frame that draws it |
 | `modules/coconut-attest/` | App Attest (iOS) and Play Integrity (Android), the proof the relay asks for a route |
 | `notification-service/`, `plugins/notification-service.js` | The iOS notification service extension that opens a sealed notification, and the plugin that adds it to the build |
-| `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each widget of the list shows, kept where the widgets read it; the Android widget |
-| `home-screen/`, `plugins/home-screen.js` | The iOS widget extension, and the plugin that adds it and the App Group to the build |
+| `lib/home-screen.ts`, `modules/coconut-widgets/` | Home Screen widgets: what each widget of the list shows, kept where the widgets read it; the key of the iPhone widgets; the Android widget |
+| `home-screen/`, `plugins/home-screen.js` | The iOS widget extension, what it draws and reads, and the plugin that adds it and the App Group to the build |
 | `plugins/mac.js` | The Mac build: the iPhone project with Mac Catalyst, for widgets on the desktop |
 | `lib/updates.ts` | Expo checks on launch. The paired app checks again on resume |
 | `app.config.ts` | The config of the build, from the company file (docs/company.md) |
@@ -42,31 +43,52 @@ deploys ([company.md](company.md)).
   Tap the red band to retry a lost connection.
 - A tile shows only the [first view](mcp.md#the-first-view) of its widget. What does not fit is left out, and nothing scrolls.
 - Your own list comes first. Swipe to the side for the next person, those with widgets of their own first. The title
-  says whose list it is and the dots at the bottom say which one of them. With more than nine people, a count such as
-  “3 of 24” between two arrows stands in place of the dots. A tap on a dot or an arrow opens its list, and in a browser
-  the left and right arrow keys do the same as a swipe. The app reads the list of a person when it comes near
-  (`GET /v1/bento?member=<id>`). A person has a page when they have a device with the app.
+  says whose list it is and the dots below it say which one of them. With more than nine people, a count such as
+  “3 of 24” between two arrows stands in place of the dots. The dots are equal, and the solid one is
+  the open list: it changes with the finger during a swipe. On a phone, a tap to the left or the right of it opens the
+  list before or after, and a finger that moves along the dots goes through the lists. In a browser a click on a dot opens
+  its list, and the left and right arrow keys do the same as a swipe. The app reads the list of a person when it comes near
+  (`GET /v1/bento?member=<id>`). Each member has a page, but not a person who left the organization. `signed_in` is
+  false for a member with no device with the app.
 - Tap a widget to open it at full size (`GET /v1/sessions/<id>`): the display, when it updated, who asked and
   the requests. A company widget also shows the vision and values. Go back with the control at the top left,
   the Android back button, a swipe from the left edge on iPhone or the browser’s back. The list is where you
   left it.
-- **Add to Home Screen** is the button of the full-size widget and the first choice of the menu that a long press on a
-  tile opens. A screen reader has it as an action of the tile ([Home Screen widgets](#home-screen-widgets)).
-- Ask for changes in your connected client. Choose **Connect Claude Code or Codex** when your
-  list has only the company’s widgets, or hold the empty space at the bottom at any time.
+- A tap on a Home Screen widget opens the widget first, with no list before it. The phone shows the copy it kept at the
+  last read, then the server’s answer replaces it. `lib/store.ts` keeps a copy of the widgets on the Home Screen only,
+  in the secure store, and unpairing erases it. When the widget no longer exists, the app shows the list and says so.
+- **Add to Home Screen** is the button of the full-size widget until the widget is on the Home Screen of this phone. It
+  is always the first choice of the menu that a long press on a tile opens, for another size. **…** in the open widget has
+  the same choices as that menu, and a screen reader has each of them as an action of the tile
+  ([Home Screen widgets](#home-screen-widgets)).
+- Ask for changes in your connected client. While your list has only the company’s widgets, the bottom of the list has
+  **Connect Claude Code or Codex**, or a request to try when your agent is connected (`GET /v1/people`, read once per
+  start). **…** connects one at any time.
 - Tiles render directly. For HTML, the app reads the page from `GET /v1/sessions/<id>/html` and draws it itself. A
   Mac service installed before sends a PNG from `GET /v1/sessions/<id>/picture`.
   A failed refresh keeps the last good display and its time. Ask the connected client to try again.
-- A widget in the list of another person that is not in yours has **Add to my widgets** in the same two places
+- A widget in the list of another person that is not in yours has **Add to My Widgets** in the same two places
   (`POST /v1/bento` with `add`). An MCP client does it with `bento` and `member`, then `add_widget`.
   Each list has its own order, and only its member changes it.
-- Hold and drag a widget of your list to move it. The app scrolls at the edges and gives haptic
-  feedback on the phone. `PUT /v1/bento` saves the order across devices. A long press without a
-  drag opens the menu: add to Home Screen, move to the top, or remove one you added
+- Hold a widget of your list and move the finger to move the widget. The app scrolls at the edges. A phone gives a clear
+  haptic when a hold begins, on every list, and a light one when the widget takes a new place.
+  `PUT /v1/bento` saves the order across devices. The hold opens a menu at the widget, and a move of
+  the finger closes it. The menu has: add to Home Screen, move to the top, or remove one you added
   (`DELETE /v1/bento/<id>`). Company widgets stay.
 - The app has no size control. A size set with `resize_widget` decides the size of the tile. Without one, the first
   view decides it: a hero or bars make it medium, a list or a page with no first view large, and any other small.
-- Hold the empty space below the widgets to connect Claude Code or Codex, see the build or unpair the phone.
+- **…** at the top right of your own list opens the menu of the company: **Connect an Agent**, **Invite People**, **Add
+  Another Device**, **Sign Out of** the company, which asks first, and the version. With a Mac service installed before it
+  has **Connect an Agent** and **Unpair This Phone**.
+- `lib/glass.tsx` draws the controls: back, **…**, the dots and the main button. They are Liquid Glass on iOS 26 and later,
+  and solid elsewhere or with Reduce Transparency. Widgets are always solid. Menus are the system’s own on iPhone and
+  Android (`@expo/ui/community/menu`). On iPhone a question and a message are the system’s own too, and longer steps come
+  in its sheet, which a swipe down closes. The app draws one menu in a browser, where a right click opens it too and the arrow
+  keys and Escape work, and on an iPhone for a widget of your own list, because a system menu there ends the drag.
+- The app follows Apple’s Human Interface Guidelines. The words of buttons and menus are in title style, and those of
+  headings and sentences are not. Text in a tile grows up to 1.4 times with the text size of the phone, and the open widget
+  grows with all of it. With Increase Contrast the gray words are darker, and with Reduce Motion a widget fades in and out
+  in place of growing from its tile.
 
 The same app runs in a browser at the address of the updates (`app_updates.url`): `scripts/app.py update` puts it
 there. A browser pairs as a phone does, and reaches the relay through `/relay` of that address. On the site of the
@@ -76,13 +98,13 @@ company, "Log in" goes to `/app`, a redirect to that address ([company.md](compa
 
 Where the operator [turned it on](company.md#companies-on-the-server), the first screen starts a company
 from its name and yours. Then **Connect Claude Code or Codex** shows the address for your agent.
-The name of the company below the widgets opens **Invite people**, **Add another device** and **Remove this device**.
+**…** has **Invite People**, **Add Another Device** and **Sign Out of** your company.
 
-Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-company), the first screen asks for
-the address of your company and then has **Continue with GitHub**, **Continue with Google** or both. **Find my company**
-shows the companies of your organizations when you do not know the address. A new address
-starts the company of your organization. After that each member of the organization comes in with no invite.
-**Invite people** shows that address, and **Invite someone** shares it. The people of a company are the people of
+Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-company), the first screen
+has **Continue with GitHub**, **Continue with Google** or both. The sign-in finds your company. With several, you choose
+one. With none, you choose an address, and that starts the company of your organization. **Use a Company Address** is
+for a person who has one. **Other Ways to Sign In** has the rest: an invite, a pairing link and a Mac. After that each member of the organization comes in with no invite.
+**Invite People** shows that address, and **Invite Someone** shares it. The people of a company are the people of
 its organization: the app does not add or remove one. Who leaves the organization loses access. A company without a
 sign-in has one person, with as many devices as they need. Add a second one early.
 The data of the company is erased when a person removes its last app device.
@@ -92,10 +114,10 @@ It holds 100 million characters of HTML, and makes room for more in the same way
 ## Pair
 
 An invite from one of your devices ([install-and-update.md](install-and-update.md#devices-and-agents)) opens
-the app: choose **Scan the QR code** or paste the link. The app and computer steps each work once for 24 hours. A
+the app: choose **Scan QR Code** or paste the link. The app and computer steps each work once for 24 hours. A
 paired device can get a new computer link with `POST /v1/device/invite`.
 
-The first screen still has **Pair with a Mac**, for a Mac service installed before. It gives a message to paste into a
+The first screen, or its **Other Ways to Sign In**, still has **Pair with a Mac**, for a Mac service installed before. It gives a message to paste into a
 coding agent on the Mac, `Set up Coconuts for me: https://<host>/setup#pair/<code>`. That installs the last release
 of the retired service from its feed, which gets no updates, and pairs the phone through the relay. Its code works for
 24 hours.
@@ -229,7 +251,9 @@ An open app uses `/v1/updates`. The company wakes its waiting requests when a wi
 The app reads the latest list, including the widget that’s open, and writes the member’s
 Home Screen snapshot. Dragging pauses these reads until drop.
 
-For a phone with notifications enabled and a Home Screen widget, the company also sends a quiet signal.
+For a phone with a Home Screen widget, the company also sends a quiet signal. It sends no alerts, so the app does not ask
+for permission. A phone paired with a Mac gets alerts too: the app asks one time, when it opens after the first widget is on
+the Home Screen.
 The app checks the widget selection at launch and on return to the foreground. Open the app after
 adding the first widget. A save, scheduled result or layout change queues one signal per affected
 device, including members who added that widget. A phone that reads its list within the
@@ -266,14 +290,21 @@ Each company sets up its own identifiers and permissions.
 
 ## Home Screen widgets
 
-Open a widget of your list, or hold its tile, and choose **Add to Home Screen**. The phone controls the
+Hold the tile of a widget of your list and choose **Add to Home Screen**. The open widget has the same button until it
+is on the Home Screen. The phone controls the
 frame size and final placement. Tap a Home Screen widget to open it in the app
-(`coconut://widget/<id>`).
+(`coconut://widget/<id>`). On iPhone, a row with an address opens that address from the medium and the large size.
+
+The iPhone widget draws the first view itself (`home-screen/TileFace.swift`), as the tile of the list does: the main
+number, its change, its bars or its gauge, and the next numbers and rows that fit
+([sizes](mcp.md#the-first-view)). An HTML page with no `first_view` shows its title and a line. Android shows the
+title and a line for every widget. The last line of the iPhone widget has the title and the time of the update, such as
+“Finance · Updated 12:28”, with the weekday or the date when it is not of today. The small size shows only the time.
 
 - On [iPhone or iPad](https://support.apple.com/en-us/118610), hold the Home Screen, tap **Edit**,
-  **Add Widget**, find Coconuts and choose a size. The app suggests your widget for five minutes
-  if [WidgetKit asks for a default](https://developer.apple.com/documentation/widgetkit/making-a-configurable-widget).
-  Check **Edit Widget** → **Shows** to change or confirm it.
+  **Add Widget**, find Coconuts and choose a size. iOS 18 or later then asks what the widget
+  [shows](https://developer.apple.com/documentation/widgetkit/making-a-configurable-widget). A widget with no choice
+  follows the first of your list. To change it later, or on iOS 17, hold the widget, then **Edit Widget** → **Shows**.
 - On [Android 8 or later](https://developer.android.com/develop/ui/views/appwidgets/discoverability),
   supported launchers can ask you to confirm a pin. On success Coconuts assigns that widget
   to the selected widget. Otherwise hold the Home Screen, choose **Widgets**, drag Coconuts
@@ -282,10 +313,24 @@ frame size and final placement. Tap a Home Screen widget to open it in the app
   through reorders. Use `order` in your MCP client or drag in the app to change the default.
 
 The app owns the pairing keys. Whenever the app reads your list, `lib/home-screen.ts` passes a
-snapshot to `modules/coconut-widgets/`. It includes the title, a short line or tile values, the last successful update and
+snapshot to `modules/coconut-widgets/`. It includes the title, a short line, the tiles, the last successful update and
 the pictures that a Mac service installed before drew for selected sizes, both appearances and the screen scale. The app fetches each
 picture once per version. The system reads the snapshot from the App Group on iPhone or the app’s files on
 Android. Removing a widget prompts the member to choose another. Unpairing clears the snapshot and images.
+
+The iPhone widgets of a hosted company also read the list themselves (`home-screen/Reader.swift`), so they are current
+while the app is closed:
+
+- The app asks once for a key that opens only `GET /v1/home-screen` (`POST /v1/device/widget-key`). It keeps the key in
+  the Keychain, where [the App Group is the access group](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps),
+  so only the app and the extension can read it. A widget never gets the key of the pairing. The key goes when the phone
+  unpairs, joins another company or gets a 401, and the app then asks for a new one. A server with no such route, and a Mac
+  paired before, leave the widgets with the snapshot.
+- They ask for a read each 30 minutes, 48 a day, as WidgetKit gives a widget in use [40 to 70 reloads a
+  day](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date). iOS can wait longer. One read
+  serves all the widgets of the phone, and the last list to arrive stays, from the app or from a widget.
+- The button on the medium and the large size reads at once. After a read that fails the numbers stay. When a person
+  asked for it, the last line says “Could not refresh”.
 
 If you change a widget’s native code, rebuild the app for each affected platform. A build by cable
 (`scripts/app.py iphone`, `-allowProvisioningUpdates`) registers the App Group and the App ID `<bundle id>.widgets`
@@ -313,7 +358,7 @@ company or paste the link of an invite, as on a phone.
 - Hold a widget of your list, or open it, and choose **Add to Desktop** for the steps: Control-click the desktop and
   choose **Edit Widgets**, find Coconuts, choose a size and drag it to the desktop or to Notification Center.
   Control-click the widget and choose **Edit "Coconuts"** to set what it shows.
-- The widget shows what the app last read. It changes when the app reads the list, so keep Coconuts open or open it.
+- The widget reads the list itself, as on [iPhone](#home-screen-widgets), and changes when the app reads the list.
 - The Mac gets no notifications: the relay asks for App Attest, and a Mac has none. There is no camera either, as
   expo-camera does not build for Mac Catalyst. Paste the link of an invite.
 

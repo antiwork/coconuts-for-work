@@ -1,6 +1,6 @@
 import type { Choice, Shelf } from '../modules/coconut-widgets';
 import { pictureOf, type Bento, type Session, type Tile } from './data';
-import type { Mac } from './mac';
+import { appAddress, type Mac } from './mac';
 
 export const SIZES = ['small', 'medium', 'large'] as const;
 export const APPEARANCES = ['light', 'dark'] as const;
@@ -16,6 +16,9 @@ export interface Item {
   at: string;
   caption: string;
   url: string;
+  // What the iPhone widget draws, as `Face` of lib/tiles.tsx does. Android shows `line`.
+  accent?: string;
+  tiles?: Tile[];
   // `<size>-<appearance>` -> the file of the picture, for an HTML display.
   pictures: Record<string, string>;
 }
@@ -111,6 +114,15 @@ const hash = (text: string): string => {
 export const pictureName = (s: Session, size: Size, appearance: Appearance): string =>
   `${s.id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40)}-${hash(`${s.id}\n${s.as_of}`)}-${size}-${appearance}.png`;
 
+// The first view without what no size of a widget shows. An address that is not https opens nothing.
+const tilesOf = (s: Session): Pick<Item, 'accent' | 'tiles'> => {
+  const first = s.first_view ?? s.display;
+  return !first?.tiles.length ? {} : { accent: first.accent, tiles: first.tiles.map(({ aside, rows, ...tile }) => !rows ? tile : {
+    ...tile, count: tile.count ?? rows.length,
+    rows: rows.slice(0, 8).map(({ title, detail, urgent, url }) => ({ title, detail, urgent, ...(url?.startsWith('https://') && { url }) })),
+  }) };
+};
+
 export const itemsOf = (bento: Bento): Item[] => bento.sessions.map((s) => ({
   id: s.id,
   kind: 'session',
@@ -120,6 +132,7 @@ export const itemsOf = (bento: Bento): Item[] => bento.sessions.map((s) => ({
   at: s.shown_at === undefined ? s.as_of : s.shown_at ?? '',
   caption: (s.shown_at && (s.state === 'working' ? 'Refreshing…' : s.state === 'failed' ? 'Update failed' : '')) || '',
   url: linkOf(s.id),
+  ...tilesOf(s),
   pictures: !s.picture ? {} : Object.fromEntries(SIZES.flatMap((size) => APPEARANCES.map((appearance) => [`${size}-${appearance}`, pictureName(s, size, appearance)]))),
 }));
 
@@ -138,15 +151,32 @@ const write = (shelf: Shelf, json: string, pictures: Record<string, string>): Pr
   return next;
 };
 
+// The iPhone widgets read a hosted company with a key that opens only this list, and never with the key of the pairing.
+// The part after `#` stays on the phone: another member of the same company needs another key.
+let reader = '', asked = '';
+const giveKey = async (mac: Mac, bento: Bento, shelf: Shelf): Promise<void> => {
+  const address = reader = mac.hosted ? `${appAddress}/company/${bento.companyId}/v1/home-screen#${bento.me.id}` : '';
+  if (shelf.key?.(address) !== false || !address || asked === address) return;
+  asked = address;
+  try {
+    const { key } = await mac.send<{ key: string }>('POST', '/v1/device/widget-key', {});
+    if (reader !== address || shelf.key(address, key)) asked = ''; // A phone that cannot keep a key is not asked again until the next start.
+  } catch (error) {
+    if ((error as { status?: number }).status !== 404) asked = ''; // An older server has no such key.
+  }
+};
+
 export const clearWidgets = async (shelf: Shelf | null): Promise<void> => {
   revision++;
-  lastShown = '';
+  lastShown = reader = '';
+  shelf?.key?.('');
   // An empty snapshot also removes the old PNGs and redraws every widget.
   if (shelf) await write(shelf, JSON.stringify({ company: '', as_of: '', items: [] }), {});
 };
 export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale: number, choices?: Choice[]): Promise<void> => {
   if (shelf === null) return;
   const current = ++revision;
+  void giveKey(mac, bento, shelf);
   await writing; // A pending clear can remove a cached picture.
   if (current !== revision) return;
   // A failed system lookup must not block text updates or evict cached images.

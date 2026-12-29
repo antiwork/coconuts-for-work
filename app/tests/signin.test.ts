@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 // The settings of a build (scripts/connect.py). Read when a provider is asked for, not at import.
+process.env.EXPO_PUBLIC_COCONUTS_WEB = 'https://app.work.test';
 (globalThis as { SIGNIN?: unknown }).SIGNIN = { addresses: 'work.test', google: { client_id: 'client-1' } };
 
 const now = Date.parse('2026-06-01T00:00:00Z');
@@ -59,7 +60,7 @@ test('Google: an account belongs while its token gives the same account in the s
   reply = says({ hd: 'other.test' });
   assert.equal(await still(), false);
   reply = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
-  assert.equal(await still(), false);
+  assert.equal(await still(), null); // The sign-in ended. The person can still be in the domain.
   // A fault of the server or of Google is no answer.
   for (const fault of [says({ sub: '7' }), says({ hd: undefined }), says({ aud: 'client-2' }), () => Response.json({ error: 'invalid_client' }, { status: 401 }), () => new Response('', { status: 503 })]) {
     reply = fault;
@@ -101,7 +102,7 @@ test('GitHub: a sign-in outlives its access token of 8 hours, and only a refused
   assert.deepEqual(log, ['access-1', ...renewed]);
 
   next = () => Response.json({ error: 'bad_refresh_token', error_description: 'The refresh token passed is incorrect or expired.' });
-  assert.equal(await still(token), false);
+  assert.equal(await still(token), null);
   // A fault of the server or of GitHub is no answer.
   for (const fault of [() => Response.json({ error: 'incorrect_client_credentials' }), () => new Response('', { status: 503 }), pair(3)]) {
     next = fault;
@@ -113,7 +114,7 @@ test('GitHub: a sign-in outlives its access token of 8 hours, and only a refused
   live = 'access-1', next = () => Response.json({ access_token: 'access-1' });
   assert.equal((await github.who('code-1', 'https://app.example.com/signin/github/callback', 'secret')).token, 'access-1');
   live = '';
-  assert.equal(await still('access-1'), false);
+  assert.equal(await still('access-1'), null);
   assert.deepEqual(log, ['access-1']);
 });
 
@@ -129,6 +130,36 @@ test('GitHub: a person reads where an owner approves the app, and an Enterprise 
     scope.SIGNIN = { github: { client_id: 'client-1', server: 'https://github.example.com' } };
     assert.equal(providers().github!.approval, undefined);
   } finally { scope.SIGNIN = before; }
+});
+
+test('Google: a person whose organization has no company starts it at its one address, or reads why that is not possible', async (t) => {
+  const scope = globalThis as { SIGNIN?: unknown }, before = scope.SIGNIN, site = 'https://app.work.test';
+  scope.SIGNIN = { addresses: 'work.test', google: { client_id: 'client-1' }, github: { client_id: 'client-2' } };
+  t.after(() => { scope.SIGNIN = before; });
+  Object.assign(globalThis, { MCP: { versions: [], mac: {}, hosted: {} } }); // The build sets it.
+  const { connector } = await import('../connector/worker');
+  // One company has the address, or none.
+  const land = async (hd: string, home: string | null) => {
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ refresh_token: 'later-1',
+      id_token: `a.${Buffer.from(JSON.stringify({ ...claims, exp: Date.now() / 1000 + 60, hd, email: 'hal@' + hd })).toString('base64url')}.b` }));
+    const env = { MCP_KEY: 'ab'.repeat(32), GOOGLE_CLIENT_SECRET: 'secret', MCP_LIMIT: { limit: async () => ({ success: true }) }, COMPANIES: {
+      idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => Response.json(request.url.endsWith('/home') ? { home } : { addresses: [] }) }) } };
+    const go = async (path: string, cookie = '') => (await connector(new Request(site + path, { headers: { cookie } }), env as never))!;
+    const begun = await go('/signin/google?app=' + 'a'.repeat(43)), state = new URL(begun.headers.get('location')!).searchParams.get('state');
+    return (await go(`/signin/google/callback?code=c&state=${state}`, begun.headers.get('set-cookie')!.split(';')[0])).text();
+  };
+  const free = await land('acme.example', null);
+  assert.match(free, /Its address will be <b>acme\.work\.test<\/b>/);
+  assert.match(free, /<form action="\/signin\/google"><input type="hidden" name="app" value="a{43}"><input type="hidden" name="company" value="acme">/);
+  const taken = await land('acme.example', 'github:7');
+  assert.match(taken, /<b>acme<\/b> already has a company that signs in with GitHub/);
+  assert.match(taken, /class="b t m" href="\/signin\/github\?company=acme&#38;app=a{43}"/);
+  const other = await land('acme.example', 'google:acme.test');
+  assert.match(other, /can only be <b>acme<\/b>\. Another company has it/);
+  assert.doesNotMatch(other, /acme\.test/); // A person outside that company does not read whose it is.
+  const kept = await land('mail.acme.example', null);
+  assert.match(kept, /address of mail\.acme\.example can only be <b>mail<\/b>\. Coconuts does not give out that name/);
+  for (const text of [taken, other, kept]) assert.doesNotMatch(text, /<form/); // No form that can only be refused.
 });
 
 test('the address of a company names it, and the address of the app or of another zone does not', async () => {

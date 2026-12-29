@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { onHomeScreen, type Bento } from './data';
 import { direct, Mac, pairDevice, pairLink, RELAY, startCompany, type Pairing } from './mac';
 import { boxOf, fromBase32, newBox, openBox, type Box, type Setup } from './tunnel';
 
@@ -102,7 +103,23 @@ export const savedMac = async (): Promise<Mac | null> => {
 
 export const allowWidgetRefresh = (enabled: boolean) => setBackgroundAccess(SAVED, enabled);
 
-export const forget = (): Promise<void> => keep(SAVED, null);
+// What the app last read of the widgets on the Home Screen. A tap on one opens this copy, and the next read replaces it.
+const COPY = 'coconuts.home';
+let copied = '';
+export const keepCopy = async (bento: Bento, choices: { id: string }[]): Promise<void> => {
+  const sessions = onHomeScreen(bento.sessions, choices).map((s) => ({ ...s, data: undefined })); // The app shows no raw data.
+  const text = JSON.stringify({ ...bento, people: [], sessions });
+  if (text === copied) return;
+  await keep(COPY, sessions.length ? text : null);
+  copied = text;
+};
+export const keptCopy = (): Promise<Bento | null> => stored<Bento>(COPY);
+
+export const forget = async (): Promise<void> => {
+  copied = '';
+  await keep(COPY, null);
+  await keep(SAVED, null);
+};
 
 const opened = async (pairing: Pairing): Promise<Mac> => {
   await keep(SAVED, JSON.stringify(pairing));

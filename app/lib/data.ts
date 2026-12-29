@@ -9,7 +9,8 @@ export interface Tile {
 
 export interface Display { accent?: string; tiles: Tile[] }
 
-export interface Person { id: string; name: string }
+// `signed_in` is false for a member with no device that has the app. An older server does not send it.
+export interface Person { id: string; name: string; signed_in?: boolean }
 
 export type Size = 'small' | 'medium' | 'large';
 
@@ -52,6 +53,16 @@ export const loadBento = async (mac: Mac, member?: string): Promise<Bento> => {
     vision: found.vision, values: found.values,
     companyId: found.room, company: found.name, agent, me, people, sessions: widgets,
   };
+};
+
+// The widgets of a list that are on the Home Screen. A choice there with no id shows the first of the list.
+export const onHomeScreen = (sessions: Session[], choices: { id: string }[]): Session[] =>
+  sessions.filter((s, i) => choices.some(({ id }) => (id ? id === s.id : i === 0)));
+
+// Whether this person has connected an agent. Only their own entry lists its devices.
+export const hasAgent = async (mac: Mac): Promise<boolean> => {
+  const { people } = await mac.get<{ people: { paired?: { agent: boolean }[] }[] }>('/v1/people');
+  return people.some(({ paired = [] }) => paired.some(({ agent }) => agent));
 };
 
 export const loadSession = (mac: Mac, id: string): Promise<Session> => mac.get(pathOf(id));
