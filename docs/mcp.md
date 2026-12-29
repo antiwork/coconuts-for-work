@@ -31,7 +31,7 @@ The operator of the address must [turn this on](company.md#companies-on-the-serv
 - `people` lists the company. `invite` and `remove_access` pair and unpair your own devices and agents, so ask your
   agent to unpair an old phone. The links that a device made end when it is removed.
   An invite is a private link that works once for 24 hours: do not put it in a widget. Your agent cannot remove your
-  last device with the app. An agent that is allowed in has these tools with no other question, so ask it to confirm a removal.
+  last device with the app, or delete your account. `people` has the link where you do that. An agent that is allowed in has these tools with no other question, so ask it to confirm a removal.
   `invite` and `remove_access` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
 
 ## On your computer
@@ -128,7 +128,7 @@ in your widgets automatically.
 - Use named values by default. Set `refresh_minutes` only for agreed, paid work that needs judgment every time.
   Zero stops it. Each `answer` reports the cost of that refresh. Read widget totals with `bento` or `spend`.
 - `bento` reads yours or another member’s by name or ID.
-  `add_widget` shares a live widget by key. Only its author and the person who asked for it can edit it. `remove_widget` removes it from your list only.
+  `add_widget` shares a live widget by key. Only its author and the person who asked for it can edit it. When the author deleted their account, a person who has it in their list can, and becomes its author. `remove_widget` removes it from your list only.
 - `resize_widget` takes a key and `size` of `small`, `medium` or `large`. It changes your copy’s size.
   `order` puts the given IDs first. The first visible widget is the Home Screen default.
   Your phone controls placement, frame size and any specific choice.

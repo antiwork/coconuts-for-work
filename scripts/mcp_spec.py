@@ -177,7 +177,8 @@ PEOPLE_TOOLS = [
          'Other people need no link: they sign in at the address of the company. Give the link to the person who asked. Never put it in a widget.',
          {}, company=False),
     tool('remove_access', 'Only when the person asks, and after they confirm the exact name, remove one of their devices. Widgets stay. '
-         'People are not removed here: who belongs is who is in the GitHub organization or the Google Workspace.',
+         'People are not removed here: who belongs is who is in the GitHub organization or the Google Workspace. '
+         'To delete an account, tell its person to choose Delete Account in the “…” menu of the app, or give them the link delete_account from people. Only that person can delete it.',
          {'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
 ]
 

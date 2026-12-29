@@ -10,13 +10,13 @@ import { useTheme } from './theme';
 export const CONNECT = 'Connect Claude Code or Codex';
 const web = Platform.OS === 'web';
 export const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// A request to connect an agent stays in this tab through a sign-in or a reload, until `settled`. It allows nothing by itself.
+// A request to connect an agent, or to delete an account, stays in this tab through a sign-in or a reload, until `settled`. It allows nothing by itself.
 const ASKED = 'coconuts.approval';
 export const settled = () => { if (web) sessionStorage.removeItem(ASKED); };
 const here = () => {
   if (!web) return '';
-  if (!/^#(pair|invite|connect|phone|approve)\//.test(location.hash)) return sessionStorage.getItem(ASKED) ?? '';
-  if (location.hash.startsWith('#approve/')) sessionStorage.setItem(ASKED, location.href);
+  if (!/^#((pair|invite|connect|phone|approve)\/|delete-account$)/.test(location.hash)) return sessionStorage.getItem(ASKED) ?? '';
+  if (/^#(approve\/|delete-account$)/.test(location.hash)) sessionStorage.setItem(ASKED, location.href);
   return location.href;
 };
 const sentence = (url: string) => `Set up Coconuts for me: ${url}`;
@@ -49,7 +49,7 @@ export function useInvite() {
     return () => { window.removeEventListener('hashchange', read); window.removeEventListener('storage', out); };
   }, []);
   const approval = url.split(web ? '#approve/' : 'coconut://approve/')[1];
-  return { url, approval, close: () => { settled(); set(''); } };
+  return { url, approval, deletes: url.endsWith('#delete-account'), close: () => { settled(); set(''); } };
 }
 
 export function Brand() {
