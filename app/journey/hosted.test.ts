@@ -13,6 +13,8 @@ useScratch();
 test('start a company, connect Claude, share it and update it by a webhook, with no Mac', { timeout: 300_000 }, () => journey('hosted', async (page) => {
   const tunnels: string[] = [];
   page.on('websocket', (socket) => tunnels.push(socket.url()));
+  const plans: string[] = [];
+  page.on('request', (request) => { if (request.url().endsWith('/v1/plan')) plans.push(request.url()); });
   const start = page.getByRole('button', { name: 'Start', exact: true });
   await page.getByTestId('start-company').fill('Globex');
   await page.getByTestId('start-member').fill('Hal');
@@ -200,4 +202,5 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   const gone = await tool('bento').catch(() => null); // 401: the company and the connector are gone.
   assert.equal(gone, null);
   assert.deepEqual(tunnels, []);
+  assert.deepEqual(plans, [], 'the app asks for a plan that this server does not sell');
 }));

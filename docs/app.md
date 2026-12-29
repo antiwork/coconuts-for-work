@@ -21,6 +21,7 @@ deploys ([company.md](company.md)).
 | `lib/data.ts` | Widget data and requests to the service |
 | `lib/glass.tsx` | The controls: Liquid Glass, or solid where there is none |
 | `lib/hosted.tsx` | Starting a company, its people and devices |
+| `lib/plan.ts`, `lib/checkout.tsx` | What a company pays for its people, in words; the checkout of the store in a sheet |
 | `lib/mac.ts` | The pairing and the connection to the company, or through the relay to a Mac service installed before |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
@@ -115,7 +116,8 @@ has **Continue with GitHub**, **Continue with Google** or both. The sign-in find
 one. With none, you choose an address, and that starts the company of your organization. **Other Ways to Sign In** has
 the rest: the address of a company, an invite, a pairing link and a Mac. After that each member of the organization comes in with no invite.
 **Invite People** shows that address, and **Invite Someone** shares it. The people of a company are the people of
-its organization: the app does not add or remove one. Who leaves the organization loses access. A company without a
+its organization: the app does not add or remove one. Who leaves the organization loses access. Where
+the server [sells a plan](company.md#a-plan-for-the-server), the first person pays there too. A company without a
 sign-in has one person, with as many devices as they need. Add a second one early.
 The data of the company is erased when a person signs out of its last app device.
 **Delete Account** in **…** says what goes and what stays, and then deletes your account ([company.md](company.md#delete-an-account)).
@@ -142,8 +144,8 @@ In `app/`, run `npm run typecheck` and `npm test`. Then run `npm run journey` in
 
 The hosted journey (`journey/hosted.test.ts`) starts a company in the app, connects Claude with OAuth, saves widgets,
 pairs and unpairs devices, renews access, approves a ChatGPT connector on a paired device and checks that removing a
-device stops the next call. `journey/signin.test.ts` signs in with a GitHub that the test plays. The journeys need
-Chrome, Node 22, Python 3 and `npm ci` in `relay/` and `app/`, and run on Linux too. `SCRATCH_SERVICE=node` runs the
+device stops the next call. `journey/signin.test.ts` signs in with a GitHub and pays at a store, and the test plays
+both. The journeys need Chrome, Node 22, Python 3 and `npm ci` in `relay/` and `app/`, and run on Linux too. `SCRATCH_SERVICE=node` runs the
 companies under Node.js alone in place of a local Worker. `journey/local.test.ts` starts a [company on this computer](company.md#a-company-on-your-own-computer),
 stops the service and reads the widget again, with no browser. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and
 `JOURNEY_VIDEO` for video.

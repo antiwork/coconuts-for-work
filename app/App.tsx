@@ -16,8 +16,8 @@ import { add, dueOf, hasAgent, loadBento, loadSession, moved, onHomeScreen, putO
 import { EDGE, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
-import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, Title, deadline, useInvite } from './lib/invite';
-import { Address, DELETE, DELETED, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, Quiet, SIGNIN, START, SignIn, Start, deletion, hostedFailure, leaving, takeSigned } from './lib/hosted';
+import { Brand, Button, CONNECT, Connect, Connector, Invite, Quiet, Send, Title, deadline, useInvite } from './lib/invite';
+import { Address, DELETE, DELETED, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, deletion, hostedFailure, leaving, takeSigned } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -1011,16 +1011,19 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
   const connect = () => setMenu({ title: CONNECT, choices: [],
     body: mac.hosted ? <Connector /> : <Connect mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
   const addDevice = () => setMenu({ title: DEVICE, choices: [], body: <Device mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
-  const leave = async () => setMenu({ title: mac.hosted ? `Sign out of ${mac.name}?` : 'Unpair This Phone?', strong: true,
-    note: mac.hosted ? await leaving(mac) : 'To come back, pair it with your Mac again.',
-    choices: [{ text: mac.hosted ? 'Sign Out' : 'Unpair', bad: true, onPress: disconnect }, { text: 'Cancel' }] });
+  const cancel = (manage?: string): Choice[] => manage ? [{ text: 'Cancel the Membership', onPress: () => void Linking.openURL(manage) }] : [];
+  const leave = async () => {
+    const { note, paid, manage }: Awaited<ReturnType<typeof leaving>> = mac.hosted ? await leaving(mac) : { note: 'To come back, pair it with your Mac again.' };
+    setMenu({ title: mac.hosted ? `Sign out of ${mac.name}?` : 'Unpair This Phone?', strong: true, note, choices: [
+      ...cancel(manage), { text: mac.hosted ? 'Sign Out' : 'Unpair', bad: true, onPress: disconnect }, { text: paid ? 'Stay Signed In' : 'Cancel' }] });
+  };
   const undeleted = (error: unknown) => {
     deleting.current = undefined;
     if (error instanceof Unpaired) return void disconnect();
     setMenu({ title: 'Could Not Delete Your Account', strong: true, note: hostedFailure(error), choices: [{ text: 'Try Again', onPress: askDelete }, { text: 'Cancel' }] });
   };
-  const askDelete = () => void deletion(mac).then(({ title, note, company, revision }) => setMenu({ title, strong: true, note,
-    choices: [{ text: company ? 'Delete Account and Company' : DELETE, testID: 'delete-confirm', bad: true, onPress: () => {
+  const askDelete = () => void deletion(mac).then(({ title, note, company, revision, manage }) => setMenu({ title, strong: true, note,
+    choices: [...cancel(manage), { text: company ? 'Delete Account and Company' : DELETE, testID: 'delete-confirm', bad: true, onPress: () => {
       deleting.current = mac.send<{ deleted: boolean }>('DELETE', '/v1/account', { revision });
       deleting.current.then(disconnect, undeleted);
     } }, { text: 'Cancel' }] })).catch(undeleted);

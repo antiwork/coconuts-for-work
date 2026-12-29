@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Quiet, SIGNIN, SignIn, takeSigned } from './hosted';
-import { Brand, Button, Copy, mobile, PhoneCode, Title, settled } from './invite';
+import { SIGNIN, SignIn, takeSigned } from './hosted';
+import { Brand, Button, Copy, mobile, PhoneCode, Quiet, Title, settled } from './invite';
 import { appAddress, InvalidCode, setupOfLink, Unpaired, type Mac } from './mac';
 import { disconnectPhone } from './notify';
 import { pair as pairWith } from './store';

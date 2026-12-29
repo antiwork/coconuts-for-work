@@ -8,7 +8,8 @@ Nothing here reads or writes outside the temporary folder, and nothing reaches a
 
 With `--data <folder>`, the companies stay in that folder of this computer and are there at the next start
 (docs/company.md, "A company on your own computer"). With `--sign-in <address>`, people sign in with GitHub, and a
-test plays GitHub at that address (app/journey/signin.test.ts).
+test plays GitHub at that address (app/journey/signin.test.ts). With `--checkout <address>`, the Worker sells a plan,
+and the test plays the store there.
 
     python3 scripts/app_scratch.py --web --no-mac          # runs until Ctrl-C
 
@@ -51,7 +52,7 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
 
 
 class Stack:
-    def __init__(self, relay_port: int, data: Path | None = None, sign_in: str | None = None, service='worker'):
+    def __init__(self, relay_port: int, data: Path | None = None, sign_in: str | None = None, service='worker', checkout: str | None = None):
         self.relay_port = relay_port
         self.relay_url = f'http://127.0.0.1:{relay_port}'
         self.children: list[subprocess.Popen] = []
@@ -70,6 +71,9 @@ class Stack:
         if sign_in:
             self.company['app_updates']['connector']['sign_in'] = {
                 'addresses': 'companies.example', 'github': {'client_id': 'scratch', 'server': sign_in}}
+        # A company on your own computer has no plan (docs/company.md).
+        if checkout and service == 'worker':
+            self.company |= {'monthly_price_per_user': '$4', 'checkout_url': checkout + '/checkout?product=plan&option=seat'}
         # A folder that a person named stays when this stops. The folder of a scratch run goes.
         self.scratch = None if data else Path(tempfile.mkdtemp(prefix='coconuts-scratch-'))
         self.base = data or self.scratch
@@ -94,7 +98,7 @@ class Stack:
                            EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
                            EXPO_PUBLIC_COCONUTS_DIRECT='', EXPO_PUBLIC_COCONUTS_START='1',
                            EXPO_PUBLIC_COCONUTS_SIGNIN=','.join(app.sign_ins(self.company)),
-                           EXPO_PUBLIC_COCONUTS_ADDRESSES=app.addresses(self.company)))
+                           EXPO_PUBLIC_COCONUTS_ADDRESSES=app.addresses(self.company), EXPO_PUBLIC_COCONUTS_PRICE=app.price(self.company)))
         connect.build(public, self.relay_url, self.relay_url, self.company)
         if self.service == 'node':
             config = self.company['app_updates'].get('connector', {})
@@ -120,6 +124,7 @@ export default {fetch(request, env) {
             key.touch(mode=0o600)
             key.write_text(secrets.token_hex(32) + '\n')
         (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ('GITHUB_CLIENT_SECRET=scratch\n' if self.sign_in else '')
+                                          + ('CHECKOUT_TOKEN=scratch\n' if app.price(self.company) else '')
                                           + (f'SCHEDULE_MINUTE_MS={minute}\n' if (minute := os.environ.get('SCRATCH_MINUTE_MS')) else '')
                                           + (f'DEMO_PASSWORD_HASH={demo}\n' if (demo := os.environ.get('DEMO_PASSWORD_HASH')) else ''))
         return ['--config', str(config), '--config', str(ROOT / 'relay/wrangler.toml'), '--log-level', 'warn']
@@ -167,6 +172,7 @@ def main() -> None:
     parser.add_argument('--no-mac', dest='mac', action='store_false', help='no Mac service (the only way)')
     parser.add_argument('--data', type=Path, help='keep the companies in this folder')
     parser.add_argument('--sign-in', metavar='ADDRESS', help='people sign in with GitHub, which a test plays at this address')
+    parser.add_argument('--checkout', metavar='ADDRESS', help='the Worker sells a plan, and a test plays the store at this address')
     parser.add_argument('--service', choices=['worker', 'node'], default=os.environ.get('SCRATCH_SERVICE', 'worker'),
                         help='the companies in a local Worker, or under Node.js alone (app/service/host.ts)')
     args = parser.parse_args()
@@ -175,7 +181,7 @@ def main() -> None:
     if shutil.which('npx') is None:
         raise SystemExit('The scratch company needs npx (the Workers and the build of the app): install Node.js.')
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    stack = Stack(args.relay_port, args.data and args.data.expanduser().resolve(), args.sign_in, args.service)
+    stack = Stack(args.relay_port, args.data and args.data.expanduser().resolve(), args.sign_in, args.service, args.checkout)
     try:
         print(json.dumps({'relay': stack.relay_url, 'folder': str(stack.base)}), flush=True)
         raise SystemExit(stack.children[0].wait())

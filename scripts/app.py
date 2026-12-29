@@ -134,13 +134,15 @@ def addresses(found: dict) -> str:
 def env(found: dict) -> None:
     direct = os.environ.get('COCONUTS_APP_DIRECT')
     updates = found.get('app_updates', {})
-    path = os.environ[company_file.ENVIRONMENT].replace('$', r'\$')
+    # Expo reads `$4` in this file as the name of a variable.
+    path, cost = (text.replace('$', r'\$') for text in (os.environ[company_file.ENVIRONMENT], price(found)))
     quote = next((mark for mark in ("'", '"', '`') if mark not in path), '')
     (APP / '.env.local').write_text(f'EXPO_PUBLIC_COCONUTS_RELAY={found["relay"]["url"]}\n'
                                     f'EXPO_PUBLIC_COCONUTS_WEB={updates.get("url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_START={1 if updates.get("connector", {}).get("companies") else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_SIGNIN={",".join(sign_ins(found))}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ADDRESSES={addresses(found) if sign_ins(found) else ""}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_PRICE={cost}\n'
                                     f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ANDROID={found.get("android_url", "")}\n'
                                     f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'
@@ -202,6 +204,11 @@ def plan(found: dict) -> dict | None:
     return {'price': found['monthly_price_per_user'], 'checkout': found['checkout_url'], 'app': found.get('bundle_ids', {}).get('phone')}
 
 
+def price(found: dict) -> str:
+    """The price that the app shows, or '' where the server sells no plan."""
+    return (plan(found) or {}).get('price', '')
+
+
 def worker(folder: Path, found: dict, manifests: dict) -> None:
     from connect import bundle
     updates = found['app_updates']
@@ -209,7 +216,10 @@ def worker(folder: Path, found: dict, manifests: dict) -> None:
     config = updates.get('connector', {})
     bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks(found), sign_in=config.get('sign_in'),
            plan=plan(found))
-    (folder / 'worker.js').write_text(WORKER.replace('RELAY_URL', found['relay']['url']))
+    source = WORKER.replace('RELAY_URL', found['relay']['url'])
+    if sold := plan(found):  # The checkout of the store opens in a frame of the app.
+        source = source.replace("frame-src 'none'", 'frame-src {0.scheme}://{0.netloc}'.format(urlsplit(sold['checkout'])))
+    (folder / 'worker.js').write_text(source)
     (folder / 'wrangler.toml').write_text(settings(found))
 
 

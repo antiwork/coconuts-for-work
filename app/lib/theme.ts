@@ -2,8 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Platform, useColorScheme } from 'react-native';
 import type { ColorName } from './data';
 
-const light = { ground: '#F2F2F5', card: '#FFFFFF', ink: '#111113', soft: '#62626A', faint: '#E4E4E9', mine: '#111113', onMine: '#FFFFFF', bad: '#D22B2B' };
-const dark: typeof light = { ground: '#000000', card: '#1C1C1F', ink: '#F5F5F7', soft: '#A6A6AF', faint: '#2C2C31', mine: '#F5F5F7', onMine: '#111113', bad: '#FF7A6E' };
+const light = { scheme: 'light', ground: '#F2F2F5', card: '#FFFFFF', ink: '#111113', soft: '#62626A', faint: '#E4E4E9', mine: '#111113', onMine: '#FFFFFF', bad: '#D22B2B' };
+const dark: typeof light = { scheme: 'dark', ground: '#000000', card: '#1C1C1F', ink: '#F5F5F7', soft: '#A6A6AF', faint: '#2C2C31', mine: '#F5F5F7', onMine: '#111113', bad: '#FF7A6E' };
 
 // The colors of a widget, in light and in dark. `ground` is the full widget, `strong` its label, its newest bar and its first
 // squares, `rest` its other bars and squares, and `restHigh` the same with Increase Contrast. `colorOf` (lib/data.ts) says which one.

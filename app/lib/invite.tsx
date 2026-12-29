@@ -79,6 +79,15 @@ export function Button({ text, onPress, secondary, disabled, bad, logo }: { text
   );
 }
 
+// A quiet choice under the buttons, on the same center line as their words. Its target is 44 px high.
+export function Quiet({ text, onPress, disabled, testID }: { text: string; onPress: () => void; disabled?: boolean; testID?: string }) {
+  const t = useTheme();
+  return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
+    alignSelf: 'center', minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', marginVertical: -4, opacity: pressed ? 0.65 : 1 })}>
+    <Text style={{ color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '600', textAlign: 'center' }}>{text}</Text>
+  </Pressable>;
+}
+
 export const deadline = (expires: number) => new Date(expires * 1000).toLocaleString(undefined,
   { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 

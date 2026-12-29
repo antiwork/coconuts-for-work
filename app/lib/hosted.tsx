@@ -1,10 +1,12 @@
 // The screens of a company with no Mac: start one, its people, another device, leaving.
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
-import { Button, Copy, PhoneCode, Title, deadline, mobile } from './invite';
+import { Image, Linking, Platform, Share, Text, TextInput, View } from 'react-native';
+import { Button, Copy, PhoneCode, Quiet, Title, deadline, mobile } from './invite';
 import { named } from './address';
+import { Membership, Price } from './checkout';
 import { random, sha256 } from './crypto';
 import { Unpaired, appAddress, inviteLink, type Mac } from './mac';
+import { PRICE, opening, readPlan, stillPaid, type Plan } from './plan';
 import { toBase64Url, utf8 } from './tunnel';
 import { SIGNED, keep, start } from './store';
 import { useTheme } from './theme';
@@ -45,15 +47,6 @@ export const hostedFailure = (error: unknown): string =>
   error instanceof TypeError || (error as Error | null)?.name === 'AbortError' ? 'Coconuts is not reachable.'
     : error instanceof Error ? error.message : String(error);
 
-// A quiet choice under the buttons, on the same center line as their words. Its target is 44 px high.
-export function Quiet({ text, onPress, disabled, testID }: { text: string; onPress: () => void; disabled?: boolean; testID?: string }) {
-  const t = useTheme();
-  return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
-    alignSelf: 'center', minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', marginVertical: -4, opacity: pressed ? 0.65 : 1 })}>
-    <Text style={{ color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '600', textAlign: 'center' }}>{text}</Text>
-  </Pressable>;
-}
-
 // The one sign-in: on the first screen, and on the page that connects an agent. The account finds the company.
 export function SignIn({ title = 'Sign in', line = 'See the widgets of your company. Coconuts finds it from your GitHub organization or Google Workspace.', onOther }: { title?: string; line?: string; onOther: () => void }) {
   const t = useTheme();
@@ -86,6 +79,7 @@ export function SignIn({ title = 'Sign in', line = 'See the widgets of your comp
         disabled={going !== undefined} onPress={() => enter(account)} />)}
       {company ? <Quiet testID="sign-in-any" text="Another Company" disabled={going !== undefined} onPress={() => { asked = ''; setCompany(''); }} />
         : <Quiet testID="sign-in-others" text="Other Ways to Sign In" disabled={going !== undefined} onPress={onOther} />}
+      <Price />
     </View>
   );
 }
@@ -149,7 +143,7 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
 }
 
 interface Person { id: string; name: string; me: boolean; lead: boolean; devices: number }
-interface Listed { join?: { url: string; by: string }; last: boolean; people: Person[] }
+interface Listed { join?: { url: string; by: string }; lead: boolean; last: boolean; people: Person[] }
 interface Made { phone: string; link: string; expires: number }
 
 // A QR code and a link that work once, for another device of mine.
@@ -214,12 +208,15 @@ export function Device({ mac, disconnect, loading }: Panel) {
 
 export function People({ mac, disconnect, loading }: Panel) {
   const t = useTheme();
-  const [list, setList] = useState<Listed>();
+  const [list, setList] = useState<Listed & { plan?: Plan | null }>();
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let closed = false;
-    mac.get<Listed>('/v1/people').then((value) => { if (!closed) setList(value); }).catch((e) => {
+    mac.get<Listed>('/v1/people').then(async (value) => {
+      const plan = value.lead ? await opening(mac) : undefined;
+      if (!closed) setList({ ...value, plan });
+    }).catch((e) => {
       if (closed) return;
       if (e instanceof Unpaired) disconnect(); else setError(hostedFailure(e));
     });
@@ -233,6 +230,7 @@ export function People({ mac, disconnect, loading }: Panel) {
   return (
     <View testID="people" style={{ gap: 16 }}>
       {list.join && <Join {...list.join} company={mac.name} />}
+      {list.plan !== undefined && <Membership mac={mac} first={list.plan} loading={loading} />}
       <View>
         {list.people.map((person, index) => (
           <View key={person.id} testID={`people-${person.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12,
@@ -247,10 +245,15 @@ export function People({ mac, disconnect, loading }: Panel) {
 }
 
 // What leaving costs. With no answer, warn of the worst.
-export const leaving = (mac: Mac): Promise<string> =>
-  mac.get<Listed>('/v1/people').then(({ last }) => last).catch(() => true)
-    .then((last) => !last ? 'Only this device signs out. If it is your last one, sign in again to come back.'
-      : `If this is the last device, ${mac.name} and all its data are erased for good.`);
+export async function leaving(mac: Mac): Promise<{ note: string; paid?: boolean; manage?: string }> {
+  const last = await mac.get<Listed>('/v1/people').then((list) => list.last).catch(() => undefined);
+  if (last === false) return { note: 'Only this device signs out. If it is your last one, sign in again to come back.' };
+  // No second wait for a server that does not answer.
+  const plan = last || !PRICE ? await readPlan(mac).catch(() => undefined) : undefined;
+  const { note, manage }: ReturnType<typeof stillPaid> = plan === undefined
+    ? { note: 'If someone pays for the membership, it goes on until they cancel it.' } : stillPaid(plan, web);
+  return { note: [`If this is the last device, ${mac.name} and all its data are erased for good.`, note].filter(Boolean).join(' '), paid: note !== '', manage };
+}
 
 export const DELETE = 'Delete Account';
 export const DELETED = 'Your account is deleted';
@@ -258,12 +261,13 @@ const count = (n: number) => `${n} ${n === 1 ? 'widget' : 'widgets'}`;
 // What goes with the account, and what stays. The server says it, so with no answer nobody deletes anything.
 export async function deletion(mac: Mac) {
   const { name, company, widgets, shared, plan, demo, revision } = await mac.get<{ name: string; company: boolean; widgets: number; shared: number; plan: boolean; demo: boolean; revision: string }>('/v1/account');
+  const { manage }: Partial<ReturnType<typeof stillPaid>> = plan ? stillPaid(await readPlan(mac).catch(() => null), web) : {};
   const note = demo ? 'All reviewers share this account. This signs out all its devices. The sample data stays.' : [
     company ? `You are the only person in ${name}, so this also deletes the company and all its widgets.`
       : `This deletes your name${widgets ? `, your list, and ${count(widgets)} that you asked for` : ' and your list'}. It also signs out all your devices and agents.`,
     !company && shared > 0 && `${count(shared)} ${shared === 1 ? 'stays' : 'stay'}, without your name, because other people use ${shared === 1 ? 'it' : 'them'}.`,
-    plan && 'This does not cancel the paid plan. If you pay for it, cancel it where you bought it. Otherwise you keep paying.',
+    plan && `This does not cancel the membership. If you pay for it, cancel it ${manage ? 'first' : 'where you bought it'}. Otherwise you keep paying.`,
     'You cannot undo this.',
   ].filter(Boolean).join('\n\n');
-  return { title: `Delete your account ${company ? 'and' : 'in'} ${name}?`, note, company, revision };
+  return { title: `Delete your account ${company ? 'and' : 'in'} ${name}?`, note, company, revision, manage };
 }
