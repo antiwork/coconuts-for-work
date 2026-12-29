@@ -65,6 +65,7 @@ const config: ExpoConfig = {
     ...(mac ? [] : [
       ['expo-notifications', { mode: pushEnvironment, defaultChannel: 'messages', enableBackgroundRemoteNotifications: true }],
       './plugins/notification-service.js',
+      './plugins/purchases.js',
     ]),
     ['./plugins/home-screen.js', { mac }],
     ...(mac ? ['./plugins/mac.js'] : []),

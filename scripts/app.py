@@ -143,6 +143,7 @@ def env(found: dict) -> None:
                                     f'EXPO_PUBLIC_COCONUTS_SIGNIN={",".join(sign_ins(found))}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ADDRESSES={addresses(found) if sign_ins(found) else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_PRICE={cost}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_SITE={found.get("site", {}).get("url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ANDROID={found.get("android_url", "")}\n'
                                     f'{company_file.ENVIRONMENT}={quote}{path}{quote}\n'

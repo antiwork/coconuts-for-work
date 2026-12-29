@@ -209,17 +209,17 @@ test('a checkout that does not open in the app opens in a tab, and the last devi
   const leave = async () => {
     await page.getByTestId('company-menu').click();
     await page.getByTestId('sign-out').click();
-    await page.getByText('all its data are erased for good. You still pay for the membership until you cancel it. Cancel it first.', { exact: false }).waitFor();
+    await page.getByText('all its data are erased for good. You still pay for the subscription until you cancel it. Cancel it first.', { exact: false }).waitFor();
   };
   await leave();
   const membership = page.context().waitForEvent('page');
-  await page.getByTestId('menu-Cancel the Membership').click();
+  await page.getByTestId('menu-Cancel Subscription').click();
   await (await membership).waitForURL(GITHUB + '/subscriptions/membership/manage');
   await page.getByTestId('company-menu').click();
   await page.getByTestId('delete-account').click();
-  await page.getByText('This does not cancel the membership. If you pay for it, cancel it first.', { exact: false }).waitFor();
-  assert.equal(await page.getByTestId('menu-Cancel the Membership').count(), 1);
-  await page.getByTestId('menu-Cancel').click();
+  await page.getByText('This does not cancel the subscription. If you pay for it, cancel it first.', { exact: false }).waitFor();
+  assert.equal(await page.getByTestId('menu-Cancel Subscription').count(), 1);
+  await page.getByTestId('menu-Keep Account').click();
   await leave();
   await page.getByTestId('menu-Sign Out').click();
   await page.getByTestId('sign-in').waitFor();

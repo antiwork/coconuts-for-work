@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActionSheetIOS, ActivityIndicator, Alert, AppState, BackHandler, Dimensions, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
-  useColorScheme, useWindowDimensions, type HostInstance,
+  useColorScheme, useWindowDimensions, type HostInstance, type ScrollViewInstance,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
@@ -16,14 +16,17 @@ import { add, dueOf, hasAgent, loadBento, loadSession, moved, onHomeScreen, putO
 import { EDGE, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
+import { shop } from './lib/checkout';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Quiet, Send, Title, deadline, useInvite } from './lib/invite';
 import { Address, DELETE, DELETED, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, deletion, hostedFailure, leaving, takeSigned } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
+import { tellServer } from './lib/plan';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { MenuView, type MenuComponentRef } from '@expo/ui/community/menu';
 import { homeScreen, type Choice as Placed } from './modules/coconut-widgets';
 import { Control, Glass } from './lib/glass';
+import { Steps, type Step } from './lib/seats';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
 import { Pager, type Shown } from './lib/pager';
 import { useTheme } from './lib/theme';
@@ -627,6 +630,10 @@ function Drawn({ menu: { title, choices }, at, onClose }: { menu: MenuOf; at: Pl
 // "…", for the company, and for an open widget of the member's own list. The iPhone opens its menu from the button itself. `MenuView` cannot name a button.
 const UI = IOS ? { ...require('@expo/ui/swift-ui') as typeof import('@expo/ui/swift-ui'), ...require('@expo/ui/swift-ui/modifiers') as typeof import('@expo/ui/swift-ui/modifiers') } : null;
 const ROUND = { width: 44, height: 44, borderRadius: 22, flexDirection: 'row', gap: 4 } as const;
+// Two sides of a turned square.
+function Chevron({ off }: { off?: boolean }) {
+  return <View style={{ width: 12, height: 12, marginLeft: 5, borderColor: useTheme().ink, borderLeftWidth: 2.5, borderBottomWidth: 2.5, opacity: off ? 0.3 : 1, transform: [{ rotate: '45deg' }] }} />;
+}
 function More({ choices, testID, onOpen }: { choices: Choice[]; testID: string; onOpen: (at: Place) => void }) {
   const t = useTheme();
   const view = useRef<HostInstance>(null);
@@ -649,6 +656,9 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const [step, setStep] = useState<Step>(); // A step inside the body, as the seats inside People.
+  const page = useRef<ScrollViewInstance>(null);
+  useEffect(() => page.current?.scrollTo({ y: 0, animated: false }), [step?.title]); // Each step starts at its top.
   // On an iPhone, a question before a loss is the action sheet of the system, and a thing to know is its alert.
   useEffect(() => {
     if (!IOS || !menu || menu.at || menu.body) return;
@@ -670,18 +680,18 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
     <Modal visible={!!menu?.body} presentationStyle="pageSheet" animationType="slide" allowSwipeDismissal onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: t.card }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: EDGE }}>
-          <Control testID="sheet-close" accessibilityLabel="Close" onPress={onClose} style={ROUND}>
-            {['45deg', '-45deg'].map((rotate) => <View key={rotate} style={{ position: 'absolute', width: 18, height: 2.5, borderRadius: 2, backgroundColor: t.ink, transform: [{ rotate }] }} />)}
+          <Control testID={step ? 'sheet-back' : 'sheet-close'} accessibilityLabel={step ? 'Back' : 'Close'} disabled={step && !step.back} onPress={step ? step.back : onClose} style={ROUND}>
+            {step ? <Chevron off={!step.back} /> : ['45deg', '-45deg'].map((rotate) => <View key={rotate} style={{ position: 'absolute', width: 18, height: 2.5, borderRadius: 2, backgroundColor: t.ink, transform: [{ rotate }] }} />)}
           </Control>
-          <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} numberOfLines={2} style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{sheet.current?.title}</Text>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} numberOfLines={2} style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{step?.title ?? sheet.current?.title}</Text>
           <View style={{ width: 44 }} />
         </View>
-        <ScrollView contentContainerStyle={{ width: '100%', maxWidth: 520, alignSelf: 'center', padding: EDGE, paddingBottom: insets.bottom + EDGE }}>{sheet.current?.body}</ScrollView>
+        <ScrollView ref={page} contentContainerStyle={{ width: '100%', maxWidth: 520, alignSelf: 'center', padding: EDGE, paddingBottom: insets.bottom + EDGE }}><Steps value={setStep}>{sheet.current?.body}</Steps></ScrollView>
       </View>
     </Modal>
   </>;
   return (
-    <Modal visible={menu !== null} transparent animationType={menu?.at ? 'none' : 'fade'} onRequestClose={onClose}>
+    <Modal visible={menu !== null} transparent animationType={menu?.at ? 'none' : 'fade'} onRequestClose={() => step ? step.back?.() : onClose()}>
       {drawn ||
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
         <Pressable testID="menu-close" accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ flex: 1 }} />
@@ -689,12 +699,12 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
           <View style={{ backgroundColor: t.ground, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 12, paddingBottom: insets.bottom + 12, gap: 8,
             width: '100%', maxWidth: 488, maxHeight: height - insets.top, alignSelf: 'center' }}>
             <View style={{ padding: 10, gap: 4 }}>
-              <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{menu.title}</Text>
+              <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{step?.title ?? menu.title}</Text>
               {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={menu.strong ? { color: t.ink, fontSize: 15, lineHeight: 20, textAlign: 'center', paddingTop: 4 } : { color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
             </View>
-            {menu.body && <ScrollView style={{ maxHeight: Math.max(120, height - insets.top - insets.bottom - 144), backgroundColor: t.card, borderRadius: 16 }} contentContainerStyle={{ padding: 16 }}>{menu.body}</ScrollView>}
-            {menu.body && <Pressable accessibilityRole="button" onPress={onClose} style={{ alignItems: 'center', padding: 12 }}>
-              <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Done</Text>
+            {menu.body && <ScrollView ref={page} style={{ maxHeight: Math.max(120, height - insets.top - insets.bottom - 144), backgroundColor: t.card, borderRadius: 16 }} contentContainerStyle={{ padding: 16 }}><Steps value={setStep}>{menu.body}</Steps></ScrollView>}
+            {menu.body && <Pressable accessibilityRole="button" disabled={step && !step.back} onPress={step ? step.back : onClose} style={{ alignItems: 'center', padding: 12, opacity: step && !step.back ? 0.65 : 1 }}>
+              <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>{step ? 'Back' : 'Done'}</Text>
             </Pressable>}
             {menu.choices.length > 0 && <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>{menu.choices.map((choice, index) => (
               <Pressable key={index} accessibilityRole="button" testID={choice.testID ?? `menu-${choice.text}`} onPress={() => { onClose(); choice.onPress?.(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
@@ -813,8 +823,7 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
       <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', zIndex: 2, top: 0, left: 0, right: 0, paddingTop: insets.top + 12 }, above]}>
         <View pointerEvents="box-none" style={{ ...column, paddingHorizontal: EDGE, alignItems: 'flex-start' }}>
           <Control testID="session-close" accessibilityLabel="Back" onPress={back} style={ROUND}>
-            {/* Two sides of a turned square. */}
-            <View style={{ width: 12, height: 12, marginLeft: 5, borderColor: t.ink, borderLeftWidth: 2.5, borderBottomWidth: 2.5, transform: [{ rotate: '45deg' }] }} />
+            <Chevron />
           </Control>
         </View>
       </Animated.View>
@@ -979,6 +988,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
       if (state === 'active') {
         mac.close();
         register(mac, undefined, true).catch(() => undefined);
+        if (shop) tellServer(mac, shop).catch(() => undefined);
         changed();
       }
     });
@@ -990,6 +1000,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
 
   useEffect(() => {
     register(mac).catch(() => undefined);
+    if (shop) tellServer(mac, shop).catch(() => undefined); // A purchase that was not told to the server.
     const token = onToken(mac);
     // A notification and a Home Screen widget both open their widget: at once when this phone knows it, else after a read.
     const take = (id: string | null | undefined | false) => {
@@ -1011,7 +1022,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
   const connect = () => setMenu({ title: CONNECT, choices: [],
     body: mac.hosted ? <Connector /> : <Connect mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
   const addDevice = () => setMenu({ title: DEVICE, choices: [], body: <Device mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
-  const cancel = (manage?: string): Choice[] => manage ? [{ text: 'Cancel the Membership', onPress: () => void Linking.openURL(manage) }] : [];
+  const cancel = (manage?: () => Promise<unknown>): Choice[] => manage ? [{ text: 'Cancel Subscription', onPress: () => void manage().catch(() => undefined) }] : [];
   const leave = async () => {
     const { note, paid, manage }: Awaited<ReturnType<typeof leaving>> = mac.hosted ? await leaving(mac) : { note: 'To come back, pair it with your Mac again.' };
     setMenu({ title: mac.hosted ? `Sign out of ${mac.name}?` : 'Unpair This Phone?', strong: true, note, choices: [
@@ -1026,7 +1037,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
     choices: [...cancel(manage), { text: company ? 'Delete Account and Company' : DELETE, testID: 'delete-confirm', bad: true, onPress: () => {
       deleting.current = mac.send<{ deleted: boolean }>('DELETE', '/v1/account', { revision });
       deleting.current.then(disconnect, undeleted);
-    } }, { text: 'Cancel' }] })).catch(undeleted);
+    } }, { text: manage ? 'Keep Account' : 'Cancel' }] })).catch(undeleted);
   const ready = bento !== null;
   useEffect(() => { if (deletes && ready) { onDeletes?.(); if (mac.hosted) askDelete(); } }, [deletes, ready]);
   // A build with no update shows the version of the app. A browser with none shows no version.

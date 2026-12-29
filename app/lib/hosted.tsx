@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Platform, Share, Text, TextInput, View } from 'react-native';
 import { Button, Copy, PhoneCode, Quiet, Title, deadline, mobile } from './invite';
 import { named } from './address';
-import { Membership, Price } from './checkout';
+import { Membership, Price, here, shop } from './checkout';
 import { random, sha256 } from './crypto';
 import { Unpaired, appAddress, inviteLink, type Mac } from './mac';
 import { PRICE, opening, readPlan, stillPaid, type Plan } from './plan';
@@ -210,12 +210,13 @@ export function People({ mac, disconnect, loading }: Panel) {
   const t = useTheme();
   const [list, setList] = useState<Listed & { plan?: Plan | null }>();
   const [error, setError] = useState('');
+  const [choosing, choose] = useState(false);
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let closed = false;
-    const first = opening(mac); // The person who pays sees the plan too, when somebody else is the lead.
+    const first = web ? opening(mac) : undefined; // In a browser the person who pays sees the plan too, when somebody else is the lead.
     mac.get<Listed>('/v1/people').then(async (value) => {
-      const plan = await first;
+      const plan = await (first ?? (value.lead ? opening(mac, shop) : undefined));
       if (!closed) setList({ ...value, plan: value.lead || plan?.payer ? plan : undefined });
     }).catch((e) => {
       if (closed) return;
@@ -230,9 +231,9 @@ export function People({ mac, disconnect, loading }: Panel) {
   </View> : <View style={{ alignItems: 'center' }}>{loading}</View>;
   return (
     <View testID="people" style={{ gap: 16 }}>
-      {list.join && <Join {...list.join} company={mac.name} />}
-      {list.plan !== undefined && <Membership mac={mac} first={list.plan} loading={loading} />}
-      <View>
+      {!choosing && list.join && <Join {...list.join} company={mac.name} />}
+      {list.plan !== undefined && <Membership mac={mac} first={list.plan} choosing={choosing} choose={choose} loading={loading} />}
+      {!choosing && <View>
         {list.people.map((person, index) => (
           <View key={person.id} testID={`people-${person.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12,
             borderTopWidth: index ? 1 : 0, borderTopColor: t.faint, paddingVertical: 12 }}>
@@ -240,20 +241,23 @@ export function People({ mac, disconnect, loading }: Panel) {
             <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{person.me ? 'You' : ''}</Text>
           </View>
         ))}
-      </View>
+      </View>}
     </View>
   );
 }
 
+// The way to cancel the membership that this person pays for here.
+const managing = (plan?: Plan | null, mine?: boolean) => mine ? () => web ? Linking.openURL(plan!.manage!) : shop!.manage(plan!.mine?.product) : undefined;
+
 // What leaving costs. With no answer, warn of the worst.
-export async function leaving(mac: Mac): Promise<{ note: string; paid?: boolean; manage?: string }> {
+export async function leaving(mac: Mac): Promise<{ note: string; paid?: boolean; manage?: () => Promise<unknown> }> {
   const last = await mac.get<Listed>('/v1/people').then((list) => list.last).catch(() => undefined);
   if (last === false) return { note: 'Only this device signs out. If it is your last one, sign in again to come back.' };
   // No second wait for a server that does not answer.
-  const plan = last || !PRICE ? await readPlan(mac).catch(() => undefined) : undefined;
-  const { note, manage }: ReturnType<typeof stillPaid> = plan === undefined
-    ? { note: 'If someone pays for the membership, it goes on until they cancel it.' } : stillPaid(plan, web);
-  return { note: [`If this is the last device, ${mac.name} and all its data are erased for good.`, note].filter(Boolean).join(' '), paid: note !== '', manage };
+  const plan = last || !PRICE ? await readPlan(mac, shop).catch(() => undefined) : undefined;
+  const { note, mine }: ReturnType<typeof stillPaid> = plan === undefined
+    ? { note: 'If someone pays for the subscription, it goes on until they cancel it.' } : stillPaid(plan ?? {}, here);
+  return { note: [`If this is the last device, ${mac.name} and all its data are erased for good.`, note].filter(Boolean).join(' '), paid: note !== '', manage: managing(plan, mine) };
 }
 
 export const DELETE = 'Delete Account';
@@ -262,13 +266,13 @@ const count = (n: number) => `${n} ${n === 1 ? 'widget' : 'widgets'}`;
 // What goes with the account, and what stays. The server says it, so with no answer nobody deletes anything.
 export async function deletion(mac: Mac) {
   const { name, company, widgets, shared, plan, demo, revision } = await mac.get<{ name: string; company: boolean; widgets: number; shared: number; plan: boolean; demo: boolean; revision: string }>('/v1/account');
-  const { manage }: Partial<ReturnType<typeof stillPaid>> = plan ? stillPaid(await readPlan(mac).catch(() => null), web) : {};
+  const sold = plan ? await readPlan(mac, shop).catch(() => null) : null, { mine } = stillPaid(sold ?? {}, here);
   const note = demo ? 'All reviewers share this account. This signs out all its devices. The sample data stays.' : [
     company ? `You are the only person in ${name}, so this also deletes the company and all its widgets.`
       : `This deletes your name${widgets ? `, your list, and ${count(widgets)} that you asked for` : ' and your list'}. It also signs out all your devices and agents.`,
     !company && shared > 0 && `${count(shared)} ${shared === 1 ? 'stays' : 'stay'}, without your name, because other people use ${shared === 1 ? 'it' : 'them'}.`,
-    plan && `This does not cancel the membership. If you pay for it, cancel it ${manage ? 'first' : 'where you bought it'}. Otherwise you keep paying.`,
+    plan && `This does not cancel the subscription. If you pay for it, cancel it ${mine ? 'first' : 'where you bought it'}. Otherwise you keep paying.`,
     'You cannot undo this.',
   ].filter(Boolean).join('\n\n');
-  return { title: `Delete your account ${company ? 'and' : 'in'} ${name}?`, note, company, revision, manage };
+  return { title: `Delete your account ${company ? 'and' : 'in'} ${name}?`, note, company, revision, manage: managing(sold, mine) };
 }

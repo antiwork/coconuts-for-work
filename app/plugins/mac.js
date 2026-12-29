@@ -6,7 +6,7 @@
 // - The Mac build compiles React Native and Expo's modules from source. Expo's precompiled modules have no Mac Catalyst
 //   part, and the one of React Native's frameworks has a layout that codesign refuses ("bundle format is ambiguous").
 // - React Native's Mac Catalyst settings go on in the Podfile, and the pods take the iOS version of the app.
-// - expo-camera is left out (LEFT_OUT, below).
+// - expo-camera and expo-iap are left out (LEFT_OUT, below).
 // - Reanimated 4.7 needs a shim to build for Mac Catalyst (SHIM, below).
 // - The app runs in the App Sandbox, as each app of a Mac with a widget does, and may reach the network.
 const { withDangerousMod, withEntitlementsPlist, withPodfile, withPodfileProperties, withXcodeProject } = require('expo/config-plugins');
@@ -18,7 +18,8 @@ const SHIMS = 'MacCatalyst';
 const HOOK = 'post_install do |installer|';
 const MODULES = '  use_expo_modules!\n';
 // expo-camera does not build for Mac Catalyst (VisionKit's scanner is not on a Mac). The app takes a pasted invite there.
-const LEFT_OUT = ['expo-camera'];
+// A Mac app that a script installs has no store, so expo-iap has nothing to sell.
+const LEFT_OUT = ['expo-camera', 'expo-iap'];
 // Most pods ask for iOS 15.1. Mac Catalyst has no version of macOS for it, so Xcode takes macOS 10.15, which it no longer
 // builds for. On a Mac the pods take the iOS version of the app.
 const PODS = `

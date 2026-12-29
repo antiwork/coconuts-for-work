@@ -363,7 +363,8 @@ takes the colors, sizes and corners of the app, light or dark, and the sheet clo
 store turns this on for one account at a time. Then add the address of the app in the settings of the store, under
 **Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own address. Without this, or in a
 browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first screen of the web app says the price
-before a company starts. The phone apps say only how many people are paid for. They name no price and no way to pay.
+before a company starts. The phone apps sell the plan only through their own store (below), at its price. Without that store
+they say how many people are paid for, and name no price and no way to pay.
 
 - The company believes only the store. It asks again when an app reads the plan, at most once in ten seconds, and when the
   store does not answer it keeps what it knows. `POST /company/<route>/v1/plan` with `{}` asks at once, for an app in which
@@ -394,6 +395,7 @@ Worker has its secret:
    The secret `APPLE_STORE_KEY` is an In-App Purchase key: `{"issuer": "<issuer ID>", "id": "<key ID>", "key": "<text of the .p8>"}`.
 3. In Google Play, give each subscription one base plan that renews each month, and turn resubscribe and pause off. The
    secret `GOOGLE_STORE_KEY` is the JSON key of a service account that may see financial data and manage subscriptions.
+4. Both stores ask for your terms and your privacy text beside the price. The app opens `/terms` and `/privacy` of `site.url`.
 
 The first person then also gets `apple` and `google`: the name of the company for that store, a UUID. The app buys with
 it (`appAccountToken`, `obfuscatedAccountId`) and sends the purchase to `POST /company/<route>/v1/plan`, as
