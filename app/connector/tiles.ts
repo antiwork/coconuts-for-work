@@ -198,6 +198,20 @@ export function fill(content: unknown, data: unknown, view?: unknown, kept?: Row
   return found;
 }
 
+// The person who asked for a widget changes its layout, and its author still sends the same values. So a tile that shows one keeps its
+// fields, and only its fixed words change. `page`: the layout before is a page, and it stays one.
+const WORDS = ['label', 'unit', 'note', 'tone', 'note_tone', 'aside', 'empty'];
+export const valued = (layout: unknown[]) => layout.flatMap((one) => record(one) && Array.isArray(one.tiles) ? one.tiles.filter(record) : [])
+  .filter((tile) => JSON.stringify(tile).match(slots));
+export function takes(page: boolean, before: unknown[], next: unknown[]) {
+  const words = (tile: Row, key: string) => line(key === 'empty' && record(tile.empty) ? tile.empty.title : tile[key]), slotted = (value: unknown) => typeof value === 'string' && slot.test(value);
+  const same = (old: Row, tile: Row) => Object.keys({ ...old, ...tile }).every((key) => key === 'kind' ? (old.kind === 'list') === (tile.kind === 'list')
+    : WORDS.includes(key) && !slotted(old[key]) && !slotted(tile[key]) ? !words(old, key) || words(tile, key) : JSON.stringify(old[key]) === JSON.stringify(tile[key]));
+  const [content] = next, [was, now] = [valued(before), valued(next)];
+  return (typeof content === 'string' ? page && !!content.replace(slots, '').trim() : !page)
+    && now.every((tile) => was.some((old) => same(old, tile))) && was.every((old) => now.some((tile) => same(old, tile)));
+}
+
 function drawn(content: unknown, value: (name: string, key: string) => unknown, kept?: Row): Content {
   if (typeof content === 'string') {
     const all = page(content).match(slots) ?? [];

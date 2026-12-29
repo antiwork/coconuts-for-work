@@ -64,7 +64,8 @@ member's computer, which pairs as its own device. The app that is open sees each
 
 1. A member asks Claude Code or Codex for a widget. Its MCP client calls `save_widget` with the title,
    question and `working: true`. The server puts the new widget first on that member’s list, or
-   on the list of the member that `for` names.
+   on the list of the member that `for` names. The widget then keeps two people: the one who asked (`asker`), whom the
+   app names, and its author (`member`), who keeps it current. Both can change it. Only the author sends its values.
 2. The same client gathers the data and calls `save_widget` with the returned key, content and measured
    usage. It can also create a ready widget in one call or change just the fields it names.
 3. The server tells the open apps and the Home Screens. The app reads the list and opens a widget with

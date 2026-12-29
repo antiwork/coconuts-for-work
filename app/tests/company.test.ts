@@ -263,8 +263,7 @@ test('a new widget goes to the list of the person who asked, and stays with its 
   await save({ key, content: DISPLAY, data: { open: 3 } });
   await save({ title: 'By ID', content: DISPLAY, data: { open: 1 }, for: ann });
   assert.deepEqual([await mine(token), await mine(ben)], [['By ID', 'For Ann', ...starters], starters]);
-  await call(token, 'POST', '/v1/sessions/display', { key, line: 'Mine' }, 403);
-  await save({ key, for: ann, line: 'Moved' }, 400);
+  await save({ key, for: ann, line: 'Moved' }, 409); // It says already who asked.
   await save({ title: 'Nobody', content: DISPLAY, data: { open: 1 }, for: 'Zed' }, 404);
   await call(token, 'DELETE', '/v1/bento/' + key);
   await save({ key, data: { open: 4 }, content: DISPLAY });
@@ -279,6 +278,98 @@ test('a new widget goes to the list of the person who asked, and stays with its 
   for (let i = 0; i < 8; i++) await save(plain);
   assert.match((await save(plain, 409)).error, /Only Ann can remove one/);
   await call(token, 'POST', '/v1/sessions/display', { title: 'Mine', content: DISPLAY, data: { open: 1 } });
+});
+
+test('the person who asked is named on a widget and can change it, and the author keeps it current', async () => {
+  const { call, token, join } = await duo(), ben = await join('Ben'), cy = await join('Cy');
+  const send = (who: string, body: object, status = 200) => call(who, 'POST', '/v1/sessions/display', body, status);
+  const read = async (key: string) => call(token, 'GET', '/v1/sessions/' + encodeURIComponent(key));
+  const names = async (key: string) => { const { by, author } = await read(key); return [by?.name, author?.name]; };
+  const look = (label: string, name = 'open') => ({ tiles: [{ kind: 'stat', label, value: `{{${name}}}` }] });
+  const { key } = await send(ben, { title: 'Orders', content: look('Open'), data: { open: 3 }, for: 'Ann' });
+  assert.deepEqual(await names(key), ['Ann', 'Ben']);
+
+  // Ann changes the look. The values, the webhook and the schedule stay with Ben.
+  const { url } = await call(ben, 'POST', '/v1/sessions/webhook', { key });
+  await send(token, { key, title: 'Late orders', content: look('Late'), line: 'Mine', color: 'pink' });
+  const { title, line, display, data } = await read(key);
+  assert.deepEqual([title, line, display.tiles[0].label, display.tiles[0].value, data], ['Late orders', 'Mine', 'Late', '3', { open: 3 }]);
+  assert.match((await send(token, { key, content: look('Late'), data: { open: 9 } }, 400)).error, /Ben keeps this widget current/);
+  await send(token, { key, refresh_minutes: 1 }, 400);
+  await send(token, { key, content: look('Late', 'total') }, 400); // The script of Ben sends "open".
+  await send(token, { key, working: true }, 400); // It would stop the values of Ben.
+  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: 9 } }, 403);
+  await call(token, 'POST', '/v1/sessions/webhook', { key }, 403);
+  await send(token, { key, for: 'Cy' }, 409);
+  await send(cy, { key, line: 'Not mine' }, 403);
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 4 } });
+  assert.equal((await call(ben, 'POST', '/v1/sessions/webhook', { key })).url, url);
+  assert.deepEqual([(await read(key)).display.tiles[0].label, (await read(key)).display.tiles[0].value], ['Late', '4']);
+
+  // A widget from before says once who asked. It stays in the lists where it is.
+  const old = (await send(ben, { title: 'Old', content: look('Open'), data: { open: 1 } })).key;
+  assert.deepEqual(await names(old), ['Ben', undefined]);
+  await send(ben, { key: old, for: 'Ben' }); // The author alone adds no second name.
+  await send(cy, { key: old, for: 'Cy' }, 403);
+  await send(ben, { key: old, for: 'Ann' });
+  assert.deepEqual(await names(old), ['Ann', 'Ben']);
+  assert.ok(!(await call(token, 'GET', '/v1/bento')).widgets.some(({ id }: { id: string }) => id === old));
+  await send(token, { key: 'finance', for: 'Ben' }, 409);
+});
+
+test('the layout of the person who asked takes each value that the author can send', async () => {
+  const { call, token, join } = await duo(), ben = await join('Ben');
+  const send = (who: string, body: object, status = 200) => call(who, 'POST', '/v1/sessions/display', body, status);
+  const stat = { kind: 'stat', label: 'Open', value: '{{open}}' }, chart = { kind: 'hero', label: 'Week', value: '1', bars: '{{days}}', before: '{{last}}' };
+  const list = { kind: 'list', label: 'Late', rows: '{{late}}' }, lone = { text: true, value: '{{says}}' };
+  const data = { open: 1, days: [1, 2], last: [2, 1], late: [], says: 'Fine' };
+  const { key } = await send(ben, { title: 'Orders', content: { tiles: [stat, chart, list, lone] }, data, for: 'Ann' });
+  const wrong = (...tiles: object[]) => send(token, { key, content: { tiles } }, 400);
+  assert.match((await wrong({ ...stat, level: '{{open}}' }, chart, list, lone)).error, /keeps its fields.*{{open}}/); // 2 is no level.
+  await wrong(stat, { ...chart, bars: '{{last}}', before: '{{days}}' }, list, lone);
+  await wrong({ ...stat, label: { title: 'Late' } }, chart, list, lone); // This is no label.
+  await wrong(stat, chart, { kind: 'list', rows: '{{late}}' }, lone); // An empty list leaves nothing to show.
+  await wrong({ ...stat, periods: [{ label: 'A', value: 1 }, { label: 'B', value: 2 }] }, chart, list, lone); // It hides the value.
+  await send(token, { key, content: '<p>{{open}} {{days}} {{last}} {{late}} {{says}}</p>' }, 400);
+  await send(token, { key, content: { tiles: [lone, { ...list, label: 'Too late', empty: 'None' }, { ...chart, note: 'Each day' }, { ...stat, kind: 'hero' }, { label: 'Goal', value: 9 }] } });
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: '', days: [1, 2, 3], last: [3, 2, 1], late: [{ title: 'One' }], says: 'Late' } });
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 'many', days: [], last: [], late: [], says: 'Fine' } });
+  const page = (await send(ben, { title: 'Page', content: '<p>{{open}}</p>', data: { open: 1 }, for: 'Ann' })).key;
+  await send(token, { key: page, content: '{{open}}' }, 400);
+  const part = (await send(ben, { title: 'Part', content: '<p>Orders</p>', first_view: { tiles: [list] }, data: { late: [] }, for: 'Ann' })).key;
+  await send(token, { key: part, content: '<p>{{late}}</p>' }, 400); // A page cannot draw rows.
+  await send(token, { key: part, content: '<p>All orders</p>', first_view: { tiles: [{ ...list, label: 'Too late' }] } });
+  await send(token, { key: page, content: '<h1>{{open}}</h1>', first_view: { tiles: [{ label: 'Open', value: '{{open}}' }] } }, 400);
+  await send(token, { key: page, content: '<h1>{{open}}</h1>' });
+});
+
+test('a change by the person who asked is no update', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { call, token, join } = await duo(), ben = await join('Ben');
+  const send = (who: string, body: object, status = 200) => call(who, 'POST', '/v1/sessions/display', body, status);
+  const read = async (key: string) => (await call(token, 'GET', '/v1/bento')).widgets.find(({ id }: { id: string }) => id === key);
+  const page = (value: number) => ({ tiles: [{ kind: 'stat', label: 'Open', value }] });
+  const plain = (await send(ben, { title: 'Plain', content: page(1), for: 'Ann' })).key;
+  const paid = (await send(ben, { title: 'Paid', content: page(1), refresh_minutes: 60, for: 'Ann' })).key, { due_at } = await read(paid);
+  const fed = (await send(ben, { title: 'Fed', content: { tiles: [{ kind: 'stat', label: 'Open', value: '{{open}}' }] }, data: { open: 1 }, for: 'Ann' })).key, { shown_at } = await read(fed);
+  t.mock.timers.tick(20 * 60_000);
+  await send(token, { key: plain, content: page(2) });
+  await send(token, { key: paid, content: page(2) });
+  await send(token, { key: fed, content: { tiles: [{ kind: 'stat', label: 'Late', value: '{{open}}' }] } });
+  assert.equal((await read(fed)).shown_at, shown_at); // Its values are as old as before.
+  assert.equal((await read(plain)).still, true);
+  assert.notEqual((await read(plain)).as_of, (await read(plain)).shown_at); // An open page loads again.
+  assert.equal((await read(paid)).due_at, due_at);
+  t.mock.timers.tick(41 * 60_000);
+  assert.deepEqual(await call(token, 'POST', '/v1/sessions/next'), { question: null });
+  const ask = await call(ben, 'POST', '/v1/sessions/next');
+  assert.equal(ask.asked_by, 'Ann');
+  await send(token, { key: paid, title: 'Not now' }, 409); // Ben is updating it.
+  await call(ben, 'POST', '/v1/sessions/answer', { id: ask.id, text: 'No access.', failed: true });
+  await send(token, { key: paid, content: page(3) });
+  assert.deepEqual([(await read(paid)).state, (await read(paid)).reason], ['failed', 'No access.']); // The failure stays.
+  await send(ben, { key: plain, content: page(4) });
+  assert.equal((await read(plain)).still, undefined);
 });
 
 test('a GitHub login tells two people with one name apart', async () => {

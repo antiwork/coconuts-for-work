@@ -724,7 +724,7 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
   const listed = bento.sessions.find((s) => s.id === opened.id);
   const session = listed ?? detail;
   const c = useLook(session);
-  const { id, title, state, by } = session;
+  const { id, title, state, by, author } = session;
   const at = session.shown_at === undefined ? session.as_of : session.shown_at;
   const asked = [...new Set([session.question, ...(detail.history ?? []).map((item) => item.question)].filter(Boolean))];
   const time = at && new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -799,7 +799,7 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
   const column = { width: '100%', maxWidth: 720, alignSelf: 'center' } as const;
   const fact = (name: string, says: React.ReactNode) => (
     <View style={{ flexDirection: 'row', gap: 16 }}>
-      <Text style={{ width: 72, color: t.soft, fontSize: 15, lineHeight: 20 }}>{name}</Text>
+      <Text style={{ width: 80, color: t.soft, fontSize: 15, lineHeight: 20 }}>{name}</Text>
       <Text selectable style={{ flex: 1, color: t.ink, fontSize: 15, lineHeight: 20 }}>{says}</Text>
     </View>
   );
@@ -839,7 +839,8 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
         </Animated.View>
         </Animated.View>
         <Animated.View style={[{ paddingHorizontal: 16, paddingTop: 24, gap: 12 }, body]}>
-          {fact('Updated', <>{time || 'Not yet'}{session.still && <Text testID="still" style={{ color: t.soft }}>{'\n'}Nothing updates this widget yet. Ask Claude Code or Codex to keep it current.</Text>}</>)}
+          {fact('Updated', <>{time || 'Not yet'}{session.still && <Text testID="still" style={{ color: t.soft }}>{'\n'}Nothing updates this widget yet. Ask {author?.name ?? 'Claude Code or Codex'} to keep it current.</Text>}</>)}
+          {author && fact(session.still ? 'Made by' : 'Updated by', author.name)}
           {fact(by ? 'Asked by' : 'Company', by ? by.name : bento.company)}
           {asked.length > 0 && <View testID="questions" style={{ gap: 12 }}>{asked.map((words, index) => <React.Fragment key={index}>{fact(index ? '' : 'Request', words)}</React.Fragment>)}</View>}
         </Animated.View>

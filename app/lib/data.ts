@@ -57,7 +57,8 @@ export interface Session {
   pinned: boolean;
   as_of: string;
   shown_at?: string | null;
-  by?: { member: string; name: string };
+  by?: { member: string; name: string }; // Who asked for it.
+  author?: { member: string; name: string }; // Who keeps it current, when that is another one.
   history?: { question: string; answer: string }[];
 }
 
