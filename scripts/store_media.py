@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from datetime import date, timedelta
 import hashlib
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,44 +49,47 @@ KINDS = {'iphone': {'video': (886, 1920), 'device': 'iPhone 18 Pro Max'},
 ANDROID_PACKAGE = 'com.acme.coconuts.media'   # its own package: the run clears the data of the app it drives
 
 BARS = [38, 41, 36, 44, 47, 43, 52, 49, 55, 58, 54, 61, 66, 63]
+TOMORROW = (date.today() + timedelta(days=1)).isoformat()
+# A color of its own for each subject, as docs/mcp.md says. A task list has none.
 SEED = [
-    ({'key': 'finance'}, 'medium', 'Updated a minute ago.', [
+    ({'key': 'finance', 'color': 'green'}, 'large', 'Updated a minute ago.', [
         {'kind': 'hero', 'label': 'GMV · 30 days', 'value': '$184,200', 'bars': BARS,
-         'delta': {'text': '12% on the 30 days before', 'up': True}},
+         'delta': {'text': '12%', 'label': 'since last month', 'up': True}},
         {'label': 'GMV · 365 days', 'value': '$1.9M'},
         {'label': 'Revenue', 'value': '$22,104', 'delta': {'text': '9%', 'up': True}},
-        {'label': 'Net income', 'value': '$8,410', 'tone': 'good'}]),
-    ({'key': 'support'}, 'small', 'Two tickets wait longer than a day.', [
+        {'label': 'Net income', 'value': '$8,410'}]),
+    ({'key': 'support', 'color': 'teal'}, 'small', 'Two tickets wait longer than a day.', [
         {'kind': 'hero', 'label': 'Incoming · 7 days', 'value': '212', 'bars': [31, 28, 35, 22, 30, 37, 29],
-         'delta': {'text': '8% on the week before', 'up': True, 'rise': False}},
+         'delta': {'text': '8%', 'label': 'since last week', 'up': True, 'rise': False}},
         {'label': 'Open', 'value': '14'},
-        {'label': 'Unassigned', 'value': '2', 'tone': 'warm'},
-        {'label': 'Closed · 24 hours', 'value': '36', 'tone': 'good'}]),
-    ({'key': 'product'}, 'small', 'The release of Thursday is on time.', [
-        {'kind': 'hero', 'label': 'Waiting on a person', 'value': '3'},
+        {'label': 'Unassigned', 'value': '2'},
+        {'label': 'Closed · 24 hours', 'value': '36'}]),
+    ({'key': 'product', 'color': 'violet'}, 'small', 'The release of Thursday is on time.', [
+        {'kind': 'hero', 'label': 'Waiting on a person', 'value': '3', 'squares': [
+            {'label': 'Waiting', 'value': 3}, {'label': 'In work', 'value': 5}, {'label': 'Done', 'value': 9}]},
         {'label': 'To-dos', 'value': '17'},
         {'label': 'Releases', 'value': '4', 'note': 'this week'}]),
-    ({'key': 'marketing'}, 'medium', 'The launch post is the best of the month.', [
+    ({'key': 'marketing', 'color': 'pink'}, 'medium', 'The launch post is the best of the month.', [
         {'kind': 'hero', 'label': 'Visitors · 7 days', 'value': '18,430', 'bars': [22, 25, 24, 28, 31, 27, 33],
-         'delta': {'text': '6% on the week before', 'up': True}},
+         'delta': {'text': '6%', 'label': 'since last week', 'up': True}},
         {'label': 'Signups', 'value': '412'},
         {'label': 'Emails sent', 'value': '3'},
         {'label': 'Posts', 'value': '5'}]),
-    ({'title': 'This week'}, 'medium', 'From the calendar of the shop.', [
-        {'kind': 'list', 'label': 'On the calendar', 'rows': [
-            {'title': 'The summer sale starts', 'detail': 'Tuesday'},
-            {'title': 'Newsletter to every customer', 'detail': 'Thursday'},
-            {'title': 'Photos of the new shirts', 'detail': 'Friday'}]}]),
-    ({'title': 'Issues'}, 'small', 'From acme/shop and acme/site.', [
+    ({'title': 'Needs me'}, 'medium', 'From the calendar and the inbox of the shop.', [
+        {'kind': 'list', 'label': 'Needs me', 'tasks': True, 'rows': [
+            {'title': 'Approve the sale email', 'detail': 'Can it go out?', 'due': TOMORROW},
+            {'title': 'Pick the shirt photos', 'detail': 'Which five?'},
+            {'title': 'Name the new color', 'detail': 'Sand or stone?'}]}]),
+    ({'title': 'Open issues', 'color': 'violet'}, 'small', 'From acme/shop and acme/site.', [
         {'kind': 'hero', 'label': 'Open', 'value': '12', 'bars': [21, 19, 20, 17, 16, 14, 12],
          'delta': {'text': '9 in a week', 'up': True, 'rise': False}}]),
-    ({'title': 'Checkout'}, 'small', 'Of the carts of the last hour.', [
+    ({'title': 'Checkout', 'color': 'orange'}, 'small', 'Of the carts of the last hour.', [
         {'kind': 'hero', 'label': 'Paid', 'value': '72%', 'delta': {'text': '4 points', 'up': True}}]),
-    ({'title': 'Pull requests to review'}, 'medium', 'From acme/shop and acme/site.', [
+    ({'title': 'Pull requests to review', 'color': 'blue'}, 'medium', 'From acme/shop and acme/site.', [
         {'kind': 'list', 'label': 'Waiting for a review', 'rows': [
-            {'title': 'Checkout: keep the cart after sign-in', 'detail': 'acme/shop · 2 days', 'urgent': True},
-            {'title': 'Faster search on the home page', 'detail': 'acme/site · 5 hours'},
-            {'title': 'Invoices as PDF', 'detail': 'acme/shop · 1 hour'}]}]),
+            {'title': 'Keep the cart', 'detail': 'shop · 2 days', 'urgent': True},
+            {'title': 'Faster search', 'detail': 'site · 5 hours'},
+            {'title': 'Invoices as PDF', 'detail': 'shop · 1 hour'}]}]),
 ]
 ANSWERS = [('From all stores, refunds included.', '42', [3, 5, 4, 7, 6, 8, 9]),
            ('From all stores. Three refunds are left out.', '39', [3, 4, 4, 6, 6, 7, 9])]
@@ -298,7 +302,7 @@ class Story:
                     if self.path == '/beat':
                         time.sleep(BEAT)
                     elif self.path == '/start':
-                        story.key = story.agent.call('save_widget', {'title': 'Sales today', 'question': QUESTION,
+                        story.key = story.agent.call('save_widget', {'title': 'Sales today', 'color': 'green', 'question': QUESTION,
                                                                       'working': True})['key']
                     elif self.path in ('/first', '/change'):
                         line, value, bars = ANSWERS[int(self.path == '/change')]
