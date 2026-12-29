@@ -14,10 +14,11 @@ type Phones = 'apple' | 'google';
 
 // One membership at a store. `ticket`: the company that its checkout named. `product` stays with it, because the plan
 // can move to another product. `until`: the payer cancelled it, and the paid time ends then. `next`: from then on it has
-// another number of seats. `held`: no seat is paid, but the store still tries to take the money.
+// another number of seats. `held`: no seat is paid, but the store still tries to take the money. `ask`: the company of this
+// membership is gone, so no app asks the store about it, and the server does it at this time.
 export interface Purchase {
   store?: Phones; ticket: string; product: string; subscription: string; seats: number;
-  until?: number; next?: { seats: number; at: number }; held?: boolean;
+  until?: number; next?: { seats: number; at: number }; held?: boolean; ask?: number;
 }
 interface Answer {
   success: boolean;
@@ -27,7 +28,7 @@ interface Answer {
 
 export const NOT_OURS = 'This purchase is not of this company.';
 export const price = () => PLAN?.price;
-export const renews = (one: Purchase) => !!(one.seats || one.held) && !one.until;
+export const lasts = (one: Purchase) => !!(one.seats || one.held); // Paid, or the store still tries to take the money.
 const shop = () => new URL(PLAN!.checkout);
 
 async function ask(path: string, init: RequestInit) {
@@ -71,6 +72,7 @@ export async function paid(license: string, one: Purchase, keys: Keys, sample: b
     if (!said || (said.ticket ?? (product && ticket)) !== ticket) return; // A payer can start a membership again in the store, without its name.
     await said.confirm?.();
     const { live, held, end, next } = said;
+    if (!next && end <= Date.now()) return { store, ticket, product: said.product, subscription, seats: 0 }; // The payer cancelled, and the paid time is over.
     return { store, ticket, product: said.product, subscription, seats: live ? seats(said.product) : 0, ...(held && { held }), ...(!next && { until: end }),
       ...(live && next && next !== said.product && { next: { seats: seats(next), at: end } }) };
   }
