@@ -45,6 +45,9 @@ ALLOWED = (
     ('store', r'https://gumroad\.com/checkout|Gumroad (?:account|membership)',
      'The store that can sell the plan of a server, as GitHub and Google are its sign-ins.',
      ('docs/company.md',)),
+    ('seller', r'Gumroad sells the plan|Gumroad, Apple or Google handles',
+     'The terms and the privacy page of a site with a price: a buyer has to read who sells the plan and takes the money.',
+     ('site/terms.html', 'site/privacy.html')),
 )
 
 # Files that the check does not read: the check and its test name the words.
