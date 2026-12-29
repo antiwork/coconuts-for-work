@@ -371,7 +371,8 @@ export class Company {
     if (home) return this.homeScreen(state, me.id, request);
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     // Another person can write the text of a widget. An agent that refreshes one must not act on it here.
-    if (device.agent && (['/v1/device/invite', '/v1/sessions/connect_source'].includes(path) || (method === 'DELETE' && parts[0] === 'devices') || (path === '/v1/sessions/display' && 'for' in body))
+    if (device.agent && (['/v1/device/invite', '/v1/sessions/connect_source'].includes(path) || (method === 'DELETE' && parts[0] === 'devices') || (path === '/v1/sessions/display' && 'for' in body)
+      || (path === '/v1/sessions/set_data' && (state.widgets.get(String(body.key).trim())?.member ?? me.id) !== me.id))
       && [...state.widgets.values()].some(({ ask }) => ask?.by === device.token))
       throw new Refused('Answer the scheduled refresh first. A widget cannot ask for this.', 409);
     switch (method + ' ' + path) {
@@ -389,7 +390,7 @@ export class Company {
       case 'POST /v1/sessions/display': return reply(await this.saveWidget(state, device, me, body));
       case 'POST /v1/sessions/next': return reply(await this.nextQuestion(state, device, me, body));
       case 'POST /v1/sessions/answer': return reply(await this.finish(state, device, body));
-      case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.editable(state, me, body, ['data']), body.data));
+      case 'POST /v1/sessions/set_data': return reply(await this.setData(state, this.keyed(state, body, ['data']), body.data));
       case 'POST /v1/sessions/webhook': return reply(await this.webhook(state, me, body));
       case 'POST /v1/sessions/connect_source': return reply(await this.connectSource(state, me, body));
       case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
@@ -1071,14 +1072,19 @@ export class Company {
     return result;
   }
 
-  // No agent of the company fills the starters here, so each member can.
-  // The author changes a widget and sends its values. The person who asked for it can change it with `save_widget` too.
-  private editable(state: State, me: Person, body: Fields, names: string[]) {
+  // Anyone in the company, with any agent, can send new values to a widget (`set_data`).
+  private keyed(state: State, body: Fields, names: string[]) {
     only(body, ['key', ...names]);
-    const widget = this.widget(state, text(body, 'key', 100));
+    return this.widget(state, text(body, 'key', 100));
+  }
+
+  // No agent of the company fills the starters here, so each member can.
+  // The author changes a widget and makes its webhook. The person who asked for it can change it with `save_widget` too.
+  private editable(state: State, me: Person, body: Fields, names: string[]) {
+    const widget = this.keyed(state, body, names);
     const save = names === SAVE;
     if (widget.member && ![widget.member, save && widget.asker].includes(me.id) && !(this.orphan(state, widget) && this.ids(state, me.id).includes(widget.id)))
-      throw new Refused(save ? 'Only the person who asked for this widget, or its author, can change it.' : 'Only the author of this widget can send its values.', 403);
+      throw new Refused(save ? 'Only the person who asked for this widget, or its author, can change it.' : 'Only the author of this widget can make its webhook.', 403);
     return widget;
   }
 

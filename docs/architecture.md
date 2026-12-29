@@ -43,8 +43,9 @@ member's computer, which pairs as its own device. The app that is open sees each
 - **Sources.** `app/connector/sources.ts` is a small MCP client. Every 15 minutes the alarm of the company makes each
   different call once and fills the widgets. A token is in the encrypted record of the company, and goes only to the
   address that the person saw: a redirect is an error. For GitHub the record has an installation of the GitHub App of the
-  server and the numbers of its repositories (`app/connector/github.ts`), and each read takes a new token for only those. The host name must be public. The server does not check to what IP
-  address it resolves, which matters only for a company on your own computer.
+  server and the numbers of its repositories (`app/connector/github.ts`), and each read takes a new token for only those.
+  The host name must be public. The server does not check to what IP address it resolves, which matters only for a
+  company on your own computer.
 - **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
   access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such
   a widget, because a picture of HTML needs a browser on a server.
@@ -71,7 +72,8 @@ member's computer, which pairs as its own device. The app that is open sees each
 1. A member asks Claude Code or Codex for a widget. Its MCP client calls `save_widget` with the title,
    question and `working: true`. The server puts the new widget first on that member’s list, or
    on the list of the member that `for` names. The widget then keeps two people: the one who asked (`asker`), whom the
-   app names, and its author (`member`), who keeps it current. Both can change it. Only the author sends its values.
+   app names, and its author (`member`), who keeps it current. Both can change it. Any member can send its
+   values (`set_data`). Only the author makes its webhook and sets its schedule.
 2. The same client gathers the data and calls `save_widget` with the returned key, content and measured
    usage. It can also create a ready widget in one call or change just the fields it names.
 3. The server tells the open apps and the Home Screens. The app reads the list and opens a widget with

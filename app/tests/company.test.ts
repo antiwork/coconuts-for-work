@@ -172,7 +172,8 @@ test('a webhook sets the named values of its widget only', async () => {
   await send({ other: 1 }, 400);
   await send({ open: 1 }, 404, 'b'.repeat(64));
   const ben = await join('Ben');
-  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 1 } }, 403);
+  await call(ben, 'POST', '/v1/sessions/set_data', { key, data: { open: 1 } }); // Anyone in the company sends values.
+  assert.equal((await call(token, 'GET', '/v1/sessions/' + key)).display.tiles[0].value, '1');
   await call(ben, 'POST', '/v1/sessions/webhook', { key }, 403);
   const next = await call(token, 'POST', '/v1/sessions/webhook', { key, rotate: true });
   await send({ open: 1 }, 404);
@@ -293,7 +294,7 @@ test('the person who asked is named on a widget and can change it, and the autho
   const { key } = await send(ben, { title: 'Orders', content: look('Open'), data: { open: 3 }, for: 'Ann' });
   assert.deepEqual(await names(key), ['Ann', 'Ben']);
 
-  // Ann changes the look. The values, the webhook and the schedule stay with Ben.
+  // Ann changes the look. The webhook and the schedule stay with Ben.
   const { url } = await call(ben, 'POST', '/v1/sessions/webhook', { key });
   await send(token, { key, title: 'Late orders', content: look('Late'), line: 'Mine', color: 'pink' });
   const { title, line, display, data } = await read(key);
@@ -302,7 +303,7 @@ test('the person who asked is named on a widget and can change it, and the autho
   await send(token, { key, refresh_minutes: 1 }, 400);
   await send(token, { key, content: look('Late', 'total') }, 400); // The script of Ben sends "open".
   await send(token, { key, working: true }, 400); // It would stop the values of Ben.
-  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: 9 } }, 403);
+  await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: 9 } });
   await call(token, 'POST', '/v1/sessions/webhook', { key }, 403);
   await send(token, { key, for: 'Cy' }, 409);
   await send(cy, { key, line: 'Not mine' }, 403);
@@ -542,8 +543,11 @@ test('an agent gives no access during a refresh, after its removal or to a perso
   await call(agent, 'POST', '/v1/device/invite', { phone: true }, 409);
   await call(agent, 'POST', '/v1/sessions/display', { title: 'For Ben', content: '<p>Read me</p>', for: 'Ben' }, 409);
   await call(agent, 'DELETE', '/v1/devices/' + ann.paired[0].id, {}, 409);
+  const theirs = await call(helper, 'POST', '/v1/sessions/display', { title: 'Orders', content: DISPLAY, data: { open: 1 } });
+  for (const key of [theirs.key, ` ${theirs.key}`, `${theirs.key}\n`]) await call(agent, 'POST', '/v1/sessions/set_data', { key, data: { open: 2 } }, 409);
   await call(token, 'POST', '/v1/device/invite', {}); // The app still can.
   await call(agent, 'POST', '/v1/sessions/answer', { id: ask.id, text: 'No access', failed: true });
+  await call(agent, 'POST', '/v1/sessions/set_data', { key: theirs.key, data: { open: 2 } });
   const { phone } = await call(agent, 'POST', '/v1/device/invite', { phone: true });
 
   // The links that a device made end with it.
