@@ -8,7 +8,7 @@ import { PRICE, paid, readPlan, said, waiting, type Plan } from './plan';
 import { useTheme, type Theme } from './theme';
 
 const web = Platform.OS === 'web';
-const FORM = 524; // The usual height of the form. The sheet has it from the start, so it does not move when the form is there.
+const FORM = 554; // The usual height of the form. The sheet has it from the start, so it does not move when the form is there.
 
 // The look of this app for the form of the store. The names are those of Stripe's Appearance API, and the store adds three
 // parts of its own: the page, its second button and its alert.
