@@ -70,7 +70,7 @@ const tileLine = (tile: Tile): string => {
   const label = [tile.label, tile.periods?.[0]?.label].filter(Boolean).join(', '), groups = tile.squares ?? [];
   // One group is the number itself.
   return [[label, value].filter(Boolean).join(': '), tile.note, groups.length > 1 && groups.map((one) => `${one.label} ${one.value}`).join(', '),
-    partsIn(tile.parts ?? [], 3).map(({ label: name, value: is, state }) => [name, (state === 'bad' || !is) && state && STATES[state], is].filter(Boolean).join(' ')).join(', ')].filter(Boolean).join('\n');
+    partsIn(tile.parts ?? [], 3).map(({ label: name, value: is, state }) => [name, (state === 'bad' || !is) && state && STATES[state] !== is && STATES[state], is].filter(Boolean).join(' ')).join(', ')].filter(Boolean).join('\n');
 };
 
 const countOf = (text = ''): number =>

@@ -262,8 +262,8 @@ With `addresses`, each company has an address in that zone: `<name>.acme.example
 it finds the companies of the person's own organizations or domain. One opens at once. With several, the person chooses.
 With none, the person starts one:
 
-1. They type its name. An address that nobody has is theirs to take. **Use a Company Address** on the first screen does
-   the same before the sign-in.
+1. They type its name. An address that nobody has is theirs to take. The address under **Other Ways to Sign In**
+   does the same before the sign-in.
 2. The same sign-in goes on with that address. A new address becomes the company of their organization. With more than one
    organization, they say which. Nobody takes the name of a GitHub organization that they are not in, and a
    Google Workspace takes only the name of its domain: `acme` for `acme.example`. An address that nobody

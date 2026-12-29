@@ -69,8 +69,8 @@ test('the line of a widget says the tasks with their dates, the period, the squa
   const line = (tile: Partial<Tile>) => lineOf(widget({ ...number, ...tile }));
   assert.equal(line({ periods: [{ label: '7 days', value: '$9' }, { label: '30 days', value: '$40' }] }), 'Sales, 7 days: $9');
   assert.equal(line({ squares: [{ label: 'Review', value: 7 }, { label: 'In work', value: 5 }] }), 'Sales: $9\nReview 7, In work 5');
-  assert.equal(line({ parts: [{ label: 'Web', value: '182 ms', state: 'good' }, { label: 'Jobs', state: 'bad' }] }), 'Sales: $9\nWeb 182 ms, Jobs Problem');
-  assert.equal(line({ parts: [{ label: 'Jobs', value: '31 waiting', state: 'bad' }] }), 'Sales: $9\nJobs Problem 31 waiting');
+  assert.equal(line({ parts: [{ label: 'Web', value: '182 ms', state: 'good' }, { label: 'Jobs', state: 'bad' }] }), 'Sales: $9\nWeb 182 ms, Jobs Failed');
+  assert.equal(line({ parts: [{ label: 'Jobs', value: '31 waiting', state: 'bad' }] }), 'Sales: $9\nJobs Failed 31 waiting');
 });
 
 test('the file for the Home Screen has all that the widgets draw', () => {

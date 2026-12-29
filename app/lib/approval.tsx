@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { OTHER, Quiet, SIGNIN, SignIn, takeSigned } from './hosted';
-import { Brand, Button, Copy, mobile, PhoneCode, settled } from './invite';
+import { Quiet, SIGNIN, SignIn, takeSigned } from './hosted';
+import { Brand, Button, Copy, mobile, PhoneCode, Title, settled } from './invite';
 import { appAddress, InvalidCode, setupOfLink, Unpaired, type Mac } from './mac';
 import { disconnectPhone } from './notify';
 import { pair as pairWith } from './store';
@@ -122,7 +122,6 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
 
   const detail = { color: t.soft, fontSize: 17, lineHeight: 24 };
   const card = { gap: 16 };
-  const title = { color: t.ink, fontSize: 28, lineHeight: 32, fontWeight: '700' as const, letterSpacing: -0.7 };
   const connect = `Connect ${prompt?.name} to Coconuts`;
   const signs = web && SIGNIN.length > 0 && !member;
   const local = !prompt || prompt.name === 'a local app';
@@ -143,7 +142,7 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
   </>;
   // In the app, a sign-in that comes back after the request expired still signs in.
   if (pairing && !mac && prompt && (!error || !web)) return <>{pair(signs && phone && <View style={card}>
-    <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 20, lineHeight: 24, fontWeight: '600' }}>{mobile ? 'Have the Coconuts app?' : 'Have a phone that is signed in?'}</Text>
+    <Title second>{mobile ? 'Have the Coconuts app?' : 'Have a phone that is signed in?'}</Title>
     {phone}
   </View>, web ? () => setPairing(false) : undefined)}</>;
   return <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1,
@@ -151,11 +150,11 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
     <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center', gap: 32 }}>
       <Brand />
       {answer !== undefined ? <View style={card}>
-        <Text accessibilityRole="header" style={title}>{answer ? 'Approved' : 'Declined'}</Text>
+        <Title>{answer ? 'Approved' : 'Declined'}</Title>
         <Text style={detail}>Go back to {prompt?.name} to finish.</Text>
         <Button text="Done" onPress={close} />
       </View> : error === expired ? <View style={card}>
-        <Text accessibilityRole="header" style={title}>This request expired</Text>
+        <Title>This request expired</Title>
         <Text accessibilityRole="alert" style={detail}>{!prompt ? 'Go back to the app you want to connect and start again.'
           : local ? 'Run the command again on your computer.' : `Go back to ${prompt.name} and connect again.`} Then choose Allow within 10 minutes.</Text>
         {local && <>
@@ -170,12 +169,12 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
         <Button text="Close" onPress={close} secondary />
       </View> : !prompt ? <View style={{ ...card, alignItems: 'center' }}>{loading}</View> : <>
         {signs && foreign && <View style={card}>
-          <Text accessibilityRole="header" style={title}>{connect}</Text>
+          <Title>{connect}</Title>
           {warning}
         </View>}
-        {signs && <SignIn title={foreign ? undefined : connect} line="Sign in first. Then choose Allow." />}
+        {signs && <SignIn title={foreign ? undefined : connect} line="Sign in first. Then choose Allow." onOther={() => setPairing(true)} />}
         {!signs && <View style={card}>
-          <Text accessibilityRole="header" style={title}>{member ? `Let ${prompt.name} make widgets for you in ${member.name}?` : connect}</Text>
+          <Title>{member ? `Let ${prompt.name} make widgets for you in ${member.name}?` : connect}</Title>
           {member ? <>
             {warning || <Text style={detail}>Choose Allow to finish. Only allow a connection that you started.</Text>}
             <Text style={detail}>You are {member.member_name}. The connection can read company widgets and spending, {mac?.hosted ?
@@ -189,8 +188,7 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
             <Button text={web ? 'Use This Browser' : 'Sign In'} onPress={() => setPairing(true)} disabled={busy} secondary={web} />
           </>}
         </View>}
-        {!member && <View style={{ gap: 8, marginTop: signs ? -24 : 0 }}>
-          {signs && <Quiet testID="sign-in-others" text={OTHER} onPress={() => setPairing(true)} />}
+        {!member && <View style={{ marginTop: signs ? -24 : 0 }}>
           <Quiet text="Decline" onPress={() => decide(false)} disabled={busy} />
         </View>}
       </>}

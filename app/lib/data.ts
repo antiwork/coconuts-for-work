@@ -8,8 +8,8 @@ interface Figure {
 export interface Row { title: string; detail: string; urgent: boolean; note?: string; url?: string; due?: string }
 // One part of a number. `level`, from 0 to 1, is how full its bar is.
 export interface Part { label: string; value?: string; level?: number; state?: keyof typeof STATES }
-// What a person who hears the app hears in place of the sign of a part.
-export const STATES = { good: 'Up', bad: 'Problem', done: 'Done', now: 'Now', todo: 'To do' };
+// The word for the state of a part, on the widget and for a person who hears it. Shapes.swift and strings.xml have the same words.
+export const STATES = { good: 'Up', bad: 'Failed', done: 'Done', now: 'Doing', todo: 'To do' };
 // The parts for a place that has room for some of them. A problem is never the one that is left out.
 export const partsIn = (parts: Part[], most: number): Part[] => {
   const rank = ({ state }: Part) => state === 'bad' ? 0 : state === 'now' ? 1 : state === 'todo' ? 2 : state === 'done' ? 4 : 3;

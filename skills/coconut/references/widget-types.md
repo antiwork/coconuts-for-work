@@ -26,6 +26,8 @@ and send real data. The app, the Home Screen of an iPhone and the widget of an A
 - A `level` above 1 is refused. Send 1 and say the real figure in the `value`.
 - A part has a `label` and optional `value`, `level` and `state`. There are at most 8. When not all fit, a `bad` part
   comes first, then `now`, `todo`, `good` and `done`, and the widget says how many more there are.
+- A `state` shows as a word on the right: Up, Failed, Done, Doing or To do. A `value` takes the place of that word, so send
+  one only when it says more, such as `3 left`, and keep it short.
 - Red is for a problem only: `tone` or `note_tone` with `bad`, a part with `state` set to `bad`, or an `urgent` row.
 - [The color](../../../docs/mcp.md#the-color) of the whole widget is `accent`, by the subject.
 

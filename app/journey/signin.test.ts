@@ -68,7 +68,7 @@ const open = async (): Promise<Page> => {
 const signIn = async (who: Account, company: string, page?: Page): Promise<Page> => {
   account = who;
   page ??= await open();
-  await page.getByTestId('sign-in-other').click();
+  await page.getByTestId('sign-in-others').click();
   await page.getByTestId('sign-in-company').fill(company);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await page.getByText(`${company}.companies.example`).waitFor();
@@ -89,7 +89,7 @@ test('a person takes an address for their organization, and its members sign in 
   const first = await open();
   if (process.env.JOURNEY_SHOTS) {
     mkdirSync(process.env.JOURNEY_SHOTS, { recursive: true });
-    await first.getByTestId('sign-in-other').click();
+    await first.getByTestId('sign-in-others').click();
     await first.screenshot({ path: `${process.env.JOURNEY_SHOTS}/address-light.png` });
     await first.getByTestId('sign-in-company').fill('acme');
     await first.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -98,7 +98,7 @@ test('a person takes an address for their organization, and its members sign in 
       await first.screenshot({ path: `${process.env.JOURNEY_SHOTS}/sign-in-${colorScheme}.png` });
     }
     await first.emulateMedia({ colorScheme: 'light' });
-    await first.getByTestId('sign-in-other').click();
+    await first.getByTestId('sign-in-any').click();
   }
   await signIn(hal, 'acme', first);
   await first.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });

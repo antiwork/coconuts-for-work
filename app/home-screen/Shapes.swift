@@ -66,7 +66,7 @@ struct Meter: View {
 }
 
 extension Tile.Part {
-  var word: String { ["good": "Up", "bad": "Problem", "done": "Done", "now": "Now", "todo": "To do"][state ?? ""] ?? "" }
+  var word: String { ["good": "Up", "bad": "Failed", "done": "Done", "now": "Doing", "todo": "To do"][state ?? ""] ?? "" }
 
   // When not all of them fit, a fault stands first and what is done last, and the given order stays inside each of them.
   static func chosen(_ parts: [Tile.Part], _ most: Int) -> [Tile.Part] {
@@ -75,7 +75,7 @@ extension Tile.Part {
   }
 }
 
-// What a number is made of. Each part has one line, and a bar below it when it has a level. A state is a shape first and a colour second.
+// What a number is made of. Each part has one line, and a bar below it when it has a level. A state is a word on the right, not a sign that a person has to learn.
 struct Parts: View {
   let parts: [Tile.Part]
   let most: Int
@@ -85,67 +85,47 @@ struct Parts: View {
 
   var body: some View {
     // The words that say how many parts are left out have the place of one.
-    let left = parts.count > most && most > 1, shown = Tile.Part.chosen(parts, left ? most - 1 : most), told = shown.contains { $0.state != nil && $0.value != nil }
-    func column(_ points: CGFloat, _ space: CGFloat, whole: Bool = true) -> some View {
+    let left = parts.count > most && most > 1, shown = Tile.Part.chosen(parts, left ? most - 1 : most), told = shown.contains { $0.state != nil }
+    func column(_ points: CGFloat, _ space: CGFloat, says: CGFloat, whole: Bool = true) -> some View {
       VStack(alignment: .leading, spacing: gap) {
-        ForEach(Array(shown.enumerated()), id: \.offset) { part($0.element, points, space, whole) }
+        ForEach(Array(shown.enumerated()), id: \.offset) { part($0.element, points, space, says, whole) }
         if left { Text("\(parts.count - shown.count) more").set(Scale.note).foregroundStyle(paint.soft).frame(height: 20 * grown) }
       }
     }
-    // A name is never cut to make room for the words of a state, because the sign says it too.
+    // When a state has no room, all of them get smaller, and the names keep their size. Then the shorter word for the state takes the place of
+    // its value, then nothing: a name is not cut for it.
     return ViewThatFits(in: .horizontal) {
-      column(Scale.row, 8)
-      column(Scale.row, 4)
-      if gap > 0 || !told { column(Scale.note, 4) }
-      column(Scale.row, 8, whole: false)
+      column(Scale.row, 8, says: Scale.row)
+      column(Scale.row, 4, says: Scale.row)
+      column(told ? Scale.row : Scale.note, 4, says: Scale.note)
+      column(Scale.row, 4, says: told ? Scale.note : Scale.row, whole: false)
     }
     .lineLimit(1)
   }
 
-  private func part(_ part: Tile.Part, _ points: CGFloat, _ space: CGFloat, _ whole: Bool) -> some View {
+  private func part(_ part: Tile.Part, _ points: CGFloat, _ space: CGFloat, _ says: CGFloat, _ whole: Bool) -> some View {
+    func line(_ value: String) -> some View { words(part, value, points, space, says) }
     let bad = part.state == "bad"
     return VStack(alignment: .leading, spacing: 4) {
-      if whole { words(part, bad, points, space) } else { ViewThatFits(in: .horizontal) { words(part, bad, points, space); words(part, bad, points, space, value: part.state == nil) } }
+      if whole || part.state == nil { line(part.value ?? part.word) } else {
+        ViewThatFits(in: .horizontal) { line(part.value ?? part.word); line(part.word); line("") }
+      }
       if bar > 0, let level = part.level { Meter(level: level, high: bar, paint: paint, bad: bad) }
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel([part.label, part.word, part.value ?? "", part.value == nil ? part.level.map { "\(Int(($0 * 100).rounded())) percent" } ?? "" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+    .accessibilityLabel([part.label, part.word, part.value == part.word ? "" : part.value ?? "", part.value == nil ? part.level.map { "\(Int(($0 * 100).rounded())) percent" } ?? "" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
   }
 
-  private func words(_ part: Tile.Part, _ bad: Bool, _ points: CGFloat, _ space: CGFloat, value: Bool = true) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: space) {
-      // An empty circle looks like a box to tick, so what is still to do has only the space of a sign.
-      if let state = part.state {
-        Sign(state: state).fill(bad ? paint.bad : paint.strong).frame(width: 16 * grown, height: 16 * grown).widgetAccentable()
-          .alignmentGuide(.firstTextBaseline) { $0.height / 2 + UIFont.systemFont(ofSize: points * grown).capHeight / 2 } // On the middle of the capital letters.
+  // Only a fault and what goes on now are bold.
+  private func words(_ part: Tile.Part, _ value: String, _ points: CGFloat, _ space: CGFloat, _ says: CGFloat) -> some View {
+    let bad = part.state == "bad", loud = bad || part.state == "now", ink = bad ? paint.bad : paint.ink
+    return HStack(alignment: .firstTextBaseline, spacing: space) {
+      Text(part.label).set(points, loud ? .semibold : .regular).foregroundStyle(ink).frame(maxWidth: .infinity, alignment: .leading)
+      if !value.isEmpty {
+        Text(value).set(says, loud || part.state == nil ? .semibold : .regular).foregroundStyle(loud || part.state == nil ? ink : paint.soft)
+          .contentTransition(.numericText()).layoutPriority(1)
       }
-      Text(part.label).set(points, bad || part.state == "now" ? .semibold : .regular).foregroundStyle(bad ? paint.bad : part.state == "done" ? paint.soft : paint.ink).frame(maxWidth: .infinity, alignment: .leading)
-      if value, let value = part.value { Text(value).set(points, .semibold).foregroundStyle(bad ? paint.bad : paint.ink).contentTransition(.numericText()).layoutPriority(1) }
     }
     .frame(height: 20 * grown)
-  }
-}
-
-// The sign of a state, on a grid of 16. The marks are cut out of the circle, so they stay visible where the widget has only one color. All lines are 2 thick.
-private struct Sign: Shape {
-  let state: String
-
-  func path(in frame: CGRect) -> Path {
-    func circle(_ wide: CGFloat) -> Path { Path(ellipseIn: CGRect(x: -wide / 2, y: -wide / 2, width: wide, height: wide)) }
-    func turned(_ path: Path) -> Path { path.applying(CGAffineTransform(rotationAngle: -.pi / 4)) }
-    let line = CGRect(x: -4, y: -1, width: 8, height: 2)
-    // Two sides of a turned box, with the middle of the sign as their center.
-    func tick(_ wide: CGFloat) -> Path {
-      let path = turned(Path { $0.addRect(CGRect(x: 0, y: 0, width: 2, height: wide / 2)); $0.addRect(CGRect(x: 2, y: wide / 2 - 2, width: wide - 2, height: 2)) }), box = path.boundingRect
-      return path.offsetBy(dx: -box.midX, dy: -box.midY)
-    }
-    let path = switch state {
-    case "bad": circle(16).subtracting(turned(Path(line))).subtracting(turned(Path(line.applying(CGAffineTransform(rotationAngle: .pi / 2)))))
-    case "done": circle(16).subtracting(tick(8))
-    case "now": circle(16).subtracting(circle(12)).union(circle(6))
-    case "good": tick(12)
-    default: Path()
-    }
-    return path.applying(CGAffineTransform(translationX: 8, y: 8).concatenating(CGAffineTransform(scaleX: frame.width / 16, y: frame.width / 16)))
   }
 }

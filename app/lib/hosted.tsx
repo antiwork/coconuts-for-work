@@ -1,7 +1,7 @@
 // The screens of a company with no Mac: start one, its people, another device, leaving.
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
-import { Button, Copy, PhoneCode, deadline, mobile } from './invite';
+import { Image, Linking, Platform, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { Button, Copy, PhoneCode, Title, deadline, mobile } from './invite';
 import { named } from './address';
 import { random, sha256 } from './crypto';
 import { Unpaired, appAddress, inviteLink, type Mac } from './mac';
@@ -13,14 +13,15 @@ export const START = process.env.EXPO_PUBLIC_COCONUTS_START === '1';
 // The accounts that a person can sign in with at the server. The phone app signs in in the browser of the phone,
 // and the end of the sign-in opens the app again with a link that pairs it.
 const ACCOUNTS = { github: 'GitHub', google: 'Google' } as const;
+const LOGOS = { github: require('../assets/github.png'), google: require('../assets/google.png') };
 type Account = keyof typeof ACCOUNTS;
 export const SIGNIN: Account[] = !appAddress ? []
   : (process.env.EXPO_PUBLIC_COCONUTS_SIGNIN ?? '').split(',').filter((name: string): name is Account => name in ACCOUNTS);
 export const HOSTED = START || SIGNIN.length > 0;
 // The zone in which each company has its address, `<name>.<zone>`.
 const ZONE = process.env.EXPO_PUBLIC_COCONUTS_ADDRESSES ?? '';
-// The address of a company opens the app at `/#company/<name>`.
-const asked = (() => {
+// The company to sign in to: its address opens the app at `/#company/<name>`, or the person gave it (`Address`).
+let asked = (() => {
   if (Platform.OS !== 'web' || typeof location === 'undefined') return '';
   const name = /^#company\/([a-z0-9-]+)$/.exec(location.hash)?.[1] ?? '';
   if (name) history.replaceState(history.state, '', '/');
@@ -34,7 +35,6 @@ let signed = (() => {
   return code ? `coconut://pair/${code}` : '';
 })();
 export const takeSigned = () => { const link = signed; signed = ''; return link; };
-export const OTHER = 'Other Ways to Sign In';
 export const PEOPLE = 'People';
 export const INVITE = 'Invite People';
 export const DEVICE = 'Add Another Device';
@@ -45,22 +45,20 @@ export const hostedFailure = (error: unknown): string =>
   error instanceof TypeError || (error as Error | null)?.name === 'AbortError' ? 'Coconuts is not reachable.'
     : error instanceof Error ? error.message : String(error);
 
-// A quiet choice under the buttons. Its target is 44 px high, and the card keeps its even edge.
+// A quiet choice under the buttons, on the same center line as their words. Its target is 44 px high.
 export function Quiet({ text, onPress, disabled, testID }: { text: string; onPress: () => void; disabled?: boolean; testID?: string }) {
   const t = useTheme();
   return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
-    alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', marginVertical: -8, opacity: pressed ? 0.65 : 1 })}>
-    <Text style={{ color: t.ink, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>{text}</Text>
+    alignSelf: 'center', minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', marginVertical: -4, opacity: pressed ? 0.65 : 1 })}>
+    <Text style={{ color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '600', textAlign: 'center' }}>{text}</Text>
   </Pressable>;
 }
 
 // The one sign-in: on the first screen, and on the page that connects an agent. The account finds the company.
-export function SignIn({ title = 'Sign in', line = 'See the widgets of your company. Coconuts finds it from your GitHub organization or Google Workspace.' }: { title?: string; line?: string }) {
+export function SignIn({ title = 'Sign in', line = 'See the widgets of your company. Coconuts finds it from your GitHub organization or Google Workspace.', onOther }: { title?: string; line?: string; onOther: () => void }) {
   const t = useTheme();
   const [going, go] = useState<Account>();
   const [company, setCompany] = useState(asked);
-  const [step, show] = useState<'account' | 'address' | 'company'>(asked ? 'company' : 'account');
-  const name = company.trim().toLowerCase(), ready = named(name);
   useEffect(() => {
     if (!web) return;
     const back = () => go(undefined); // The browser can keep this page as it was when the person comes back to it.
@@ -68,7 +66,8 @@ export function SignIn({ title = 'Sign in', line = 'See the widgets of your comp
     return () => window.removeEventListener('pageshow', back);
   }, []);
   const enter = (account: Account) => {
-    const address = `${appAddress}/signin/${account}?${step === 'company' ? `company=${name}&` : ''}`;
+    asked = ''; // The app can stay open, and the next person can have another company.
+    const address = `${appAddress}/signin/${account}?${company ? `company=${company}&` : ''}`;
     if (web) {
       go(account);
       location.assign(address);
@@ -78,24 +77,36 @@ export function SignIn({ title = 'Sign in', line = 'See the widgets of your comp
       void keep(SIGNED, secret).then(() => Linking.openURL(`${address}app=${toBase64Url(sha256(utf8(secret)))}`));
     }
   };
-  const [header, detail] = step === 'account' ? [title, line] : step === 'company' ? [`Sign in to ${name}`, `${name}.${ZONE}`]
-    : ['Your company’s address', 'Sign in to your company, or take a new address to start one.'];
   return (
     <View testID="sign-in" style={{ gap: 16 }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }}>{header}</Text>
-      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>{detail}</Text>
-      {step === 'address' ? <>
-        <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: t.faint, borderRadius: 16, paddingRight: 16 }}>
-          <TextInput testID="sign-in-company" accessibilityLabel={`Name of your company in its address, before .${ZONE}`} placeholder="your-company" placeholderTextColor={t.soft}
-            value={company} onChangeText={setCompany} clearButtonMode="while-editing" maxLength={39} autoFocus={!mobile} autoCapitalize="none" autoCorrect={false} returnKeyType="go"
-            onSubmitEditing={() => { if (ready) show('company'); }} style={{ flex: 1, minWidth: 0, color: t.ink, padding: 16, fontSize: 17 }} />
-          <Text numberOfLines={1} style={{ color: t.soft, fontSize: 17, flexShrink: 0 }}>.{ZONE}</Text>
-        </View>
-        <Button text="Continue" onPress={() => show('company')} disabled={!ready} />
-      </> : SIGNIN.map((account, index) => <Button key={account} text={going === account ? 'Opening…' : `Continue with ${ACCOUNTS[account]}`} secondary={index > 0}
+      <Title>{company ? `Sign in to ${company}` : title}</Title>
+      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>{company ? `${company}.${ZONE}` : line}</Text>
+      {SIGNIN.map((account, index) => <Button key={account} text={going === account ? 'Opening…' : `Continue with ${ACCOUNTS[account]}`} secondary={index > 0}
+        logo={<Image source={LOGOS[account]} style={{ width: 20, height: 20, ...(account === 'github' && { tintColor: index > 0 ? t.ink : t.onMine }) }} />}
         disabled={going !== undefined} onPress={() => enter(account)} />)}
-      {ZONE !== '' && <Quiet testID="sign-in-other" disabled={going !== undefined} onPress={() => show(step === 'account' ? 'address' : 'account')}
-        text={step === 'account' ? 'Use a Company Address' : step === 'company' ? 'Another Company' : 'Back'} />}
+      {company ? <Quiet testID="sign-in-any" text="Another Company" disabled={going !== undefined} onPress={() => { asked = ''; setCompany(''); }} />
+        : <Quiet testID="sign-in-others" text="Other Ways to Sign In" disabled={going !== undefined} onPress={onOther} />}
+    </View>
+  );
+}
+
+// The address of a company, for a person who has one or starts one. `onGo` opens the sign-in, which then asks for this company.
+export function Address({ onGo }: { onGo: () => void }) {
+  const t = useTheme();
+  const [company, setCompany] = useState('');
+  const name = company.trim().toLowerCase(), ready = named(name);
+  const go = () => { if (ready) { asked = name; onGo(); } };
+  if (!ZONE || !SIGNIN.length) return null;
+  return (
+    <View style={{ gap: 16 }}>
+      <Title second>Know your company’s address?</Title>
+      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: t.faint, borderRadius: 16, paddingRight: 16 }}>
+        <TextInput testID="sign-in-company" accessibilityLabel={`Name of your company in its address, before .${ZONE}`} placeholder="your-company" placeholderTextColor={t.soft}
+          value={company} onChangeText={setCompany} clearButtonMode="while-editing" maxLength={39} autoCapitalize="none" autoCorrect={false} returnKeyType="go"
+          onSubmitEditing={go} style={{ flex: 1, minWidth: 0, color: t.ink, padding: 16, fontSize: 17 }} />
+        <Text numberOfLines={1} style={{ color: t.soft, fontSize: 17, flexShrink: 0 }}>.{ZONE}</Text>
+      </View>
+      <Button text="Continue" onPress={go} disabled={!ready} />
     </View>
   );
 }
@@ -123,10 +134,10 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
   const field = { backgroundColor: t.faint, color: t.ink, borderRadius: 16, padding: 16, fontSize: 17 };
   return (
     <View style={{ gap: 16 }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }}>Start your company</Text>
+      <Title second={SIGNIN.length > 0}>Start your company</Title>
       <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Then connect Claude or Codex as its agent.</Text>
       <TextInput testID="start-company" accessibilityLabel="Company name" placeholder="Company name" placeholderTextColor={t.soft}
-        value={company} onChangeText={setCompany} clearButtonMode="while-editing" maxLength={80} autoFocus={!mobile} autoCapitalize="words" autoCorrect={false}
+        value={company} onChangeText={setCompany} clearButtonMode="while-editing" maxLength={80} autoFocus={!mobile && !SIGNIN.length} autoCapitalize="words" autoCorrect={false}
         autoComplete="organization" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => second.current?.focus()} style={field} />
       <TextInput ref={second} testID="start-member" accessibilityLabel="Your name" placeholder="Your name" placeholderTextColor={t.soft}
         value={member} onChangeText={setMember} clearButtonMode="while-editing" maxLength={80} autoCapitalize="words" autoCorrect={false}

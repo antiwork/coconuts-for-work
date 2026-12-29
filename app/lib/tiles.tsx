@@ -94,29 +94,15 @@ const Meter = ({ level, c, bad, high = 8 }: { level: number; c: Colors; bad?: bo
   </View>
 );
 
-// Two sides of a turned box.
-const Tick = ({ color, size }: { color: string; size: number }) => <View style={{ width: size, height: size / 2, borderColor: color, borderLeftWidth: 2, borderBottomWidth: 2, transform: [{ translateY: (2 - size / 2) * 0.35 }, { rotate: '-45deg' }] }} />;
-// The state of a part is a shape first and a color second. What is still to do has none: an empty circle looks like a checkbox.
-// Whole points only, so each mark stands on the center of its circle on every screen. The half point down brings it to the middle of the words.
-const Sign = ({ state, c }: { state: NonNullable<Part['state']>; c: Colors }) => {
-  const full = state === 'bad' ? c.bad : state === 'done' ? c.strong : undefined, ring = state === 'now' ? c.strong : undefined;
+// A part: its name, and on the right its value or the word for its state, and below them its bar, `bar` high. `most`: how much
+// its text can grow in a tile. `size`: that of the value. Words and no signs, because a person has to learn a sign first.
+function PartLine({ part: { label, state, value = state && STATES[state], level }, bar, c, most, size = 15 }: { part: Part; bar?: number; c: Colors; most?: number; size?: number }) {
+  const bad = state === 'bad', quiet = !!state && !bad && state !== 'now', style = { fontSize: 15, lineHeight: 20, color: bad ? c.bad : c.ink }, cut = most ? 1 : undefined;
   return (
-    <View style={{ width: 16, height: 16, borderRadius: 8, transform: [{ translateY: 0.5 }], alignItems: 'center', justifyContent: 'center', backgroundColor: full, borderColor: ring, borderWidth: ring ? 2 : 0 }}>
-      {state === 'bad' ? [45, -45].map((turn) => <View key={turn} style={{ position: 'absolute', left: 4, top: 7, width: 8, height: 2, backgroundColor: c.on, transform: [{ rotate: `${turn}deg` }] }} />)
-        : state === 'now' ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.strong }} />
-        : state === 'done' ? <Tick color={c.on} size={8} /> : state === 'good' && <Tick color={c.strong} size={12} />}
-    </View>
-  );
-};
-// A part: its sign, its name, its figure on the right, and below them its bar, `bar` high. `most`: how much its text can grow in a tile.
-function PartLine({ part: { label, value, level, state }, bar, c, most }: { part: Part; bar?: number; c: Colors; most?: number }) {
-  const bad = state === 'bad', style = { fontSize: 15, lineHeight: 20, color: bad ? c.bad : c.ink }, cut = most ? 1 : undefined;
-  return (
-    <View accessible aria-label={[label, state && STATES[state], value].filter(Boolean).join(', ')} style={{ gap: 4 }}>
+    <View accessible aria-label={[...new Set([label, state && STATES[state], value])].filter(Boolean).join(', ')} style={{ gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {state && <Sign state={state} c={c} />}
-        <Text maxFontSizeMultiplier={most} numberOfLines={cut} style={{ ...style, flex: 1, ...(state === 'done' && { color: c.soft }), fontWeight: bad || state === 'now' ? '600' : '400' }}>{label}</Text>
-        {!!value && <Text maxFontSizeMultiplier={most} numberOfLines={cut} style={{ ...style, ...semi, maxWidth: '60%', textAlign: 'right', fontVariant: ['tabular-nums'] }}>{value}</Text>}
+        <Text maxFontSizeMultiplier={most} numberOfLines={cut} style={{ ...style, flex: 1, fontWeight: state && !quiet ? '600' : '400' }}>{label}</Text>
+        {!!value && <Text maxFontSizeMultiplier={most} numberOfLines={cut} style={{ ...style, fontSize: size, ...(quiet ? { color: c.soft } : semi), maxWidth: '60%', textAlign: 'right', fontVariant: ['tabular-nums'] }}>{value}</Text>}
       </View>
       {!!bar && level !== undefined && <Meter level={level} c={c} bad={bad} high={bar} />}
     </View>
@@ -404,7 +390,13 @@ export function Face({ session, width, height, working }: { session: Session; wi
 
   // The parts of a number. The line "3 more" takes the place of one part.
   const parts = now.parts ?? [], level = levelOf(now);
-  const partIn = (part: Part, points: number, wide: number): Part => part.state && part.value && !pair(part.label, part.value, points, wide - 23) ? { ...part, value: undefined } : part;
+  // When a state has no room, all of them get smaller, and the names keep their size. Then the shorter word for the state takes the place of its
+  // value, then nothing: a name is not cut for it.
+  const partsOn = (some: Part[], wide: number) => {
+    const fits = (label: string, word: string, size: number) => (ems(label) * 15 + ems(word) * size) * grown * 0.94 + 10 <= wide;
+    const size = some.every(({ label, value, state }) => !state || fits(label, value ?? STATES[state], 15)) ? 15 : 13;
+    return some.map((part) => ({ size, part: part.state ? { ...part, value: [part.value, STATES[part.state]].find((word) => word && fits(part.label, word, size)) ?? '' } : part }));
+  };
   const pieces = (space: number, most: number, wide: number, roomy = false): { used: number; text: React.ReactNode } => {
     const bar = small || !parts.some((part) => part.level !== undefined) ? 0 : roomy ? 16 : large ? 8 : 4, close = small ? 0 : !large ? 8 : roomy ? 16 : parts.length > 6 ? 4 : 8;
     const row = tall(15) + (bar && bar + 4) + close;
@@ -414,7 +406,7 @@ export function Face({ session, width, height, working }: { session: Session; wi
     const more = fits > 1 ? parts.length - some.length : 0, count = some.length + (more ? 1 : 0);
     return { used: count * row - close, text: (
       <View style={{ flexGrow: 1, flexShrink: 1, gap: close, justifyContent: roomy ? 'space-evenly' : 'space-between', maxHeight: roomy ? undefined : count * (row + 10 * grown) - close }}>
-        {some.map((part, i) => <PartLine key={i} part={partIn(part, 15, wide)} bar={bar} c={c} most={LARGEST} />)}
+        {partsOn(some, wide).map((one, i) => <PartLine key={i} {...one} bar={bar} c={c} most={LARGEST} />)}
         {more > 0 && say(`${more} more`, 13, c.soft)}
       </View>
     ) };
@@ -428,7 +420,7 @@ export function Face({ session, width, height, working }: { session: Session; wi
     const said = tell(number.unit, wide), left = high - tall(13) - 4 - number.high - 8;
     if (small) {
       const first = partsIn(parts, 1)[0] ?? (items[0] && { label: items[0].title, value: items[0].side });
-      const line = first && (first.state || !said.text) ? <PartLine part={partIn(first, 15, room)} c={c} most={LARGEST} /> : said.text;
+      const line = first && (first.state || !said.text) ? <PartLine {...partsOn([first], room)[0]} c={c} most={LARGEST} /> : said.text;
       return <View style={card}>{top}{meter ? <View style={{ gap: 8 }}>{meter}{left >= 14 + (line === said.text ? said.high : tall(15)) && line}</View> : <View style={{ height: pieces(left, 3, room).used }}>{pieces(left, 3, room).text}</View>}</View>;
     }
     if (medium) return (

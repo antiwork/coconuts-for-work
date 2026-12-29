@@ -60,14 +60,21 @@ export function Brand() {
   </View>;
 }
 
-export function Button({ text, onPress, secondary, disabled, bad }: { text: string; onPress: () => void; secondary?: boolean; disabled?: boolean; bad?: boolean }) {
+// The title of a screen, or of a part of it.
+export function Title({ second, children }: { second?: boolean; children: React.ReactNode }) {
+  const t = useTheme();
+  return <Text accessibilityRole="header" style={{ color: t.ink, ...(second ? { fontSize: 20, lineHeight: 24, fontWeight: '600' } : { fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }) }}>{children}</Text>;
+}
+
+export function Button({ text, onPress, secondary, disabled, bad, logo }: { text: string; onPress: () => void; secondary?: boolean; disabled?: boolean; bad?: boolean; logo?: React.ReactNode }) {
   const t = useTheme();
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => ({
-      borderRadius: 26, minHeight: 52, padding: 12, alignItems: 'center', justifyContent: 'center',
+      borderRadius: 26, minHeight: 52, padding: 12, flexDirection: 'row', gap: 12, alignItems: 'center', justifyContent: 'center',
       backgroundColor: secondary ? t.faint : t.mine, opacity: pressed || disabled ? 0.65 : 1,
     })}>
-      <Text style={{ color: bad ? t.bad : secondary ? t.ink : t.onMine, fontWeight: '600', fontSize: 17, textAlign: 'center' }}>{text}</Text>
+      {logo}
+      <Text style={{ color: bad ? t.bad : secondary ? t.ink : t.onMine, flexShrink: 1, fontWeight: '600', fontSize: 17, textAlign: 'center' }}>{text}</Text>
     </Pressable>
   );
 }
@@ -293,7 +300,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
       <View style={{ width: '100%', maxWidth: invite?.link ? 800 : 438, alignSelf: 'center', gap: 32 }}>
         <Brand />
         {url.includes('#pair/') ? <View style={{ gap: 16 }}>
-          <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }}>Pair your phone</Text>
+          <Title>Pair your phone</Title>
           <Command key={url} link={url} />
         </View> : invite || setup ? <>
           {invite?.link && <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>{noMac ? 'The invite works once, for 24 hours.' : 'Each step works once for 24 hours.'}</Text>}

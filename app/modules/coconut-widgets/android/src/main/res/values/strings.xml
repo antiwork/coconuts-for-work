@@ -18,10 +18,11 @@
   <string name="coconut_widget_nothing_to_do">Nothing to do</string>
   <string name="coconut_widget_nothing_yet">Nothing yet</string>
   <string name="coconut_widget_more">%1$d more</string>
+  <string name="coconut_widget_urgent">Urgent</string>
   <string name="coconut_widget_state_good">Up</string>
-  <string name="coconut_widget_state_bad">Problem</string>
+  <string name="coconut_widget_state_bad">Failed</string>
   <string name="coconut_widget_state_done">Done</string>
-  <string name="coconut_widget_state_now">Now</string>
+  <string name="coconut_widget_state_now">Doing</string>
   <string name="coconut_widget_state_todo">To do</string>
   <string name="coconut_widget_chart">Chart of %1$d values. The newest is %2$s, the highest %3$s and the lowest %4$s.</string>
 </resources>

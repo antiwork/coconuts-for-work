@@ -16,8 +16,8 @@ import { add, dueOf, hasAgent, loadBento, loadSession, moved, onHomeScreen, putO
 import { EDGE, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
-import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, deadline, useInvite } from './lib/invite';
-import { DEVICE, Device, HOSTED, INVITE, PEOPLE, People, OTHER, Quiet, SIGNIN, START, SignIn, Start, hostedFailure, leaving, takeSigned } from './lib/hosted';
+import { Brand, Button, CONNECT, Connect, Connector, Invite, Send, Title, deadline, useInvite } from './lib/invite';
+import { Address, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, Quiet, SIGNIN, START, SignIn, Start, hostedFailure, leaving, takeSigned } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
@@ -151,9 +151,10 @@ function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => vo
   };
 
   const said = note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{note}</Text>;
+  const leave = () => { setScanning(false); if (back) back(); else showOthers(!others); };
   const macCard = (
     <View style={{ gap: 16 }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }}>Pair with your Mac</Text>
+      <Title>Pair with your Mac</Title>
       {message && <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Paste the message into your coding agent, or open the link for Terminal.</Text>}
       {message ? <Send key={message.url} {...message} copy /> : !appAddress ?
         <Text style={{ color: t.bad }}>Check the company’s app address.</Text> :
@@ -172,11 +173,13 @@ function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => vo
       {/* It hangs from one line, so a step with more in it does not move the title. */}
       <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center', gap: 32 }}>
         <Brand />
-        {!others ? <><SignIn />{said}</> : <>
+        {!others ? <><SignIn onOther={leave} />{said}</> : <>
+          {SIGNIN.length > 0 && <Title>Other ways to sign in</Title>}
           {first}
+          <Address onGo={leave} />
           {START ? <Start device={THIS} onMac={onStart} /> : !HOSTED && macCard}
           <View style={{ gap: 16 }}>
-            <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 20, lineHeight: 24, fontWeight: '600' }}>Have an invite?</Text>
+            <Title second>Have an invite?</Title>
             {scanning ? <>
               <View style={{ height: 280, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000000' }}>
                 {Camera && <Camera.CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => { if (!take(data)) setNote('This is not a Coconuts invite.'); }} />}
@@ -193,8 +196,7 @@ function Pair({ onMac, onStart = onMac, first, back }: { onMac: (mac: Mac) => vo
             <View style={{ marginTop: -24 }}><Quiet testID="pair-mac" text="Pair with a Mac" onPress={() => openMac(true)} /></View>
           ))}
         </>}
-        {(back || SIGNIN.length > 0) && <View style={{ marginTop: -24 }}><Quiet testID="sign-in-others" text={others ? 'Back' : OTHER}
-          onPress={() => { setScanning(false); if (back) back(); else showOthers(!others); }} /></View>}
+        {others && (back || SIGNIN.length > 0) && <View style={{ marginTop: -24 }}><Quiet testID="sign-in-others" text="Back" onPress={leave} /></View>}
       </View>
     </ScrollView>
   );

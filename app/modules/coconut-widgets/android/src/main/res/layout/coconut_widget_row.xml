@@ -16,11 +16,6 @@
     android:layout_height="wrap_content"
     android:baselineAligned="false">
 
-    <ImageView
-      android:id="@+id/coconut_widget_row_mark"
-      android:layout_width="wrap_content"
-      android:layout_height="wrap_content" />
-
     <LinearLayout
       android:id="@+id/coconut_widget_row_date"
       android:layout_width="wrap_content"

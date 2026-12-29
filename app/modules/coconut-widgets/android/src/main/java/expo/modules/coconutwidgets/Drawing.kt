@@ -3,9 +3,6 @@ package expo.modules.coconutwidgets
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -72,30 +69,4 @@ internal fun squaresOf(lines: List<Line>, side: Float, gap: Float, width: Int, h
     }
   }
   return Drawing(draw(true), draw(false))
-}
-
-// The shape of a state on 16 x 16, the same as `Sign` of lib/tiles.tsx: its lines are 2 wide, and each mark stands on the center
-// of its circle. The shape says it, and the color only helps. "todo" has only the empty place, so that the names stay below each other.
-internal fun markOf(state: String, size: Int, density: Float): Bitmap = mask(size, size, density) { paint ->
-  scale(size / 16f, size / 16f)
-  translate(8f, 8f)
-  val hole = Paint(paint).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
-  // Two sides of a box that is `half` high and turned. Its middle is not the middle of the two sides, so it moves up.
-  fun check(half: Float, with: Paint) {
-    translate(0f, (2 - half) * 0.35f)
-    rotate(-45f)
-    drawPath(Path().apply {
-      moveTo(-half, -half / 2); lineTo(2 - half, -half / 2); lineTo(2 - half, half / 2 - 2); lineTo(half, half / 2 - 2); lineTo(half, half / 2); lineTo(-half, half / 2)
-    }, with)
-  }
-  if (state == "bad" || state == "done") drawCircle(0f, 0f, 8f, paint)
-  when (state) {
-    "good" -> check(6f, paint)
-    "done" -> check(4f, hole)
-    "bad" -> repeat(2) { rotate(45f + 45f * it); drawRect(-4f, -1f, 4f, 1f, hole) }
-    "now" -> {
-      drawCircle(0f, 0f, 3f, paint)
-      drawCircle(0f, 0f, 7f, Paint(paint).apply { style = Paint.Style.STROKE; strokeWidth = 2f })
-    }
-  }
 }

@@ -223,6 +223,9 @@ A hero or a stat takes these too. [Widget types](../skills/coconut/references/wi
 | `level` | A number from 0 to 1, drawn as a meter. With `note_tone` set to `bad` the meter is red |
 | `parts` | Up to 8 objects with a `label`, and optional `value`, `level` from 0 to 1 and `state`: `good`, `bad`, `done`, `now` or `todo` |
 
+A part with a `state` shows it as a word on the right: Up, Failed, Done, Doing or To do. Its `value` takes the place of that
+word, such as `3 left` or `Refused`. With no room for it, the widget shows the word again, so keep names and values short.
+
 `parts` and `level` go together, but neither goes with `bars`, `squares` or `periods`. A small widget shows up to 3
 parts and a medium one up to 4. When not all of them fit, a bad part comes first, then `now`, `todo`, `good` and
 `done`, and the widget says how many more there are. An older app shows only the value, unit, change and note, so let

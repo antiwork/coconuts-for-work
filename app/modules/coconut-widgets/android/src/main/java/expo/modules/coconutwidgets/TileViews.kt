@@ -31,8 +31,9 @@ private fun rank(row: Row) = when (row.state) { "bad" -> 0; "now" -> 1; "todo" -
 private const val WIDE = Int.MAX_VALUE / 2
 
 // How the rows of one widget look: the height of a bar in dp (0: no bars), if the detail stands beside the title and not
-// below it, if a row is a number with its name above it, if it is the only one and so the main thing of its column, and the width of the days of tasks.
-private class Look(val bar: Int = 0, val beside: Boolean = false, val pair: Boolean = false, val only: Boolean = false, val days: Int = 0)
+// below it, if a row is a number with its name above it, if it is the only one and so the main thing of its column, the width of the days of tasks,
+// and `little`: the state of a part has the size of a detail.
+private class Look(val bar: Int = 0, val beside: Boolean = false, val pair: Boolean = false, val only: Boolean = false, val days: Int = 0, var little: Boolean = false)
 
 // The figure at the end of what a row says, such as "6 days", as in `partsOf` of lib/tiles.tsx. Below a large number it stands on the right.
 private val FIGURE = Regex("^(?:(.+) · )?([$€£+−-]?\\d[\\d.,]*[%a-z]?(?: [a-z]{1,7})?)$", RegexOption.IGNORE_CASE)
@@ -58,7 +59,7 @@ private class TileViews(private val context: Context, private val item: Item, pr
   private val rowSpace = context.resources.getDimensionPixelSize(R.dimen.coconut_widget_row_space)
   private val time = times.firstOrNull { layoutOf(it, detail, dp(width - 32).toInt()).lineCount == 1 } ?: times.last()
   private val full = dp(width - 32).toInt()
-  private val space = if (tight) 4 else 8 // Above a chart and the last line, and after a sign.
+  private val space = if (tight) 4 else 8 // Above a chart and the last line.
   private val body = dp(height - 32) - high(time, detail, space, full)
   // A wide widget has two columns: the number, and beside it its bars, its parts, all its squares, or the next numbers or list.
   private val gutter = dp((if (tight) 4 else 16) * if (full < dp(248)) 1 else 3)
@@ -298,36 +299,41 @@ private class TileViews(private val context: Context, private val item: Item, pr
     return Squares(squaresOf(lines, side, gap, width.toInt(), text.height, screen.density), text.height, names)
   }
 
-  // A row with its texts measured, or a line such as "3 more". `size`: that of its title. `mark`: the side of its sign, or 0. `down`: the
-  // space above that, for a center on the middle of the capital letters. `column`: the width of a value that starts at the second column.
+  // A row with its texts measured, or a line such as "3 more". `size`: that of its title. `column`: the width of a value that
+  // starts at the second column.
   private class Drawn(val row: Row, val title: CharSequence, val size: Float, val height: Float, val value: CharSequence = "", val below: CharSequence = "",
-    val mark: Int = 0, val down: Int = 0, val column: Int = 0)
+    val column: Int = 0)
   private fun line(text: CharSequence, size: Float, width: Int) = Drawn(Row(""), text, size, layoutOf(text, size, width, spacing = rowSpace).height + rowSpace.toFloat())
+
+  private fun strongOf(row: Row) = face.kind != Kind.PART || row.state == "now" || row.state == "note bad" || row.bad && face.parted
+
+  // The state of a part, which stands on the right when it has no value.
+  private fun wordOf(row: Row) = if (face.kind == Kind.PART && face.parted) STATES[row.state]?.let(context::getString) else null
 
   private fun drawn(row: Row, look: Look, width: Int): Drawn {
     if (look.pair) return line(row.title, detail, width).let { Drawn(row, it.title, detail, it.height + high(bold(row.value), rowText, 0, width), below = bold(row.value)) }
     val part = face.kind == Kind.PART
-    val strong = !part || row.state == "now" || row.state == "note bad" || row.bad && face.parted
+    val strong = strongOf(row)
     val title = if (strong) bold(row.title) else row.title
     val size = if (row.state.startsWith("note")) detail else if (look.only) sizes.first { it <= rowText || it <= sp(20) && fits(row.title, it, 3, body * 0.6f) } else rowText
-    val mark = if (face.parted && row.state in STATES) sp(16).roundToInt() else 0
-    val room = width - (if (mark == 0) 0f else mark + dp(space)) - (if (look.days == 0) 0f else look.days + dp(8))
-    fun taken(text: CharSequence) = if (text.isEmpty()) 0f else wide(text, if (look.beside) detail else size) + dp(8)
+    val word = wordOf(row)
+    val room = width - (if (look.days == 0) 0f else look.days + dp(8))
+    fun taken(text: CharSequence) = if (text.isEmpty()) 0f else wide(text, if (look.beside || look.little) detail else size) + dp(8)
     val figure = if (large && face.kind == Kind.LIST && face.main.isNotEmpty()) FIGURE.matchEntire(row.detail) else null
     var value: CharSequence = if (part && row.value.isNotEmpty()) bold(row.value) else if (look.beside) row.detail else figure?.run { groupValues[2] }.orEmpty()
     var below: CharSequence = if (look.beside || bare) "" else if (look.days == 0 && row.due != null) row.due.words else figure?.run { groupValues[1] } ?: row.detail
     val alone = wide(title, size)
     // The value starts at the second column. When the title or the value needs more, the value stands on the right, if both fit.
     val column = if (look.beside && gutter > dp(16) && alone + dp(8) <= width - half && taken(value) - dp(8) <= half) half else 0
-    // The title comes first: a long detail goes, as does the value of a part whose sign says enough, and a value that would break a word moves below.
-    if ((look.beside && column == 0 || mark > 0 && !large) && taken(value) + alone > room) value = ""
+    // The title comes first: a long detail goes, the value of a state gives its place to the shorter word, and a value that would break a word moves below.
+    if (word != null) value = listOf(row.value, word).filter { it.isNotEmpty() }.map { if (strong) bold(it) else it }.firstOrNull { taken(it) + alone <= room } ?: ""
+    else if (look.beside && column == 0 && taken(value) + alone > room) value = ""
     val longest = row.title.split(' ').maxOf { wide(it, size, strong) }
     if (longest > room) lost++
     if (value.isNotEmpty() && longest > room - taken(value)) { below = value; value = "" }
     val text = layoutOf(title, size, (room - if (column > 0) column + dp(8) else taken(value)).toInt(), spacing = rowSpace)
-    val down = if (mark == 0) 0 else (text.getLineBaseline(0) - rowText * 0.36f - mark / 2f).roundToInt().coerceAtLeast(0)
-    val words = max(text.height + rowSpace + if (look.days == 0) high(below, detail, 0, room.toInt()) else high("1", detail, 0), if (mark == 0) 0f else (mark + down).toFloat())
-    return Drawn(row, title, size, words + if (look.bar > 0 && row.level != null) ceil(dp(4 + look.bar)) else 0f, value, below, mark, down, column)
+    val words = text.height + rowSpace + if (look.days == 0) high(below, detail, 0, room.toInt()) else high("1", detail, 0)
+    return Drawn(row, title, size, words + if (look.bar > 0 && row.level != null) ceil(dp(4 + look.bar)) else 0f, value, below, column)
   }
 
   // Draws as many of the rows as fit in `room`, `most` lines at the most, and gives the height that they take.
@@ -349,8 +355,12 @@ private class TileViews(private val context: Context, private val item: Item, pr
     val top = if (aside) 0f else dp(12) // Above the name of a list. The second column starts at the top.
     val least = dp(if (face.kind == Kind.TASK) 12 else if (rule) space else if (part && small) 1 else 4)
     val widest = if (few) WIDE.toFloat() else dp(if (rule || large && !part || part && aside) 24 else if (small) 8 else 16)
-    val measured = rows.map { drawn(it, look, width) }
     val order = rows.indices.sortedBy { rank(rows[it]) }
+    // When a state has no room, all of them get smaller, and the names keep their size.
+    look.little = order.take(if (rows.size > most) max(1, most - 1) else most).map { rows[it] }.any { row -> wordOf(row)?.let { word ->
+      wide(row.title, rowText, strongOf(row)) + dp(8) + wide(row.value.ifEmpty { word }, rowText, strongOf(row)) > width
+    } ?: false }
+    val measured = rows.map { drawn(it, look, width) }
     // The last tries are one row with no "3 more", and then its title alone, so that a fault shows in the smallest widget too.
     for (tried in min(most, rows.size) downTo -1) {
       val count = max(1, tried)
@@ -372,14 +382,14 @@ private class TileViews(private val context: Context, private val item: Item, pr
       if (head != null) add(place, head, Look(), top, false, hue.strong)
       shown.forEachIndexed { at, one -> add(place, one, look, if (at == 0 && aside && head == null) 0f else gap, rule, colorOf(one.row), if (only) room - high - gap else 0f) }
       if (more != null) add(place, more, Look(), gap, false, hue.soft)
-      if (!part) said += shown.map { listOf(it.title, if (it.row.bad) context.getString(R.string.coconut_widget_state_bad) else "", it.row.due?.words.orEmpty(), it.row.detail).filter { text -> text.isNotEmpty() }.joinToString(", ") }
+      if (!part) said += shown.map { listOf(it.title, if (it.row.bad) context.getString(R.string.coconut_widget_urgent) else "", it.row.due?.words.orEmpty(), it.row.detail).filter { text -> text.isNotEmpty() }.joinToString(", ") }
       return if (only) room else high + gaps * gap
     }
     lost += rows.size + 1
     return 0f
   }
 
-  private fun colorOf(row: Row) = when (row.state) { "bad", "note bad" -> R.color.coconut_widget_words_bad; "done", "note" -> hue.soft; else -> hue.ink }
+  private fun colorOf(row: Row) = when (row.state) { "bad", "note bad" -> R.color.coconut_widget_words_bad; "note" -> hue.soft; else -> hue.ink }
 
   private fun add(place: Int, one: Drawn, look: Look, gap: Float, rule: Boolean, color: Int, push: Float = 0f) {
     val row = RemoteViews(context.packageName, R.layout.coconut_widget_row)
@@ -388,9 +398,6 @@ private class TileViews(private val context: Context, private val item: Item, pr
     row.setViewPadding(R.id.coconut_widget_row_words, 0, if (rule) (gap - above - dp(1)).toInt() else 0, 0, 0)
     row.setViewVisibility(R.id.coconut_widget_row_rule, if (rule) View.VISIBLE else View.GONE)
     row.paint(R.id.coconut_widget_row_rule, "setBackgroundColor", hue.line)
-    row.setViewVisibility(R.id.coconut_widget_row_mark, if (one.mark == 0) View.GONE else View.VISIBLE)
-    if (one.mark > 0) row.picture(R.id.coconut_widget_row_mark, markOf(one.row.state, one.mark, screen.density), if (one.row.bad) color else hue.strong)
-    row.setViewPadding(R.id.coconut_widget_row_mark, 0, one.down, dp(space).toInt(), 0)
     val due = if (look.days == 0) null else one.row.due
     row.setViewVisibility(R.id.coconut_widget_row_date, if (due == null) View.GONE else View.VISIBLE)
     if (due != null) {
@@ -401,7 +408,7 @@ private class TileViews(private val context: Context, private val item: Item, pr
     }
     val fact = one.row.bad && face.kind == Kind.PART && !face.parted // Another number: only its value has the color.
     row.show(R.id.coconut_widget_row_title, one.title, if (look.pair) hue.soft else if (fact) hue.ink else color, one.size)
-    row.show(R.id.coconut_widget_row_value, one.value, if (look.beside) hue.soft else if (one.row.bad && face.kind == Kind.PART) color else hue.ink, if (look.beside) detail else rowText)
+    row.show(R.id.coconut_widget_row_value, one.value, if (look.beside || face.parted && one.row.state in QUIET) hue.soft else if (one.row.bad && face.kind == Kind.PART) color else hue.ink, if (look.beside || look.little) detail else rowText)
     row.show(R.id.coconut_widget_row_detail, one.below, if (look.pair) color else hue.soft, if (look.pair) rowText else detail)
     row.setViewPadding(R.id.coconut_widget_row_detail, 0, push.toInt(), 0, detailSpace) // The bottom line of the column.
     row.setInt(R.id.coconut_widget_row_value, "setMinWidth", one.column)
@@ -414,7 +421,7 @@ private class TileViews(private val context: Context, private val item: Item, pr
   // TalkBack reads the widget as one thing, with its name and with the words and the parts that had no room.
   private fun spoken(): String {
     val parts = if (face.kind != Kind.PART) emptyList() else face.rows.map { row ->
-      row.title + listOf(STATES[row.state]?.let(context::getString).orEmpty(), row.value).filter { it.isNotEmpty() }.joinToString(", ", ": ").removeSuffix(": ")
+      row.title + listOf(STATES[row.state]?.let(context::getString).orEmpty(), row.value).filter { it.isNotEmpty() }.distinct().joinToString(", ", ": ").removeSuffix(": ")
     }
     return (listOf(item.title, "${face.label} ${face.count}".trim(), face.lines[0].first, "${face.main} ${face.unit}".trim(), face.lines[0].second) + face.spoken + parts + said + times[1])
       .filter { it.isNotEmpty() }.joinToString(", ")
@@ -423,3 +430,4 @@ private class TileViews(private val context: Context, private val item: Item, pr
 
 private val STATES = mapOf("good" to R.string.coconut_widget_state_good, "bad" to R.string.coconut_widget_state_bad, "done" to R.string.coconut_widget_state_done,
   "now" to R.string.coconut_widget_state_now, "todo" to R.string.coconut_widget_state_todo)
+private val QUIET = setOf("good", "done", "todo")
