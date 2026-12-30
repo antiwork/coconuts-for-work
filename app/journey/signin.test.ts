@@ -15,7 +15,7 @@ import { sells, store } from './store';
 // server plays the store of the plan.
 const GITHUB = 'http://127.0.0.1:8796';
 interface Account { id: number; login: string; name: string | null; orgs: string[] }
-const ORGS = ['acme', 'globex', 'initech', 'umbra', 'hooli', 'vandelay'];
+const ORGS = ['acme', 'globex', 'initech', 'umbra', 'hooli', 'vandelay', 'wayne'];
 let account: Account;
 let seen: { redirect_uri?: string; scope?: string; secret?: string } = {};
 let github: Server, service: ChildProcess, browser: Browser;
@@ -57,7 +57,7 @@ after(async () => {
 });
 
 // An open page goes on asking for updates, and the server limits the requests of one address.
-afterEach(() => Promise.all(browser.contexts().map((context) => context.close())));
+afterEach(() => { store.silent = false; return Promise.all(browser.contexts().map((context) => context.close())); });
 
 const hal: Account = { id: 7, login: 'hal', name: 'Hal Jordan', orgs: ['acme'] };
 const ada: Account = { id: 8, login: 'ada', name: null, orgs: ['acme', 'globex'] };
@@ -223,6 +223,27 @@ test('a checkout that does not open in the app opens in a tab, and the last devi
   await leave();
   await page.getByTestId('menu-Sign Out').click();
   await page.getByTestId('sign-in').waitFor();
+});
+
+test('the person who pays keeps the plan when the first person comes back', { timeout: 300_000, skip: unsold }, async () => {
+  const enter = async (id: number, name: string) => {
+    const page = await signIn({ id, login: name.toLowerCase(), name, orgs: ['wayne'] }, 'wayne');
+    await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+    return page;
+  };
+  const first = await enter(13, 'Ida'), page = await enter(14, 'Max');
+  await first.getByTestId('company-menu').click();
+  await first.getByTestId('sign-out').click();
+  await first.getByTestId('menu-Sign Out').click();
+  await first.getByTestId('sign-in').waitFor();
+  await people(page, 'Max');
+  await page.getByRole('button', { name: 'Pay for 1 Person' }).click();
+  await page.frameLocator('iframe[title="Checkout"]').getByRole('button', { name: 'Pay' }).click();
+  await page.getByText('Paid for 1 person').waitFor();
+  await enter(13, 'Ida');
+  await people(page, 'Ida', 'Max');
+  await page.getByText('Paid for 1 of 2 people').waitFor();
+  await page.getByRole('button', { name: 'Add 1 Seat' }).waitFor();
 });
 
 test('a new address asks a person of two organizations which one it is, and then takes only its members', { timeout: 300_000 }, async () => {

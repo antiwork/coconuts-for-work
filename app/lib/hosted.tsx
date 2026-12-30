@@ -213,9 +213,10 @@ export function People({ mac, disconnect, loading }: Panel) {
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let closed = false;
+    const first = opening(mac); // The person who pays sees the plan too, when somebody else is the lead.
     mac.get<Listed>('/v1/people').then(async (value) => {
-      const plan = value.lead ? await opening(mac) : undefined;
-      if (!closed) setList({ ...value, plan });
+      const plan = await first;
+      if (!closed) setList({ ...value, plan: value.lead || plan?.payer ? plan : undefined });
     }).catch((e) => {
       if (closed) return;
       if (e instanceof Unpaired) disconnect(); else setError(hostedFailure(e));

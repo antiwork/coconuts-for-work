@@ -2,7 +2,7 @@
 // asks for nothing and says nothing.
 import type { Mac } from './mac';
 
-export interface Plan { price: string; people: number; seats: number; until?: number; buy?: string; manage?: string }
+export interface Plan { price: string; people: number; seats: number; until?: number; buy?: string; manage?: string; payer?: boolean }
 export interface Words { title: string; line?: string; act?: string; quiet?: boolean }
 export const PRICE = process.env.EXPO_PUBLIC_COCONUTS_PRICE ?? '';
 

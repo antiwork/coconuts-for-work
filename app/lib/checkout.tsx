@@ -108,7 +108,7 @@ function Checkout({ company, buy, loading, onSale, onClose }: {
   );
 }
 
-// In the People panel, above the list. Only the lead can act on it, so nobody else sees it. `first`: see `opening`.
+// In the People panel, above the list. Only the lead and the person who pays see it. `first`: see `opening`.
 export function Membership({ mac, first, loading }: { mac: Mac; first: Plan | null; loading: React.ReactNode }) {
   const t = useTheme();
   const [plan, setPlan] = useState(first);
