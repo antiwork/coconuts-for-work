@@ -119,7 +119,8 @@ one. With none, you choose an address, and that starts the company of your organ
 the rest: the address of a company, an invite, a pairing link and a Mac. After that each member of the organization comes in with no invite.
 **Invite People** shows that address, and **Invite Someone** shares it. The people of a company are the people of
 its organization: the app does not add or remove one. Who leaves the organization loses access. Where
-the server [sells a plan](company.md#a-plan-for-the-server), the first person pays there too. A company without a
+the server [sells a plan](company.md#a-plan-for-the-server), the first person pays there too, and
+[a new person can need a free seat](company.md#a-seat-for-a-new-person). A company without a
 sign-in has one person, with as many devices as they need. Add a second one early.
 The data of the company is erased when a person signs out of its last app device.
 **Delete Account** in **…** says what goes and what stays, and then deletes your account ([company.md](company.md#delete-an-account)).

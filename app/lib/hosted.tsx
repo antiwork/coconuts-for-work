@@ -143,7 +143,7 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
 }
 
 interface Person { id: string; name: string; me: boolean; lead: boolean; devices: number }
-interface Listed { join?: { url: string; by: string }; lead: boolean; last: boolean; people: Person[] }
+interface Listed { join?: { url: string; by: string; ask_for_seat?: string }; lead: boolean; last: boolean; people: Person[] }
 interface Made { phone: string; link: string; expires: number }
 
 // A QR code and a link that work once, for another device of mine.
@@ -164,17 +164,19 @@ function Pass({ url, expires, line, send }: { url: string; expires: number; line
   );
 }
 
-// The people of the organization need no invite: they get the address and sign in.
-function Join({ url, by, company }: { url: string; by: string; company: string }) {
-  const t = useTheme();
+// The people of the organization need no invite: they get the address and sign in. `ask`: who can add a seat, while none is
+// free. It is empty for that person. The address is not the next step then, so its button is quiet.
+function Join({ url, by, ask, company }: { url: string; by: string; ask?: string; company: string }) {
+  const t = useTheme(), full = ask !== undefined;
   const [failed, fail] = useState(false);
   const shares = !web || (mobile && typeof navigator.share === 'function');
   const share = () => Share.share({ message: url }).catch((e) => { if ((e as Error).name !== 'AbortError') fail(true); });
   return (
     <View testID="join-address" style={{ gap: 8 }}>
-      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>Anyone in {company} on {by} can join. Send them this address and they sign in.</Text>
-      {shares && <Button text="Invite Someone" onPress={share} />}
-      <Copy what="link" value={url} secondary={shares} />
+      <Text testID="join-line" style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{`Anyone in ${company} on ${by} can join${full
+        ? ` once they have a seat.${ask && ` Ask ${ask} to add one.`}` : '. Send them this address and they sign in.'}`}</Text>
+      {shares && <Button text="Invite Someone" onPress={share} secondary={full} />}
+      <Copy what="link" value={url} secondary={shares || full} />
       {failed && <Text style={{ color: t.bad }}>This device could not share the link.</Text>}
     </View>
   );
@@ -210,7 +212,7 @@ export function People({ mac, disconnect, loading }: Panel) {
   const t = useTheme();
   const [list, setList] = useState<Listed & { plan?: Plan | null }>();
   const [error, setError] = useState('');
-  const [choosing, choose] = useState(false);
+  const [choosing, choose] = useState<number>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let closed = false;
@@ -229,16 +231,20 @@ export function People({ mac, disconnect, loading }: Panel) {
     <Text accessibilityRole="alert" style={{ color: t.bad }}>{error}</Text>
     <Button text="Try Again" onPress={() => { setError(''); retry(attempt + 1); }} secondary />
   </View> : <View style={{ alignItems: 'center' }}>{loading}</View>;
+  const { join, plan } = list, short = !!plan && plan.people > plan.seats;
+  const rows = list.people.map(({ id, name, me }) => ({ id, name, color: t.ink, note: me ? 'You' : '' }));
+  rows.splice(rows.findIndex(({ note }) => note) + 1, 0, // Under my own name, so that a long list does not hide them.
+    ...(plan?.waits ?? []).map((name, at) => ({ id: `waits-${at}`, name, color: t.soft, note: short ? 'Waiting for a seat' : 'Not in yet' })));
   return (
     <View testID="people" style={{ gap: 16 }}>
-      {!choosing && list.join && <Join {...list.join} company={mac.name} />}
-      {list.plan !== undefined && <Membership mac={mac} first={list.plan} choosing={choosing} choose={choose} loading={loading} />}
+      {!choosing && join && <Join url={join.url} by={join.by} ask={!plan ? join.ask_for_seat : plan.full ? '' : undefined} company={mac.name} />}
+      {plan !== undefined && <Membership mac={mac} plan={plan} setPlan={(now) => setList((was) => was && { ...was, plan: now })} choosing={choosing} choose={choose} loading={loading} />}
       {!choosing && <View>
-        {list.people.map((person, index) => (
-          <View key={person.id} testID={`people-${person.name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12,
+        {rows.map(({ id, name, color, note }, index) => (
+          <View key={id} testID={`people-${name}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12,
             borderTopWidth: index ? 1 : 0, borderTopColor: t.faint, paddingVertical: 12 }}>
-            <Text numberOfLines={1} style={{ color: t.ink, fontSize: 17, fontWeight: '600', flex: 1 }}>{person.name}</Text>
-            <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{person.me ? 'You' : ''}</Text>
+            <Text numberOfLines={1} style={{ color, fontSize: 17, fontWeight: '600', flex: 1 }}>{name}</Text>
+            <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{note}</Text>
           </View>
         ))}
       </View>}

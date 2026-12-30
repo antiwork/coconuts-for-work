@@ -7,7 +7,7 @@ import { AppState, Linking, Modal, Platform, Pressable, Text, View, type HostIns
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Quiet } from './invite';
 import type { Mac } from './mac';
-import { PRICE, THERE, askAgain, buy, paid, readPlan, restore, said, waiting, type Plan } from './plan';
+import { FREE, PRICE, THERE, askAgain, buy, inside, paid, readPlan, restore, said, waiting, type Plan } from './plan';
 import { shopOf } from './purchases';
 import { Seats } from './seats';
 import { useTheme, type Theme } from './theme';
@@ -62,7 +62,8 @@ export function Price() {
     if (PRICE) shop?.offers().then(([one]) => { if (one?.seats === 1) setPrice(one.price); }).catch(() => undefined);
   }, []);
   return price ? <Text testID="plan-price" style={{ color: t.soft, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>
-    {`A company pays ${price} a month for ${web ? 'each' : 'one'} person.`}</Text> : null;
+    {FREE ? `Free for ${FREE} ${FREE === 1 ? 'day' : 'days'}.\nThen a company pays ${price} a month per person.`
+      : `A company pays ${price} a month for ${web ? 'each' : 'one'} person.`}</Text> : null;
 }
 
 // What a page of the store says.
@@ -174,13 +175,13 @@ export function Subscription({ mac, plan, people, loading, onClose }: {
     tab={plan.manage!} loading={loading} onClose={() => onClose()} onHear={({ type }) => { if (type === 'updated' || type === 'cancelled') ask(4); }} />;
 }
 
-// In the People panel, above the list. Only the lead and the person who pays see it. `first`: see `opening`. The choice of
-// seats takes the whole panel.
-export function Membership({ mac, first, choosing, choose, loading }: {
-  mac: Mac; first: Plan | null; choosing: boolean; choose: (on: boolean) => void; loading: React.ReactNode;
+// In the People panel, above the list. Only the lead and the person who pays see it. The panel keeps the plan, because its
+// other parts change with the seats too: see `opening` for the first one. `choosing`: the choice of seats takes the whole
+// panel, and starts with so many.
+export function Membership({ mac, plan, setPlan, choosing, choose, loading }: {
+  mac: Mac; plan: Plan | null; setPlan: (plan: Plan | null) => void; choosing?: number; choose: (start?: number) => void; loading: React.ReactNode;
 }) {
   const t = useTheme();
-  const [plan, setPlan] = useState(first);
   const [busy, setBusy] = useState<'buy' | 'restore'>();
   const [error, setError] = useState('');
   const [wait, setWait] = useState(() => waiting(mac));
@@ -190,10 +191,10 @@ export function Membership({ mac, first, choosing, choose, loading }: {
   const [turn, again] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     let closed = false, timer: ReturnType<typeof setTimeout>;
-    (!turn && first ? Promise.resolve(first) : readPlan(mac, shop)).then((now) => {
+    (!turn && plan ? Promise.resolve(plan) : readPlan(mac, shop)).then((now) => {
       if (closed) return;
       setPlan(now);
-      if (!now?.offers?.length) choose(false); // Another store has the membership now.
+      if (!now?.offers?.length) choose(); // Another store has the membership now.
       return now;
     }).catch(() => undefined).then((now) => {
       if (closed) return;
@@ -213,9 +214,9 @@ export function Membership({ mac, first, choosing, choose, loading }: {
 
   const words = wait ?? (plan ? said(plan, here) : undefined), quiet = words?.quiet, name = shop && plan?.[shop.store];
   // The App Store opens in the app, so this ends when it closes.
-  const manage = () => void (web ? Linking.openURL(plan!.manage!) : shop!.manage(plan?.mine?.product)).then(() => { choose(false); again(); }, () => undefined);
-  const press = () => words?.seats ? choose(!!plan?.offers?.length) : !web || plan?.manage && !plan.payer ? manage()
-    : plan?.payer ? setManaged({ plan, people: words?.more ? plan.people : undefined }) : setBuying(plan?.buy);
+  const manage = () => void (web ? Linking.openURL(plan!.manage!) : shop!.manage(plan?.mine?.product)).then(() => { choose(); again(); }, () => undefined);
+  const press = () => words?.seats ? choose(plan?.offers?.length && (plan.want ?? plan.people)) : !web || plan?.manage && !plan.payer ? manage()
+    : plan?.payer ? setManaged({ plan, people: words?.more ? plan.want ?? plan.people : undefined }) : setBuying(plan?.buy);
   const back = () => {
     setBuying(undefined);
     setManaged(undefined);
@@ -228,13 +229,13 @@ export function Membership({ mac, first, choosing, choose, loading }: {
     work().then((changed) => {
       if (!changed) return;
       setWait(waiting(mac));
-      choose(false);
+      choose();
       again();
     }).catch((e: Error) => setError(e.message)).finally(() => setBusy(undefined));
   };
-  if (choosing && shop && name && plan?.offers?.length) return <Seats company={mac.name} people={plan.people} seats={plan.seats} next={plan.next?.seats}
+  if (choosing && shop && name && plan?.offers?.length) return <Seats company={mac.name} people={plan.people} inside={inside(plan)} start={choosing} seats={plan.seats} next={plan.next?.seats}
     offers={plan.offers} there={THERE[shop.store]} apple={shop.store === 'apple'} busy={busy} error={error} terms={SITE + '/terms'} privacy={SITE + '/privacy'}
-    onManage={manage} onRestore={() => run('restore', () => restore(mac, shop))} onBack={() => { setError(''); choose(false); }}
+    onManage={manage} onRestore={() => run('restore', () => restore(mac, shop))} onBack={() => { setError(''); choose(); }}
     onBuy={(offer) => run('buy', () => buy(mac, shop, plan, offer, name))} />;
   return <>
     {words && <View testID="plan" style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: t.faint, paddingTop: 14, paddingBottom: quiet || words.more ? 8 : 14, gap: quiet ? 8 : 12, marginBottom: -16 }}>
@@ -243,8 +244,8 @@ export function Membership({ mac, first, choosing, choose, loading }: {
         {words.line && <Text testID="plan-line" style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{words.line}</Text>}
       </View>
       {words.act && (quiet ? <Quiet testID="plan-change" text={words.act} onPress={press} />
-        : <View testID="plan-act"><Button text={words.act} onPress={press} secondary /></View>)}
-      {words.more && <Quiet testID="plan-change" text={words.more} onPress={() => setManaged({ plan: plan! })} />}
+        : <View testID="plan-act"><Button text={words.act} onPress={press} secondary={!plan?.full} /></View>)}
+      {words.more && <Quiet testID="plan-change" text={words.more} onPress={() => web ? setManaged({ plan: plan! }) : choose(plan!.seats)} />}
     </View>}
     {buying && <Checkout company={mac.name} buy={buying} loading={loading} onClose={back}
       onSale={(sale) => { paid.set(mac, { sale, at: Date.now() }); setWait(waiting(mac)); back(); }} />}

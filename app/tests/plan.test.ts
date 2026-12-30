@@ -49,6 +49,50 @@ test('the web says what a company pays and the one thing to do about it', async 
   for (const [plan, words] of cases) assert.deepEqual(said(plan, 'web'), words);
 });
 
+test('the panel says when a new person needs a seat, sells one for them, and says when they can sign in', async () => {
+  const { said } = await load(), link = 'A new tab opens and emails a link to the person who paid.';
+  const waits = ['Lee Chen'], two = ['Lee Chen', 'Max Roy'], used = { full: true, want: 4 }, title = '$4 a month for each person', free = { price: '$4', people: 3, seats: 0, free: until };
+  const cases: [Plan, Words][] = [
+    [free, { title: `Free until ${day}`, line: 'After that, nobody new can join until each person has a seat. A seat is $4 a month. Nobody loses access.' }],
+    // Seats for only the people who are in would let nobody new in.
+    [{ ...unpaid('$4', 3), full: true, want: 4 }, { title, line: '3 people now, and 1 seat for the next: $16 a month, plus tax where it applies.', act: 'Pay for 4 Seats' }],
+    [{ ...unpaid('$4', 1), full: true, want: 2 }, { title, line: '1 person now, and 1 seat for the next: $8 a month, plus tax where it applies.', act: 'Pay for 2 Seats' }],
+    [{ ...unpaid('4,99 €', 3), full: true, want: 4 }, { title: '4,99 € a month for each person', line: '3 people now, and 1 seat for the next. Tax is added where it applies.', act: 'Pay for 4 Seats' }],
+    // The person who waits is the next one.
+    [{ ...unpaid('$4', 4), full: true, waits }, { title, line: '3 people now, and Lee Chen is waiting: $16 a month, plus tax where it applies.', act: 'Pay for 4 Seats' }],
+    [{ ...unpaid('$4', 5), full: true, waits: two }, { title, line: '3 people now, and 2 people are waiting: $20 a month, plus tax where it applies.', act: 'Pay for 5 Seats' }],
+    [pays(4, 3, { full: true, waits }), { title: 'Paid for 3 of 4 people', line: 'Lee Chen is waiting for a seat.', act: 'Add 1 Seat', more: membership.act }],
+    [pays(5, 3, { full: true, waits: two }), { title: 'Paid for 3 of 5 people', line: '2 people are waiting for a seat.', act: 'Add 2 Seats', more: membership.act }],
+    // One of them is in without a seat, or one of them can have the free seat.
+    [pays(5, 3, { full: true, waits }), { title: 'Paid for 3 of 5 people', line: '2 people have no seat yet.', act: 'Add 2 Seats', more: membership.act }],
+    [pays(5, 4, { waits: two }), { title: 'Paid for 4 of 5 people', line: '1 person has no seat yet.', act: 'Add 1 Seat', more: membership.act }],
+    [paid(4, 3, { full: true, waits }), { title: 'Paid for 3 of 4 people', line: `${link} They set the seats to 4 there.`, act: 'Add 1 Seat' }],
+    [bought(4, 3, { full: true, waits }), { title: 'Paid for 3 of 4 people', line: 'Lee Chen is waiting for a seat. Bought in the App Store. Add seats in the phone app.' }],
+    // Each seat is used, and nobody waits.
+    [pays(3, 3, used), { title: 'Paid for 3 people', line: 'All 3 seats are used.', act: 'Add 1 Seat', more: membership.act }],
+    [pays(1, 1, { full: true, want: 2 }), { title: 'Paid for 1 person', line: 'The seat is used.', act: 'Add 1 Seat', more: membership.act }],
+    [pays(3, 3, { ...used, ...next(2) }), { title: 'Paid for 3 people', line: `All 3 seats are used. From ${day} it is 2 seats. 1 person will have no seat then.`, act: 'Add 1 Seat', more: membership.act }],
+    [pays(3, 3, { ...used, until }), { title: `Paid for 3 people until ${day}`, line: 'It is cancelled and does not renew. All 3 seats are used.', act: 'Restart' }],
+    [paid(3, 3, used), { title: 'Paid for 3 people', line: `${link} They set the seats to 4 there.`, act: 'Add 1 Seat' }],
+    [bought(3, 3, used), { title: 'Paid for 3 people', line: 'All 3 seats are used. Bought in the App Store. Add seats in the phone app.' }],
+    [pays(4, 4, { waits }), { title: 'Paid for 4 people', line: 'Lee Chen can sign in now.', ...membership }],
+    [pays(4, 6, { waits }), { title: 'Paid for 6 people', line: 'Lee Chen can sign in now.', ...membership }],
+    [pays(5, 5, { waits: two }), { title: 'Paid for 5 people', line: '2 people can sign in now.', ...membership }],
+    [pays(4, 5, { waits, ...next(4) }), { title: 'Paid for 5 people', line: `From ${day} it is 4 seats.`, ...membership }],
+    [paid(4, 4, { waits }), { title: 'Paid for 4 people', line: `Lee Chen can sign in now. ${link}`, ...membership }],
+    [bought(4, 4, { waits }), { title: 'Paid for 4 people', line: 'Lee Chen can sign in now. Bought in the App Store. Change or cancel it in the phone app.' }],
+  ];
+  for (const [plan, words] of cases) assert.deepEqual(said(plan, 'web'), words);
+  // A phone names no price of the web.
+  for (const here of ['apple', undefined] as const)
+    assert.deepEqual(said(free, here), { title: `Free until ${day}`, line: 'After that, nobody new can join until each person has a seat. Nobody loses access.' });
+  const seats = (people: number, more: Partial<Plan>) => said({ ...unpaid('$4', people), offers, ...more }, 'apple');
+  const choose = { title: 'One seat for each person', act: 'Choose Seats', seats: true };
+  assert.deepEqual(seats(3, { want: 4 }), { ...choose, line: '3 people now, and 1 seat for the next: 4 seats for $16.00 a month.' });
+  assert.deepEqual(seats(30, { want: 31 }), { ...choose, line: '30 people now, and 1 seat for the next: 35 seats for $140.00 a month.' });
+  assert.deepEqual(seats(35, { want: 36 }), { ...choose, line: '35 people now, and 1 seat for the next.' });
+});
+
 // A membership of a phone store, and the numbers of seats that the store sells.
 const bought = (people: number, seats: number, more?: Partial<Plan>): Plan => ({ price: '$4', people, seats, store: 'apple', ...more });
 const offers = [1, 2, 3, 4, 5, 30, 35].map((seats) => ({ seats, price: `$${seats * 4}.00`, id: `com.acme.seats.${seats}` }));
@@ -90,6 +134,15 @@ test('a phone names only its own store, and offers a change only to the account 
     [own(5, 5, next(3)), { title: 'Paid for 5 people', line: `From ${day} it is 3 seats. 2 people will have no seat then.`, ...choose }],
     [own(5, 3, next(2)), { title: 'Paid for 3 of 5 people', line: `2 people have no seat yet. From ${day} it is 2 seats.`, act: 'Add 2 Seats', seats: true }],
     [own(5, 3, { until }), { title: `Paid for 3 people until ${day}`, line: 'It is cancelled and does not renew.', act: 'Renew' }],
+    // A new person needs a free seat. The way to fewer seats and out stays in sight.
+    [own(3, 3, { full: true, want: 4 }), { title: 'Paid for 3 people', line: 'All 3 seats are used.', act: 'Add 1 Seat', seats: true, more: choose.act }],
+    [own(5, 5, { full: true, want: 6 }), { title: 'Paid for 5 people', line: 'All 5 seats are used. The next size is 30 seats.', act: 'Add 25 Seats', seats: true, more: choose.act }],
+    [own(5, 5, { full: true, want: 6, ...next(3) }), { title: 'Paid for 5 people', line: `All 5 seats are used. From ${day} it is 3 seats. 2 people will have no seat then. The next size is 30 seats.`,
+      act: 'Add 25 Seats', seats: true, more: choose.act }],
+    [own(35, 35, { full: true, want: 36 }), { title: 'Paid for 35 people', line: 'All 35 seats are used.', ...choose }],
+    [own(4, 3, { full: true, waits: ['Lee Chen'] }), { title: 'Paid for 3 of 4 people', line: 'Lee Chen is waiting for a seat.', act: 'Add 1 Seat', seats: true, more: choose.act }],
+    [bought(3, 3, { offers, full: true, want: 4 }), { title: 'Paid for 3 people', line: `All 3 seats are used. ${other}` }],
+    [paid(3, 3, { full: true, want: 4 }), { title: 'Paid for 3 people', line: 'All 3 seats are used. It can only be changed where it was bought.' }],
     [own(3, 3, { offers: [] }), { title: 'Paid for 3 people', act: 'Cancel in the App Store', quiet: true }],
     [bought(3, 0, { held: true }), { title: 'The subscription is not paid now', line: 'See why in the App Store. Your seats show here when it is paid.', act: 'Open the App Store' }],
     // Another account of this store pays.
@@ -97,8 +150,10 @@ test('a phone names only its own store, and offers a change only to the account 
     [bought(3, 5, { offers, ...next(3) }), { title: 'Paid for 5 people', line: `From ${day} it is 3 seats. ${other}` }],
     // The store of this phone does not answer.
     [bought(3, 3), { title: 'Paid for 3 people' }],
+    [bought(5, 3), { title: 'Paid for 3 of 5 people', line: '2 people have no seat yet.' }],
     // Bought on the web, or at the store of another phone.
-    [paid(5, 3), { title: 'Paid for 3 of 5 people' }],
+    [paid(5, 3), { title: 'Paid for 3 of 5 people', line: '2 people have no seat yet. It can only be changed where it was bought.' }],
+    [paid(5, 3, next(2)), { title: 'Paid for 3 of 5 people', line: `2 people have no seat yet. From ${day} it is 2 seats. It can only be changed where it was bought.` }],
     [paid(3, 3, { until }), { title: `Paid for 3 people until ${day}` }],
     [bought(3, 5, { store: 'google', ...next(3) }), { title: 'Paid for 5 people', line: `From ${day} it is 3 seats.` }],
     [bought(3, 0, { store: 'google', held: true }), { title: 'The subscription is not paid now', line: 'It can only be changed where it was bought.' }],
@@ -258,7 +313,7 @@ test('the sale of a checkout waits until the server takes it', async () => {
 test('the panel asks again until each person has a seat and no payment waits', async () => {
   const { askAgain, paid: payment } = await load();
   const { mac } = server(() => undefined);
-  assert.deepEqual([paid(3, 3), paid(3, 5), null].map((plan) => askAgain(mac, plan)), [undefined, undefined, undefined]);
+  assert.deepEqual([paid(3, 3), paid(3, 5), { ...unpaid('$4', 3), free: until }, null].map((plan) => askAgain(mac, plan)), [undefined, undefined, undefined, undefined]);
   assert.deepEqual([undefined, unpaid('$4', 3), paid(3, 2), paid(3, 3, { until })].map((plan) => askAgain(mac, plan)), [10_000, 10_000, 10_000, 10_000]);
   payment.set(mac, { at: Date.now(), had: 3 }); // More seats than people: the three from before are not the answer.
   assert.equal(askAgain(mac, paid(3, 3)), 3000);

@@ -4,7 +4,7 @@ import * as github from './github';
 import type { Installation } from './github';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
-import { bought, lasts, links, names, NOT_OURS, paid, price, session, taken, type Keys, type Purchase } from './plan';
+import { bought, freeDays, lasts, links, names, NOT_OURS, paid, price, session, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { address, call, CALLS, fitted, found, named, open, REST, sourced, type Enter, type Server, type Sources } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
@@ -36,6 +36,8 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   accounts?: Record<string, Account>; kept?: boolean;
+  // Until `free` a new person needs no seat. `waits`: the people who found none free, for 7 days after their last try.
+  free?: number; waits?: { identity: string; name: string; at: number }[];
   // `servers`: the MCP servers that people connected, each with the token of the person `by`. `asked`: links that take such a
   // token. No answer of the company has either. `reading`: when the company reads the sources of its widgets next. `reads`: how often a source was asked.
   runs?: number; vision?: string; values?: string; servers?: Record<string, Server>; asked?: Asked[]; reading?: number; reads?: number;
@@ -69,6 +71,7 @@ interface Env extends Keys, github.Keys { // The secrets of the stores (connecto
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
 const PEOPLE = 100, DEVICES = 300, INVITES = 300, WIDGETS = 500, MOST = 20;
 const SIGNED = 10; // Browsers of one person who signs in with an account.
+const QUEUE = 20, QUEUED = 7 * day; // People who wait for a free seat.
 const PAGES = 500; // Parts of HTML in one company, 100 million characters.
 const RUNS = 200, PARTS = 100; // One record keeps 200 runs, and the company keeps the last 100 records.
 const BODY = 65536, PAGE_BODY = 6 * 1024 ** 2 + BODY, PART = 200_000; // One value of the storage takes 2 MB.
@@ -217,6 +220,7 @@ export class Company {
     const values: [string, string][] = [], gone: string[] = [], { accounts = {}, devices, invites } = state.company;
     const live = [...devices, ...invites.filter((one) => one.until > Date.now())];
     for (const id of Object.keys(accounts)) if (!live.some((one) => one.member === id)) delete accounts[id]; // Nothing to unpair.
+    state.company.waits = state.company.waits?.filter((one) => one.at > Date.now() - QUEUED);
     // A token goes with the last device of its person.
     const here = ({ by }: { by: string }) => devices.some((one) => one.member === by), { servers, asked } = state.company;
     if (servers) state.company.servers = Object.fromEntries(Object.entries(servers).filter(([, one]) => here(one)));
@@ -235,11 +239,11 @@ export class Company {
   }
 
   // The storage has one alarm, so each change sets it to the first of all the times that wait: a message to a phone, a
-  // read of the sources, the end of a sign-in that nobody paired with, and a question to the store about a membership of a
-  // company that is gone.
+  // read of the sources, the end of a sign-in that nobody paired with, the last day of a name that waits for a seat, and a
+  // question to the store about a membership of a company that is gone.
   private wake(company: Records | undefined, purchases: Record<string, Purchase>) {
     const times = Object.values(purchases).map((one) => one.ask);
-    if (company) times.push(company.reading, ...company.devices.map((one) => one.phone?.due));
+    if (company) times.push(company.reading, ...company.devices.map((one) => one.phone?.due), ...(company.waits ?? []).map((one) => one.at + QUEUED));
     if (company && !company.devices.length && !company.kept) times.push(Math.max(...company.invites.map((one) => one.until)) + minute);
     const first = Math.min(...times.filter((at) => at! > 0) as number[]);
     return first < Infinity ? this.ctx.storage.setAlarm(first) : undefined;
@@ -266,6 +270,10 @@ export class Company {
       if (page && 'sources' in body) body = await this.filled(request, body); // A source can be slow, and the other requests go on.
       if (request.method === 'POST' && url.pathname === '/v1/source') return reply(await this.connect(request, body));
       if (this.sells && request.method === 'POST' && url.pathname === '/v1/plan/manage') return reply(await this.manage(await this.load(), request));
+      if (url.pathname === '/enter') { // The payer can have changed the seats at the store, so ask it before a new person comes.
+        const company = (await this.load())?.company;
+        if (company && this.seatsFrom(company)! <= Date.now() && !company.people.some((one) => one.identity === body.identity)) await this.look();
+      }
       if (this.sells && ['/paid', '/v1/plan'].includes(url.pathname)) {
         const state = await this.load(), company = state?.company;
         const device = url.pathname === '/v1/plan' && this.device(state, request); // Nobody else starts a question to the store.
@@ -418,7 +426,7 @@ export class Company {
       case 'POST /v1/sessions/connect_source': return reply(await this.connectSource(state, me, body));
       case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
       case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
-      case 'GET /v1/people': return reply(this.people(state, device, me));
+      case 'GET /v1/people': return reply(await this.people(state, device, me));
       case 'GET /v1/plan': case 'POST /v1/plan': if (!this.sells || !state.company.home) break; return reply(await this.plan(state, device));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
       case 'GET /v1/account': return reply(await this.account(state, me));
@@ -510,6 +518,13 @@ export class Company {
     // Both limits first: a refusal changes nothing.
     if (!known && company.people.length >= PEOPLE) throw new Refused(`This company has ${PEOPLE} people.`, 409);
     if (company.devices.length >= DEVICES) throw new Refused(`This company has ${DEVICES} devices. Unpair one first.`, 409);
+    company.free ??= this.seatsFrom(company);
+    company.waits = company.waits?.filter((one) => one.identity !== identity);
+    if (!known && await this.full(company)) { // The person who can add a seat sees who waits for one.
+      company.waits = [...company.waits ?? [], { identity, name, at: Date.now() }].slice(-QUEUE);
+      await this.write(state);
+      throw new Refused(`${company.name} has no seat for you yet. Ask ${(await this.adds(company)).name} to add one, then try again.`, 402);
+    }
     const person = known ?? { id: key('person:'), name, identity };
     person.name = name; // Each sign-in says how the person is called now.
     if (account) { // GitHub gives a login that is free again to another person.
@@ -866,7 +881,7 @@ export class Company {
   // After a company is erased, another organization can take its route.
   private ticket = ({ route, home }: Records) => `${route}.${this.vault.proof('plan', `${route}/${home}`)}`;
   // How it names the person who gets the link. They are the same person when they sign in again to an erased company.
-  private payer = ({ route, people }: Records, { member }: Device) => this.vault.proof('payer', `${route}/${people.find((one) => one.id === member)!.identity}`);
+  private payer = ({ route, people }: Records, { member }: Pick<Device, 'member'>) => this.vault.proof('payer', `${route}/${people.find((one) => one.id === member)!.identity}`);
 
   // What was bought for this route at the store, by the ID of the membership. It is no part of the company, because its payer can pay
   // while the company is erased, or while the next company has the route. A company counts only what has its own ticket.
@@ -918,27 +933,57 @@ export class Company {
     })) as Record<string, Purchase>;
   }
 
-  // The paid memberships of a company, and `one`: the membership that its payer manages.
-  private async memberships(ticket: string) {
-    const ours = Object.values(await this.purchases()).filter((one) => names(one, ticket) && !(one.until! <= Date.now()));
-    const live = ours.filter((one) => one.seats);
-    return { live, one: live.find((one) => !one.until) ?? live[0] ?? ours.find((one) => one.held) };
+  // The paid memberships of a company, their seats, and `one`: the membership that its payer manages.
+  private async memberships(company: Records) {
+    const ticket = this.ticket(company), ours = Object.values(await this.purchases()).filter((one) => names(one, ticket) && !(one.until! <= Date.now()));
+    const live = ours.filter((one) => one.seats), seats = live.reduce((sum, one) => sum + one.seats, 0);
+    return { live, seats, one: live.find((one) => !one.until) ?? live[0] ?? ours.find((one) => one.held) };
   }
 
-  // A seat is for a person with the app on a device. Agents need none. Only the lead gets the way to pay, so two people do
-  // not pay for the same company. The payer keeps the way to the membership when another person leads. An agent gets none.
-  private async plan({ company }: State, device: Device) {
-    const ticket = this.ticket(company), payer = this.payer(company, device), { live, one } = await this.memberships(ticket);
-    const people = company.people.filter(({ id }) => company.devices.some((one) => !one.agent && one.member === id)).length;
-    return { price: price(), people, seats: live.reduce((sum, one) => sum + one.seats, 0),
+  // A seat is for a person with the app on a device. Agents need none.
+  private seated = ({ people, devices }: Records) => people.filter(({ id }) => devices.some((one) => !one.agent && one.member === id)).length;
+
+  // With `free_days`: when a new person starts to need a free seat. The company keeps its first date. The demo company has
+  // none, because the reviewer of a phone store looks for the purchase there.
+  private seatsFrom({ home, free }: Records) {
+    const days = this.sells && home && home !== DEMO ? freeDays() : undefined;
+    return days === undefined ? undefined : free ?? Date.now() + days * day;
+  }
+
+  // No seat is free for a new person. Everybody who was in the company comes back without one, and one person needs none.
+  private full = async (company: Records) => this.seatsFrom(company)! <= Date.now()
+    && this.seated(company) >= Math.max(1, (await this.memberships(company)).seats);
+
+  // Who can add a seat: the person who pays, also with no device now, or else the lead.
+  private async adds(company: Records) {
+    const { one } = await this.memberships(company);
+    return this.members(company).find(({ id }) => one?.payer === this.payer(company, { member: id })) ?? this.lead(company)!;
+  }
+
+  // Only the lead gets the way to pay, so two people do not pay for the same company. The payer keeps the way to the
+  // membership when another person leads. An agent gets none. In the free days there is nothing to buy. After them, `want`
+  // has a seat for the next person: seats for only the people who are in let nobody new in.
+  private async plan(state: State, device: Device) {
+    const { company } = state, payer = this.payer(company, device), { live, seats, one } = await this.memberships(company);
+    const from = this.seatsFrom(company), waits = from ? (company.waits ?? []).map(({ name }) => name) : [];
+    if (from && !company.free) { // This answer can tell the date.
+      company.free = from;
+      await this.write(state);
+    }
+    const full = await this.full(company), people = this.seated(company) + waits.length;
+    const want = people + (full && !waits.length && (!one || people === seats) ? 1 : 0);
+    const answer = { price: price(), people, seats,
       ...(live.length && live.every((one) => one.until) && { until: Math.max(...live.map((one) => one.until!)) }),
-      ...(one && { store: one.store, held: one.held, next: one.next }),
-      ...(!device.agent && (this.lead(company)?.id === device.member || one?.payer === payer) && links(ticket, payer, people, this.env, one)) };
+      ...(one && { store: one.store, held: one.held, next: one.next }) };
+    if (device.agent || this.lead(company)?.id !== device.member && one?.payer !== payer) return answer;
+    if (!one && from! > Date.now()) return { ...answer, free: from };
+    return { ...answer, ...(full && { full }), ...(waits.length && { waits }), ...(want > people && { want }),
+      ...links(this.ticket(company), payer, want, this.env, one) };
   }
 
   // The page of the store can charge the card of the payer, so nobody else opens it here.
   private async manage(state: State | null, request: Request) {
-    const device = this.device(state, request), { company } = state!, { one } = await this.memberships(this.ticket(company));
+    const device = this.device(state, request), { company } = state!, { one } = await this.memberships(company);
     if (device.agent || !one || one.payer !== this.payer(company, device)) throw new Refused('Only the person who pays for the seats can open this page.', 403);
     return session(one, this.env);
   }
@@ -957,10 +1002,11 @@ export class Company {
     return { url: zone() && at ? `https://${at}.${zone()}` : issuer, by: kind === 'github' ? 'GitHub' : 'Google' };
   }
 
-  // `last`: the company is erased when this device leaves.
-  private people({ company }: State, device: Device, me: Person) {
-    const lead = this.lead(company), join = this.join(company);
-    return { ...(join && { join }), ...(company.home && { delete_account: `${issuer}/delete-account` }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: this.members(company).map(({ id, name, account }) => {
+  // `last`: the company is erased when this device leaves. `ask_for_seat`: nobody new can join before this person adds a
+  // seat. It is empty for the person who can.
+  private async people({ company }: State, device: Device, me: Person) {
+    const lead = this.lead(company), join = this.join(company), adds = join && await this.full(company) ? await this.adds(company) : undefined;
+    return { ...(join && { join: { ...join, ...(adds && { ask_for_seat: adds === me ? '' : adds.name }) } }), ...(company.home && { delete_account: `${issuer}/delete-account` }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: this.members(company).map(({ id, name, account }) => {
       const devices = company.devices.filter((one) => one.member === id);
       return { id, name, account, me: id === me.id, lead: id === lead?.id, devices: devices.length,
         ...(id === me.id && { paired: devices.map((one) => ({ id: one.id, name: one.name, agent: one.agent, this: one === device })) }) };

@@ -3,7 +3,7 @@ import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, u
 import { Linking, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { Control } from './glass';
 import { Button, Quiet } from './invite';
-import { enoughAt, onButton, seatsOf } from './plan';
+import { enoughAt, onButton, persons, seatsOf } from './plan';
 import type { Offer } from './purchases';
 import { useTheme } from './theme';
 
@@ -40,9 +40,10 @@ function Change({ more, value, off, change, testID }: { more?: boolean; value: s
   );
 }
 
-// `seats`: paid now, 0 for a first purchase. `next`: the seats of the next month, when the payer already chose fewer.
-export function Seats({ company, people, seats: paid, next, offers, there, apple, busy, error, terms, privacy, onBuy, onManage, onRestore, onBack }: {
-  company: string; people: number; seats: number; next?: number; offers: Offer[]; there: string; apple: boolean;
+// `inside`: `people` in words. `seats`: paid now, 0 for a first purchase. `next`: the seats of the next month, when the payer
+// already chose fewer. `start`: the seats that it opens with.
+export function Seats({ company, people, inside, start, seats: paid, next, offers, there, apple, busy, error, terms, privacy, onBuy, onManage, onRestore, onBack }: {
+  company: string; people: number; inside: string; start: number; seats: number; next?: number; offers: Offer[]; there: string; apple: boolean;
   busy?: 'buy' | 'restore'; error?: string; terms: string; privacy: string;
   onBuy: (offer: Offer) => void; onManage: () => void; onRestore: () => void; onBack: () => void;
 }) {
@@ -51,10 +52,9 @@ export function Seats({ company, people, seats: paid, next, offers, there, apple
   const show = useContext(Steps);
   // Before the screen draws, so that the title and the words change together.
   useLayoutEffect(() => { show({ title: 'Seats', back: busy ? undefined : onBack }); return () => show(); }, [show, busy, onBack]);
-  const [at, set] = useState(() => enoughAt(offers, Math.max(people, paid)));
+  const [at, set] = useState(() => enoughAt(offers, Math.max(start, paid)));
   const last = offers.length - 1, offer = offers[at], { seats, price } = offer, enough = offers[enoughAt(offers, people)].seats;
   const move = (by: number) => { if (!busy) set((now) => Math.min(last, Math.max(0, now + by))); };
-  const persons = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`;
   const same = seats === paid, chosen = seats === next, idle = same ? !next : chosen;
   const without = people > seats ? ` ${persons(people - seats)} will have no seat.` : '';
   const note = same ? next ? `Your next month starts with ${seatsOf(next)}.\nYou can still keep ${paid}.` : `You have ${seatsOf(paid)}. Change them with − and +.`
@@ -67,7 +67,7 @@ export function Seats({ company, people, seats: paid, next, offers, there, apple
   const value = `${seatsOf(seats)}, ${price} a month`;
   return (
     <View testID="seats" style={{ gap: 16 }}>
-      <Text style={soft}>{`One seat for each person in ${company}.\n${persons(people)} now.${!paid && without || (enough > people ? ` The next size is ${seatsOf(enough)}.` : '')}`}</Text>
+      <Text style={soft}>{`One seat for each person in ${company}.\n${inside}.${!paid && without || (enough > people ? ` The next size is ${seatsOf(enough)}.` : '')}`}</Text>
       <View style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
           <Change testID="seats-less" value={value} off={!!busy || at <= 0} change={() => move(-1)} />
