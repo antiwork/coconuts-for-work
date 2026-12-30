@@ -193,13 +193,14 @@ PEOPLE_TOOLS = [
 
 # What the company reads itself for a widget: `Source` of app/connector/sources.ts.
 SOURCES = {'type': 'object', 'description': 'In place of data: where the company reads each named value itself, every 15 minutes, from a source of connect_source. '
-           'Example: {"open":{"from":"github","tool":"search_issues","arguments":{"query":"repo:acme/shop is:issue is:open","perPage":1},"value":"total_count"}}. '
+           'Example: {"open":{"from":"github","tool":"list_issues","arguments":{"owner":"acme","repo":"shop","state":"OPEN","perPage":1},"value":"totalCount"}}. '
+           'Use list_issues to count the issues of one repository, and search_pull_requests for pull requests. GitHub answers search_issues only about 10 times a minute, so use it for a list with links or for more repositories. '
            'Give content too. No set_data, webhook, data_minutes or refresh_minutes with it.',
            'additionalProperties': {'type': 'object', 'required': ['from', 'tool', 'value'], 'additionalProperties': False, 'properties': {
                'from': {'type': 'string', 'description': 'The name of the source.'},
                'tool': {'type': 'string', 'description': 'A tool of that server that is marked as read-only. A wrong name gives the list.'},
                'arguments': {'type': 'object', 'description': 'What the tool gets.'},
-               'value': {'type': 'string', 'description': 'The path to the value in the answer, like total_count or items.0.title.'},
+               'value': {'type': 'string', 'description': 'The path to the value in the answer, like totalCount or items.0.title.'},
                'row': {'type': 'object', 'required': ['title'], 'additionalProperties': {'type': 'string'}, 'description': 'For the rows of a list: the value is a list, and this gives the path '
                        'of title, detail, note, url and due in each item, like {"title":"title","detail":"number","url":"html_url"}.'},
                'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20, 'description': 'Rows of a list. The default is 5.'}}}}

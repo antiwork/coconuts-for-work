@@ -770,6 +770,8 @@ export class Company {
       const value = values.get(whole(one));
       if (value instanceof Refused) throw value;
       if (value === undefined) throw new Refused(`${one.from} did not answer. Try again in a minute.`, 503);
+      if (one.row?.url && Array.isArray(value) && value.length && !value.some((row) => 'url' in row)) // Later reads allow it, because links can come and go.
+        throw new Refused(`No row of ${name} has ${one.row.url}, so a tap opens nothing. Use a tool that gives links, or leave url out of row.`);
       return [name, value];
     }))) };
   }
@@ -788,7 +790,10 @@ export class Company {
     await within(proven, AbortSignal.timeout(ANSWERS));
     const state = await this.load();
     if (!state) return;
-    const values = await found(this.sources(state), state.company.servers ?? {}, this.entered);
+    // Each read starts at another widget, because a source can answer only the first calls. The golden ratio leaves none out for long.
+    const all = [...this.shared(state)].map((id) => Object.values(state.widgets.get(id)?.sources ?? {})).filter((some) => some.length);
+    const first = Math.floor(Math.floor(Date.now() / (READ * minute)) * 0.618034 % 1 * all.length);
+    const values = await found([...all.slice(first), ...all.slice(0, first)].flat(), state.company.servers ?? {}, this.entered);
     await this.next(async () => {
       const state = await this.load(), done: Widget[] = [], other: Widget[] = [];
       for (const widget of state?.widgets.values() ?? []) {

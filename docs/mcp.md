@@ -312,7 +312,7 @@ connect one:
 ```json
 {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"},{"kind":"list","label":"Newest","rows":"{{newest}}"}]},
  "sources":{
-  "open":{"from":"github","tool":"search_issues","arguments":{"query":"repo:acme/shop is:issue is:open"},"value":"total_count"},
+  "open":{"from":"github","tool":"list_issues","arguments":{"owner":"acme","repo":"shop","state":"OPEN","perPage":1},"value":"totalCount"},
   "newest":{"from":"github","tool":"search_issues","arguments":{"query":"repo:acme/shop is:issue is:open"},"value":"items",
    "row":{"title":"title","detail":"number","url":"html_url"},"limit":5}}}
 ```
@@ -323,10 +323,15 @@ The company keeps the first 241 letters of a text, or fewer when the values of a
 
 - **Everyone in the company can use a source**, and see what it reads. Connect only what they may all see.
 - GitHub knows the company and no person there, so a query names a login, like `assignee:hal`, and not `@me`.
+- Choose the tool of GitHub by what the widget shows, because GitHub answers `search_issues` only about 10 times a minute:
+  - `list_issues` counts the issues of one repository (`totalCount`). Its rows have no link.
+  - `search_pull_requests` counts and lists pull requests.
+  - `search_issues` is for a list of issues with links, or for issues in more than one repository.
 - The company calls only a tool that its server marks as read-only (`readOnlyHint`). This is the word of that server, so
   a read-only token is the real limit.
 - `set_data`, a webhook, `data_minutes` and `refresh_minutes` do not go with sources. Content with `data` ends them.
 - When the server refuses, the widget keeps its last values and says why. With no answer for 60 minutes it is late.
+  When a server answers only some calls, each read starts at another widget, so each one gets its turn.
 - `connect_source` with nothing lists the sources and never a token. The same name and address again replace the token, and
   `"off":true` removes it. A name keeps its address until then, and a widget reads only from the address that it was saved with.
 - A token is of the person who gave it. It goes with their account or their last device, and when they leave the organization.

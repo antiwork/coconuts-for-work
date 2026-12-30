@@ -2146,7 +2146,7 @@ test('the store tells a company of a sale, and the company believes only what it
 // An MCP server with a token, and a company with one person who can connect it.
 async function reading(t: { after(work: () => void): void; mock: typeof test.mock }) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 29, 12) });
-  const hub = { token: 'good', status: 200, open: 3 as unknown, titles: ['One', 'Two', 'Three'], error: '', asked: [] as { name: string; arguments: object }[], events: false, session: '', ended: 0, deep: 1 };
+  const hub = { token: 'good', status: 200, open: 3 as unknown, titles: ['One', 'Two', 'Three'], error: '', asked: [] as { name: string; arguments: object }[], most: Infinity, never: -1, events: false, session: '', ended: 0, deep: 1 };
   const real = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL, init: RequestInit) => {
     assert.ok(['https://mcp.example.com/mcp', 'https://other.example.com/mcp'].includes(String(input)));
@@ -2162,7 +2162,8 @@ async function reading(t: { after(work: () => void): void; mock: typeof test.moc
     const text = JSON.stringify({ total_count: hub.open, items: hub.titles.map((title, i) => ({ title, number: i + 1, html_url: `https://example.com/${i + 1}`, body: null, ...(i % 2 && { note: title }) })), deep: 'DEEP' }).replace('"DEEP"', () => '['.repeat(hub.deep) + ']'.repeat(hub.deep));
     const result = method === 'initialize' ? { protocolVersion: '2025-06-18' }
       : method === 'tools/list' ? params.cursor ? { tools: [{ name: 'search', annotations: { readOnlyHint: true } }] } : { tools: [{ name: 'erase', annotations: { destructiveHint: true } }, { name: 'say' }], nextCursor: '2' }
-        : { content: [{ type: 'text', text: hub.error || text }], isError: !!hub.error };
+        : hub.asked.length > hub.most || (hub.asked.at(-1)!.arguments as { n?: number }).n === hub.never ? { content: [{ type: 'text', text: 'failed to search issues: 403 API rate limit exceeded for installation ID 1.' }], isError: true }
+          : { content: [{ type: 'text', text: hub.error || text }], isError: !!hub.error };
     const body = JSON.stringify({ jsonrpc: '2.0', id, result }), more = hub.session ? { 'Mcp-Session-Id': hub.session } : undefined;
     return hub.events ? new Response(`: hello\n\nevent: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\n\nevent: message\ndata: ${body}\n\n`, { headers: { ...more, 'Content-Type': 'text/event-stream' } })
       : new Response(body, { headers: { ...more, 'Content-Type': 'application/json' } });
@@ -2387,6 +2388,7 @@ test('what other people write in a source stops no widget', async (t) => {
   assert.deepEqual(after.map((one: { reason?: string }) => one.reason ?? null), [null, null]);
   assert.deepEqual([after[0].data.issues.length, after[0].data.issues[0].note, after[1].data.first], [20, undefined, 'https://x ']);
   assert.match((await save({ title: 'Wrong', content: { tiles: [{ kind: 'list', label: 'Issues', rows: '{{issues}}' }] }, sources: { issues: { ...OPEN, value: 'items', row: { title: 'name' } } } }, 400)).error, /has no name.*title/);
+  assert.match((await save({ title: 'Wrong', content: { tiles: [{ kind: 'list', label: 'Issues', rows: '{{issues}}' }] }, sources: { issues: { ...OPEN, value: 'items', row: { title: 'title', url: 'link' } } } }, 400)).error, /^No row of issues has link, so a tap opens nothing/);
   assert.match((await save({ title: 'Deep', content: DISPLAY, sources: { open: { ...OPEN, value: 'deep' } } }, 400)).error, /too many levels/);
 });
 
@@ -2409,6 +2411,43 @@ test('the company reads only for widgets in a list, and 20 calls at most', async
   await alarm(); // At once: its values are from before.
   assert.equal(hub.asked.length, 20);
   assert.ok(!hub.asked.some((one) => (one.arguments as { n: number }).n === 1));
+});
+
+test('a source that answers only some calls at each read gives each widget its turn', async (t) => {
+  const { hub, save, connect, alarm, pass, call, token } = await reading(t);
+  await connect();
+  // Number 0 never gets an answer, and the source always refuses number 1.
+  for (let n = 0; n < 20; n++) await save({ title: `Open ${n}`, content: DISPLAY, sources: { open: { ...OPEN, arguments: { n }, ...(n === 1 && { value: 'items.0.title' }) } } });
+  Object.assign(hub, { most: 10, never: 0, titles: [] });
+  for (let open = 10; open < 30; open++) {
+    Object.assign(hub, { open, asked: [] });
+    pass(15);
+    await alarm();
+    if (open < 12) continue;
+    for (const { title, reason, data } of (await call(token, 'GET', '/v1/bento')).widgets.filter((one: { sources?: object }) => one.sources)) {
+      assert.equal(!!reason, title === 'Open 1', title); // The last values stay, with no fault to see.
+      if (title !== 'Open 0' && title !== 'Open 1') assert.ok(data.open > open - 3, `${title} has ${data.open} at ${open}`);
+    }
+  }
+  // Somebody who saves a widget hears to try again, and nothing is saved.
+  await call(token, 'DELETE', `/v1/bento/${(await call(token, 'GET', '/v1/bento')).widgets.find(({ title }: { title: string }) => title === 'Open 2').id}`);
+  hub.asked.length = 10;
+  assert.match((await save({ title: 'New', content: DISPLAY, sources: { open: { ...OPEN, arguments: { n: 30 } } } }, 503)).error, /did not answer. Try again in a minute/);
+});
+
+test('a widget with several calls gets them in one read when a source answers only some', async (t) => {
+  const { hub, save, connect, alarm, pass, call, token } = await reading(t);
+  await connect();
+  const names = ['a', 'b', 'c', 'open'], content = { accent: '', tiles: names.map((name) => ({ kind: 'stat', label: name, value: `{{${name}}}` })) };
+  for (let n = 0; n < 5; n++) await save({ title: `Open ${n}`, content, sources: Object.fromEntries(names.map((name) => [name, { ...OPEN, arguments: { n, name } }])) });
+  hub.most = 10;
+  for (let open = 10; open < 30; open++) {
+    Object.assign(hub, { open, asked: [] });
+    pass(15);
+    await alarm();
+    for (const { title, data } of open < 12 ? [] : (await call(token, 'GET', '/v1/bento')).widgets.filter((one: { sources?: object }) => one.sources))
+      assert.ok(data.open > open - 3, `${title} has ${data.open} at ${open}`);
+  }
 });
 
 test('one source answers two different questions at the same time', async (t) => {

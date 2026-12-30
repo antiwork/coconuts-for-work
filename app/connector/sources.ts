@@ -122,7 +122,7 @@ export async function open(name: string, { url, token }: { url: string; token: s
       if (!tools.includes(tool)) throw new Refused(`${name} has no tool ${quoted(tool)} that is marked as read-only. ${tools.length ? 'It has: ' + quoted(tools.join(', ')) : 'It has none.'}`);
       const { structuredContent, content, isError } = await ask('tools/call', { name: tool, arguments: given });
       const text = (Array.isArray(content) ? content : []).filter((one) => one?.type === 'text').map((one) => one.text).join('\n');
-      if (isError) throw new Refused(`${name} says: ${quoted(text)}`);
+      if (isError) throw /rate limit/i.test(text) ? new Error(`${name} has no answer until later`) : new Refused(`${name} says: ${quoted(text)}`);
       if (structuredContent !== undefined) return structuredContent;
       try { return JSON.parse(text); } catch { throw new Refused(`${quoted(tool)} of ${name} answers with text and not with fields, so it gives no value.`); }
     },
