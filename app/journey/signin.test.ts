@@ -226,7 +226,7 @@ test('a checkout that does not open in the app opens in a tab, and the last devi
   const leave = async () => {
     await page.getByTestId('company-menu').click();
     await page.getByTestId('sign-out').click();
-    await page.getByText('all its data are erased for good. You still pay for the membership until you cancel it. Cancel it first.', { exact: false }).waitFor();
+    await page.getByText('all its data are erased for good. The membership goes on until the person who paid cancels it. If that was you, cancel it first.', { exact: false }).waitFor();
   };
   await leave();
   const membership = page.context().waitForEvent('page');

@@ -47,9 +47,11 @@ export function said({ price, people, seats, until, buy, manage }: Plan, web: bo
   return { title, ...(short < 0 && { line: `${persons(people)} now.` }), act: 'Change Seats or Cancel', quiet: true };
 }
 
-// Said before the last device leaves: the company goes, and its membership at the store does not.
+// Said before the last device leaves: the company goes, and its membership at the store does not. The first person gets the
+// page of the store also when another person paid. That page sends its link only to the payer.
 export function stillPaid(plan: Plan | null, web: boolean): { note: string; manage?: string } {
   if (!plan?.seats || plan.until) return { note: '' };
-  return web && plan.manage ? { note: 'You still pay for the membership until you cancel it. Cancel it first.', manage: plan.manage }
-    : { note: 'The membership goes on until the payer cancels it.' };
+  if (!web || !plan.manage) return { note: 'The membership goes on until the payer cancels it.' };
+  return { manage: plan.manage, note: plan.payer ? 'You still pay for the membership until you cancel it. Cancel it first.'
+    : 'The membership goes on until the person who paid cancels it. If that was you, cancel it first.' };
 }

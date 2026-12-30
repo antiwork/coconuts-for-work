@@ -44,7 +44,8 @@ test('a phone says what is paid, and names no price and no way to pay', async ()
 test('the last device hears of a membership that goes on, and only of that', async () => {
   const { stillPaid } = await load();
   const paid: Plan = { price: '$4', people: 3, seats: 3, manage };
-  assert.deepEqual(stillPaid(paid, true), { note: 'You still pay for the membership until you cancel it. Cancel it first.', manage });
+  assert.deepEqual(stillPaid({ ...paid, payer: true }, true), { note: 'You still pay for the membership until you cancel it. Cancel it first.', manage });
+  assert.deepEqual(stillPaid(paid, true), { note: 'The membership goes on until the person who paid cancels it. If that was you, cancel it first.', manage });
   const other = { note: 'The membership goes on until the payer cancels it.' };
   assert.deepEqual(stillPaid(paid, false), other);
   assert.deepEqual(stillPaid({ ...paid, manage: undefined }, true), other);
