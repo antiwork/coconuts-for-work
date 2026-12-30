@@ -296,13 +296,14 @@ Anyone in the company can call `set_data`, with any agent: `{"key":"<key>","data
 ## Sources
 
 The company reads a value itself, every 5 minutes, or each minute while somebody has the app open, with no agent, no AI and no job. It leaves a source alone for some time when that source says to wait or does not answer. A source is an MCP server:
-GitHub, or another one that takes a token. Each value is one field in the answer of one of its tools. Any member can
+GitHub, Gmail, Google Sheets, Linear, Notion, or any other service that has one. Each value is one field in the answer of one of its tools. Any member can
 connect one:
 
 1. The agent calls `connect_source` with `{"name":"github","url":"https://api.githubcopilot.com/mcp/"}`.
 2. The answer has a link that works once, for one hour, for a person who is signed in to the company.
    For GitHub, the person taps **Continue to GitHub** and chooses the repositories there. When an owner of the organization
-   must allow it first, the link works for 7 more days. For another server, the page shows the
+   must allow it first, the link works for 7 more days. For another service, the person taps **Continue to Linear**, signs
+   in there and allows it. A service that does not take Coconuts takes a token in place of this. The page then shows the
    address and who asked. The person puts a read-only token there, so the token never goes through an agent or a chat.
    On a server with no [GitHub App](company.md#the-github-app-for-widgets), GitHub takes a token too: a
    [fine-grained token](https://github.com/settings/personal-access-tokens/new) that only reads the issues and pull
@@ -318,7 +319,9 @@ connect one:
 ```
 
 `value` is a path, like `items.0.title`. `row` makes a list and gives the path of each field: `title`, and `detail`,
-`note`, `url` or `due`. With `due`, the nearest date comes first. Two values with the same tool and arguments are one call. A company makes 20 different calls at most, and only for widgets that somebody has in their list.
+`note`, `url` or `due`. `detail` can join up to three paths, and a time shows as its day. In a list, a step `key=value` picks the
+first entry with that field, like `labels.name=Support.threadsUnread`, and `length` counts the list. No name in a path has a dot.
+With `due`, the nearest date comes first. Two values with the same tool and arguments are one call. A company makes 20 different calls at most, and only for widgets that somebody has in their list.
 The company keeps the first 241 letters of a text, or fewer when the values of a widget are too large together, and a value has three levels at most.
 
 - **Everyone in the company can use a source**, and see what it reads. Connect only what they may all see.
@@ -327,8 +330,12 @@ The company keeps the first 241 letters of a text, or fewer when the values of a
   - `list_issues` counts the issues of one repository (`totalCount`). Its rows have no link.
   - `search_pull_requests` counts and lists pull requests.
   - `search_issues` is for a list of issues with links, or for issues in more than one repository.
-- The company calls only a tool that its server marks as read-only (`readOnlyHint`). This is the word of that server, so
-  a read-only token is the real limit.
+- The company calls only a tool that its server marks as read-only (`readOnlyHint`). This is the word of that server. The real
+  limit is the access: Coconuts asks for access that only reads where the service has one, and a token must only read.
+- The sign-in must be on the host of the source, or on the same domain when that host starts with `mcp.`, like `auth.example.com`
+  for `mcp.example.com`. For any other one, the page asks for
+  a token and shows the address that gets it.
+- Coconuts renews the access by itself. When the service or the person ends it, the widget says so, and any member can connect it again.
 - `set_data`, a webhook, `data_minutes` and `refresh_minutes` do not go with sources. New content ends them too, so its author sends `sources` again with it.
 - When the server refuses, the widget keeps its last values and says why. It also says so after 60 minutes with no answer.
   When a server answers only some calls, each read starts at another widget, so each one gets its turn.
@@ -340,7 +347,35 @@ The company keeps the first 241 letters of a text, or fewer when the values of a
 - An agent that answers a scheduled refresh cannot connect a source or save `sources`, because another person can write the text of that widget.
 - The address is public, with `https`, no port and no query.
 
-Gmail and Google Workspace are not possible yet: Google takes no such token, and each person must sign in.
+### Emails and spreadsheets
+
+The server needs a [client at Google](company.md#a-client-for-other-services). Without one, these addresses ask for a token,
+and Google gives none that lasts. Connect the account of the support inbox and not your own: any member can make a widget from
+any email of the connected account.
+
+| Source | `url` |
+|---|---|
+| Gmail | `https://gmailmcp.googleapis.com/mcp/v1` |
+| Google Sheets | `https://sheetsmcp.googleapis.com/mcp/v1` |
+| Google Calendar | `https://calendarmcp.googleapis.com/mcp/v1` |
+
+The emails that wait, and how many. This is one call:
+
+```json
+{"title":"Support","content":{"tiles":[{"label":"Emails that wait","value":"{{waiting}}"},{"kind":"list","label":"Emails","rows":"{{mail}}","empty":"No emails wait"}]},
+ "sources":{
+  "waiting":{"from":"gmail","tool":"search_threads","arguments":{"query":"label:support is:unread","view":"THREAD_VIEW_SUMMARY","pageSize":50},"value":"threads.length"},
+  "mail":{"from":"gmail","tool":"search_threads","arguments":{"query":"label:support is:unread","view":"THREAD_VIEW_SUMMARY","pageSize":50},"value":"threads",
+   "row":{"title":"messages.0.subject","detail":["messages.0.sender","messages.0.date"],"url":"viewUrl"},"limit":5}}}
+```
+
+Then call `resize_widget` with `large`, so that the list and the Home Screen show the emails and not only the count.
+
+The emails come in the order of Gmail's server, which is not always the newest first. For a thread, it gives only the newest
+message, which can be the answer of the company. A reply counts only when it has the label itself, so the Gmail filter must
+label replies too. Gmail gives 50 at most, so 50 means 50 or more. For a full count, use `list_labels` with the value
+`labels.name=Support.threadsUnread`. For one cell of a spreadsheet, use `get_values` with `{"spreadsheetId":"<id>","range":"Sales!B2"}`
+and the value `values.0.0`. It is the text of the cell, and an empty cell gives nothing: the widget then keeps its last value.
 
 ## A webhook for one widget
 

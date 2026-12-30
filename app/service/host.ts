@@ -160,6 +160,7 @@ export async function serve({ data, port, public: folder, web, relay: address, s
   if (typeof SIGNIN === 'undefined') names.SIGNIN = null;
   if (typeof PLAN === 'undefined') names.PLAN = null;
   if (typeof GITHUB_APP === 'undefined') names.GITHUB_APP = null;
+  if (typeof SOURCES === 'undefined') names.SOURCES = null;
   const { DatabaseSync } = await import('node:sqlite');
   const { connector, ConnectorGrant, Company } = await import('../connector/worker');
 
@@ -223,7 +224,7 @@ export async function serve({ data, port, public: folder, web, relay: address, s
   } };
 }
 
-declare const CALLBACKS: unknown, SIGNIN: unknown, PLAN: unknown, GITHUB_APP: unknown;
+declare const CALLBACKS: unknown, SIGNIN: unknown, PLAN: unknown, GITHUB_APP: unknown, SOURCES: unknown;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href || typeof require !== 'undefined' && require.main === module) {
   const given = (name: string) => { const at = process.argv.indexOf('--' + name); return at < 0 ? undefined : process.argv[at + 1]; };
@@ -234,6 +235,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href |
   }
   const secrets = { GITHUB_CLIENT_SECRET: process.env.GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY, GITHUB_APP_CLIENT_SECRET: process.env.GITHUB_APP_CLIENT_SECRET,
+    SOURCE_CLIENT_SECRETS: process.env.SOURCE_CLIENT_SECRETS,
     SCHEDULE_MINUTE_MS: process.env.SCHEDULE_MINUTE_MS, COUNT_KEY: process.env.COUNT_KEY, UNCOUNTED: process.env.UNCOUNTED,
     DEMO_PASSWORD_HASH: process.env.DEMO_PASSWORD_HASH,
     OPENAI_APPS_CHALLENGE: process.env.OPENAI_APPS_CHALLENGE };

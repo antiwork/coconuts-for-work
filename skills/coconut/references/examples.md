@@ -15,7 +15,7 @@ then change an example or make a new widget in the same three parts.
 | [Failed checks on main](examples/failed-checks-on-main.md) | How many of the last runs failed, and which | GitHub Actions |
 | [Merged this week](examples/merged-this-week.md) | What the team shipped in seven days | GitHub, a whole organization |
 | [Stale pull requests](examples/stale-pull-requests.md) | Open work that nobody touched for a week | GitHub, a whole organization |
-| [Unread support mail](examples/unread-support-mail.md) | The count of an inbox | Gmail, with Apps Script |
+| [Support mail that waits](examples/unread-support-mail.md) | How many emails wait, and which ones | Gmail, or Apps Script for the count |
 | [A number from any command](examples/a-number-from-any-command.md) | Sales, sign-ups, a balance | Any command or address |
 | [Waiting on me](examples/waiting-on-me.md) | Issues, reviews and own pull requests in one list, the oldest first | GitHub, a whole organization |
 | [What shipped](examples/latest-releases.md) | The last release, how many in a day, and which | GitHub releases |

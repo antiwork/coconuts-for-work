@@ -91,6 +91,28 @@
                 "server": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]{1,5}$", "description": "A GitHub that a test plays, with its MCP server at /mcp/." }
               }
             },
+            "sources": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "For a source whose service takes no new app by itself, like Google. The person then allows it on a page of that service, and never sees a token. Most services need nothing here. The secrets are one Worker secret, SOURCE_CLIENT_SECRETS: a JSON object with the secret of each client_id.",
+              "properties": {
+                "clients": {
+                  "type": "object",
+                  "description": "One client for each service, by the address of its sign-in, like https://accounts.google.com.",
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["client_id", "scopes"],
+                    "properties": {
+                      "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,200}$", "description": "The client ID there. Its redirect address is `url`/connect/source/callback." },
+                      "scopes": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The access to ask for at the address of each MCP server. Ask only for access that reads. A server that is not here takes no sign-in." },
+                      "ask": { "type": "object", "additionalProperties": { "type": "string" }, "description": "What else the page of the service wants in its address." }
+                    }
+                  }
+                },
+                "server": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]{1,5}$", "description": "A test plays every service, each at /<its host>/." }
+              }
+            },
             "sign_in": {
               "type": "object",
               "additionalProperties": false,

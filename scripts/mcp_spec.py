@@ -122,7 +122,7 @@ HOSTED_INSTRUCTIONS = (
     'Get the permission of the person before you set refresh_minutes, and only if each update needs reading and judgment. AI refreshes cost money. Report only measured usage.\n'
     'Call save_widget(title, question, working=true) before gathering data. Finish with key and content. Default to named values like {{open}} with initial data. '
     'Wire the source, so that an update needs no AI. A widget is finished when something keeps it current, or when the person said no. '
-    'For numbers from GitHub or another MCP server that takes a token, offer sources (connect_source): the company reads them itself. '
+    'For GitHub, Gmail or another service with an MCP server, offer sources (connect_source): the company reads it itself. '
     'Otherwise ask one question that names what changes, such as “I add a workflow file and one secret to acme/shop, and it runs each hour. Do it?” After a yes, do it all. '
     'Start the job in a place that always runs, such as GitHub Actions or Google Apps Script. A job on a laptop is the last choice: say that it stops when the laptop sleeps. '
     'Follow the pull request rules of a repository, and never save the GitHub token of the person as a secret. '
@@ -199,10 +199,11 @@ PEOPLE_TOOLS = [
          'People are not removed here: who belongs is who is in the GitHub organization or the Google Workspace. '
          'Only the person can delete their account, with Delete Account in the “…” menu of the app or at the link delete_account that people gives.',
          {'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
-    tool('connect_source', 'Connect GitHub, or another MCP server that takes a token, so that the company itself reads it for widgets (sources of save_widget). '
-         'With name and url, the answer has a link, where the person signs in. For GitHub they then choose the repositories on a page of GitHub. For another server they put a read-only token there, so no token goes through the chat. '
+    tool('connect_source', 'Connect a service that has an MCP server, such as GitHub, Gmail, Google Sheets, Linear or Notion, so that the company itself reads it for widgets (sources of save_widget). '
+         'With name and url, the answer has a link, where the person signs in. For GitHub they then choose the repositories on a page of GitHub. Another service asks them on its own page. A service with no such page takes a read-only token, which they put in the page of the link, so no token goes through the chat. '
          'With no arguments, the answer is what is connected. GitHub is https://api.githubcopilot.com/mcp/. It gives only issues and pull requests, and the company is no person there, so a search takes a login in place of @me. '
-         'Gmail and Google Workspace take no token, so they do not work here.',
+         'Gmail is https://gmailmcp.googleapis.com/mcp/v1, and Google Sheets is https://sheetsmcp.googleapis.com/mcp/v1. '
+         'Everyone in the company can see what the connected account can open, so support mail takes the account of that inbox and not a personal one.',
          {'name': {'type': 'string', 'maxLength': 40, 'description': 'A short name in small letters, like github.'},
           'url': {'type': 'string', 'maxLength': 300, 'description': 'The https address of the MCP server.'},
           'off': {'type': 'boolean', 'enum': [True], 'description': 'True removes this source and its access, for when the person asks. Its widgets stop.'}}, company=False),
@@ -217,9 +218,11 @@ SOURCES = {'type': 'object', 'description': 'In place of data: where the company
                'from': {'type': 'string', 'description': 'The name of the source.'},
                'tool': {'type': 'string', 'description': 'A tool of that server that is marked as read-only. A wrong name gives the list.'},
                'arguments': {'type': 'object', 'description': 'What the tool gets.'},
-               'value': {'type': 'string', 'description': 'The path to the value in the answer, like totalCount or items.0.title.'},
-               'row': {'type': 'object', 'required': ['title'], 'additionalProperties': {'type': 'string'}, 'description': 'For the rows of a list: the value is a list, and this gives the path '
-                       'of title, detail, note, url and due in each item, like {"title":"title","detail":"number","url":"html_url"}.'},
+               'value': {'type': 'string', 'description': 'The path to the value in the answer, like totalCount or items.0.title. In a list, key=value picks the first entry with that field, like labels.name=Support.threadsUnread, and length counts it, like threads.length.'},
+               'row': {'type': 'object', 'required': ['title'], 'additionalProperties': {'type': ['string', 'array'], 'items': {'type': 'string'}}, 'description': 'For the rows of a list: the value is a list, and this gives the path '
+                       'of title, detail, note, url and due in each item, like {"title":"title","detail":"number","url":"html_url"}. detail can join up to three paths. '
+                       'For the emails that wait: search_threads of Gmail with {"query":"label:support is:unread","view":"THREAD_VIEW_SUMMARY","pageSize":50}, value threads and '
+                       'row {"title":"messages.0.subject","detail":["messages.0.sender","messages.0.date"],"url":"viewUrl"}. A time shows as its day. The size large shows the emails and not only the count.'},
                'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20, 'description': 'Rows of a list. The default is 5.'}}}}
 
 

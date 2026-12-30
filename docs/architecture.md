@@ -43,7 +43,8 @@ member's computer, which pairs as its own device. The app that is open sees each
 - **Sources.** `app/connector/sources.ts` is a small MCP client. Every 5 minutes, or each minute while somebody has the app open, the alarm of the company makes each
   different call once and fills the widgets. A token is in the encrypted record of the company, and goes only to the
   address that the person saw: a redirect is an error. A person of the company gives it in the app (`app/lib/source.tsx`). For GitHub the record has the installation of the GitHub App and the numbers of the repositories
-  (`app/connector/github.ts`), and each read makes a key for only those. The host name must be public. The server does not check to what IP
+  (`app/connector/github.ts`), and each read makes a key for only those. For any other service that a person allowed on a page, it has
+  what renews its token (`app/connector/oauth.ts`). The host name must be public. The server does not check to what IP
   address it resolves, which matters only for a company on your own computer.
 - **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
   access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such

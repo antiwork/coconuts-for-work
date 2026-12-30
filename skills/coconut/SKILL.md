@@ -42,8 +42,8 @@ Supply real initial data and the key from the working widget. The examples show 
 [Examples](references/examples.md) has whole widgets to start from, each with its display, script and output:
 across an organization, for chosen repositories, from Gmail, and from any command. Change one or make your own.
 
-**First see if the company can read the numbers itself.** It can when they come from GitHub, or from another MCP
-server that takes a token. Call `connect_source`, give the person the link, and save the widget with `sources` in place of `data`
+**First see if the company can read the numbers itself.** It can when they come from a service with an MCP
+server, such as GitHub, Gmail, Google Sheets, Linear or Notion. Call `connect_source`, give the person the link, and save the widget with `sources` in place of `data`
 ([Sources](../../docs/mcp.md#sources)). There is no job, no secret in a repository and no AI. Never take the token in the
 chat. For any other source, do the steps below.
 

@@ -72,6 +72,8 @@ def problems(value, schema: dict, where: str = 'company') -> list[str]:
                 found += problems(item, properties[key], f'{where}.{key}')
             elif schema.get('additionalProperties') is False:
                 found.append(f'{where}.{key} is not a known key')
+            elif schema.get('additionalProperties'):
+                found += problems(item, schema['additionalProperties'], f'{where}.{key}')
         return found
     if schema.get('type') == 'string':
         if not isinstance(value, str):

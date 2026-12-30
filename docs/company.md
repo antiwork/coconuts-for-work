@@ -293,6 +293,40 @@ No company reaches the repositories of another one:
 
 An owner of the organization ends it on GitHub, under **Settings**, then **GitHub Apps**.
 
+### A client for other services
+
+A person connects any service that has an MCP server on a page of that service, and sees no token
+([Sources](mcp.md#sources)). Most services take Coconuts by themselves and need no setup. Google does not. So a server
+that connects Google needs an OAuth client there, in `app_updates.connector.sources`:
+
+```json
+"sources": { "clients": { "https://accounts.google.com": {
+  "client_id": "<of the OAuth client>",
+  "scopes": {
+    "https://gmailmcp.googleapis.com/mcp/v1": "https://www.googleapis.com/auth/gmail.readonly",
+    "https://sheetsmcp.googleapis.com/mcp/v1": "https://www.googleapis.com/auth/spreadsheets.readonly",
+    "https://calendarmcp.googleapis.com/mcp/v1": "https://www.googleapis.com/auth/calendar.readonly"
+  },
+  "ask": { "access_type": "offline", "prompt": "select_account consent" }
+} } }
+```
+
+An address that is not in `scopes` takes a token, as before. So this list says what the server offers.
+
+1. Make a project in the [Google Cloud console](https://console.cloud.google.com), apart from the project of the sign-in.
+   Google limits a project that it has not verified, and that limit must not stop the sign-in.
+2. In it, enable the API and the MCP API of each service, such as `gmail.googleapis.com` and `gmailmcp.googleapis.com`.
+3. On the consent screen, add the scopes of the list and no other one.
+4. Make an OAuth client of the type "Web application". Its redirect address is `<url>/connect/source/callback`.
+5. Set the Worker secret `SOURCE_CLIENT_SECRETS` to a JSON object with the secret of each client: `{"<client_id>":"<secret>"}`.
+
+`gmail.readonly` reads emails, and Google calls it "restricted". For an app that is open to every company, Google verifies the
+app and asks for a security assessment each year. Before that, people see a warning, and 100 people at most can connect.
+A company that runs its own server needs neither: it makes the client "Internal" for its own Google Workspace.
+
+To try it on your computer, add `http://127.0.0.1:8797/connect/source/callback` to the client. Set `SCRATCH_GOOGLE_CLIENT` to
+its ID and `SCRATCH_GOOGLE_SECRET` to its secret, and run `scripts/app_scratch.py --web --no-mac`.
+
 ### The address of a company
 
 With `addresses`, each company has an address in that zone: `<name>.acme.example`. A sign-in needs no address:
