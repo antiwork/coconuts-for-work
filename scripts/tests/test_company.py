@@ -430,13 +430,15 @@ wait_for service running 900
     def test_the_site_shows_a_store_only_for_a_company_with_its_link(self):
         import company_site
         app_store, google_play = 'href="/iphone">Download on the App Store</a>', 'href="/android">Get it on Google Play</a>'
+        # The page itself hides the words about Android next to the button of Google Play (`.too`).
+        coming = 'iPhone <span class="too">and Android </span>apps are coming soon.'
         sections = [f'id="{name}"' for name in ('main', 'how', 'teams', 'need', 'get')]
 
         def shown(page):
             """What a browser reads: the page without its comments, line by line."""
             return [line for line in re.sub(r'<!--.*?-->', '', page, flags=re.DOTALL).splitlines() if line.strip()]
         # The committed page is the one of the example company, with no app in a store: it names no store, sends
-        # nobody to /iphone, and says nothing of a review or a test, which a missing link does not prove.
+        # nobody to /iphone, and says only that the apps are coming soon: nothing of a review or a test.
         committed = '\n'.join(shown((ROOT / 'site/index.html').read_text()))
         self.assertNotRegex(committed, 'App Store|Google Play|/android|/iphone|qr.svg|not public yet')
         with tempfile.TemporaryDirectory() as folder:
@@ -463,22 +465,24 @@ wait_for service running 900
             self.assertNotIn('/android', redirects)
             page, redirects = build('none')
             self.assertNotRegex(page, 'App Store|Google Play|/android|/iphone|qr.svg')
-            self.assertEqual(page.count('Home Screen widgets need the phone app.'), 1)
+            self.assertEqual(page.count(coming), 1)
             self.assertNotIn('/android', redirects)
             page, redirects = build('both', stores=stores())
             self.assertEqual((page.count(app_store), page.count(google_play), page.count('qr.svg')), (2, 2, 0))
-            self.assertNotIn('Home Screen widgets need the phone app.', page)
+            self.assertNotIn(coming, page)
             # /iphone follows the app into the store.
             self.assertEqual(redirects, '/iphone https://apps.apple.com/app/id1122334455 302\n'
                              '/android https://play.google.com/store/apps/details?id=org.globex.work 302\n'
                              '/install https://updates.globex.test/install 302\n')
             page, redirects = build('android', stores={'google_play_url': stores()['google_play_url']})
-            self.assertEqual((page.count(google_play), page.count('Home Screen widgets need the phone app.')), (2, 1))
+            self.assertEqual((page.count(google_play), page.count(coming)), (2, 1))
+            self.assertIn('.lead:has(.play) .too { display: none; }', page)
+            self.assertEqual(page.count('<a class="button quiet play" href="/android">'), 1)
             self.assertNotRegex(page, 'App Store|/iphone|qr.svg')
             self.assertTrue(redirects.startswith('/iphone https://apps.apple.com/app/id9876543210 302\n/android '))
             page, redirects = build('iphone', stores={'app_store_url': stores()['app_store_url']})
             self.assertEqual((page.count(app_store), page.count('qr.svg')), (2, 0))
-            self.assertNotRegex(page, 'Google Play|/android|Home Screen widgets need the phone app')
+            self.assertNotRegex(page, 'Google Play|/android|coming soon')
             self.assertNotIn('/android', redirects)
             # A link to the app of another company is refused: Google Play shows an app by its package.
             with self.assertRaisesRegex(company.CompanyError, 'names the package org.other.app'):
@@ -522,12 +526,17 @@ wait_for service running 900
             with tempfile.TemporaryDirectory() as folder:
                 return (company_site.build(Path(folder) / 'site', {**other(), **more}).parent / 'index.html').read_text()
         priced, bare = built(monthly_price_per_user='€9.50'), built()
-        price = ('<h3>€9.50 per user per month on&nbsp;our&nbsp;server.</h3>\n'
-                 '      <p>Coconuts is free on your own server, under the MIT license. ')
-        none = '<h3>Coconuts charges nothing today.</h3>\n      <p>'
-        # The price stands in the place of the other words, and no more of the page differs.
+        price, none = '€9.50 per user per month.', 'Coconuts charges nothing today.'
+
+        def rest(page):
+            """The page without its two places for a price: the line below the first button, and the part `need`."""
+            page = page.replace(f'    <p class="fine">{price}</p>\n', '')
+            return re.sub(r'<section [^>]*id="need".*?</section>', '', page, flags=re.DOTALL)
+        self.assertEqual((priced.count(price), priced.count(none)), (2, 0))
+        self.assertIn('<h2>Free on your own server.</h2>', priced)
         self.assertEqual((bare.count(none), 'per user' in bare), (1, False))
-        self.assertEqual(priced, bare.replace(none, price))
+        # No more of the page differs.
+        self.assertEqual(rest(priced), rest(bare))
 
     def test_the_terms_and_the_privacy_page_speak_of_payments_only_for_a_company_with_a_price(self):
         import company_site
@@ -556,7 +565,7 @@ wait_for service running 900
         for mark in ('<!--app-store:', ':app-store-->', '<!--google-play:', ':google-play-->', '<!--no-app-store-->',
                      '<!--/no-app-store-->', '<!--web-app-->', '<!--/web-app-->', '<!--no-web-app:',
                      ':no-web-app-->'):
-            self.assertGreater(page.count(mark), 1, mark)
+            self.assertIn(mark, page)
             for lost in (page.replace(mark, '', 1), ''.join(page.rsplit(mark, 1))):
                 for more in ({}, {'stores': stores()}, {'app_updates': web()}):
                     with self.assertRaisesRegex(company.CompanyError, 'a mark that is missing', msg=mark):

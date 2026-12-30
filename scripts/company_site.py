@@ -13,7 +13,7 @@ only a deployment has:
   store links    the buttons of an app that is public in a store (`stores` of the company file). With
                  `stores.app_store_url` the page says "Download on the App Store" and /iphone goes
                  to that page. With `stores.google_play_url` it says "Get it on Google Play" and /android goes there.
-                 Without a link the page names no store and says nothing of where an app stands, and site/ is
+                 Without a link the page says only that the phone apps are coming soon, and site/ is
                  committed like that (STORES).
   web app        the buttons that start in a browser, and "Log in" (`app_updates.url` of the company file): /app goes
                  to that address. Without it the page has no such link and the site has no /app. The example company
