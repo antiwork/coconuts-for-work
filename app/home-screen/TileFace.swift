@@ -413,7 +413,8 @@ struct TileFace: View {
   private func listed(_ room: CGSize) -> some View {
     let page = page(max(1, Int((room.height + 4 - 20 * grown) / (40 * grown + 4)))), one = page.rows[0]
     return VStack(alignment: .leading, spacing: 4) {
-      head(one.head, page)
+      // The name of the number is not there twice.
+      if one.head != name || page.pages > 1 { head(one.head == name ? "" : one.head, page) }
       if page.all == 1 {
         link(one.row) {
           VStack(alignment: .leading, spacing: 4) {
@@ -683,16 +684,20 @@ struct TileFace: View {
   private var warned: Bool { lead.note_tone == "bad" && lead.note?.isEmpty == false }
 
   // How the number changed and since when, or a note, or that a list is empty. The unit comes first when it has no room beside the number.
-  // In a small widget the change stands alone when all of it does not fit in one line.
+  // Then the next words start a line when they have no room beside the unit, so no dot ends a line. The change stands alone when all of
+  // it does not fit in the one line that it has there or in a small widget.
   private func said(_ most: CGFloat, _ room: CGFloat, short: Bool = false) -> AnyView? {
     let unit = lead.unit.flatMap { $0.isEmpty || lead.text == true || taken(most, room) <= room ? nil : $0 }, empty = alone ? tiles.first { $0.kind == "list" }.map { $0.none("Nothing yet") } : nil
-    var words = (lead.note ?? empty).map { told($0, lead.note_tone) }
+    let note = lead.note ?? empty, before = unit.map { measure($0 + " · ", Scale.note, .regular) } ?? 0
+    var words = note.map { told($0, lead.note_tone) }, breaks = before + measure(String(note?.prefix { $0 != " " } ?? ""), Scale.note, .semibold) > room
     if let delta = lead.delta, delta.up != true || !warned {
       let up = delta.up ?? false, change = "\(delta.rise ?? up ? "↑" : "↓")\u{a0}\(delta.text)", against = delta.label.map { " " + $0 } ?? ""
+      let first = measure(change, Scale.note, .semibold), all = first + measure(against, Scale.note, .regular)
       words = Text(change).font(size(Scale.note, .semibold)).foregroundStyle(up ? paint.ink : paint.bad)
-      if !small && !short || measure(change, Scale.note, .semibold) + measure(against + (unit.map { $0 + " · " } ?? ""), Scale.note, .regular) <= room { words = words! + Text(against).font(size(Scale.note)).foregroundStyle(paint.soft) }
+      breaks = before + first > room
+      if !small && !short && !breaks || (breaks ? 0 : before) + all <= room { words = words! + Text(against).font(size(Scale.note)).foregroundStyle(paint.soft) }
     }
-    if let unit { words = Text(words == nil ? unit : unit + " · ").font(size(Scale.note)).foregroundStyle(paint.soft) + (words ?? Text("")) }
+    if let unit { words = Text(words == nil ? unit : unit + (breaks ? "\n" : " · ")).font(size(Scale.note)).foregroundStyle(paint.soft) + (words ?? Text("")) }
     return words.map { AnyView($0.set(Scale.note).lineLimit(2)) }
   }
   private func told(_ note: String, _ tone: String?) -> Text {
