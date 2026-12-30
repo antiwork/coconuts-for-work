@@ -1,8 +1,10 @@
 """The wrangler.toml of the Worker of the updates (scripts/app.py): its address and the companies with no Mac."""
 import sys
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -46,6 +48,18 @@ class SignIn(unittest.TestCase):
         self.assertEqual(app.plan({**sold, 'bundle_ids': {'phone': 'com.globex.app'}})['app'], 'com.globex.app')
         with self.assertRaisesRegex(SystemExit, 'Give both'):
             app.plan({**found, 'checkout_url': checkout})
+
+    def test_a_plan_gives_the_app_its_price_and_lets_only_its_checkout_into_a_frame(self):
+        free = company('https://work.globex.test', rate_limit='7')
+        sold = {**free, 'monthly_price_per_user': '$9', 'checkout_url': 'https://store.globex.test/checkout?product=abc'}
+        # A price alone is for the site: this server asks nobody to pay.
+        for found, price, frame in ((free, '', "'none'"), ({**free, 'monthly_price_per_user': '$9'}, '', "'none'"), (sold, r'\$9', 'https://store.globex.test')):
+            with tempfile.TemporaryDirectory() as folder, patch('connect.bundle'), patch.object(app, 'APP', Path(folder)), \
+                    patch.dict(app.os.environ, {'COCONUTS_COMPANY': 'company.json'}):
+                app.env(found)
+                app.worker(Path(folder), found, {})
+                self.assertIn(f'EXPO_PUBLIC_COCONUTS_PRICE={price}\n', (Path(folder) / '.env.local').read_text())
+                self.assertIn(f"frame-ancestors 'none'; frame-src {frame}; base-uri 'none'", (Path(folder) / 'worker.js').read_text())
 
     def test_the_app_shows_the_accounts_of_the_company_file_github_first(self):
         self.assertEqual(app.sign_ins(company('https://work.globex.test', rate_limit='7')), [])

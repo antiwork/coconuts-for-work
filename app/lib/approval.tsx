@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Text, View } from 'react-native';
-import { Quiet, SIGNIN, SignIn, takeSigned } from './hosted';
-import { Button, Copy, mobile, PhoneCode, Sheet, Title, settled } from './invite';
+import { SIGNIN, SignIn, takeSigned } from './hosted';
+import { Button, Copy, mobile, PhoneCode, Quiet, Sheet, Title, settled } from './invite';
 import { appAddress, InvalidCode, setupOfLink, Unpaired, type Mac } from './mac';
 import { disconnectPhone } from './notify';
 import { pair as pairWith } from './store';

@@ -374,7 +374,8 @@ does not pay keeps all that it has.
 A Gumroad account sells it:
 
 1. Make a monthly Gumroad membership with one tier at the price, and turn on its seats.
-2. Set `checkout_url` to `https://gumroad.com/checkout?product=<permalink>&option=<id of the tier>&recurrence=monthly`.
+2. Set `checkout_url` to `https://gumroad.com/checkout?product=<permalink>&option=<id of the tier>&force_new_subscription=true`.
+   The last part gives each company a membership of its own, also when one person pays for two companies.
 3. Make an access token of the account with the scopes `view_sales` and `edit_sales`. The second opens the membership for its
    payer. It can also refund a sale, so keep the token only as a secret of the Worker:
 
@@ -390,6 +391,13 @@ fewer. A person needs a seat while they have the app on a device, and an agent n
 also gets a link: `buy` opens the checkout with a seat for each person, and `manage` opens the membership, where the payer
 changes the seats, the card or cancels. `payer: true` says that it is the membership of this person, who has the link also
 when somebody else is first.
+
+In the web app the first person of the company pays in **Invite People**, and the checkout opens in a sheet of the app. It
+takes the colors, sizes and corners of the app, light or dark, and the sheet closes when the payment is done. The
+store turns this on for one account at a time. Then add the address of the app in the settings of the store, under
+**Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own address. Without this, or in a
+browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first screen of the web app says the price
+before a company starts. The phone apps say only how many people are paid for. They name no price and no way to pay.
 
 - The company believes only the store. It asks again when an app reads the plan, at most once in ten seconds, and when the
   store does not answer it keeps what it knows. `POST /company/<route>/v1/plan` with `{}` asks at once, for an app in which

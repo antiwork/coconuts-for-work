@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Linking, Text, TextInput, View } from 'react-native';
-import { hostedFailure, Quiet } from './hosted';
-import { Button, settled, Sheet, Title } from './invite';
+import { hostedFailure } from './hosted';
+import { Button, Quiet, settled, Sheet, Title } from './invite';
 import { Unpaired, type Mac } from './mac';
 import { disconnectPhone } from './notify';
 import { useTheme } from './theme';

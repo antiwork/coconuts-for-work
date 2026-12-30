@@ -8,16 +8,19 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { fromBase32, toBase64Url, toHex } from '../lib/tunnel';
 import { client, connected } from './connector';
 import { site, startScratch, stopScratch } from './scratch';
+import { sells, store } from './store';
 
 // People sign in at the server with GitHub (docs/company.md): the account finds their company, or they name its address. A
-// GitHub Enterprise Server that this test plays says who the person is and which organizations they are in.
+// GitHub Enterprise Server that this test plays says who the person is and which organizations they are in. The same
+// server plays the store of the plan.
 const GITHUB = 'http://127.0.0.1:8796';
 interface Account { id: number; login: string; name: string | null; orgs: string[] }
-const ORGS = ['acme', 'globex', 'initech', 'umbra', 'hooli', 'vandelay'];
+const ORGS = ['acme', 'globex', 'initech', 'umbra', 'hooli', 'vandelay', 'wayne'];
 let account: Account;
 let seen: { redirect_uri?: string; scope?: string; secret?: string } = {};
 let installed = ''; // The organization that installed the GitHub App.
 let github: Server, service: ChildProcess, browser: Browser;
+const unsold = process.env.SCRATCH_SERVICE === 'node' && 'A company on your own computer has no plan.';
 
 before(async () => {
   github = createServer(async (request, response) => {
@@ -50,7 +53,8 @@ before(async () => {
       if (bearer !== 'Bearer key-900') return answer(401, {});
       return answer(200, { jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'search_issues', annotations: { readOnlyHint: true } }] } : { structuredContent: { total_count: 12 } } });
     }
-    if (bearer !== 'Bearer token-of-' + account.login) return answer(401, {}); // The company checks an account only after an hour.
+    if (await sells(request, response)) return;
+    if (bearer !== 'Bearer token-of-' + account?.login) return answer(401, {}); // The company checks an account only after an hour.
     if (url.pathname === '/api/v3/user/installations') return answer(200, { installations: [{ id: 900, account: { id: 100 + ORGS.indexOf(installed), login: installed } }] });
     if (url.pathname === '/api/v3/user/installations/900/repositories') return answer(200, { repositories: [{ id: 1 }, { id: 2 }] });
     if (url.pathname === '/api/v3/user') return answer(200, { id: account.id, login: account.login, name: account.name });
@@ -59,7 +63,7 @@ before(async () => {
     answer(404, {});
   }).listen(8796, '127.0.0.1');
   process.env.DEMO_PASSWORD_HASH = createHash('sha256').update('sample data').digest('hex');
-  service = await startScratch(['--sign-in', GITHUB]);
+  service = await startScratch(['--sign-in', GITHUB, '--checkout', GITHUB]);
   browser = await chromium.launch({ channel: 'chrome', headless: true });
 }, { timeout: 420_000 });
 
@@ -70,7 +74,7 @@ after(async () => {
 });
 
 // An open page goes on asking for updates, and the server limits the requests of one address.
-afterEach(() => Promise.all(browser.contexts().map((context) => context.close())));
+afterEach(() => { store.silent = false; return Promise.all(browser.contexts().map((context) => context.close())); });
 
 const hal: Account = { id: 7, login: 'hal', name: 'Hal Jordan', orgs: ['acme'] };
 const ada: Account = { id: 8, login: 'ada', name: null, orgs: ['acme', 'globex'] };
@@ -158,6 +162,105 @@ test('a person takes an address for their organization, and its members sign in 
   await first.getByRole('button', { name: 'Add to Home Screen', exact: true }).waitFor();
   await first.getByTestId('session-close').click();
   await mine.getByTestId(`widget-${key}`).waitFor({ state: 'attached' });
+});
+
+test('the first person of a company pays for its people without leaving the app', { timeout: 300_000, skip: unsold }, async () => {
+  const page = await open();
+  await page.getByText('A company pays $4 a month for each person.').waitFor();
+  await signIn(hal, 'acme', page);
+  await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  const plan = page.getByTestId('plan'), checkout = page.frameLocator('[title="Checkout"]');
+  // On a slow line too, the panel opens with the plan in it. A plan that comes later moves "Copy link" from under the pointer.
+  await page.route(site + '/**', async (route) => { await new Promise((done) => setTimeout(done, 200)); await route.continue(); });
+  assert.equal(await people(page, 'ada', 'Hal Jordan'), 2);
+  assert.equal(await plan.count(), 1);
+  await page.unroute(site + '/**');
+  const sheet = page.getByRole('dialog').getByTestId('checkout'); // A sheet is the dialog, and takes the keys, after it has faded in.
+  await plan.getByText('2 people now: $8 a month, plus tax where it applies.').waitFor();
+  const pay = plan.getByRole('button', { name: 'Pay for 2 People' });
+  await pay.click();
+  await sheet.getByText('127.0.0.1:8796 takes the payment').waitFor();
+  assert.equal(await checkout.getByLabel('Seats').inputValue(), '2');
+  // Escape closes the checkout, and the panel under it stays.
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  assert.ok(await pay.evaluate((button) => button === document.activeElement));
+
+  // The payer takes one seat. The form has the look of the app, and what is filled in stays when that look changes. The
+  // payment closes the sheet.
+  await pay.click();
+  await checkout.locator('.stripe').getByLabel('Seats').fill('1');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await checkout.locator('.night').getByRole('button', { name: 'Pay' }).click();
+  await sheet.waitFor({ state: 'detached' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await plan.getByText('Paid for 1 of 2 people').waitFor();
+  assert.equal(store.seats, 1);
+
+  // The payer adds a seat at the store, and the panel shows it by itself.
+  const [membership] = await Promise.all([page.context().waitForEvent('page'), plan.getByRole('button', { name: 'Add 1 Seat' }).click()]);
+  await membership.waitForURL(GITHUB + '/subscriptions/membership/manage');
+  store.seats = 2;
+  await plan.getByText('Paid for 2 people').waitFor();
+  await plan.getByRole('button', { name: 'Change Seats or Cancel' }).waitFor();
+
+  // Nobody else sees it.
+  const other = await signIn(ada, 'acme');
+  await other.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  assert.equal(await people(other, 'ada', 'Hal Jordan'), 2);
+  assert.equal(await other.getByTestId('plan').count(), 0);
+});
+
+test('a checkout that does not open in the app opens in a tab, and the last device says who still pays', { timeout: 300_000, skip: unsold }, async () => {
+  const page = await signIn({ id: 12, login: 'lee', name: 'Lee', orgs: ['initech'] }, 'initech');
+  await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  await people(page, 'Lee');
+  store.silent = true;
+  await page.getByRole('button', { name: 'Pay for 1 Person' }).click();
+  const tab = page.context().waitForEvent('page');
+  await page.getByRole('button', { name: 'Open in New Tab' }).click();
+  await (await tab).getByRole('button', { name: 'Pay' }).click();
+  await page.getByText('Paid for 1 person').waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  const leave = async () => {
+    await page.getByTestId('company-menu').click();
+    await page.getByTestId('sign-out').click();
+    await page.getByText('all its data are erased for good. The membership goes on until the person who paid cancels it. If that was you, cancel it first.', { exact: false }).waitFor();
+  };
+  await leave();
+  const membership = page.context().waitForEvent('page');
+  await page.getByTestId('menu-Cancel the Membership').click();
+  await (await membership).waitForURL(GITHUB + '/subscriptions/membership/manage');
+  await page.getByTestId('company-menu').click();
+  await page.getByTestId('delete-account').click();
+  await page.getByText('This does not cancel the membership. If you pay for it, cancel it first.', { exact: false }).waitFor();
+  assert.equal(await page.getByTestId('menu-Cancel the Membership').count(), 1);
+  await page.getByTestId('menu-Cancel').click();
+  await leave();
+  await page.getByTestId('menu-Sign Out').click();
+  await page.getByTestId('sign-in').waitFor();
+});
+
+test('the person who pays keeps the plan when the first person comes back', { timeout: 300_000, skip: unsold }, async () => {
+  const enter = async (id: number, name: string) => {
+    const page = await signIn({ id, login: name.toLowerCase(), name, orgs: ['wayne'] }, 'wayne');
+    await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+    return page;
+  };
+  const first = await enter(13, 'Ida'), page = await enter(14, 'Max');
+  await first.getByTestId('company-menu').click();
+  await first.getByTestId('sign-out').click();
+  await first.getByTestId('menu-Sign Out').click();
+  await first.getByTestId('sign-in').waitFor();
+  await people(page, 'Max');
+  await page.getByRole('button', { name: 'Pay for 1 Person' }).click();
+  await page.frameLocator('iframe[title="Checkout"]').getByRole('button', { name: 'Pay' }).click();
+  await page.getByText('Paid for 1 person').waitFor();
+  await enter(13, 'Ida');
+  await people(page, 'Ida', 'Max');
+  await page.getByText('Paid for 1 of 2 people').waitFor();
+  await page.getByRole('button', { name: 'Add 1 Seat' }).waitFor();
 });
 
 test('a new address asks a person of two organizations which one it is, and then takes only its members', { timeout: 300_000 }, async () => {
