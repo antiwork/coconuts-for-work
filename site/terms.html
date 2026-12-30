@@ -55,7 +55,7 @@
   section + section { border-top: 1px solid var(--line); }
   h2 { float: left; width: 31%; padding-right: 20px; font-size: 1.22rem; font-weight: 650; letter-spacing: -.015em; line-height: 1.25; text-wrap: balance; }
   section p { margin-left: 35%; color: var(--soft); text-wrap: pretty; }
-  section p + p { margin-top: 12px; }
+  section :is(p, ul) + :is(p, ul) { margin-top: 12px; }
   section ul { margin-left: 35%; padding-left: 1.2em; color: var(--soft); }
   section a { color: var(--ink); font-weight: 600; }
 
@@ -94,7 +94,7 @@
 
 <main class="wrap" id="main">
 <h1>Terms</h1>
-<p class="muted">Updated December 29, 2026</p>
+<p class="muted">Updated December 30, 2026</p>
 
 <p class="intro">These terms are the agreement between you and Acme, Inc. for the use of Coconuts for Work: the apps, this site and our server. When you use them, you accept these terms.</p>
 
@@ -137,8 +137,12 @@ important with it. Coconuts gives no legal, tax or financial advice.</p>
 are free. Your own server never needs a payment.</p>
 <p>One person pays for the company, which has one plan at a time. It renews each month until you cancel, and then stays
 active to the end of the paid month.</p>
-<p>Add seats, and you pay the difference for the rest of the month at once. Remove seats, and that starts at the next
-payment.</p>
+<p>On the web, you can add or remove seats at any time.</p>
+<ul>
+<li><b>If you add seats,</b> a new month starts that day. You pay for all your seats, minus the value of the days you
+have not used.</li>
+<li><b>If you remove seats,</b> you keep them until your next payment. From then on, you pay for fewer seats.</li>
+</ul>
 <p>On the web, Gumroad sells the plan and adds sales tax or VAT where the law asks for it. To get a full refund of your
 last payment, email <a href="mailto:support@acme.example">support@acme.example</a> within 14 days of it. The plan then
 ends.</p>
