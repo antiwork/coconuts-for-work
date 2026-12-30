@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.format.DateUtils
+import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -34,8 +35,6 @@ private val HUES = mapOf(
 )
 private val GRAY = Hue(R.color.coconut_widget_gray_ground, R.color.coconut_widget_gray_ink, R.color.coconut_widget_gray_soft, R.color.coconut_widget_gray_strong,
   R.color.coconut_widget_gray_line, R.color.coconut_widget_gray_rest)
-private val YELLOW = Hue(R.color.coconut_widget_yellow_ground, R.color.coconut_widget_yellow_ink, R.color.coconut_widget_yellow_soft, R.color.coconut_widget_yellow_strong,
-  R.color.coconut_widget_yellow_line, R.color.coconut_widget_yellow_rest)
 private val STEADY = listOf("blue", "orange", "violet", "teal", "pink")
 
 // The same choice as `colorOf` of lib/data.ts, so a widget has one color in the app and on the Home Screen.
@@ -43,14 +42,17 @@ private fun hueOf(item: Item) = HUES[item.accent] ?: HUES.getValue(STEADY[item.i
 
 internal enum class Kind { PART, LIST, TASK }
 
-// The day of a task. `word`: "Late" or "Due soon", or nothing. With no day, `date` and `below` say so.
-internal class Due(val word: String, val date: String, val number: String, val below: String) {
-  val words = listOf(word, date).filter(String::isNotEmpty).joinToString(" · ")
+// The day of a task. `word`: "Late" or "Due soon", or nothing. `dates`: from the longest to the shortest, for a narrow place.
+// With no day, the date and `below` say so.
+internal class Due(val word: String, val dates: List<String>, val number: String, val below: String) {
+  val words = listOf(word, dates[0]).filter(String::isNotEmpty).joinToString(" · ")
 }
 
 // A part of a number, a row of a list or a task. `state`: "good", "bad", "done", "now" or "todo".
-internal class Row(val title: String, val value: String = "", val detail: String = "", val level: Double? = null, val state: String = "", val due: Due? = null) {
+internal class Row(val title: String, val value: String = "", val unit: String = "", val detail: String = "", val level: Double? = null, val state: String = "", val due: Due? = null) {
   val bad get() = state == "bad"
+  // The number with its unit, which has the size of a note.
+  val worth: CharSequence get() = if (value.isEmpty()) "" else bold(value).apply { if (unit.isNotEmpty()) append(" $unit", RelativeSizeSpan(13 / 15f), 0) }
 }
 
 // `lines`: the question above the main text and the words below it, from the most words to the fewest, as the first that
@@ -61,7 +63,7 @@ internal class Face(
   val mainColor: Int = hue.ink, val lineColor: Int = hue.soft, val unit: String = "", val count: String = "",
   val bars: List<Double> = emptyList(), val before: List<Double> = emptyList(), val squares: List<Pair<String, Int>> = emptyList(),
   val counted: Boolean = false, val parted: Boolean = false, val level: Double? = null, val alarm: Boolean = false,
-  val kind: Kind = Kind.PART, val rows: List<Row> = emptyList(), val total: Int = rows.size, val head: String = "", val spoken: List<String> = emptyList(),
+  val kind: Kind = Kind.PART, val due: Due? = null, val rows: List<Row> = emptyList(), val total: Int = rows.size, val head: String = "", val spoken: List<String> = emptyList(),
 )
 
 internal fun faceOf(context: Context, item: Item, small: Boolean): Face {
@@ -81,25 +83,22 @@ private fun tasksOf(context: Context, tile: JSONObject, small: Boolean): Face {
   val count = tile.optInt("count", rows.size) // The file can have fewer rows than the list.
   val act = rows.firstOrNull() ?: return Face(GRAY, tile.text("label"), tile.text("empty").ifEmpty { context.getString(R.string.coconut_widget_nothing_to_do) }, false, listOf("" to ""))
   val due = dueOf(context, act.text("due"))
-  val hue = if (due.word.isEmpty()) GRAY else YELLOW
-  val date = if (due.number.isEmpty()) due.date else bold(due.words)
   return Face(
-    hue,
+    GRAY,
     if (small) context.getString(R.string.coconut_widget_open, count) else context.resources.getQuantityString(R.plurals.coconut_widget_need_you, count, count),
     act.text("title"), false,
-    listOf((if (small) "" else act.text("detail")) to date, "" to date, "" to if (due.word.isEmpty()) date else bold(due.word)),
-    lineColor = if (due.number.isEmpty()) hue.soft else hue.ink, kind = Kind.TASK,
+    listOf((if (small) "" else act.text("detail")) to due.words, "" to due.words),
+    lineColor = if (due.number.isEmpty()) GRAY.soft else GRAY.ink, kind = Kind.TASK, due = due,
     rows = rows.drop(1).map { Row(it.text("title"), detail = it.text("detail"), due = dueOf(context, it.text("due"))) },
   )
 }
 
-// The same choice as `dueOf` of lib/data.ts, on the day of the phone. Below the number of a day in another month stands the
-// month, because a weekday alone could mean this month.
+// The same choice as `dueOf` of lib/data.ts, on the day of the phone. Below the number stands the month when the weekday alone
+// could mean another day.
 private fun dueOf(context: Context, due: String): Due {
   val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-  val date = try { format.parse(due) } catch (_: ParseException) { null } ?: return context.getString(R.string.coconut_widget_no_date).let { Due("", it, "", it) }
-  val day = DateUtils.formatDateTime(context, date.time,
-    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL or DateUtils.FORMAT_NO_YEAR).replace(' ', '\u00A0')
+  val date = try { format.parse(due) } catch (_: ParseException) { null } ?: return context.getString(R.string.coconut_widget_no_date).let { Due("", listOf(it), "", it) }
+  fun day(more: Int) = DateUtils.formatDateTime(context, date.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL or DateUtils.FORMAT_NO_YEAR or more).replace(' ', '\u00A0')
   val now = Calendar.getInstance()
   val today = format.format(now.time)
   fun later(days: Int) = format.format((now.clone() as Calendar).apply { add(Calendar.DATE, days) }.time)
@@ -109,7 +108,8 @@ private fun dueOf(context: Context, due: String): Due {
     else -> ""
   }
   fun part(pattern: String) = SimpleDateFormat(pattern, Locale.getDefault()).format(date)
-  return Due(word, day, part("d"), part(if (due < today || due > later(27)) "MMM" else "EEE"))
+  // The weekday alone is only for a day that is near.
+  return Due(word, listOf(day(DateUtils.FORMAT_SHOW_WEEKDAY), day(0)) + if (due < today || due > later(6)) emptyList() else listOf(part("EEE")), part("d"), part(if (due < today || due > later(27)) "MMM" else "EEE"))
 }
 
 private fun rowsOf(context: Context, tile: JSONObject) = tile.objects("rows").map { row ->
@@ -159,7 +159,7 @@ private fun numberOf(context: Context, item: Item, tile: JSONObject): Face {
   // Below a number that has no parts there is room for the next list, or for the other numbers.
   val list = nextList(item)
   val others = item.tiles.drop(1).filter { it.text("kind") != "list" && it.text("value").isNotEmpty() }
-    .map { Row(it.text("label"), listOf(it.text("value"), it.text("unit")).filter(String::isNotEmpty).joinToString(" "), state = if (it.text("tone") == "bad") "bad" else "") }
+    .map { Row(it.text("label"), it.text("value"), it.text("unit"), state = if (it.text("tone") == "bad") "bad" else "") }
   val number = NumberFormat.getInstance()
   return Face(
     hue, label, value, !tile.optBoolean("text"), (words + "").map { "" to it },

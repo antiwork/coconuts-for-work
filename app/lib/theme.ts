@@ -22,10 +22,8 @@ const COLORS: Record<ColorName, Record<'ground' | 'ink' | 'soft' | 'line' | 'str
     { ground: '#3A1C08', ink: '#FFF6EF', soft: '#EBC6A9', line: '#693C1C', strong: '#FFA35C', rest: '#854F28', restHigh: '#A06234' }],
   gray: [{ ground: '#E6E6EB', ink: '#111113', soft: '#55555D', line: '#B9B9C1', strong: '#111113', rest: '#B9B9C1', restHigh: '#808083' },
     { ground: '#2C2C31', ink: '#F5F5F7', soft: '#B9B9C1', line: '#5B5B63', strong: '#F5F5F7', rest: '#5B5B63', restHigh: '#78787C' }],
-  yellow: [{ ground: '#FFD60A', ink: '#111111', soft: '#3D3500', line: '#A98F00', strong: '#111111', rest: '#A98F00', restHigh: '#8D770D' },
-    { ground: '#FFD60A', ink: '#111111', soft: '#3D3500', line: '#A98F00', strong: '#111111', rest: '#A98F00', restHigh: '#8D770D' }],
 };
-// Words that say bad or good news. Yellow is as light in dark mode, so it keeps the dark words.
+// Words that say bad or good news.
 const WORDS = [{ bad: '#A8201A', good: '#006038' }, { bad: '#FFA198', good: '#6BE3A2' }];
 
 export type Theme = typeof light;
@@ -51,11 +49,11 @@ export const useTheme = (): Theme => {
 // What a widget is drawn with. A page of HTML and a widget with no answer yet have no color (null), so they stand on a plain card.
 export const useColors = (name: ColorName | null) => {
   const t = useTheme(), night = useColorScheme() === 'dark' ? 1 : 0, more = useContrast();
-  const words = WORDS[name === 'yellow' ? 0 : night];
+  const words = WORDS[night];
   if (!name) return { ground: t.card, ink: t.ink, soft: t.soft, line: t.faint, fill: t.faint, strong: t.ink, rest: t.soft, on: t.card, ...words };
   const { restHigh, ...found } = COLORS[name][night];
   // `on`: the words of a button that has the color of the ink. `fill`: a ground for words or for a meter, so it stays pale when
   // the lines become stronger.
-  return { ...found, fill: found.line, on: name === 'yellow' ? '#FFFFFF' : found.ground, ...words, ...(more && { soft: found.ink, line: restHigh, rest: restHigh }) };
+  return { ...found, fill: found.line, on: found.ground, ...words, ...(more && { soft: found.ink, line: restHigh, rest: restHigh }) };
 };
 export type Colors = ReturnType<typeof useColors>;

@@ -5,6 +5,7 @@ import WidgetKit
 struct Paint {
   var ground, ink, soft, line, strong, rest, bad, good: Color
   var button, on: Color // A filled button and the words on it.
+  var mark = Color(uiColor: UIColor(red: 1, green: 0.84, blue: 0.04, alpha: 1)), marked = Color(uiColor: UIColor(white: 0.07, alpha: 1)) // "Due soon" and "Late": the same dark words on yellow in each colour.
   var track: Color // The ground of buttons and meters. It stays pale with Increase Contrast, so what lies on it keeps its contrast.
 
   // Ground, ink, soft, line, strong, rest, and rest with 3:1 on the ground for Increase Contrast. Light, then dark.
@@ -23,16 +24,14 @@ struct Paint {
       0x3A1C08, 0xFFF6EF, 0xEBC6A9, 0x693C1C, 0xFFA35C, 0x854F28, 0xA06234],
     "gray": [0xE6E6EB, 0x111113, 0x55555D, 0xB9B9C1, 0x111113, 0xB9B9C1, 0x808083,
       0x2C2C31, 0xF5F5F7, 0xB9B9C1, 0x5B5B63, 0xF5F5F7, 0x5B5B63, 0x78787C],
-    "yellow": [0xFFD60A, 0x111111, 0x3D3500, 0xA98F00, 0x111111, 0xA98F00, 0x8D770D,
-      0xFFD60A, 0x111111, 0x3D3500, 0xA98F00, 0x111111, 0xA98F00, 0x8D770D],
   ]
 
-  // A task list is yellow while the main task that it shows is due soon, else gray. Any other widget keeps the colour that the
-  // server gave it, or a steady one from its ID (`colorOf` of lib/data.ts). A tone never changes it: a person finds the widget by its colour.
-  static func name(_ item: Item?, soon: Bool) -> String {
+  // A task list is gray. Any other widget keeps the colour that the server gave it, or a steady one from its ID (`colorOf` of
+  // lib/data.ts). No date and no tone changes it: a person finds the widget by its colour.
+  static func name(_ item: Item?) -> String {
     guard let item else { return "gray" }
-    if item.tiles?.first?.tasks == true { return soon ? "yellow" : "gray" }
-    if let accent = item.accent, table[accent] != nil, accent != "gray", accent != "yellow" { return accent }
+    if item.tiles?.first?.tasks == true { return "gray" }
+    if let accent = item.accent, table[accent] != nil, accent != "gray" { return accent }
     let steady = ["blue", "orange", "violet", "teal", "pink"]
     return steady[item.id.unicodeScalars.reduce(7) { ($0 * 31 + Int($1.value)) % 9973 } % steady.count]
   }
@@ -42,10 +41,8 @@ struct Paint {
     func shade(_ at: Int, high: Int? = nil) -> Color { Self.pair(own[at], own[at + 7], strong: high.map { (own[$0], own[$0 + 7]) }) }
     (ground, ink, soft, line) = (shade(0), shade(1), shade(2, high: 1), shade(3, high: 6))
     (strong, rest, track) = (shade(4), shade(5, high: 6), shade(3))
-    // Yellow is as light in dark mode, so its words stay the dark ones.
-    let light = name == "yellow"
-    (bad, good) = (Self.pair(0xA8201A, light ? 0xA8201A : 0xFFA198), Self.pair(0x006038, light ? 0x006038 : 0x6BE3A2))
-    (button, on) = (ink, light ? .white : ground)
+    (bad, good) = (Self.pair(0xA8201A, 0xFFA198), Self.pair(0x006038, 0x6BE3A2))
+    (button, on) = (ink, ground)
   }
 
   // A tinted or clear Home Screen and the Lock Screen keep only how solid a colour is, so all is one colour, and what is less
@@ -54,6 +51,7 @@ struct Paint {
     var paint = Paint("gray")
     (paint.ink, paint.strong, paint.bad, paint.good, paint.on) = (.primary, .primary, .primary, .primary, .primary)
     (paint.soft, paint.line, paint.track, paint.rest, paint.button) = (.primary.opacity(0.75), .primary.opacity(0.3), .primary.opacity(0.3), .primary.opacity(0.45), .primary.opacity(0.28))
+    (paint.mark, paint.marked) = (paint.button, .primary)
     return paint
   }()
 

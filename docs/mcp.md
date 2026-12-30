@@ -154,7 +154,7 @@ scrolls, and a tap opens the full widget. So put the main thing first.
 |---|---|---|
 | Small | The number, its change or its note, and the newest 14 bars | The number, its change or its note, and one more number or row |
 | Medium | The number, its change or its note, and up to 30 bars | The number, and the next 3 numbers or rows |
-| Large | The number, its change, up to 30 bars, and the next 4 numbers or 2 rows | The number, and the next 5 rows |
+| Large | The number, its change, up to 30 bars, and the next 3 numbers or rows | The number, and the next 5 rows |
 
 A percentage up to 100 with no bars has a gauge. A narrow phone fits less. What does not fit is left out, so keep a
 label under 25 characters, a note under 30 and the title of a row under 22. A small tile has room for a second number
@@ -182,7 +182,7 @@ company takes the first free one of the six. With all six in use, your suggestio
 the `color`, and no later save, value or refresh changes it.
 
 When a person names a color, send it as `color`, beside `title`: `{"key":"<key>","color":"pink"}`. It always wins, also
-when another widget has it. A task list takes no color: it is gray, and yellow when a task is due soon.
+when another widget has it. A task list takes no color: it is gray, and a task that is due soon or late has a yellow mark.
 
 ### Things to do
 

@@ -46,7 +46,8 @@
           android:id="@+id/coconut_widget_row_title"
           style="@style/CoconutWidgetRow"
           android:layout_width="0dp"
-          android:layout_weight="1" />
+          android:layout_weight="1"
+          android:ellipsize="end" />
 
         <TextView
           android:id="@+id/coconut_widget_row_value"
@@ -61,6 +62,12 @@
         style="@style/CoconutWidgetDetail"
         android:ellipsize="end" />
     </LinearLayout>
+
+    <TextView
+      android:id="@+id/coconut_widget_row_mark"
+      style="@style/CoconutWidgetMark"
+      android:layout_gravity="center_vertical"
+      android:layout_marginStart="12dp" />
   </LinearLayout>
 
   <FrameLayout

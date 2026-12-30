@@ -165,7 +165,7 @@ FIRST_VIEW = {'type': 'object', 'required': ['tiles'], 'properties': {'accent': 
               'send the page. With tiles as content, the first of them are the first view.'}
 
 COLOR = {'type': 'string', 'enum': COLORS, 'description': 'Only when the person names a color. It wins over accent and over the color that the widget has. '
-         'A task list takes none: it is gray, and yellow when a task is due soon.'}
+         'A task list takes none: it is gray, and a task that is due soon or late has a yellow mark.'}
 
 # An agent with an account of its own makes widgets for the people of the company.
 PERSON = {**MEMBER, 'description': 'Only when another member asked for the widget: their @login of GitHub, ID or name. A new widget goes to their list, not to yours, '

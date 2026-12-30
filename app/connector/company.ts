@@ -1201,7 +1201,7 @@ export class Company {
       ...this.freshness(widget), ...(this.still(widget) && { still: true }), due_at: due === null ? null : new Date(due).toISOString(), overdue: due !== null && (due <= Date.now() || !!reason) };
   }
 
-  // Colors. A task list has none of its own: the apps draw it gray, or yellow when a task is due soon.
+  // Colors. A task list has none of its own: the apps draw it gray.
   private face = ({ first, display }: Partial<Content>) => (first ?? display)?.tiles[0];
   private accent = (widget: Widget) => this.face(widget)?.tasks ? '' : widget.accent ?? (widget.first ?? widget.display)?.accent ?? '';
   // No agent filled this widget yet. A starter then has the time that it was made.
@@ -1483,7 +1483,7 @@ export class Company {
         throw new Refused('Give content for a new widget or the fields to change with a key.');
       else Object.assign(next, { minutes, refresh }, 'refresh_minutes' in body && { next: refresh ? Date.now() + refresh * this.minute() : undefined });
     }
-    if ('color' in body && this.face(next)?.tasks) throw new Refused('A task list is gray, and yellow when a task is due soon. Send it without color.');
+    if ('color' in body && this.face(next)?.tasks) throw new Refused('A task list is always gray. Send it without color.');
     if (JSON.stringify(next).length > (next.ask ? 96_000 : 48_000)) throw new Refused('This widget is too large.', 413);
     const gone = this.room(state, next);
     if (!('key' in body)) this.keep(state.company, to.id, [next.id, ...this.ids(state, to.id)]);

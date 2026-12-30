@@ -15,18 +15,15 @@ test('a widget keeps its color: the one of the server, else one that its ID alwa
   const own = colorOf(widget(number));
   assert.ok(['blue', 'orange', 'violet', 'teal', 'pink'].includes(own));
   assert.equal(colorOf(widget(number, { accent: '' })), own);
-  assert.equal(colorOf(widget(number, { accent: 'yellow' })), own); // Gray and yellow are for task lists only.
+  assert.equal(colorOf(widget(number, { accent: 'gray' })), own); // Gray is for task lists only.
   // An older server sends the color in the display only, and a page has it in its first view.
   assert.equal(colorOf(widget(number, { display: { accent: 'pink', tiles: [number] } })), 'pink');
   assert.equal(colorOf(widget(number, { display: null, first_view: { accent: 'teal', tiles: [number] } })), 'teal');
 });
 
-test('a task list is yellow only while its first row is due soon or late', () => {
-  const now = at('2027-03-04T12:00:00'), tasks = list([row('a', '2027-03-05'), row('b', '2027-03-06')]);
-  assert.equal(colorOf(widget(tasks, { accent: 'green' }), now), 'yellow');
-  assert.equal(colorOf(widget(list([row('b', '2027-03-06')])), now), 'gray');
-  assert.equal(colorOf(widget(list([row('a')])), now), 'gray');
-  assert.equal(colorOf(widget(list([])), now), 'gray');
+test('a task list is always gray, also when a task is late', () => {
+  assert.equal(colorOf(widget(list([row('a', '2020-03-05')]), { accent: 'green' })), 'gray');
+  assert.equal(colorOf(widget(list([]))), 'gray');
 });
 
 test('due soon is today or tomorrow by the clock of the phone, also at the edge of a day and in another time zone', () => {
