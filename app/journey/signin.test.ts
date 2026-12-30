@@ -18,6 +18,7 @@ interface Account { id: number; login: string; name: string | null; orgs: string
 const ORGS = ['acme', 'globex', 'initech', 'umbra', 'hooli', 'vandelay', 'wayne'];
 let account: Account;
 let seen: { redirect_uri?: string; scope?: string; secret?: string } = {};
+let installed = ''; // The organization that installed the GitHub App.
 let github: Server, service: ChildProcess, browser: Browser;
 const unsold = process.env.SCRATCH_SERVICE === 'node' && 'A company on your own computer has no plan.';
 
@@ -36,10 +37,26 @@ before(async () => {
       for await (const part of request) text += part;
       const body = JSON.parse(text);
       seen.secret = body.client_secret;
-      return answer(200, body.code === 'code-of-' + account.login && body.client_id === 'scratch' ? { access_token: 'token-of-' + account.login } : { error: 'bad_verification_code' });
+      return answer(200, body.code === 'code-of-' + account.login && body.client_id.startsWith('scratch') ? { access_token: 'token-of-' + account.login } : { error: 'bad_verification_code' });
+    }
+    if (url.pathname === '/apps/coconuts/installations/new/permissions') {
+      const at = Number(url.searchParams.get('suggested_target_id')) - 100, state = url.searchParams.get('state')!, back = (more: object) => `${site}/connect/github/callback?${new URLSearchParams({ state, code: 'code-of-' + account.login, ...more })}`.replace(/&/g, '&amp;');
+      return void response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<p>Install Coconuts on ${ORGS[at]}</p><a href="${back({ setup_action: 'request' })}">Request</a> <a href="${back({ installation_id: '900', setup_action: 'install' })}">Install</a>`);
+    }
+    if (url.pathname.endsWith('/installation')) return answer(installed ? 200 : 404, {});
+    if (request.method === 'DELETE') return answer(204, {});
+    if (url.pathname === '/api/v3/app/installations/900/access_tokens') return answer(201, { token: 'key-900' });
+    if (url.pathname === '/mcp/') {
+      let text = '';
+      for await (const part of request) text += part;
+      const { id, method } = JSON.parse(text);
+      if (bearer !== 'Bearer key-900') return answer(401, {});
+      return answer(200, { jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'search_issues', annotations: { readOnlyHint: true } }] } : { structuredContent: { total_count: 12 } } });
     }
     if (await sells(request, response)) return;
     if (bearer !== 'Bearer token-of-' + account?.login) return answer(401, {}); // The company checks an account only after an hour.
+    if (url.pathname === '/api/v3/user/installations') return answer(200, { installations: [{ id: 900, account: { id: 100 + ORGS.indexOf(installed), login: installed } }] });
+    if (url.pathname === '/api/v3/user/installations/900/repositories') return answer(200, { repositories: [{ id: 1 }, { id: 2 }] });
     if (url.pathname === '/api/v3/user') return answer(200, { id: account.id, login: account.login, name: account.name });
     if (url.pathname === '/api/v3/user/memberships/orgs') return answer(200, account.orgs.map((login) => ({ state: 'active', organization: { id: 100 + ORGS.indexOf(login), login } })));
     if (url.pathname.startsWith('/api/v3/orgs/')) return ORGS.includes(url.pathname.slice(13)) ? answer(200, {}) : answer(404, {});
@@ -448,6 +465,88 @@ test('the public link signs a person in, says what goes, and deletes the account
   await page.reload();
   await page.getByTestId('sign-in').waitFor();
   assert.equal(await page.getByText('Your account is deleted').count(), 0);
+});
+
+test('the link for the token of a source signs a person in, and says who asked and where the token goes', { timeout: 120_000 }, async () => {
+  account = { id: 31, login: 'wes', name: 'Wes', orgs: ['vandelay'] };
+  const page = await open();
+  const asks = page.waitForRequest((one) => /\/company\/[^/]+\/v1\//.test(one.url()) && !!one.headers().authorization);
+  const enter = async (one: Page) => {
+    await one.getByRole('button', { name: 'Continue with GitHub' }).click();
+    const start = one.getByRole('button', { name: 'Continue', exact: true }), next = one.getByTestId('widget-finance').first().or(one.getByTestId('source')).or(one.getByText('The source is not connected'));
+    await start.or(next).first().waitFor({ timeout: 60_000 });
+    if (await start.isVisible()) await start.click();
+    await next.first().waitFor({ timeout: 60_000 });
+  };
+  await enter(page);
+  const asked = await asks, at = asked.url().replace(/\/v1\/.*/, '/v1/sessions/connect_source');
+  const { link } = await (await fetch(at, { method: 'POST', headers: { Authorization: asked.headers().authorization, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'hub', url: 'https://mcp.example.com/mcp' }) })).json() as { link: string };
+  account = { id: 32, login: 'xia', name: 'Xia', orgs: ['vandelay'] };
+  const other = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+  await other.goto(link);
+  await other.getByText('Sign in to connect a source').waitFor();
+  await enter(other);
+  await other.getByText('Connect hub to vandelay').waitFor();
+  assert.equal(await other.getByTestId('source-url').innerText(), 'https://mcp.example.com/mcp');
+  await other.getByText('Wes asked for this. Continue only if you expected it.', { exact: false }).waitFor();
+  await other.getByTestId('source-token').fill('two words');
+  await other.getByRole('button', { name: 'Connect', exact: true }).click();
+  await other.getByText('This is not a token. Copy it again.').waitFor();
+  await other.getByRole('button', { name: 'Cancel' }).click();
+  await other.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  assert.equal(await other.evaluate(() => sessionStorage.length), 0);
+
+  // In another company the link says so, and tells nothing about the first one.
+  account = { id: 33, login: 'yan', name: 'Yan', orgs: ['umbra'] };
+  const outside = await (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+  await outside.goto(link);
+  await enter(outside);
+  await outside.getByText(/^This link does not work in umbra\./).waitFor({ timeout: 60_000 });
+});
+
+test('a person lets the company read GitHub on a page of GitHub, and sees no token', { timeout: 120_000 }, async () => {
+  account = { id: 41, login: 'zoe', name: 'Zoe', orgs: ['hooli'] };
+  installed = '';
+  const page = await open();
+  const asks = page.waitForRequest((one) => /\/company\/[^/]+\/v1\//.test(one.url()) && !!one.headers().authorization);
+  await page.getByRole('button', { name: 'Continue with GitHub' }).click();
+  const start = page.getByRole('button', { name: 'Continue', exact: true }), first = page.getByTestId('widget-finance').first();
+  await start.or(first).first().waitFor({ timeout: 60_000 });
+  if (await start.isVisible()) await start.click();
+  await first.waitFor({ timeout: 60_000 });
+  const asked = await asks, call = async (path: string, body: object) => (await fetch(asked.url().replace(/\/v1\/.*/, path), { method: 'POST', headers: { Authorization: asked.headers().authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const { link } = await call('/v1/sessions/connect_source', { name: 'github', url: 'https://api.githubcopilot.com/mcp/' });
+  const next = async () => {
+    await page.goto(link);
+    await page.reload(); // The address changed only after the #.
+    await page.getByText('Let hooli read GitHub').waitFor();
+    assert.equal(await page.getByText(/token/i).count() + await page.getByTestId('source-token').count(), 0);
+    await page.getByRole('button', { name: 'Continue to GitHub' }).click();
+  };
+  await next();
+  await page.getByText('Install Coconuts on hooli').waitFor();
+  await page.getByRole('link', { name: 'Request' }).click();
+  await page.getByText('An owner must allow it').waitFor({ timeout: 60_000 });
+  await next();
+  await page.getByText('Install Coconuts on hooli').waitFor();
+  installed = 'umbra'; // GitHub sends the person back with another organization.
+  await page.getByRole('link', { name: 'Install' }).click();
+  await page.getByText(/^You cannot open a repository of hooli/).waitFor({ timeout: 60_000 });
+  installed = 'hooli';
+  await page.goBack();
+  await page.getByRole('link', { name: 'Install' }).click();
+  await page.getByText('GitHub is connected').waitFor({ timeout: 60_000 });
+  await page.getByText('Coconuts can read the issues and pull requests of 2 repositories.').waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+  await call('/v1/sessions/display', { title: 'Open issues', content: { tiles: [{ label: 'Open', value: '{{open}}' }] }, sources: { open: { from: 'github', tool: 'search_issues', value: 'total_count' } } });
+  await page.getByRole('button', { name: 'Open Coconuts' }).click();
+  await page.getByText('Open issues').first().or(page.getByText('12', { exact: true }).first()).first().waitFor({ timeout: 60_000 });
+  // The code of GitHub stays in no address and in no storage.
+  assert.doesNotMatch(page.url(), /code-of-zoe/);
+
+  for (const [given, at] of [['?state=x&code=1', '/'], [`?state=${'a'.repeat(64)}&installation_id=0x1&code=%0d%0a`, `/#source/${'a'.repeat(64)}//`]])
+    assert.equal((await fetch(site + '/connect/github/callback' + given, { redirect: 'manual' })).headers.get('location'), site + at);
 });
 
 test('a made-up answer, an unknown account kind and a bad address are refused', { timeout: 120_000 }, async () => {

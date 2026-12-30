@@ -138,12 +138,26 @@ your Home Screen widgets.</p>
 
 <section>
 <h2>Claude, Codex and other agents</h2>
-<p>Our server runs no AI. Your own Claude Code or Codex reads your sources with the access that you gave it. It may
+<p>Our server runs no AI. Your own Claude Code or Codex reads your other sources with the access that you gave it. It may
 send your request and the business data it works on, such as GitHub issues or mail in Gmail, to its AI provider. The
 terms of that provider apply.</p>
 <p>When an agent connects to your company, our server sees each tool request and reply in the clear. It keeps what the
 agent saves, and no log of the requests and replies. It also keeps an encrypted record of the connection, which ends
 after 30 days without use or when you remove the agent.</p>
+</section>
+
+<section>
+<h2>Connected sources</h2>
+<p>A member can connect a source, such as GitHub. While a widget shows it, our server reads that source every 5 minutes, or each minute when somebody has the app open. From each answer it keeps only the values that a widget asks for, and at most 241 letters of a text.</p>
+<p>You connect GitHub with our GitHub App. It can only read the issues and pull requests of repositories that you can
+open. We keep your GitHub ID and the numbers of those repositories, and we ask GitHub once a day if you can still open
+them. We keep no GitHub token for this. You or an owner of the organization can remove the app in the settings of GitHub
+at any time.</p>
+<p>Another source takes an access token. We keep the token encrypted, send it only to the address on the page where you
+gave it, and never show it again.</p>
+<p>Everyone in your company can make widgets with a connected source, so they can see what it reads. Any member can remove
+a source, which deletes its token or its GitHub connection. This also happens when the person who connected it deletes
+their account, leaves the organization or has no device left.</p>
 </section>
 
 <section>
@@ -188,7 +202,7 @@ your company. If you delete the company before the plan ends, it keeps them unti
 </ol>
 <p>This deletes these at once:</p>
 <ul>
-<li>your name, your account ID, your GitHub username and your token</li>
+<li>your name, your account ID, your GitHub username, your token and the tokens that you gave for sources</li>
 <li>your list, your devices and the access of your agents</li>
 <li>the widgets that you asked for, except those that another person has in their list</li>
 <li>the company, if nobody else is in it</li>

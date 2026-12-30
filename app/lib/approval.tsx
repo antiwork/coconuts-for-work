@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Linking, Platform, Text, View } from 'react-native';
 import { SIGNIN, SignIn, takeSigned } from './hosted';
-import { Brand, Button, Copy, mobile, PhoneCode, Quiet, Title, settled } from './invite';
+import { Button, Copy, mobile, PhoneCode, Quiet, Sheet, Title, settled } from './invite';
 import { appAddress, InvalidCode, setupOfLink, Unpaired, type Mac } from './mac';
 import { disconnectPhone } from './notify';
 import { pair as pairWith } from './store';
@@ -37,7 +36,6 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
   request: string; mac: Mac | null; onMac: (mac: Mac | null) => void; pair: (first?: React.ReactNode, back?: () => void) => React.ReactNode; loading: React.ReactNode; close: () => void;
 }) {
   const t = useTheme();
-  const insets = useSafeAreaInsets(), { height: high } = useWindowDimensions();
   const [prompt, setPrompt] = useState<Prompt>();
   const [member, setMember] = useState<Identity>();
   const [pairing, setPairing] = useState(false);
@@ -145,53 +143,49 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
     <Title second>{mobile ? 'Have the Coconuts app?' : 'Have a phone that is signed in?'}</Title>
     {phone}
   </View>, web ? () => setPairing(false) : undefined)}</>;
-  return <ScrollView style={{ backgroundColor: t.ground }} contentContainerStyle={{ flexGrow: 1,
-    padding: 16, paddingTop: insets.top + Math.max(16, Math.round(high * 0.12)), paddingBottom: insets.bottom + 24 }}>
-    <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center', gap: 32 }}>
-      <Brand />
-      {answer !== undefined ? <View style={card}>
-        <Title>{answer ? 'Approved' : 'Declined'}</Title>
-        <Text style={detail}>Go back to {prompt?.name} to finish.</Text>
-        <Button text="Done" onPress={close} />
-      </View> : error === expired ? <View style={card}>
-        <Title>This request expired</Title>
-        <Text accessibilityRole="alert" style={detail}>{!prompt ? 'Go back to the app you want to connect and start again.'
-          : local ? 'Run the command again on your computer.' : `Go back to ${prompt.name} and connect again.`} Then choose Allow within 10 minutes.</Text>
-        {local && <>
-          {!prompt && <Text style={detail}>If you used a command, run it again:</Text>}
-          <Copy what="Claude Code command" value="claude mcp login coconuts" />
-          <Copy what="Codex command" value="codex mcp login coconuts" secondary />
-        </>}
-        <Quiet text="Open Coconuts" onPress={close} />
-      </View> : error ? <View style={card}>
-        <Text accessibilityRole="alert" style={detail}>{error}</Text>
-        <Button text="Try Again" onPress={() => retry(attempt + 1)} />
-        <Button text="Close" onPress={close} secondary />
-      </View> : !prompt ? <View style={{ ...card, alignItems: 'center' }}>{loading}</View> : <>
-        {signs && foreign && <View style={card}>
-          <Title>{connect}</Title>
-          {warning}
-        </View>}
-        {signs && <SignIn title={foreign ? undefined : connect} line="Sign in first. Then choose Allow." onOther={() => setPairing(true)} />}
-        {!signs && <View style={card}>
-          <Title>{member ? `Let ${prompt.name} make widgets for you in ${member.name}?` : connect}</Title>
-          {member ? <>
-            {warning || <Text style={detail}>Choose Allow to finish. Only allow a connection that you started.</Text>}
-            <Text style={detail}>You are {member.member_name}. The connection can read company widgets and spending, {mac?.hosted ?
-              'edit and arrange your widgets, and add and remove your devices.' : 'and edit and arrange your widgets.'}</Text>
-            <Text style={detail}>The Coconuts server can read what goes through the connection, and keeps its key encrypted.{!foreign && ` Allow takes you back to ${prompt.host}.`}</Text>
-            <Button text={busy ? 'Connecting…' : 'Allow'} onPress={() => decide(true)} disabled={busy} />
-            <Button text="Decline" onPress={() => decide(false)} disabled={busy} secondary />
-          </> : <>
-            {warning}
-            {phone || <Text style={detail}>Sign in first. Then choose Allow.</Text>}
-            <Button text={web ? 'Use This Browser' : 'Sign In'} onPress={() => setPairing(true)} disabled={busy} secondary={web} />
-          </>}
-        </View>}
-        {!member && <View style={{ marginTop: signs ? -24 : 0 }}>
-          <Quiet text="Decline" onPress={() => decide(false)} disabled={busy} />
-        </View>}
+  return <Sheet>
+    {answer !== undefined ? <View style={card}>
+      <Title>{answer ? 'Approved' : 'Declined'}</Title>
+      <Text style={detail}>Go back to {prompt?.name} to finish.</Text>
+      <Button text="Done" onPress={close} />
+    </View> : error === expired ? <View style={card}>
+      <Title>This request expired</Title>
+      <Text accessibilityRole="alert" style={detail}>{!prompt ? 'Go back to the app you want to connect and start again.'
+        : local ? 'Run the command again on your computer.' : `Go back to ${prompt.name} and connect again.`} Then choose Allow within 10 minutes.</Text>
+      {local && <>
+        {!prompt && <Text style={detail}>If you used a command, run it again:</Text>}
+        <Copy what="Claude Code command" value="claude mcp login coconuts" />
+        <Copy what="Codex command" value="codex mcp login coconuts" secondary />
       </>}
-    </View>
-  </ScrollView>;
+      <Quiet text="Open Coconuts" onPress={close} />
+    </View> : error ? <View style={card}>
+      <Text accessibilityRole="alert" style={detail}>{error}</Text>
+      <Button text="Try Again" onPress={() => retry(attempt + 1)} />
+      <Button text="Close" onPress={close} secondary />
+    </View> : !prompt ? <View style={{ ...card, alignItems: 'center' }}>{loading}</View> : <>
+      {signs && foreign && <View style={card}>
+        <Title>{connect}</Title>
+        {warning}
+      </View>}
+      {signs && <SignIn title={foreign ? undefined : connect} line="Sign in first. Then choose Allow." onOther={() => setPairing(true)} />}
+      {!signs && <View style={card}>
+        <Title>{member ? `Let ${prompt.name} make widgets for you in ${member.name}?` : connect}</Title>
+        {member ? <>
+          {warning || <Text style={detail}>Choose Allow to finish. Only allow a connection that you started.</Text>}
+          <Text style={detail}>You are {member.member_name}. The connection can read company widgets and spending, {mac?.hosted ?
+            'edit and arrange your widgets, and add and remove your devices.' : 'and edit and arrange your widgets.'}</Text>
+          <Text style={detail}>The Coconuts server can read what goes through the connection, and keeps its key encrypted.{!foreign && ` Allow takes you back to ${prompt.host}.`}</Text>
+          <Button text={busy ? 'Connecting…' : 'Allow'} onPress={() => decide(true)} disabled={busy} />
+          <Button text="Decline" onPress={() => decide(false)} disabled={busy} secondary />
+        </> : <>
+          {warning}
+          {phone || <Text style={detail}>Sign in first. Then choose Allow.</Text>}
+          <Button text={web ? 'Use This Browser' : 'Sign In'} onPress={() => setPairing(true)} disabled={busy} secondary={web} />
+        </>}
+      </View>}
+      {!member && <View style={{ marginTop: signs ? -24 : 0 }}>
+        <Quiet text="Decline" onPress={() => decide(false)} disabled={busy} />
+      </View>}
+    </>}
+  </Sheet>;
 }
