@@ -246,18 +246,20 @@ export function People({ mac, disconnect, loading }: Panel) {
   );
 }
 
-// The way to cancel the membership that this person pays for here.
-const managing = (plan?: Plan | null, mine?: boolean) => mine ? () => web ? Linking.openURL(plan!.manage!) : shop!.manage(plan!.mine?.product) : undefined;
+// The way to cancel the membership that this person pays for here. `sheet` opens its page in the app.
+type Sheet = (plan: Plan) => void;
+const managing = (plan: Plan | null | undefined, mine: boolean | undefined, sheet: Sheet) => mine
+  ? async () => web ? plan!.payer ? sheet(plan!) : Linking.openURL(plan!.manage!) : shop!.manage(plan!.mine?.product) : undefined;
 
 // What leaving costs. With no answer, warn of the worst.
-export async function leaving(mac: Mac): Promise<{ note: string; paid?: boolean; manage?: () => Promise<unknown> }> {
+export async function leaving(mac: Mac, sheet: Sheet): Promise<{ note: string; paid?: boolean; manage?: () => Promise<unknown> }> {
   const last = await mac.get<Listed>('/v1/people').then((list) => list.last).catch(() => undefined);
   if (last === false) return { note: 'Only this device signs out. If it is your last one, sign in again to come back.' };
   // No second wait for a server that does not answer.
   const plan = last || !PRICE ? await readPlan(mac, shop).catch(() => undefined) : undefined;
   const { note, mine }: ReturnType<typeof stillPaid> = plan === undefined
     ? { note: 'If someone pays for the subscription, it goes on until they cancel it.' } : stillPaid(plan ?? {}, here);
-  return { note: [`If this is the last device, ${mac.name} and all its data are erased for good.`, note].filter(Boolean).join(' '), paid: note !== '', manage: managing(plan, mine) };
+  return { note: [`If this is the last device, ${mac.name} and all its data are erased for good.`, note].filter(Boolean).join(' '), paid: note !== '', manage: managing(plan, mine, sheet) };
 }
 
 export const DELETE = 'Delete Account';
@@ -265,16 +267,16 @@ export const DELETED = 'Your account is deleted';
 export const DELETES = { title: 'Delete your account', line: 'Sign in to see what goes and what stays. Nothing is deleted until you confirm.' };
 const count = (n: number) => `${n} ${n === 1 ? 'widget' : 'widgets'}`;
 // What goes with the account, and what stays. The server says it, so with no answer nobody deletes anything.
-export async function deletion(mac: Mac) {
+export async function deletion(mac: Mac, sheet: Sheet) {
   const { name, company, widgets, shared, sources = [], plan, demo, revision } = await mac.get<{ name: string; company: boolean; widgets: number; shared: number; sources?: string[]; plan: boolean; demo: boolean; revision: string }>('/v1/account');
-  const sold = plan ? await readPlan(mac, shop).catch(() => null) : null, { mine } = stillPaid(sold ?? {}, here);
+  const sold = plan || web ? await readPlan(mac, shop).catch(() => null) : null, { note: still, mine } = stillPaid(sold ?? {}, here);
   const note = demo ? 'All reviewers share this account. This signs out all its devices. The sample data stays.' : [
     company ? `You are the only person in ${name}, so this also deletes the company and all its widgets.`
       : `This deletes your name${widgets ? `, your list, and ${count(widgets)} that you asked for` : ' and your list'}. It also signs out all your devices and agents.`,
     !company && shared > 0 && `${count(shared)} ${shared === 1 ? 'stays' : 'stay'}, without your name, because other people use ${shared === 1 ? 'it' : 'them'}.`,
     !company && sources.length > 0 && `This also ends your access for ${sources.join(', ')}. Widgets that read from ${sources.length === 1 ? 'it' : 'them'} stop until someone connects ${sources.length === 1 ? 'it' : 'them'} again.`,
-    plan && `This does not cancel the subscription. If you pay for it, cancel it ${mine ? 'first' : 'where you bought it'}. Otherwise you keep paying.`,
+    plan ? `This does not cancel the subscription. If you pay for it, cancel it ${mine ? 'first' : 'where you bought it'}. Otherwise you keep paying.` : still,
     'You cannot undo this.',
   ].filter(Boolean).join('\n\n');
-  return { title: `Delete your account ${company ? 'and' : 'in'} ${name}?`, note, company, revision, manage: managing(sold, mine) };
+  return { title: `Delete your account ${company ? 'and' : 'in'} ${name}?`, note, company, revision, paid: plan || still !== '', manage: managing(sold, mine, sheet) };
 }

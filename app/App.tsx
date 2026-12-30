@@ -16,13 +16,13 @@ import { add, dueOf, hasAgent, loadBento, loadSession, moved, onHomeScreen, putO
 import { EDGE, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
-import { shop } from './lib/checkout';
+import { Subscription, shop } from './lib/checkout';
 import { Source, SOURCE } from './lib/source';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Quiet, Send, Title, deadline, useInvite } from './lib/invite';
 import { Address, DELETE, DELETED, DELETES, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, deletion, hostedFailure, leaving, takeSigned } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
-import { tellServer } from './lib/plan';
+import { tellServer, type Plan } from './lib/plan';
 import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
 import { MenuView, type MenuComponentRef } from '@expo/ui/community/menu';
 import { homeScreen, type Choice as Placed } from './modules/coconut-widgets';
@@ -1022,9 +1022,13 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
   const connect = () => setMenu({ title: CONNECT, choices: [],
     body: mac.hosted ? <Connector /> : <Connect mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
   const addDevice = () => setMenu({ title: DEVICE, choices: [], body: <Device mac={mac} disconnect={disconnect} loading={<Juggle size={10} />} /> });
+  // The page of the subscription, opened from the question of "Sign Out" or "Delete Account". The question comes again when
+  // the page closes, because the person has not left yet.
+  const [paying, setPaying] = useState<{ plan: Plan; ask: () => void }>();
+  const sheet = (ask: () => void) => (plan: Plan) => setPaying({ plan, ask });
   const cancel = (manage?: () => Promise<unknown>): Choice[] => manage ? [{ text: 'Cancel Subscription', onPress: () => void manage().catch(() => undefined) }] : [];
   const leave = async () => {
-    const { note, paid, manage }: Awaited<ReturnType<typeof leaving>> = mac.hosted ? await leaving(mac) : { note: 'To come back, pair it with your Mac again.' };
+    const { note, paid, manage }: Awaited<ReturnType<typeof leaving>> = mac.hosted ? await leaving(mac, sheet(leave)) : { note: 'To come back, pair it with your Mac again.' };
     setMenu({ title: mac.hosted ? `Sign out of ${mac.name}?` : 'Unpair This Phone?', strong: true, note, choices: [
       ...cancel(manage), { text: mac.hosted ? 'Sign Out' : 'Unpair', bad: true, onPress: disconnect }, { text: paid ? 'Stay Signed In' : 'Cancel' }] });
   };
@@ -1033,11 +1037,11 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
     if (error instanceof Unpaired) return void disconnect();
     setMenu({ title: 'Could Not Delete Your Account', strong: true, note: hostedFailure(error), choices: [{ text: 'Try Again', onPress: askDelete }, { text: 'Cancel' }] });
   };
-  const askDelete = () => void deletion(mac).then(({ title, note, company, revision, manage }) => setMenu({ title, strong: true, note,
+  const askDelete = () => void deletion(mac, sheet(askDelete)).then(({ title, note, company, revision, paid, manage }) => setMenu({ title, strong: true, note,
     choices: [...cancel(manage), { text: company ? 'Delete Account and Company' : DELETE, testID: 'delete-confirm', bad: true, onPress: () => {
       deleting.current = mac.send<{ deleted: boolean }>('DELETE', '/v1/account', { revision });
       deleting.current.then(disconnect, undeleted);
-    } }, { text: manage ? 'Keep Account' : 'Cancel' }] })).catch(undeleted);
+    } }, { text: paid ? 'Keep Account' : 'Cancel' }] })).catch(undeleted);
   const ready = bento !== null;
   useEffect(() => { if (deletes && ready) { onDeletes?.(); if (mac.hosted) askDelete(); } }, [deletes, ready]);
   // A build with no update shows the version of the app. A browser with none shows no version.
@@ -1168,6 +1172,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
         <Expanded key={open.id} mac={mac} bento={list} session={open} acts={bento ? actsOf(open) : []} placeOf={placeOf} onMore={(at, choices) => setMenu({ title: open.title, at, choices })} onAdd={() => act(add(mac, open.id))} onHome={onHome ? undefined : home} onGone={gone} onClose={close} />
       )}
       <Menu menu={menu} onClose={() => setMenu(null)} />
+      {paying && <Subscription mac={mac} plan={paying.plan} loading={<Juggle size={10} />} onClose={() => { setPaying(undefined); paying.ask(); }} />}
       </View>
     </Connection.Provider>
   );
