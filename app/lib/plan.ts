@@ -43,7 +43,7 @@ export function said({ price, people, seats, until, buy, manage }: Plan, web: bo
   const title = until ? `Paid for ${persons(seats)} until ${day(until)}` : short > 0 ? `Paid for ${seats} of ${persons(people)}` : `Paid for ${persons(seats)}`;
   if (!web || !manage) return { title };
   if (until) return { title, line: 'It is cancelled and does not renew.', act: 'Restart' };
-  if (short > 0) return { title, line: `Set the seats to ${people} on the page that opens. You pay the difference now.`, act: `Add ${short} ${short === 1 ? 'Seat' : 'Seats'}` };
+  if (short > 0) return { title, line: `Set the seats to ${people} on the page that opens. You see today’s charge there before you pay.`, act: `Add ${short} ${short === 1 ? 'Seat' : 'Seats'}` };
   return { title, ...(short < 0 && { line: `${persons(people)} now.` }), act: 'Change Seats or Cancel', quiet: true };
 }
 
