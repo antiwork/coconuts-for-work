@@ -9,11 +9,17 @@ export interface Said { ticket?: string; product: string; live: boolean; held: b
 
 const slow = () => AbortSignal.timeout(5000);
 
-async function signed(alg: 'ES256' | 'RS256', kid: string, pem: string, claims: object) {
+// The private key as GitHub gives it (PKCS #1), in the envelope that `importKey` takes (PKCS #8).
+const wrapped = (der: Uint8Array) => {
+  const long = (tag: number, parts: Uint8Array) => Uint8Array.from([tag, 0x82, parts.length >> 8, parts.length & 255, ...parts]);
+  return long(0x30, Uint8Array.from([2, 1, 0, 0x30, 13, 6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 13, 1, 1, 1, 5, 0, ...long(4, der)]));
+};
+// `kid`: the ID of the key, when its owner has one.
+export async function signed(alg: 'ES256' | 'RS256', kid: string | undefined, pem: string, claims: object) {
   const kind = { name: alg === 'ES256' ? 'ECDSA' : 'RSASSA-PKCS1-v1_5', namedCurve: 'P-256', hash: 'SHA-256' };
-  const raw = Uint8Array.from(atob(pem.replace(/-----.+?-----|\s/g, '')), (one) => one.charCodeAt(0));
+  const der = Uint8Array.from(atob(pem.replace(/-----.+?-----|\s|\\n/g, '')), (one) => one.charCodeAt(0)), raw = pem.includes('BEGIN RSA') ? wrapped(der) : der;
   const key = await crypto.subtle.importKey('pkcs8', raw, kind, false, ['sign']), at = Math.floor(Date.now() / 1000);
-  const words = [{ alg, kid, typ: 'JWT' }, { ...claims, iat: at, exp: at + 300 }].map((one) => toBase64Url(utf8(JSON.stringify(one)))).join('.');
+  const words = [{ alg, kid, typ: 'JWT' }, { iat: at, exp: at + 300, ...claims }].map((one) => toBase64Url(utf8(JSON.stringify(one)))).join('.');
   return `${words}.${toBase64Url(new Uint8Array(await crypto.subtle.sign(kind, key, utf8(words) as Uint8Array<ArrayBuffer>)))}`;
 }
 

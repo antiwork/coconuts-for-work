@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
 
 
-def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=None, plan=None, host=False) -> None:
+def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=None, plan=None, github_app=None, host=False) -> None:
     """The MCP server of a member's computer, or with `callbacks` the service of the companies: for the hosted
     server, or with `host` for Node.js on a computer of the company (app/service/host.ts)."""
     if not URL.fullmatch(web) or not URL.fullmatch(relay):
         raise ValueError('Give the addresses of the web app and relay.')
     spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 'hosted': hosted()})
-    defines = [f'--define:{name}={json.dumps(value)}' for name, value in (('CALLBACKS', callbacks), ('SIGNIN', sign_in), ('PLAN', plan))]
+    defines = [f'--define:{name}={json.dumps(value)}' for name, value in (('CALLBACKS', callbacks), ('SIGNIN', sign_in), ('PLAN', plan), ('GITHUB_APP', github_app))]
     entry = ['mcp.ts', '--platform=node', '--target=node22'] if callbacks is None else [
         'service/host.ts', '--platform=node', '--target=node22', '--format=cjs', *defines] if host else [
         'connector/worker.ts', '--platform=browser', '--target=es2022', '--format=esm', *defines]

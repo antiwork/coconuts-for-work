@@ -264,15 +264,17 @@ export async function leaving(mac: Mac, sheet: Sheet): Promise<{ note: string; p
 
 export const DELETE = 'Delete Account';
 export const DELETED = 'Your account is deleted';
+export const DELETES = { title: 'Delete your account', line: 'Sign in to see what goes and what stays. Nothing is deleted until you confirm.' };
 const count = (n: number) => `${n} ${n === 1 ? 'widget' : 'widgets'}`;
 // What goes with the account, and what stays. The server says it, so with no answer nobody deletes anything.
 export async function deletion(mac: Mac, sheet: Sheet) {
-  const { name, company, widgets, shared, plan, demo, revision } = await mac.get<{ name: string; company: boolean; widgets: number; shared: number; plan: boolean; demo: boolean; revision: string }>('/v1/account');
+  const { name, company, widgets, shared, sources = [], plan, demo, revision } = await mac.get<{ name: string; company: boolean; widgets: number; shared: number; sources?: string[]; plan: boolean; demo: boolean; revision: string }>('/v1/account');
   const sold = plan || web ? await readPlan(mac, shop).catch(() => null) : null, { note: still, mine } = stillPaid(sold ?? {}, here);
   const note = demo ? 'All reviewers share this account. This signs out all its devices. The sample data stays.' : [
     company ? `You are the only person in ${name}, so this also deletes the company and all its widgets.`
       : `This deletes your name${widgets ? `, your list, and ${count(widgets)} that you asked for` : ' and your list'}. It also signs out all your devices and agents.`,
     !company && shared > 0 && `${count(shared)} ${shared === 1 ? 'stays' : 'stay'}, without your name, because other people use ${shared === 1 ? 'it' : 'them'}.`,
+    !company && sources.length > 0 && `This also ends your access for ${sources.join(', ')}. Widgets that read from ${sources.length === 1 ? 'it' : 'them'} stop until someone connects ${sources.length === 1 ? 'it' : 'them'} again.`,
     plan ? `This does not cancel the subscription. If you pay for it, cancel it ${mine ? 'first' : 'where you bought it'}. Otherwise you keep paying.` : still,
     'You cannot undo this.',
   ].filter(Boolean).join('\n\n');
