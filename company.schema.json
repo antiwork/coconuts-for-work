@@ -91,6 +91,16 @@
                 "server": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]{1,5}$", "description": "A GitHub that a test plays, with its MCP server at /mcp/." }
               }
             },
+            "google_app": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["client_id"],
+              "description": "With it a person connects Gmail or Google Sheets for widgets on a page of Google, and never sees a token. One OAuth client serves every company of the server. It is another client than the one of `sign_in`. Its secret is a Worker secret: GOOGLE_APP_CLIENT_SECRET.",
+              "properties": {
+                "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$", "description": "The client ID of the OAuth client, whose redirect address is `url`/connect/google/callback." },
+                "server": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]{1,5}$", "description": "A Google that a test plays, with its MCP servers." }
+              }
+            },
             "sign_in": {
               "type": "object",
               "additionalProperties": false,

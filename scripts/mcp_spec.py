@@ -114,7 +114,7 @@ NO_MAC = {' or the command `coconuts widget data <key> --json -`': '',
           'Actual usage of this run. Omit unknown fields. Never guess a price.': 'Measured usage of this run, with only the fields that are known.',
           'True starts a visible widget before you have data. Finish with key and content.': 'True shows the widget before its data is ready. A later call with the key and content finishes it.',
           'Offer a private webhook address. Write the webhook configuration or short scheduled script for them. ':
-          'A widget is finished when something keeps it current, or when the person said no. When its numbers come from GitHub or from another MCP server that takes a token, '
+          'A widget is finished when something keeps it current, or when the person said no. When its numbers come from GitHub, the labels of Gmail, Google Sheets or another MCP server that takes a token, '
           'offer sources: the company then reads them itself, with no job and no AI (connect_source). Otherwise ask one question that names what changes, such as '
           '“I add a workflow file and one secret to acme/shop, and it runs each hour. Do it?” After a yes, do it all, and start the job where it will run. '
           'Set data_minutes only when bento shows that a delivery from there moved shown_at. First choose a place that always runs, such as GitHub Actions, Google Apps Script or a server of the '
@@ -182,10 +182,11 @@ PEOPLE_TOOLS = [
          'People are not removed here: who belongs is who is in the GitHub organization or the Google Workspace. '
          'To delete an account, tell its person to choose Delete Account in the “…” menu of the app, or give them the link delete_account from people. Only that person can delete it.',
          {'device': {**STRING, 'description': 'Device ID from people.'}}, company=False),
-    tool('connect_source', 'Connect GitHub, or another MCP server that takes a token, so that the company itself reads it for widgets (sources of save_widget). '
-         'Give name and url: the answer has a link, where the person signs in. For GitHub they then choose the repositories on a page of GitHub. For another server they put a read-only token there. Never ask for a token in this chat. '
+    tool('connect_source', 'Connect GitHub, Gmail, Google Sheets, or another MCP server that takes a token, so that the company itself reads it for widgets (sources of save_widget). '
+         'Give name and url: the answer has a link, where the person signs in. For GitHub they then choose the repositories on a page of GitHub. For Gmail and Google Sheets they allow it on a page of Google. For another server they put a read-only token there. Never ask for a token in this chat. '
          'With no arguments, read what is connected. GitHub is https://api.githubcopilot.com/mcp/. It gives only issues and pull requests, and the company is no person there: name the login in place of @me. '
-         'Gmail and Google Workspace take no token, so they do not work here.',
+         'Gmail is https://gmailmcp.googleapis.com/mcp/v1 and gives only the names and counts of labels (list_labels), not mail. Google Sheets is https://sheetsmcp.googleapis.com/mcp/v1 and gives cells (get_values). '
+         'If the message of the answer asks for a token for one of these two, this server cannot read Google.',
          {'name': {'type': 'string', 'maxLength': 40, 'description': 'A short name in small letters, like github.'},
           'url': {'type': 'string', 'maxLength': 300, 'description': 'The https address of the MCP server.'},
           'off': {'type': 'boolean', 'enum': [True], 'description': 'Only when the person asks: remove this source and its access. Its widgets stop.'}}, company=False),
@@ -200,7 +201,7 @@ SOURCES = {'type': 'object', 'description': 'In place of data: where the company
                'from': {'type': 'string', 'description': 'The name of the source.'},
                'tool': {'type': 'string', 'description': 'A tool of that server that is marked as read-only. A wrong name gives the list.'},
                'arguments': {'type': 'object', 'description': 'What the tool gets.'},
-               'value': {'type': 'string', 'description': 'The path to the value in the answer, like totalCount or items.0.title.'},
+               'value': {'type': 'string', 'description': 'The path to the value in the answer, like totalCount or items.0.title. In a list, key=value picks the first entry with that field, like labels.name=Support mail.threadsUnread.'},
                'row': {'type': 'object', 'required': ['title'], 'additionalProperties': {'type': 'string'}, 'description': 'For the rows of a list: the value is a list, and this gives the path '
                        'of title, detail, note, url and due in each item, like {"title":"title","detail":"number","url":"html_url"}.'},
                'limit': {'type': 'integer', 'minimum': 1, 'maximum': 20, 'description': 'Rows of a list. The default is 5.'}}}}

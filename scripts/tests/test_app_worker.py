@@ -88,6 +88,7 @@ class SignIn(unittest.TestCase):
         good['app_updates']['connector']['sign_in'] = {'addresses': 'globex.test', 'github': {'client_id': 'Ov23abc'},
                                                         'google': {'client_id': '1-a.apps.googleusercontent.com', 'domain': 'globex.test'}}
         good['app_updates']['connector']['github_app'] = {'client_id': 'Iv23abc', 'slug': 'coconuts-for-work'}
+        good['app_updates']['connector']['google_app'] = {'client_id': '2-b.apps.googleusercontent.com'}
         self.assertEqual(company_file.problems(good, schema), [])
         for change in ({'github': {'organization': 'globex'}}, {'google': {'client_id': 'x', 'domain': 'Globex'}},
                        {'github': {'client_id': 'a', 'secret': 'x'}}, {'addresses': 'https://globex.test'}):

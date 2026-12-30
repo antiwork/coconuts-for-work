@@ -17,7 +17,7 @@ export const settled = () => { if (web) sessionStorage.removeItem(ASKED); };
 const here = () => {
   if (!web) return '';
   if (!/^#((pair|invite|connect|phone|approve|source)\/|delete-account$)/.test(location.hash)) return sessionStorage.getItem(ASKED) ?? '';
-  if (/^#((approve|source)\/|delete-account$)/.test(location.hash)) sessionStorage.setItem(ASKED, location.href.replace(/(#source\/[a-f0-9]{64}).*/, '$1')); // The answer of GitHub works once.
+  if (/^#((approve|source)\/|delete-account$)/.test(location.hash)) sessionStorage.setItem(ASKED, location.href.replace(/(#source\/[a-f0-9]{64}).*/, '$1')); // The answer of GitHub or Google works once.
   return location.href;
 };
 const sentence = (url: string) => `Set up Coconuts for me: ${url}`;
@@ -50,7 +50,7 @@ export function useInvite() {
     return () => { window.removeEventListener('hashchange', read); window.removeEventListener('storage', out); };
   }, []);
   const approval = url.split(web ? '#approve/' : 'coconut://approve/')[1];
-  return { url, approval, source: /#source\/([a-f0-9]{64})(?:\/([^/]*)\/([^/]*))?$/.exec(url)?.slice(1), deletes: url.endsWith('#delete-account'), close: () => { settled(); set(''); } };
+  return { url, approval, source: /#source\/([a-f0-9]{64})(?:\/([^/]*)\/(.*))?$/.exec(url)?.slice(1), deletes: url.endsWith('#delete-account'), close: () => { settled(); set(''); } };
 }
 
 export function Brand() {

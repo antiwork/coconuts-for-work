@@ -135,15 +135,15 @@ export function googleMember(claims: Record<string, unknown>, client_id: string,
   return { identity: 'google:' + sub, name: short(name, email.split('@')[0]), homes: [{ key: 'google:' + hd, name: hd }], kept };
 }
 
-const TOKEN = 'https://oauth2.googleapis.com/token';
-const token = async (reply: Response) => {
-  const { id_token, refresh_token } = await answer(reply), part = typeof id_token === 'string' ? fromBase64Url(id_token.split('.')[1] ?? '') : null;
+export const AUTHORIZE = 'https://accounts.google.com/o/oauth2/v2/auth', TOKEN = 'https://oauth2.googleapis.com/token';
+export const token = async (reply: Response) => {
+  const { id_token, refresh_token, scope } = await answer(reply), part = typeof id_token === 'string' ? fromBase64Url(id_token.split('.')[1] ?? '') : null;
   if (!part) throw new Error('Google gave no token');
-  return { claims: JSON.parse(text(part)) as Record<string, unknown>, refresh_token };
+  return { claims: JSON.parse(text(part)) as Record<string, unknown>, refresh_token, scope };
 };
 
 const google = ({ client_id, domain }: Google): Provider => ({
-  authorize: (state, redirect_uri) => 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+  authorize: (state, redirect_uri) => AUTHORIZE + '?' + new URLSearchParams({
     client_id, redirect_uri, response_type: 'code', scope: 'openid email profile', state, hd: domain ?? '*',
     access_type: 'offline', prompt: 'select_account consent' }), // Google gives a token for later only with the consent.
   async who(code, redirect_uri, client_secret, address) {

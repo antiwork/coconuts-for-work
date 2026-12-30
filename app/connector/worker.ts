@@ -19,6 +19,7 @@ interface Env {
   GITHUB_CLIENT_SECRET?: string;
   GITHUB_APP_PRIVATE_KEY?: string;
   GITHUB_APP_CLIENT_SECRET?: string;
+  GOOGLE_APP_CLIENT_SECRET?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GRANTS: { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
   COMPANIES: Env['GRANTS'];
@@ -341,11 +342,11 @@ export async function connector(request: Request, env: Env): Promise<Response | 
   if (path === '/.well-known/openai-apps-challenge' && env.OPENAI_APPS_CHALLENGE && url.origin === issuer)
     return new Response(env.OPENAI_APPS_CHALLENGE, { headers: { 'Content-Type': 'text/plain' } });
   if (path === '/delete-account') return reply(null, 302, { Location: `${issuer}/#delete-account` });
-  // The way back from the GitHub App. Nothing happens here: the page asks the company, as the person who is signed in.
-  if (path === '/connect/github/callback') {
+  // The way back from the GitHub App or from Google. Nothing happens here: the page asks the company, as the person who is signed in.
+  if (path === '/connect/github/callback' || path === '/connect/google/callback') {
     const given = (name: string, form: RegExp) => { const value = url.searchParams.get(name) ?? ''; return form.test(value) ? value : ''; };
     const waits = given('setup_action', /^request$/), state = given('state', /^[a-f0-9]{64}$/);
-    return reply(null, 302, { Location: `${issuer}/${state && `#source/${state}/${waits || given('installation_id', /^[1-9]\d{0,14}$/)}/${given('code', /^[\w-]{1,200}$/)}`}` });
+    return reply(null, 302, { Location: `${issuer}/${state && `#source/${state}/${waits || given('installation_id', /^[1-9]\d{0,14}$/)}/${given('code', path.includes('google') ? /^[\w./~-]{1,512}$/ : /^[\w-]{1,200}$/)}`}` });
   }
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);

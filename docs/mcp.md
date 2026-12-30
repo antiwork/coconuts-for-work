@@ -296,13 +296,14 @@ Anyone in the company can call `set_data`, with any agent: `{"key":"<key>","data
 ## Sources
 
 The company reads a value itself, every 5 minutes, or each minute while somebody has the app open, with no agent, no AI and no job. It leaves a source alone for some time when that source says to wait or does not answer. A source is an MCP server:
-GitHub, or another one that takes a token. Each value is one field in the answer of one of its tools. Any member can
+GitHub, Gmail, Google Sheets, or another one that takes a token. Each value is one field in the answer of one of its tools. Any member can
 connect one:
 
 1. The agent calls `connect_source` with `{"name":"github","url":"https://api.githubcopilot.com/mcp/"}`.
 2. The answer has a link that works once, for one hour, for a person who is signed in to the company.
    For GitHub, the person taps **Continue to GitHub** and chooses the repositories there. When an owner of the organization
-   must allow it first, the link works for 7 more days. For another server, the page shows the
+   must allow it first, the link works for 7 more days. For Gmail and Google Sheets, the person taps **Continue to Google**
+   and allows it there. For another server, the page shows the
    address and who asked. The person puts a read-only token there, so the token never goes through an agent or a chat.
    On a server with no [GitHub App](company.md#the-github-app-for-widgets), GitHub takes a token too: a
    [fine-grained token](https://github.com/settings/personal-access-tokens/new) that only reads the issues and pull
@@ -318,7 +319,8 @@ connect one:
 ```
 
 `value` is a path, like `items.0.title`. `row` makes a list and gives the path of each field: `title`, and `detail`,
-`note`, `url` or `due`. With `due`, the nearest date comes first. Two values with the same tool and arguments are one call. A company makes 20 different calls at most, and only for widgets that somebody has in their list.
+`note`, `url` or `due`. In a list, a step `key=value` picks the first entry with that field, like
+`labels.name=Support mail.threadsUnread`. Neither part has a dot. With `due`, the nearest date comes first. Two values with the same tool and arguments are one call. A company makes 20 different calls at most, and only for widgets that somebody has in their list.
 The company keeps the first 241 letters of a text, or fewer when the values of a widget are too large together, and a value has three levels at most.
 
 - **Everyone in the company can use a source**, and see what it reads. Connect only what they may all see.
@@ -340,7 +342,26 @@ The company keeps the first 241 letters of a text, or fewer when the values of a
 - An agent that answers a scheduled refresh cannot connect a source or save `sources`, because another person can write the text of that widget.
 - The address is public, with `https`, no port and no query.
 
-Gmail and Google Workspace are not possible yet: Google takes no such token, and each person must sign in.
+### Gmail and Google Sheets
+
+Each one is a source of its own. The server needs a [Google client](company.md#the-google-client-for-widgets). Without one,
+these addresses ask for a token, and Google gives none that lasts.
+
+| Source | `url` | What the company reads |
+|---|---|---|
+| Gmail | `https://gmailmcp.googleapis.com/mcp/v1` | The names and counts of labels, and no mail |
+| Google Sheets | `https://sheetsmcp.googleapis.com/mcp/v1` | The cells of each spreadsheet that the person can open |
+
+```json
+{"unread":{"from":"gmail","tool":"list_labels","value":"labels.name=Support mail.threadsUnread"},
+ "sales":{"from":"sheets","tool":"get_values","arguments":{"spreadsheetId":"<id>","range":"Sales!B2"},"value":"values.0.0"}}
+```
+
+These two tools are the only ones that a widget can use there. Other servers of Google, such as Calendar and Drive, are not possible yet. To count something in Gmail, the
+person makes a filter that gives it a label. For a name with a dot, use its `labelId`. Google Sheets gives each cell as the text that it shows, and
+nothing for an empty cell: the widget then keeps its last value and says that the answer has no value. When people
+sign in to the company with Google, only an account of their domain can be connected. Any member can ask for any cell that the
+connected account can open, so connect an account that may show them all.
 
 ## A webhook for one widget
 

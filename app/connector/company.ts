@@ -2,6 +2,7 @@ import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import * as github from './github';
 import type { Installation } from './github';
+import * as google from './google';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import { bought, freeDays, lasts, links, names, NOT_OURS, paid, price, session, taken, type Keys, type Purchase } from './plan';
@@ -43,8 +44,9 @@ interface Records { route: string; name: string; home?: string; address?: string
   runs?: number; vision?: string; values?: string; servers?: Record<string, Server>; asked?: Asked[]; reading?: number; reads?: number;
   // The name of the GitHub organization that the company is, as of the last sign-in. `home` has its ID, which never changes.
   organization?: string }
-// `went`: the device that went on to GitHub from this link. `choices`: the installations that this person can open.
-interface Asked { secret: string; name: string; url: string; by: string; until: number; went?: string; choices?: Installation[] }
+// `went`: the device that went on to GitHub or Google from this link. `choices`: the installations that this person can open.
+// `nonce`: what Google must send back in this try.
+interface Asked { secret: string; name: string; url: string; by: string; until: number; went?: string; choices?: Installation[]; nonce?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
 // `sources`: where the company itself reads the named values. They then come from nowhere else.
@@ -62,7 +64,7 @@ type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
 type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
-interface Env extends Keys, github.Keys { // The secrets of the stores (connector/plan.ts).
+interface Env extends Keys, github.Keys, google.Keys { // The secrets of the stores (connector/plan.ts).
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
@@ -662,7 +664,7 @@ export class Company {
     if (!Object.hasOwn(company.servers ?? {}, name) && Object.keys(company.servers ?? {}).length >= CALLS) throw new Refused(`A company connects ${CALLS} sources at most.`, 409);
     company.asked = [...(company.asked ?? []).slice(1 - INVITES), { secret, name, url, by: me.id, until: Date.now() + hour }];
     await this.save(state);
-    return { name, url, link: `${issuer}/#source/${secret}`, message: 'Give this link to the person. They sign in to this company in a browser. ' + (url === github.GITHUB && this.github ? 'GitHub then asks them which repositories Coconuts can read.' : 'They put a read-only token in that page, never in this chat.') + ' It works once, for one hour.' };
+    return { name, url, link: `${issuer}/#source/${secret}`, message: 'Give this link to the person. They sign in to this company in a browser. ' + (url === github.GITHUB && this.github ? 'GitHub then asks them which repositories Coconuts can read.' : this.service(url) ? 'Google then asks them to allow it.' : 'They put a read-only token in that page, never in this chat.') + ' It works once, for one hour.' };
   }
 
   // A name stays with its address, so that nobody gives the widgets of other people another server.
@@ -682,15 +684,23 @@ export class Company {
       this.same(company, one.name, one.url);
       return { me, one, company, device: device.id, state: state! };
     };
-    const { me, one, company, device } = find(await this.load()), { name, url, by } = one, now = company.servers?.[name];
+    const { me, one, company, device } = find(await this.load()), { name, url, by } = one, now = company.servers?.[name], service = this.service(url), who = service ? 'Google' : 'GitHub';
     const change = (work: (found: ReturnType<typeof find>) => Widget[] | void) => this.next(async () => {
       const found = find(await this.load());
       await this.save(found.state, ...work(found) ?? []);
     });
-    const told = { name, url, company: company.name, ...(by !== me.id && { by: this.named(company, by).name }), ...(now && now.by !== me.id && { replaces: this.named(company, now.by).name }), ...(url === github.GITHUB && this.github && { allow: true }) };
+    const told = { name, url, company: company.name, ...(by !== me.id && { by: this.named(company, by).name }), ...(now && now.by !== me.id && { replaces: this.named(company, now.by).name }), ...(url === github.GITHUB && this.github && { allow: true }),
+      ...(service && { allow: true, service: service.name, reads: service.reads }) };
     const { host } = new URL(url), signal = AbortSignal.timeout(ANSWERS);
     let server: Server;
-    if (told.allow) {
+    if (service) {
+      const next = await this.allowGoogle({ device, one, company }, body, change, signal).catch((error) => {
+        if (error instanceof Refused) throw error;
+        return { wrong: 'Google did not answer. Try again in a minute.' };
+      });
+      if (!('token' in next)) return { ...told, ...next };
+      server = { url, by: me.id, token: next.token, google: true };
+    } else if (told.allow) {
       const next = await this.allow({ device, one, company }, body, change, signal).catch((error) => {
         if (error instanceof Refused) throw error;
         return { wrong: 'GitHub did not answer. Try again in a minute.' };
@@ -705,11 +715,13 @@ export class Company {
     }
     try {
       const found = await open(name, await this.entered(server, signal), signal);
+      // Google lists its tools to anybody, so only a call shows that it gives access.
+      if (service && found.tools.length) await found.call(service.tool, service.missing ?? {}).catch((error) => { if (!service.missing || !(error instanceof Refused) || error.status === 409) throw error; });
       await found.close();
       if (!found.tools.length) return { ...told, wrong: 'This server has no tool that is marked as read-only, so widgets cannot use it.' };
     } catch (error) {
       return { ...told, wrong: !(error instanceof Refused) ? `${host} did not answer as an MCP server. Try again, or ask your agent to check the address.`
-        : error.status !== 409 ? error.error : told.allow ? 'GitHub did not give Coconuts access. Try again, or ask an owner of your organization on GitHub.' : `${host} does not accept this token. Make a new one and try again.` };
+        : error.status !== 409 ? error.error : told.allow ? `${who} did not give Coconuts access. Try again, or ask ${service ? 'the admin of your Google Workspace' : 'an owner of your organization on GitHub'}.` : `${host} does not accept this token. Make a new one and try again.` };
     }
     await change(({ one, company, state }) => {
       company.asked = company.asked!.filter((other) => other !== one);
@@ -725,7 +737,14 @@ export class Company {
   }
 
   private get github() { return github.githubApp(this.env); }
-  private entered: Enter = async ({ url, token, installation, proof }, signal) => {
+  private get google() { return google.googleApp(this.env); }
+  private service = (url: string) => this.google && google.SERVICES[url];
+  private entered: Enter = async ({ url, token, installation, proof, google: ofGoogle }, signal) => {
+    if (ofGoogle) {
+      const { google } = this;
+      if (!google) throw new Refused('This server has no Google client any more.', 409);
+      return { url: google.url(url), token: await google.key(url, token!, signal), only: this.service(url)?.tool ?? '' };
+    }
     if (!installation) return { url, token: token! };
     const { github } = this;
     if (!github) throw new Refused('This server has no GitHub App any more.', 409);
@@ -794,6 +813,25 @@ export class Company {
       one.choices = all;
     });
     return { choices: all.map(({ id, name }) => ({ id, name })), other: open };
+  }
+
+  // The way through Google. A person allows one service there, and never sees a token. A company that is a Google Workspace
+  // domain gets only an account of that domain. The guards are those of `allow`, and a try takes one answer.
+  private async allowGoogle({ device, one, company }: { device: string; one: Asked; company: Records }, { go, code }: Fields, change: (work: (found: { one: Asked }) => void) => Promise<void>, signal: AbortSignal) {
+    const app = this.google!, domain = company.home?.startsWith('google:') ? company.home.slice(7) : undefined, back = `${issuer}/connect/google/callback`;
+    let nonce: string | undefined = toHex(random(16));
+    if (go === true) {
+      await change(({ one }) => { Object.assign(one, { went: device, nonce }); });
+      return { open: app.authorize(one.url, back, one.secret, nonce, domain) };
+    }
+    if (one.went !== device || typeof code !== 'string') return {};
+    nonce = undefined;
+    await change(({ one }) => {
+      if (one.went !== device) return;
+      ({ nonce } = one);
+      Object.assign(one, { went: undefined, nonce: undefined });
+    });
+    return nonce ? await app.given(one.url, code, back, nonce, domain, signal) ?? { wrong: 'Google ended this try. Try again.' } : {};
   }
 
   // The first values of a widget with sources. A source that refuses saves nothing.

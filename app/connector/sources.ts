@@ -10,11 +10,12 @@ import { sooner } from './tiles';
 export interface Source { from: string; url?: string; tool: string; arguments: Fields; value: string; row?: Record<string, string>; limit?: number }
 export type Sources = Record<string, Source>;
 // `by`: the person whose access this is. `installation`: of the GitHub App. The server makes a key for it at each read, so
-// it keeps no token. `proof`: what the person can open there.
+// it keeps no token. `proof`: what the person can open there. `google`: a person allowed it at Google. `token` is then the
+// refresh token, which goes only to Google (connector/google.ts).
 // `rest`: no read before this time. `later`: no daily check before this time.
-export interface Server { url: string; by: string; token?: string; installation?: number; proof?: Proof; rest?: number; later?: number }
-// The address and the token for one read.
-export type Enter = (server: Server, signal: AbortSignal) => Promise<{ url: string; token: string }>;
+export interface Server { url: string; by: string; token?: string; installation?: number; proof?: Proof; google?: true; rest?: number; later?: number }
+// The address and the token for one read. `only`: the one tool that widgets can use there.
+export type Enter = (server: Server, signal: AbortSignal) => Promise<{ url: string; token: string; only?: string }>;
 type Fields = Record<string, unknown>;
 interface Tool { name: string; annotations?: { readOnlyHint?: boolean } }
 interface Message { id?: unknown; result?: Fields; error?: { message?: unknown } }
@@ -26,7 +27,7 @@ const SORTED = 1000; // Rows of one answer.
 const ANSWER = 1024 ** 2, VERSION = '2025-06-18';
 const ROW = ['title', 'detail', 'note', 'url', 'due'];
 const object = (value: unknown): value is Fields => !!value && typeof value === 'object' && !Array.isArray(value);
-const path = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && /^[^\s.]+(\.[^\s.]+)*$/.test(value);
+const path = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && value.split('.').every((step) => /^[^\s=]+(=[^\p{Cc}]+)?$/u.test(step));
 // Two values can come from one call.
 export const call = ({ from, url, tool, arguments: given }: Source) => JSON.stringify([from, url, tool, given]);
 
@@ -106,7 +107,7 @@ async function message(answer: Response, id: number): Promise<Message> {
 }
 
 // Opens an MCP server and learns which of its tools change nothing.
-export async function open(name: string, { url, token }: { url: string; token: string }, signal: AbortSignal) {
+export async function open(name: string, { url, token, only }: Awaited<ReturnType<Enter>>, signal: AbortSignal) {
   let session: string | null = null, version = '', id = 0;
   const headers = () => ({ Authorization: 'Bearer ' + token, 'User-Agent': 'coconuts', 'X-MCP-Readonly': 'true', // GitHub then has no tool that changes something.
     ...(session && { 'Mcp-Session-Id': session }), ...(version && { 'MCP-Protocol-Version': version }) });
@@ -132,7 +133,7 @@ export async function open(name: string, { url, token }: { url: string; token: s
   const tools: string[] = [];
   for (let page = 0, cursor: unknown; page < 10 && (!page || cursor); page++) {
     const some = await ask('tools/list', cursor ? { cursor } : {});
-    tools.push(...(some.tools as Tool[]).filter(({ annotations }) => annotations?.readOnlyHint === true).map((one) => one.name));
+    tools.push(...(some.tools as Tool[]).filter(({ name, annotations }) => annotations?.readOnlyHint === true && name === (only ?? name)).map((one) => one.name));
     cursor = some.nextCursor;
   }
   return {
@@ -149,9 +150,16 @@ export async function open(name: string, { url, token }: { url: string; token: s
   };
 }
 
+// In a list, a step `key=value` is the first entry with that field. A value can have spaces, as the name of a label does.
 function at(from: unknown, given: string) {
   let value = from;
   for (const key of given.split('.')) {
+    const [, field, wanted] = Array.isArray(value) && /^([^=]+)=(.+)$/.exec(key) || [];
+    if (field) {
+      value = (value as unknown[]).find((one) => object(one) && Object.hasOwn(one, field) && String(one[field]) === wanted);
+      if (value === undefined) throw new Refused(`No entry of the list has ${quoted(key)}.`);
+      continue;
+    }
     if (value === null || value === undefined || !Object.hasOwn(Object(value), key))
       throw new Refused(`The answer has no ${quoted(given)}.${object(value) ? ` It has: ${quoted(Object.keys(value).join(', '))}` : ''}`);
     value = (value as Fields)[key];

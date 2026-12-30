@@ -220,7 +220,7 @@ def worker(folder: Path, found: dict, manifests: dict) -> None:
     (folder / 'manifests.json').write_text(json.dumps(manifests))
     config = updates.get('connector', {})
     bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks(found), sign_in=config.get('sign_in'),
-           plan=plan(found), github_app=config.get('github_app'))
+           plan=plan(found), github_app=config.get('github_app'), google_app=config.get('google_app'))
     source = WORKER.replace('RELAY_URL', found['relay']['url'])
     if sold := plan(found):  # The checkout of the store opens in a frame of the app.
         source = source.replace("frame-src 'none'", 'frame-src {0.scheme}://{0.netloc}'.format(urlsplit(sold['checkout'])))

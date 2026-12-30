@@ -6,10 +6,12 @@ import { Unpaired, type Mac } from './mac';
 import { disconnectPhone } from './notify';
 import { useTheme } from './theme';
 
-// `by`: the person whose agent asked, when that is another one. `replaces`: the person whose access goes. `allow`: GitHub asks
-// the person, so there is no token. `open`: the page of GitHub that comes next. `choices`: accounts of GitHub to choose from.
+// `by`: the person whose agent asked, when that is another one. `replaces`: the person whose access goes. `allow`: GitHub or Google
+// asks the person, so there is no token. `open`: the page of it that comes next. `choices`: accounts of GitHub to choose from.
+// `service`: what a person allows at Google, like Gmail. `reads` says what Coconuts gets there.
 interface Told { name: string; url: string; company: string; by?: string; replaces?: string; wrong?: string; connected?: boolean;
-  allow?: boolean; open?: string; waiting?: boolean; choices?: { id: number; name: string }[]; other?: string; repositories?: number }
+  allow?: boolean; open?: string; waiting?: boolean; choices?: { id: number; name: string }[]; other?: string; repositories?: number;
+  service?: string; reads?: string }
 interface Answer { token?: string; go?: true; code?: string; installation?: number; waiting?: true }
 
 export const SOURCE = { title: 'Sign in to connect a source', line: 'Next, you see what Coconuts can read. Nothing is connected until you confirm.' };
@@ -17,7 +19,7 @@ export const SOURCE = { title: 'Sign in to connect a source', line: 'Next, you s
 const GITHUB = 'https://github.com/settings/personal-access-tokens/new?name=Coconuts&description=Reads+issues+and+pull+requests+for+widgets&issues=read&pull_requests=read';
 
 // Where a person connects a source (`connect_source` of docs/mcp.md). An agent chose the name and the address, so the page
-// says who asked and who sees what the source gives. `link`: the secret of the link, and what GitHub said on the way back.
+// says who asked and who sees what the source gives. `link`: the secret of the link, and what GitHub or Google said on the way back.
 export function Source({ link: [secret, chosen, code], mac, onMac, loading, close }: { link: string[]; mac: Mac; onMac: (mac: null) => void; loading: React.ReactNode; close: () => void }) {
   const t = useTheme();
   const [told, tell] = useState<Told>();
@@ -30,7 +32,7 @@ export function Source({ link: [secret, chosen, code], mac, onMac, loading, clos
     setError('');
     try {
       const answer = await mac.send<Told>('POST', '/v1/source', { secret, ...more });
-      if (answer.open) return location.assign(answer.open); // GitHub sends the person back to this link.
+      if (answer.open) return location.assign(answer.open); // GitHub or Google sends the person back to this link.
       if (answer.connected) {
         settled();
         setToken('');
@@ -48,7 +50,7 @@ export function Source({ link: [secret, chosen, code], mac, onMac, loading, clos
   };
   useEffect(() => { void ask({ ...(code && { code }), ...(chosen === 'request' ? { waiting: true } : chosen && { installation: Number(chosen) }) }); }, [secret, mac]);
 
-  // The Back button of a browser can show this page as it was, with GitHub still opening. It can have no answer to show yet.
+  // The Back button of a browser can show this page as it was, with GitHub or Google still opening. It can have no answer to show yet.
   useEffect(() => {
     const back = (event: PageTransitionEvent) => { if (event.persisted) told ? setBusy(false) : void ask(); };
     addEventListener('pageshow', back);
@@ -56,14 +58,17 @@ export function Source({ link: [secret, chosen, code], mac, onMac, loading, clos
   }, [told, secret, mac]);
 
   const detail = { color: t.soft, fontSize: 17, lineHeight: 24 }, strong = { color: t.ink, fontWeight: '600' as const };
-  const card = { gap: 16 }, wrong = error || told?.wrong, name = told?.allow ? 'GitHub' : told?.name;
+  const card = { gap: 16 }, service = told?.service, at = service ? 'Google' : 'GitHub', name = told?.allow ? service ?? 'GitHub' : told?.name;
+  // Google and GitHub send a person who cancels back with nothing.
+  const wrong = error || told?.wrong || (chosen === '' && !code && `Nothing is connected. To try again, continue to ${at}.`);
   const alert = !!wrong && <Text accessibilityRole="alert" style={{ color: t.bad, fontSize: 17, lineHeight: 24 }}>{wrong}</Text>;
-  const replaces = told?.replaces && <Text style={detail}>This replaces the access of {told.replaces}. Widgets that read their repositories can stop.</Text>;
+  const replaces = told?.replaces && <Text style={detail}>This replaces the access of {told.replaces}. Widgets that read their {service ? 'account' : 'repositories'} can stop.</Text>;
   const cancel = <Quiet text="Cancel" onPress={close} disabled={busy} />;
   return <Sheet>
     {told?.connected ? <View style={card}>
       <Title>{name} is connected</Title>
       {!!told.repositories && <Text style={detail}>Coconuts can read the issues and pull requests of {told.repositories === 1 ? 'one repository' : `${told.repositories} repositories`}.</Text>}
+      {service && <Text style={detail}>Coconuts can read {told.reads}.</Text>}
       <Text style={detail}>Go back to your agent. It can make the widget now.</Text>
       <Button text="Open Coconuts" onPress={close} />
     </View> : told?.waiting ? <View style={card}>
@@ -84,12 +89,13 @@ export function Source({ link: [secret, chosen, code], mac, onMac, loading, clos
       <Button text="Another Account" onPress={() => location.assign(told.other!)} disabled={busy} secondary />
       {cancel}
     </View> : told.allow ? <View testID="source" style={card}>
-      <Title>Let {told.company} read GitHub</Title>
+      <Title>Let {told.company} read {name}</Title>
       <Text style={detail}>{told.by && <><Text style={strong}>{told.by}</Text> asked for this. </>}Widgets then stay up to date by themselves.</Text>
-      <Text style={detail}>Coconuts can only read issues and pull requests, in repositories that you can open on GitHub. Everyone in {told.company} can then see them.</Text>
+      <Text style={detail}>{service ? `Coconuts reads only ${told.reads}. Everyone in ${told.company} can see them.`
+        : `Coconuts can only read issues and pull requests, in repositories that you can open on GitHub. Everyone in ${told.company} can then see them.`}</Text>
       {replaces}
       {alert}
-      <Button text={busy ? 'Opening GitHub…' : 'Continue to GitHub'} onPress={() => ask({ go: true })} disabled={busy} />
+      <Button text={busy ? `Opening ${at}…` : `Continue to ${at}`} onPress={() => ask({ go: true })} disabled={busy} />
       {cancel}
     </View> : <View testID="source" style={card}>
       <Title>Connect {told.name} to {told.company}</Title>

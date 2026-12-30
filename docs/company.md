@@ -293,6 +293,41 @@ No company reaches the repositories of another one:
 
 An owner of the organization ends it on GitHub, under **Settings**, then **GitHub Apps**.
 
+### The Google client for widgets
+
+`app_updates.connector.google_app` lets people connect Gmail and Google Sheets as sources of widgets: they allow each one
+on a page of Google and see no token. One OAuth client serves every company. Without it, these addresses take a token as
+each other server does ([Sources](mcp.md#sources)).
+
+```json
+"google_app": { "client_id": "<of the OAuth client>" }
+```
+
+1. Open the project of the sign-in in the [Google Cloud console](https://console.cloud.google.com), or make another one.
+   With the same project, a person who ends the access at Google also ends their sign-in.
+2. Enable these APIs in it: `gmail.googleapis.com`, `gmailmcp.googleapis.com`, `sheets.googleapis.com` and `sheetsmcp.googleapis.com`.
+3. On the consent screen, choose the audience "External". Add the scopes `openid`, `email`,
+   `https://www.googleapis.com/auth/gmail.labels.readonly` and `https://www.googleapis.com/auth/spreadsheets.readonly`. Add no other one.
+4. Make an OAuth client of the type "Web application", and select "Use this client for an AI-powered agent". Its redirect address is
+   `<url>/connect/google/callback`. Do not use the client of the sign-in.
+5. Set its secret as a secret of the Worker: `GOOGLE_APP_CLIENT_SECRET`.
+6. Publish the app of the client ("In production"): the tokens of an app in testing end after 7 days. The scope of Sheets is
+   "sensitive", so Google verifies the app first. Until then people see a warning.
+
+Google limits what a company reads:
+
+- Gmail gives the names and counts of labels, and no mail. Sheets gives the cells of each spreadsheet that the person can open.
+- When people sign in to the company with Google, only an account of their own domain can be connected. Another
+  company takes any account of a Google Workspace.
+- The server keeps a refresh token, in the encrypted record of the company. For each read it asks
+  Google for an access token and keeps it nowhere.
+- When the source is removed or replaced, or its person or the company goes, the server deletes the token. It does not end
+  the access at Google, because that also ends the sources of the same account in other companies. The person can end it in
+  the settings of their Google account.
+
+To try it on your computer, add `http://127.0.0.1:8797/connect/google/callback` to the client. Set `SCRATCH_GOOGLE_APP` to
+its ID and `GOOGLE_APP_CLIENT_SECRET` to its secret, and run `scripts/app_scratch.py --web --no-mac`.
+
 ### The address of a company
 
 With `addresses`, each company has an address in that zone: `<name>.acme.example`. A sign-in needs no address:
