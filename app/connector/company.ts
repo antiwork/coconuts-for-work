@@ -3,7 +3,7 @@ import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tun
 import * as github from './github';
 import type { Installation } from './github';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
-import { bot, masked, maskedPage, nextOf, send, startCode, timesOf, Unsent, zoneOf, type Bot, type Chat } from './chats';
+import { ask, bot, masked, nextOf, retry, send, startCode, timesOf, Unsent, zoneOf, type Bot, type Chat } from './chats';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import type { Shown } from './pictures';
 import { bought, freeDays, lasts, links, names, NOT_OURS, paid, price, session, taken, type Keys, type Purchase } from './plan';
@@ -618,7 +618,7 @@ export class Company {
       }
       if (state && this.sends) {
         chats = Object.keys(state.company.chats ?? {}).filter((id) => state.company.chats![id].id && state.company.chats![id].next! <= Date.now()).slice(0, 4);
-        for (const id of chats) state.company.chats![id].next = nextOf(state.company.chats![id]);
+        for (const id of chats) retry(state.company.chats![id], (state.company.chats![id].tries ?? 0) % 3 + 1);
       }
       if (state) await this.write(state);
       return messages;
@@ -681,7 +681,8 @@ export class Company {
     return { ...chat, company: company!.name, name: this.named(company!, member!).name };
   }
 
-  // Draws what this person sees now and sends it. The company answers its people meanwhile.
+  // Draws what this person sees now and sends it. The company answers its people meanwhile. If the server stops, the record
+  // says what comes next: another try, or the next of the times as soon as the chat can have the pictures.
   private async deliver(member: string) {
     const account = (await this.load())?.company.accounts?.[member];
     if (account && account.checked <= Date.now() - hour && this.rested(member)) this.verify(member, account.token);
@@ -690,26 +691,28 @@ export class Company {
       const state = await this.load(), chat = state?.company.chats?.[member];
       if (!chat?.id) return;
       const widgets = await Promise.all(this.listed(state!, member, []).map((one) => ({ one, widget: this.widget(state!, one.id) })).filter(({ widget }) => !this.blank(widget))
-        .map(async ({ one, widget }) => ({ ...masked(one), ...(one.picture && !one.first_view && !one.display && { html: maskedPage(String(await this.html(widget))) }) }) as unknown as Shown));
+        .map(async ({ one, widget }) => ({ ...one, ...(one.picture && !one.first_view && !one.display && { html: String(await this.html(widget)) }) }) as unknown as Shown));
       return { ...chat, id: chat.id, widgets, caption: `${this.named(state!.company, member).name}'s widgets · ${state!.company.name}` };
     });
     if (!found) return;
+    const note = (change: (chat: Chat) => void) => this.next(async () => {
+      const state = await this.load(), chat = state?.company.chats?.[member];
+      if (chat?.id !== found.id) return false; // The person turned it off or chose another chat.
+      change(chat);
+      await this.write(state!);
+      return true;
+    });
     const wrong = await (async () => {
       if (!found.widgets.length) throw new Unsent('None of your widgets has anything to show yet.');
-      const { draw } = await Company.pictures!();
-      await send(this.env, found.id, await draw(this.env.BROWSER!, found.widgets, found.zone), found.caption);
+      await ask(this.env, 'sendChatAction', { chat_id: found.id, action: 'upload_photo' }); // If Telegram is down, this fails before the chat can have anything.
+      const { draw } = await Company.pictures!(), pictures = await draw(this.env.BROWSER!, masked(found.widgets), found.zone);
+      if (await note((chat) => Object.assign(chat, { next: nextOf(chat), tries: undefined }))) await send(this.env, found.id, pictures, found.caption);
     })().then(() => undefined, (error) => error instanceof Unsent ? error : new Unsent('Coconuts could not draw the pictures. It tries again by itself.'));
-    await this.next(async () => {
-      const state = await this.load(), chat = state?.company.chats?.[member];
-      if (chat?.id !== found.id) return; // The person turned it off or chose another chat.
+    await note((chat) => {
       const gone = wrong && (wrong.code === 403 || /chat not found/.test(wrong.message));
       chat.problem = gone ? 'The bot cannot write to this chat anymore. It was blocked or removed. Ask for a new link to start again.' : wrong?.message;
-      chat.tries = wrong && (chat.tries ?? 0) + 1;
-      if (wrong?.moved) Object.assign(chat, { id: wrong.moved, next: Date.now() });
-      else if (gone) Object.assign(chat, { id: undefined, title: undefined, tries: undefined });
-      else if (wrong && chat.tries! < 3) chat.next = Math.min(chat.next!, Date.now() + 5 * minute);
-      else chat.tries = undefined;
-      await this.write(state!);
+      if (gone) Object.assign(chat, { id: undefined, title: undefined, tries: undefined });
+      else if (wrong?.code) retry(chat, found.tries!, wrong.moved && 0).id = wrong.moved ?? found.id;
     });
   }
 

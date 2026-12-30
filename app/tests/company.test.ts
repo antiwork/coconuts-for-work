@@ -3420,17 +3420,19 @@ test('a server whose sign-in uses another GitHub does not use the app', async (t
 });
 
 // A company of Ann whose server has a bot and a browser. `open`: a person opens a link of the bot in a chat, and the answer
-// is what the bot says. `telegram.wrong`: what Telegram answers in place of taking the pictures.
+// is what the bot says. `telegram.wrong`: what Telegram answers in place of taking the pictures. `telegram.lost`: the calls
+// whose answer does not arrive. `screens.meanwhile`: what happens while the server draws and while Telegram takes them.
 async function chatting(t: { after(work: () => void): void; mock: typeof test.mock }) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 29, 12) }); // 07:00 in New York.
   Object.assign(globalThis, { MCP: { versions: [], hosted: { hello: {}, tools: [] } } }); // The build sets it.
   const { Company, newRoute } = await import('../connector/company');
   const { Vault } = await import('../connector/access');
   const { connector } = await import('../connector/worker');
-  const telegram = { hook: '', got: [] as { chat: string; words: string; pictures: number }[], wrong: undefined as { error_code: number; description: string; parameters?: object } | undefined };
+  const telegram = { hook: '', got: [] as { chat: string; words: string; pictures: number }[], lost: undefined as RegExp | undefined, wrong: undefined as { error_code: number; description: string; parameters?: object } | undefined };
   const drawn: { id: string; title: string; html?: string; display?: { tiles: { value: string }[] } }[][] = [];
-  const real = globalThis.fetch, pictures = Company.pictures, screens = { count: 2, broken: false };
+  const real = globalThis.fetch, pictures = Company.pictures, screens = { count: 2, broken: false, meanwhile: async () => {} };
   Company.pictures = async () => ({ draw: async (_browser, widgets) => {
+    await screens.meanwhile();
     if (screens.broken) throw new Error('The browser is gone.');
     drawn.push(widgets as never);
     return Array.from({ length: screens.count }, () => new ArrayBuffer(8));
@@ -3441,7 +3443,11 @@ async function chatting(t: { after(work: () => void): void; mock: typeof test.mo
     if (method === 'getWebhookInfo') return Response.json({ ok: true, result: { url: telegram.hook } });
     if (method === 'setWebhook') telegram.hook = JSON.parse(String(init.body)).url;
     else if (telegram.wrong) return Response.json({ ok: false, ...telegram.wrong }, { status: telegram.wrong.error_code });
-    else telegram.got.push({ chat: String(form.get('chat_id')), words: String(form.get('caption') ?? JSON.parse(String(form.get('media')))[0].caption), pictures: [...form.keys()].filter((name) => /^photo/.test(name)).length });
+    else if (method !== 'sendChatAction') {
+      await screens.meanwhile();
+      telegram.got.push({ chat: String(form.get('chat_id')), words: String(form.get('caption') ?? JSON.parse(String(form.get('media')))[0].caption), pictures: [...form.keys()].filter((name) => /^photo/.test(name)).length });
+    }
+    if (telegram.lost?.test(method)) throw new Error('The answer did not arrive.');
     return Response.json({ ok: true, result: true });
   }) as typeof fetch;
   Object.assign(env, { TELEGRAM_BOT_TOKEN: '1:token', BROWSER: { quickAction: async () => new Response() } });
@@ -3541,14 +3547,57 @@ test('a chat that refuses the pictures is let go, and another failure is tried a
   assert.equal(telegram.got.length, sent);
 });
 
+test('the pictures of a chat go out once, also when the server stops or Telegram does not answer', async (t) => {
+  const { alarm, pass, telegram, screens, open, pictured, on } = await chatting(t);
+  const nexts: string[] = [];
+  screens.meanwhile = async () => { nexts.push((await pictured()).next); };
+  await open((await on()).link);
+  await alarm();
+  // If the server stops while it draws, it tries again. When Telegram can have the pictures, it does not.
+  assert.deepEqual([nexts, telegram.got.length], [['2026-12-29T12:05:00.000Z', '2026-12-29T14:00:00.000Z'], 1]);
+  screens.meanwhile = async () => {};
+  // Telegram is down before it can have the pictures.
+  telegram.lost = /sendChatAction/;
+  pass(120);
+  await alarm();
+  assert.deepEqual([telegram.got.length, (await pictured()).next], [1, '2026-12-29T14:05:00.000Z']);
+  telegram.lost = undefined;
+  pass(5);
+  await alarm();
+  assert.deepEqual([telegram.got.length, (await pictured()).problem], [2, undefined]);
+  // It takes them, and its answer does not arrive.
+  telegram.lost = /sendMediaGroup/;
+  pass(505);
+  await alarm();
+  let now = await pictured();
+  assert.deepEqual([telegram.got.length, now.next], [3, '2026-12-30T14:00:00.000Z']);
+  assert.match(now.problem, /may not have arrived/);
+  telegram.lost = undefined;
+  // It takes the first album and not the second.
+  screens.count = 12;
+  screens.meanwhile = async () => { if (screens.count > 12) telegram.wrong = { error_code: 400, description: 'Bad Request' }; else screens.count++; };
+  pass(930);
+  await alarm();
+  now = await pictured();
+  assert.deepEqual([telegram.got.length, telegram.got.at(-1)!.pictures, now.next], [4, 10, '2026-12-30T22:30:00.000Z']);
+  assert.match(now.problem, /only the first 10/);
+  telegram.wrong = undefined;
+  // The person turns it off while the server draws.
+  screens.meanwhile = async () => { await pictured({ times: [] }); };
+  pass(510);
+  await alarm();
+  assert.deepEqual([telegram.got.length, await pictured()], [4, { times: [] }]);
+});
+
 test('the pictures have no mail address and no account number', async (t) => {
   const { call, token, alarm, drawn, open, on } = await chatting(t);
-  const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Mail of ben@acme.example', content: '<style>a@b.example{}</style><p title="1">From {{who}}</p>', data: { who: 'mia@globex.example, 1234567890' } });
+  const kept = '<style>p { z-index: 2147483647 }</style><img src="data:image/png;base64,A1234567+/9876543210="><path d="M0.12345678901 2"/>';
+  const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Mail of ben@acme.example', content: `${kept}<style>p::before { content: "ben@acme.example" }</style><p title="4455667788">From {{who}}</p>`, data: { who: 'mia@globex.example, AB1234567' } });
   await open((await on()).link);
   await alarm();
   const page = drawn[0].find((one) => one.id === key)!;
-  assert.deepEqual([page.title, page.html], ['Mail of [mail]', '<style>a@b.example{}</style><p title="1">From [mail], [account]</p>']);
-  assert.doesNotMatch(JSON.stringify(drawn), /globex|1234567890/);
+  assert.deepEqual([page.title, page.html], ['Mail of [mail]', `${kept}<style>p::before { content: "[mail]" }</style><p title="[account]">From [mail], [account]</p>`]);
+  assert.doesNotMatch(JSON.stringify(drawn), /ben@|globex|4455667788|AB1234567/);
 });
 
 test('a server with no bot has no pictures', async (t) => {

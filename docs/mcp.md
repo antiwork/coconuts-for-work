@@ -362,12 +362,13 @@ show yet is left out. When the values of a widget are over a day old, its name s
 or did not come, it says so when they are over an hour old.
 
 - **Everybody in the chat sees every widget of your list**, also the ones that you add later. Telegram keeps the pictures.
-  Mail addresses and long account numbers are hidden in them.
+  The server hides mail addresses and long account numbers where it finds them. It cannot read images.
 - Each person has one chat. New `times` keep it. A new link moves the pictures to the chat where you open it.
 - `send_widgets` with nothing says what is on, the `next` time and, in `problem`, why the last pictures did not go out.
 - `{"times":[]}` turns it off. So does blocking the bot, or taking it out of the group. It ends too when you leave the
   company or remove your last device.
 - When the pictures do not go out, the company tries twice more, five minutes apart, and then waits for the next time.
+  It never sends the same ones twice. When Telegram does not say whether it took them, it waits for the next time too.
 - The bot only sends. It reads nothing in the chat but the link that starts it.
 - A server lists `send_widgets` only when it has [a bot](company.md#a-bot-for-pictures-in-a-chat).
 

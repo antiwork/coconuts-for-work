@@ -8,7 +8,8 @@ import type { Browser } from './pictures';
 
 export interface Bot { TELEGRAM_BOT_TOKEN?: string; TELEGRAM_API?: string; BROWSER?: Browser }
 // `times` are on the clock of `zone`. `code`: the hash of the link that chooses the chat, which works until `until`.
-// `next`: when the pictures go out. `tries`: how often they failed since the last regular time. `problem` says why.
+// `next`: when the pictures go out. `tries`: how often the company began to send them since the last regular time.
+// `problem`: why the last ones did not go out.
 export interface Chat { times: string[]; zone: string; id?: number; title?: string; code?: string; until?: number; next?: number; tries?: number; problem?: string }
 
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
@@ -45,23 +46,27 @@ export function nextOf({ times, zone }: Pick<Chat, 'times' | 'zone'>, after = Da
   })).filter((at) => at > after));
 }
 
-// Telegram keeps what it gets, so mail addresses and account numbers stay out of the pictures.
-const hidden = (words: string) => words.replace(/[\w.%+-]+@[a-z\d-]+(\.[a-z\d-]+)+/gi, '[mail]').replace(/\b(acct_\w+|[A-Z]{1,3}\d{6,}|\d{9,})\b/g, '[account]');
-export const masked = <T>(widget: T): T => JSON.parse(JSON.stringify(widget), (_, value) => typeof value === 'string' ? hidden(value) : value);
-export const maskedPage = (html: string) => html.replace(/(<style[^]*?<\/style>)|>[^<]+/gi, (part, style) => style ?? hidden(part));
+// The company tries three times, with a `wait` between, and then at the next of the times.
+export const retry = (chat: Chat, tries: number, wait = 5 * minute) => Object.assign(chat, { tries, next: Math.min(nextOf(chat), tries < 3 ? Date.now() + wait : Infinity) });
+
+// Telegram keeps what it gets, so mail addresses and account numbers stay out of the pictures, as far as this finds them.
+// In a page they can be anywhere, also in a style. An image, a layer and the decimals of a drawing have long numbers too.
+const hidden = (words: string) => words.split(/(base64,[\w+/=]+|z-index: ?\d+)/i).map((part, i) => i % 2 ? part
+  : part.replace(/(?<![\w.%+-])[\w.%+-]+@[a-z\d-]+(\.[a-z\d-]+)+/gi, '[mail]').replace(/\b(acct_\w+|[A-Z]{1,3}\d{6,}|(?<!\d\.)\d{9,})\b/g, '[account]')).join('');
+export const masked = <T>(widgets: T): T => JSON.parse(JSON.stringify(widgets), (_, value) => typeof value === 'string' ? hidden(value) : value);
 
 export const hook = (vault: Vault) => '/webhook/telegram/' + vault.proof('telegram', 'webhook'); // Only Telegram knows this path.
 
-// `moved`: the new ID of a group.
+// `code`: why Telegram refused, so that the chat has nothing. `moved`: the new ID of a group.
 export class Unsent extends Error { constructor(message: string, readonly code = 0, readonly moved?: number) { super(message); } }
 
-async function ask<T>(env: Bot, method: string, body: object = {}): Promise<T> {
+export async function ask<T>(env: Bot, method: string, body: object = {}): Promise<T> {
   const form = body instanceof FormData;
   // The address has the token of the bot, so nobody gets the words of a call that failed.
   const { ok, result, error_code, description, parameters } = await fetch(`${env.TELEGRAM_API ?? 'https://api.telegram.org'}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: 'POST', signal: AbortSignal.timeout(form ? minute : 8000), ...(form ? { body } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   }).then((answer) => answer.json()).catch(() => ({})) as Record<string, any>;
-  if (!ok) throw new Unsent(`Telegram did not take the pictures: ${description ?? 'no answer'}`, error_code, parameters?.migrate_to_chat_id);
+  if (!ok) throw new Unsent(error_code ? `Telegram did not take the pictures: ${description}` : 'Telegram did not answer, so the pictures may not have arrived.', error_code, parameters?.migrate_to_chat_id);
   return result;
 }
 
@@ -86,6 +91,6 @@ export async function send(env: Bot, id: number, pictures: ArrayBuffer[], captio
     const fields = album ? { media: JSON.stringify(part.map((_, i) => ({ type: 'photo', media: `attach://photo${i}`, ...(!i && words) }))) } : words;
     for (const [name, value] of Object.entries({ chat_id: String(id), ...fields })) form.set(name, value);
     part.forEach((picture, i) => form.set(album ? `photo${i}` : 'photo', new Blob([picture], { type: 'image/png' }), 'widgets.png'));
-    await ask(env, album ? 'sendMediaGroup' : 'sendPhoto', form);
+    await ask(env, album ? 'sendMediaGroup' : 'sendPhoto', form).catch((error) => { throw first ? new Unsent(`Telegram took only the first ${first} pictures.`) : error; });
   }
 }
