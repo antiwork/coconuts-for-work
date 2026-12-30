@@ -295,7 +295,7 @@ Anyone in the company can call `set_data`, with any agent: `{"key":"<key>","data
 
 ## Sources
 
-The company reads a value itself, every 15 minutes, with no agent, no AI and no job. A source is an MCP server:
+The company reads a value itself, every 5 minutes, or each minute while somebody has the app open, with no agent, no AI and no job. It leaves a source alone for some time when that source says to wait or does not answer. A source is an MCP server:
 GitHub, or another one that takes a token. Each value is one field in the answer of one of its tools. Any member can
 connect one:
 
@@ -318,7 +318,7 @@ connect one:
 ```
 
 `value` is a path, like `items.0.title`. `row` makes a list and gives the path of each field: `title`, and `detail`,
-`note`, `url` or `due`. Two values with the same tool and arguments are one call. A company makes 20 different calls at most, and only for widgets that somebody has in their list.
+`note`, `url` or `due`. With `due`, the nearest date comes first. Two values with the same tool and arguments are one call. A company makes 20 different calls at most, and only for widgets that somebody has in their list.
 The company keeps the first 241 letters of a text, or fewer when the values of a widget are too large together, and a value has three levels at most.
 
 - **Everyone in the company can use a source**, and see what it reads. Connect only what they may all see.
@@ -329,8 +329,8 @@ The company keeps the first 241 letters of a text, or fewer when the values of a
   - `search_issues` is for a list of issues with links, or for issues in more than one repository.
 - The company calls only a tool that its server marks as read-only (`readOnlyHint`). This is the word of that server, so
   a read-only token is the real limit.
-- `set_data`, a webhook, `data_minutes` and `refresh_minutes` do not go with sources. Content with `data` ends them.
-- When the server refuses, the widget keeps its last values and says why. With no answer for 60 minutes it is late.
+- `set_data`, a webhook, `data_minutes` and `refresh_minutes` do not go with sources. New content ends them too, so its author sends `sources` again with it.
+- When the server refuses, the widget keeps its last values and says why. It also says so after 60 minutes with no answer.
   When a server answers only some calls, each read starts at another widget, so each one gets its turn.
 - `connect_source` with nothing lists the sources and never a token. The same name and address again replace the token, and
   `"off":true` removes it. A name keeps its address until then, and a widget reads only from the address that it was saved with.

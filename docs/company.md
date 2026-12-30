@@ -270,7 +270,7 @@ a page of GitHub. One public GitHub App serves every company. Without it, a pers
 
 1. Register a [GitHub App](https://github.com/settings/apps/new) under the organization that runs the server, with these settings:
    - **Callback URL**: `<url>/connect/github/callback`, with no wildcard matching.
-   - **Request user authorization (OAuth) during installation**: on. **Expire user authorization tokens**: on. **Redirect on update**: on.
+   - **Request user authorization (OAuth) during installation**: on. **Expire user authorization tokens**: on.
    - **Webhook**: not active.
    - **Repository permissions**: Issues and Pull requests, each "Read-only". Nothing else.
    - **Where can this GitHub App be installed?**: Any account.

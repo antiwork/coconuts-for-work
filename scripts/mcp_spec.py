@@ -136,7 +136,7 @@ SAVE_WIDGET = ('Make a widget, or change one by its key. A new widget needs a ti
                'before the content is ready. With a key, a field that is left out stays as it is. Content is HTML up to 1 MB with CSS and SVG '
                '(no script, link, frame or http-equiv), or tiles like {"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"}]},"data":{"open":12}}. '
                'A name like {{open}} shows the value from data, which set_data or a webhook can update later with no AI. '
-              'With sources in place of data, the company reads the values itself. '
+              'With sources in place of data, the company reads the values itself. New content needs its data or sources again. '
                'refresh_minutes is the time between AI refreshes, which cost money. The company starts no AI, so a scheduled task in this '
                'client does them. The answer names the color of the widget, which only `color` changes later. A new widget goes to your list, or to the list of the member that `for` names. Everyone in the company can see it.')
 
@@ -192,7 +192,7 @@ PEOPLE_TOOLS = [
 ]
 
 # What the company reads itself for a widget: `Source` of app/connector/sources.ts.
-SOURCES = {'type': 'object', 'description': 'In place of data: where the company reads each named value itself, every 15 minutes, from a source of connect_source. '
+SOURCES = {'type': 'object', 'description': 'In place of data: where the company reads each named value itself, every 5 minutes or faster, from a source of connect_source. '
            'Example: {"open":{"from":"github","tool":"list_issues","arguments":{"owner":"acme","repo":"shop","state":"OPEN","perPage":1},"value":"totalCount"}}. '
            'Use list_issues to count the issues of one repository, and search_pull_requests for pull requests. GitHub answers search_issues only about 10 times a minute, so use it for a list with links or for more repositories. '
            'Give content too. No set_data, webhook, data_minutes or refresh_minutes with it.',

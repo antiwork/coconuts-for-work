@@ -56,7 +56,7 @@ export function Source({ link: [secret, chosen, code], mac, onMac, loading, clos
   }, [told, secret, mac]);
 
   const detail = { color: t.soft, fontSize: 17, lineHeight: 24 }, strong = { color: t.ink, fontWeight: '600' as const };
-  const card = { gap: 16 }, wrong = told?.wrong ?? error, name = told?.allow ? 'GitHub' : told?.name;
+  const card = { gap: 16 }, wrong = error || told?.wrong, name = told?.allow ? 'GitHub' : told?.name;
   const alert = !!wrong && <Text accessibilityRole="alert" style={{ color: t.bad, fontSize: 17, lineHeight: 24 }}>{wrong}</Text>;
   const replaces = told?.replaces && <Text style={detail}>This replaces the access of {told.replaces}. Widgets that read their repositories can stop.</Text>;
   const cancel = <Quiet text="Cancel" onPress={close} disabled={busy} />;
@@ -70,7 +70,7 @@ export function Source({ link: [secret, chosen, code], mac, onMac, loading, clos
       <Title>An owner must allow it</Title>
       <Text style={detail}>GitHub sent your request to the owners of your organization. When one of them allows it, open the link of your agent again. It works for 7 days.</Text>
       <Button text="Open Coconuts" onPress={close} />
-    </View> : !told ? error ? <View style={card}>
+    </View> : !told || over ? error ? <View style={card}>
       <Title>The source is not connected</Title>
       <Text accessibilityRole="alert" style={detail}>{error}{over && ' Ask your agent for a new link.'}</Text>
       {!over && <Button text="Try Again" onPress={() => ask()} disabled={busy} />}

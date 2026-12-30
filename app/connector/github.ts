@@ -2,6 +2,7 @@
 // company installs it on its account of GitHub, and the server makes a key for only the repositories that the person who
 // connected it can open there. A key reads issues and pull requests, ends after an hour and is kept nowhere.
 import { Refused } from './access';
+import { Busy, few, limited } from './sources';
 import { signed } from './stores';
 
 declare const GITHUB_APP: { client_id: string; slug: string; server?: string } | null;
@@ -27,16 +28,19 @@ export function githubApp({ GITHUB_APP_PRIVATE_KEY: pem, GITHUB_APP_CLIENT_SECRE
   const ask = async (token: string, path: string, signal: AbortSignal, body?: Fields): Promise<Fields | null> => {
     const answer = await fetch(api + path, { method: body ? 'POST' : 'GET', redirect: 'manual', signal, ...(body && { body: JSON.stringify(body) }),
       headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'coconuts', ...(body && { 'Content-Type': 'application/json' }) } });
-    if (answer.headers.has('retry-after') || answer.headers.get('x-ratelimit-remaining') === '0' && !answer.ok) throw new Error('GitHub is busy');
+    if (limited(answer)) throw new Busy('GitHub is busy', answer.headers);
     if ([404, 422, ...(body ? [403] : [])].includes(answer.status)) return null; // A limit of GitHub is a 403 too, so a question has no answer then.
     if (!answer.ok) throw new Error(`GitHub answered ${answer.status}`);
-    return await answer.json() as Fields;
+    const found = await answer.json();
+    if (!found) throw new Error('GitHub gave an empty answer');
+    return found;
   };
   // Every page of a list. A person has one installation in each account, and GitHub gives 100 on a page.
   const every = async <T>(token: string, path: string, name: string, signal: AbortSignal, most = 3000) => {
     const list: T[] = [];
     for (let page = 1; list.length < most; page++) {
-      const some = (await ask(token, `${path}?per_page=100&page=${page}`, signal))?.[name] as T[] ?? [];
+      const answer = await ask(token, `${path}?per_page=100&page=${page}`, signal), some = (answer ? answer[name] : []) as T[];
+      if (!Array.isArray(some)) throw new Error('GitHub gave no list'); // This is not an empty one.
       list.push(...some);
       if (some.length < 100) break;
     }
@@ -88,9 +92,14 @@ export function githubApp({ GITHUB_APP_PRIVATE_KEY: pem, GITHUB_APP_CLIENT_SECRE
     async still(id: number, { user, repositories }: Proof, signal: AbortSignal) {
       const token = await key(id, repositories, signal);
       const [person, found] = await Promise.all([ask(token, `/user/${user}`, signal), every<{ id: number; full_name: string; private: boolean }>(token, '/installation/repositories', 'repositories', signal)]); // A person can have a new login.
-      const open = await Promise.all(found.map(async (one) => !one.private || !!person
-        && !['none', undefined].includes((await ask(token, `/repos/${one.full_name}/collaborators/${encodeURIComponent(String(person.login))}/permission`, signal))?.permission as string | undefined)));
-      return found.filter((_, index) => open[index]).map((one) => one.id);
+      if (person && typeof person.login !== 'string') throw new Error('GitHub named no person');
+      const open = new Set(found.filter((one) => !one.private));
+      if (person) await few(found.filter((one) => one.private), async (one) => {
+        const answer = await ask(token, `/repos/${one.full_name}/collaborators/${encodeURIComponent(person.login as string)}/permission`, signal);
+        if (answer && typeof answer.permission !== 'string') throw new Error('GitHub did not say what this person can open');
+        if (answer && answer.permission !== 'none') open.add(one);
+      }, 10); // GitHub refuses 100 at one time.
+      return found.filter((one) => open.has(one)).map((one) => one.id);
     },
   };
 }

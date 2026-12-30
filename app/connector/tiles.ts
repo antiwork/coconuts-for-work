@@ -39,6 +39,12 @@ function day(given: unknown) {
   return given as string;
 }
 
+// The nearest date first, no date last.
+export const sooner = (a?: unknown, b?: unknown) => a === b ? 0 : !b || (!!a && String(a) < String(b)) ? -1 : 1;
+
+// An address that a tap can open.
+export const opens = (url: unknown): url is string => typeof url === 'string' && [...url].length <= LINK && /^https:\/\/[A-Za-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/.test(url);
+
 // One row of a list. The note shows in the expanded widget only. The address also goes to the Home Screen, and only an
 // https address is kept.
 function row(given: Row) {
@@ -46,7 +52,7 @@ function row(given: Row) {
   const note = line(given.note, NOTE), url = given.url, due = day(given.due);
   if (note) out.note = note;
   if (due) out.due = due;
-  if (typeof url === 'string' && [...url].length <= LINK && /^https:\/\/[A-Za-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/.test(url)) out.url = url;
+  if (opens(url)) out.url = url;
   return out;
 }
 
@@ -133,7 +139,7 @@ function tileOf(id: string, tile: Row): Row {
   const rows = (Array.isArray(tile.rows) ? tile.rows.filter(record) : []).map(row);
   if (tasks) {
     out.tasks = true;
-    rows.sort((a, b) => a.due === b.due ? 0 : !b.due || (!!a.due && a.due < b.due) ? -1 : 1); // The nearest first, no date last.
+    rows.sort((a, b) => sooner(a.due, b.due));
   }
   out.count = rows.length;
   out.rows = rows.slice(0, ROWS);

@@ -2,6 +2,7 @@
 // person connected (docs/mcp.md, "Sources"). The server uses only a tool that says it changes nothing.
 import { Refused } from './access';
 import type { Proof } from './github';
+import { sooner } from './tiles';
 
 // `tool` of the connected server `from`. `value` is the path to the value in its answer. With `row`, the value is a list,
 // and `row` names the path of each field of a row. `url`: the address of `from` when the widget was saved. Another server
@@ -10,7 +11,8 @@ export interface Source { from: string; url?: string; tool: string; arguments: F
 export type Sources = Record<string, Source>;
 // `by`: the person whose access this is. `installation`: of the GitHub App. The server makes a key for it at each read, so
 // it keeps no token. `proof`: what the person can open there.
-export interface Server { url: string; by: string; token?: string; installation?: number; proof?: Proof }
+// `rest`: no read before this time. `later`: no daily check before this time.
+export interface Server { url: string; by: string; token?: string; installation?: number; proof?: Proof; rest?: number; later?: number }
 // The address and the token for one read.
 export type Enter = (server: Server, signal: AbortSignal) => Promise<{ url: string; token: string }>;
 type Fields = Record<string, unknown>;
@@ -20,13 +22,13 @@ interface Message { id?: unknown; result?: Fields; error?: { message?: unknown }
 export const CALLS = 20; // Different ones in one company.
 // A value keeps this much text: one letter more than a note shows, so that a note that was cut ends with “…”.
 const TEXT = 241, LINK = 500, DEEP = 3, FIT = 15 * 1024; // A widget takes 16 KiB of values.
+const SORTED = 1000; // Rows of one answer.
 const ANSWER = 1024 ** 2, VERSION = '2025-06-18';
 const ROW = ['title', 'detail', 'note', 'url', 'due'];
 const object = (value: unknown): value is Fields => !!value && typeof value === 'object' && !Array.isArray(value);
 const path = (value: unknown): value is string => typeof value === 'string' && value.length <= 200 && /^[^\s.]+(\.[^\s.]+)*$/.test(value);
 // Two values can come from one call.
 export const call = ({ from, url, tool, arguments: given }: Source) => JSON.stringify([from, url, tool, given]);
-export const whole = ({ value, row, limit, ...one }: Source) => JSON.stringify([call(one as Source), value, row, limit]);
 
 export function named(value: unknown) {
   if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(value)) throw new Refused('Give name as 1 to 40 small letters, numbers and hyphens, like github.');
@@ -57,8 +59,24 @@ export function sourced(given: unknown): Sources {
   }));
 }
 
+// A server that says to wait, and until when: from a minute to an hour. It can say so with a 403.
+const minute = 60_000;
+export const REST = 15 * minute; // For what hangs or fails.
+export class Busy extends Error {
+  readonly until?: number;
+  constructor(why: string, headers?: Headers) {
+    super(why);
+    if (!headers) return;
+    const now = Date.now(), wait = Number(headers.get('retry-after')) * 1000 || Number(headers.get('x-ratelimit-reset')) * 1000 - now;
+    this.until = now + Math.min(Math.max(wait > 0 ? wait : REST, minute), 60 * minute);
+  }
+}
+export const limited = ({ ok, headers }: Response) => !ok && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0');
+
 // What another server says, short enough for one line.
 const quoted = (value: unknown) => String(value).replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 200).toWellFormed();
+// A limit passes with time. A person can change the rest.
+const no = (name: string, why: unknown) => /rate limit/i.test(String(why)) ? new Busy(`${name} has no answer until later`) : new Refused(`${name} says: ${quoted(why)}`);
 
 // The message with this ID. A server answers with JSON or with a stream of events, which it can leave open.
 async function message(answer: Response, id: number): Promise<Message> {
@@ -96,6 +114,7 @@ export async function open(name: string, { url, token }: { url: string; token: s
     // The token goes to this address and to no other.
     const answer = await fetch(url, { method: 'POST', redirect: 'manual', signal, body: JSON.stringify({ jsonrpc: '2.0', ...body }),
       headers: { ...headers(), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' } });
+    if (limited(answer) || answer.status === 429) throw new Busy(`${name} answered ${answer.status}`, answer.headers);
     if (answer.status === 401 || answer.status === 403) throw new Refused(`${name} does not give access any more. Connect it again.`, 409);
     if (!answer.ok) throw new Error(`${name} answered ${answer.status}`);
     return answer;
@@ -104,7 +123,7 @@ export async function open(name: string, { url, token }: { url: string; token: s
     const mine = ++id, answer = await send({ id: mine, method, params }); // Another question can go out before this answer.
     session ??= answer.headers.get('mcp-session-id');
     const { result, error } = await message(answer, mine);
-    if (error) throw new Refused(`${name} says: ${quoted(error.message)}`);
+    if (error) throw no(name, error.message);
     if (!object(result)) throw new Error(`${name} gave no result`);
     return result;
   };
@@ -122,7 +141,7 @@ export async function open(name: string, { url, token }: { url: string; token: s
       if (!tools.includes(tool)) throw new Refused(`${name} has no tool ${quoted(tool)} that is marked as read-only. ${tools.length ? 'It has: ' + quoted(tools.join(', ')) : 'It has none.'}`);
       const { structuredContent, content, isError } = await ask('tools/call', { name: tool, arguments: given });
       const text = (Array.isArray(content) ? content : []).filter((one) => one?.type === 'text').map((one) => one.text).join('\n');
-      if (isError) throw /rate limit/i.test(text) ? new Error(`${name} has no answer until later`) : new Refused(`${name} says: ${quoted(text)}`);
+      if (isError) throw no(name, text);
       if (structuredContent !== undefined) return structuredContent;
       try { return JSON.parse(text); } catch { throw new Refused(`${quoted(tool)} of ${name} answers with text and not with fields, so it gives no value.`); }
     },
@@ -137,6 +156,7 @@ function at(from: unknown, given: string) {
       throw new Refused(`The answer has no ${quoted(given)}.${object(value) ? ` It has: ${quoted(Object.keys(value).join(', '))}` : ''}`);
     value = (value as Fields)[key];
   }
+  if (value === null) throw new Refused(`${quoted(given)} is empty in the answer.`);
   return value;
 }
 
@@ -160,7 +180,9 @@ function picked({ value, row, limit }: Source, answer: unknown) {
   const found = at(answer, value);
   if (!row) return kept(found);
   if (!Array.isArray(found)) throw new Refused(`${quoted(value)} is no list.`);
-  const rows = found.slice(0, limit), has = (one: unknown, name: string) => { try { return at(one, name); } catch { return null; } };
+  const has = (one: unknown, name: string) => { try { return at(one, name); } catch { return null; } };
+  // The nearest dates stay. A server can send a list of any length, and nobody gets an answer during a long sort.
+  const rows = (row.due ? found.slice(0, SORTED).map((one) => ({ one, due: String(has(one, row.due) ?? '').slice(0, 10) })).sort((a, b) => sooner(a.due, b.due)).map(({ one }) => one) : found).slice(0, limit);
   if (rows.length && rows.every((one) => has(one, row.title) === null)) at(rows[0], row.title); // It says what a row has.
   return rows.map((one) => Object.fromEntries(Object.entries(row).map(([key, name]) => [key, has(one, name)] as const)
     .filter(([key, field]) => key === 'title' || (field !== null && field !== '')).map(([key, field]) => [key, field === null || typeof field === 'object' ? '' : key === 'due' ? String(field).slice(0, 10) : kept(String(field))])
@@ -168,31 +190,36 @@ function picked({ value, row, limit }: Source, answer: unknown) {
 }
 
 // A Worker has six connections at one time. So a slow server never takes the places of the others.
-async function few<T>(all: T[], work: (one: T) => Promise<unknown>) {
+export async function few<T>(all: T[], work: (one: T) => Promise<unknown>, most = 2) {
   const left = [...all];
-  await Promise.all([1, 2].map(async () => { while (left.length) await work(left.shift()!); }));
+  await Promise.all(Array.from({ length: most }, async () => { while (left.length) await work(left.shift()!); }));
 }
 
-const groups = <T>(all: T[], key: (one: T) => string) => {
-  const made = new Map<string, T[]>();
-  for (const one of all) made.set(key(one), [...made.get(key(one)) ?? [], one]);
-  return [...made];
-};
-
-// What each source gives now, by `whole`: its value, or the `Refused` that says what a person can change. A source that is
-// missing here got no answer, which passes with time. With `signal`, somebody waits. Without it, each server has a minute.
-export async function found(sources: Source[], servers: Record<string, Server>, enter: Enter, signal?: AbortSignal) {
-  const values = new Map<string, unknown>();
+// What each source gives now: its value, or the `Refused` that says what a person can change. A source that is
+// missing here got no answer, which passes with time. With `signal`, somebody waits. Without it, each server has a minute,
+// and `rests` gets the time until which a server that says to wait, or that hangs, is left alone.
+export async function found(sources: Source[], servers: Record<string, Server>, enter: Enter, signal?: AbortSignal, rests = new Map<string, number>()) {
+  const values = new Map<Source, unknown>();
   const each = async (some: Source[], work: () => Promise<unknown>) => { try { await work(); } catch (error) {
-    if (error instanceof Refused) for (const one of some) values.set(whole(one), error);
+    if (error instanceof Refused) for (const one of some) values.set(one, error);
   } };
-  await few(groups(sources, ({ from, url }) => JSON.stringify([from, url])), ([, some]) => each(some, async () => {
+  await few([...Map.groupBy(sources, ({ from, url }) => JSON.stringify([from, url])).values()], (some) => each(some, async () => {
     const [{ from, url }] = some;
     if (!Object.hasOwn(servers, from) || servers[from].url !== url) throw new Refused(`${from} is not connected${url ? ` to ${url}` : ''}. Connect it with connect_source.`, 409);
-    const until = signal ?? AbortSignal.timeout(60_000), server = await open(from, await enter(servers[from], until), until);
-    await few(groups(some, call), ([, same]) => each(same, async () => {
-      const answer = await server.call(same[0].tool, same[0].arguments);
-      for (const one of same) await each([one], async () => values.set(whole(one), picked(one, answer)));
+    if (!signal && servers[from].rest! > Date.now()) return;
+    const until = signal ?? AbortSignal.timeout(minute);
+    const failed = (error: unknown) => {
+      const rest = error instanceof Busy ? error.until : until.aborted ? Date.now() + REST : undefined;
+      if (rest) rests.set(from, Math.max(rest, rests.get(from) ?? 0)); // Another call can fail in another way.
+      throw error;
+    };
+    const server = await enter(servers[from], until).then((way) => open(from, way, until)).catch(failed);
+    const full = new Set<string>(); // A tool that says to wait gets no more calls in this read.
+    await few([...Map.groupBy(some, call).values()], (same) => each(same, async () => {
+      const [{ tool, arguments: given }] = same;
+      if (full.has(tool) || rests.has(from)) return;
+      const answer = await server.call(tool, given).catch((error) => { if (error instanceof Busy) full.add(tool); return failed(error); });
+      for (const one of same) await each([one], async () => values.set(one, picked(one, answer)));
     }));
     await server.close();
   }));

@@ -2159,10 +2159,11 @@ async function reading(t: { after(work: () => void): void; mock: typeof test.moc
     if (method !== 'initialize') assert.equal(headers.get('mcp-session-id') ?? '', hub.session);
     if (id === undefined) return new Response(null, { status: 202 });
     if (method === 'tools/call') hub.asked.push(params);
+    if (method === 'tools/call' && params.arguments.n === hub.never) return new Response('', { status: 500 });
     const text = JSON.stringify({ total_count: hub.open, items: hub.titles.map((title, i) => ({ title, number: i + 1, html_url: `https://example.com/${i + 1}`, body: null, ...(i % 2 && { note: title }) })), deep: 'DEEP' }).replace('"DEEP"', () => '['.repeat(hub.deep) + ']'.repeat(hub.deep));
     const result = method === 'initialize' ? { protocolVersion: '2025-06-18' }
       : method === 'tools/list' ? params.cursor ? { tools: [{ name: 'search', annotations: { readOnlyHint: true } }] } : { tools: [{ name: 'erase', annotations: { destructiveHint: true } }, { name: 'say' }], nextCursor: '2' }
-        : hub.asked.length > hub.most || (hub.asked.at(-1)!.arguments as { n?: number }).n === hub.never ? { content: [{ type: 'text', text: 'failed to search issues: 403 API rate limit exceeded for installation ID 1.' }], isError: true }
+        : hub.asked.length > hub.most ? { content: [{ type: 'text', text: 'failed to search issues: 403 API rate limit exceeded for installation ID 1.' }], isError: true }
           : { content: [{ type: 'text', text: hub.error || text }], isError: !!hub.error };
     const body = JSON.stringify({ jsonrpc: '2.0', id, result }), more = hub.session ? { 'Mcp-Session-Id': hub.session } : undefined;
     return hub.events ? new Response(`: hello\n\nevent: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\n\nevent: message\ndata: ${body}\n\n`, { headers: { ...more, 'Content-Type': 'text/event-stream' } })
@@ -2194,15 +2195,15 @@ test('the company reads the values of a widget from a source, and nothing else s
   assert.equal(widget.display.tiles[0].value, '3');
   assert.deepEqual(widget.data.issues, [{ title: 'One', detail: '1', url: 'https://example.com/1' }, { title: 'Two', detail: '2', url: 'https://example.com/2' }]);
   assert.deepEqual([widget.still ?? false, widget.refresh, (await source()).sources[0].used_by], [false, 'data', [key]]);
-  // It reads again after 15 minutes, also when the server started again.
+  // It reads again after 5 minutes, also when the server started again.
   hub.open = 5;
-  pass(14);
+  pass(4);
   assert.equal(await alarm(), false);
   restart();
   pass(1);
   assert.equal(await alarm(), true);
   assert.equal((await shown()).display.tiles[0].value, '5');
-  // A server that is down for a moment changes nothing, and the widget is late after an hour.
+  // A server that is down for a moment changes nothing. After an hour the widget says so.
   hub.status = 500;
   pass(15);
   await alarm();
@@ -2210,11 +2211,13 @@ test('the company reads the values of a widget from a source, and nothing else s
   assert.deepEqual([widget.display.tiles[0].value, widget.reason ?? null, widget.overdue], ['5', null, false]);
   pass(60);
   await alarm();
-  assert.equal((await shown()).overdue, true);
+  widget = await shown();
+  assert.deepEqual([widget.display.tiles[0].value, widget.reason, widget.state, widget.overdue], ['5', 'There was no answer for an hour. These are the last values.', 'failed', true]);
   hub.status = 200;
   pass(15);
   await alarm();
-  assert.equal((await shown()).overdue, false);
+  widget = await shown();
+  assert.deepEqual([widget.reason ?? null, widget.state, widget.overdue], [null, 'ready', false]);
   await call(token, 'POST', '/v1/sessions/set_data', { key, data: { open: 9, issues: [] } }, 409);
   await call(token, 'POST', '/v1/sessions/webhook', { key }, 409);
   // The widget says what a person can change, and a new token makes it right at once.
@@ -2389,6 +2392,7 @@ test('what other people write in a source stops no widget', async (t) => {
   assert.deepEqual([after[0].data.issues.length, after[0].data.issues[0].note, after[1].data.first], [20, undefined, 'https://x ']);
   assert.match((await save({ title: 'Wrong', content: { tiles: [{ kind: 'list', label: 'Issues', rows: '{{issues}}' }] }, sources: { issues: { ...OPEN, value: 'items', row: { title: 'name' } } } }, 400)).error, /has no name.*title/);
   assert.match((await save({ title: 'Wrong', content: { tiles: [{ kind: 'list', label: 'Issues', rows: '{{issues}}' }] }, sources: { issues: { ...OPEN, value: 'items', row: { title: 'title', url: 'link' } } } }, 400)).error, /^No row of issues has link, so a tap opens nothing/);
+  assert.match((await save({ title: 'Wrong', content: { tiles: [{ kind: 'list', label: 'Issues', rows: '{{issues}}' }] }, sources: { issues: { ...OPEN, value: 'items', row: { title: 'title', url: 'number' } } } }, 400)).error, /^No row of issues has number, so a tap opens nothing/);
   assert.match((await save({ title: 'Deep', content: DISPLAY, sources: { open: { ...OPEN, value: 'deep' } } }, 400)).error, /too many levels/);
 });
 
@@ -2413,6 +2417,299 @@ test('the company reads only for widgets in a list, and 20 calls at most', async
   assert.ok(!hub.asked.some((one) => (one.arguments as { n: number }).n === 1));
 });
 
+test('a read that takes long changes no widget that somebody saved since it began, and none that is in no list', async (t) => {
+  const { hub, pass, save, connect, alarm, call, token } = await reading(t);
+  await connect();
+  const { key } = await save({ title: 'Saved', ...READS }), { key: gone } = await save({ title: 'Removed', ...READS });
+  await call(token, 'DELETE', `/v1/bento/${gone}`);
+  const real = globalThis.fetch;
+  let go = () => {}, here = () => {};
+  const held = new Promise<void>((done) => { go = done; }), asked = new Promise<void>((done) => { here = done; });
+  globalThis.fetch = (async (input: string, init: RequestInit) => {
+    const answer = await real(input, init); // From before the save.
+    if (String(init.body).includes('tools/call')) { here(); await held; }
+    return answer;
+  }) as typeof fetch;
+  hub.open = 4;
+  pass(15);
+  const read = alarm();
+  await asked;
+  globalThis.fetch = real;
+  hub.open = 9;
+  await save({ key, ...READS });
+  go();
+  await read;
+  const open = async (id: string) => (await call(token, 'GET', '/v1/bento')).widgets.find((one: { id: string }) => one.id === id).data.open;
+  assert.equal(await open(key), 9);
+  await call(token, 'POST', '/v1/bento', { add: gone });
+  assert.equal(await open(gone), 3);
+});
+
+test('a person who comes back brings no more than 20 calls to a read', async (t) => {
+  const { call, said, ann, ben, enter, pair, alarm } = await membership(t), real = globalThis.fetch, asked = new Set<number>();
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+    if (input !== 'https://mcp.example.com/mcp') return real(input, init);
+    const { id, method, params } = JSON.parse(String(init.body));
+    if (method === 'tools/call') asked.add(params.arguments.n);
+    return id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'search', annotations: { readOnlyHint: true } }] } : { structuredContent: { total_count: 1 } } });
+  });
+  const make = (who: string, n: number) => call(who, 'POST', '/v1/sessions/display', { title: `Open ${n}`, content: DISPLAY, sources: { open: { ...OPEN, arguments: { n } } } });
+  const { link } = await call(ann, 'POST', '/v1/sessions/connect_source', { name: 'hub', url: 'https://mcp.example.com/mcp' });
+  await call(ann, 'POST', '/v1/source', { secret: link.split('/').at(-1), token: 'x' });
+  for (let n = 0; n < 5; n++) await make(ben, n);
+  said.Ben = [2];
+  t.mock.timers.tick(61 * 60_000);
+  await call(ben, 'GET', '/v1/bento', undefined, 401);
+  for (let n = 5; n < 25; n++) await make(ann, n);
+  said.Ben = [1];
+  await pair(await enter('github:1', 200, 'Ben'));
+  const all = new Set<number>();
+  for (let i = 0; i < 8; i++) {
+    asked.clear();
+    t.mock.timers.tick(15 * 60_000);
+    await alarm();
+    assert.equal(asked.size, 20);
+    for (const n of asked) all.add(n);
+  }
+  assert.equal(all.size, 25); // Each one still gets its turn.
+});
+
+test('a limit of a source is no fault that a person can change', async (t) => {
+  const { hub, save, connect, shown, alarm, pass } = await reading(t);
+  await connect();
+  await save({ title: 'Open', ...READS });
+  const real = globalThis.fetch;
+  for (const limit of [() => new Response('', { status: 403, headers: { 'Retry-After': '60' } }), () => new Response('', { status: 403, headers: { 'X-RateLimit-Remaining': '0' } }),
+    (id: number) => Response.json({ jsonrpc: '2.0', id, error: { code: -32000, message: 'API rate limit exceeded' } })]) {
+    globalThis.fetch = (async (input: string, init: RequestInit) => String(init.body).includes('tools/call') ? limit(JSON.parse(String(init.body)).id) : real(input, init)) as typeof fetch;
+    pass(15);
+    await alarm();
+    assert.deepEqual([(await shown()).reason ?? null, (await shown()).data], [null, { open: hub.open }]);
+  }
+  globalThis.fetch = real;
+});
+
+test('a source that says to wait, or that hangs, gets a rest, and holds up no other one', async (t) => {
+  const { hub, save, connect, call, token, alarm, restart, source, give, pass, wake } = await reading(t);
+  await connect();
+  await give((await source({ name: 'other', url: 'https://other.example.com/mcp' })).link, 'good');
+  await save({ title: 'Open', ...READS });
+  const real = globalThis.fetch, asked = { hub: 0, other: 0 };
+  let wrong: ((init: RequestInit) => Response) | undefined;
+  globalThis.fetch = (async (input: string, init: RequestInit) => {
+    const name = input.includes('other') ? 'other' : 'hub', first = String(init.body).includes('"initialize"');
+    if (first) asked[name]++;
+    return name === 'hub' && wrong ? wrong(init) : real(input, init);
+  }) as typeof fetch;
+  const looks = async (minutes: number) => {
+    Object.assign(asked, { hub: 0, other: 0 });
+    for (let i = 0; i < minutes; i++) { pass(1); await call(token, 'GET', '/v1/updates?after=0'); await alarm(); }
+    return asked;
+  };
+  const busy = (headers: Record<string, string>) => () => new Response('', { status: 429, headers });
+  await looks(5);
+  wrong = busy({});
+  await looks(1);
+  wrong = undefined;
+  restart(); // The rest is kept, also when no widget changed.
+  assert.equal((await looks(14)).hub, 0);
+  await looks(1);
+  await save({ title: 'Other', content: DISPLAY, sources: { open: { ...OPEN, from: 'other' } } });
+  for (const [answer, rest] of [[busy({ 'Retry-After': '1800' }), 30], [busy({ 'Retry-After': '9999999' }), 60], [busy({}), 15],
+    [() => busy({ 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String(Date.now() / 1000 + 600) })(), 10]] as const) {
+    wrong = answer;
+    assert.deepEqual(await looks(1), { hub: 1, other: 1 });
+    wrong = undefined;
+    restart();
+    assert.deepEqual(await looks(rest - 1), { hub: 0, other: rest - 1 });
+    assert.equal((await looks(1)).hub, 1);
+  }
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const hangs = t.mock.method(AbortSignal, 'timeout', (ms: number) => ms === 60_000 && wrong ? AbortSignal.abort() : timeout(ms));
+  wrong = (init) => { init.signal!.throwIfAborted(); return new Response(); };
+  hub.asked.length = 0;
+  await looks(1);
+  assert.equal(asked.hub, 1);
+  wrong = undefined;
+  hangs.mock.restore();
+  assert.equal((await looks(14)).hub, 0);
+  assert.equal((await looks(1)).hub, 1);
+  // Somebody connects it again, or removes it, during the read that finds it busy.
+  const during = async (work: () => Promise<unknown>) => {
+    let go = () => {}, read = () => {};
+    const held = new Promise<void>((done) => { go = done; }), reads = new Promise<void>((done) => { read = done; }), now = globalThis.fetch;
+    let first = true;
+    globalThis.fetch = (async (input: string, init: RequestInit) => {
+      if (input.includes('other') || !first) return now(input, init);
+      first = false; read();
+      await held;
+      return busy({ 'Retry-After': '1800' })();
+    }) as typeof fetch;
+    pass(5);
+    const done = wake();
+    await reads;
+    await work();
+    go();
+    await done;
+    globalThis.fetch = now;
+  };
+  await during(() => connect());
+  assert.equal((await looks(1)).hub, 1);
+  hub.open = 77;
+  await during(() => source({ name: 'hub', off: true }));
+  assert.equal((await call(token, 'GET', '/v1/bento')).widgets.find(({ title }: { title: string }) => title === 'Other').data.open, 77);
+  globalThis.fetch = real;
+});
+
+test('no widget says that a source is not connected after somebody connects it again', async (t) => {
+  const { hub, save, connect, source, call, token, alarm, restart, pass, wake } = await reading(t);
+  await connect();
+  for (let n = 0; n < 5; n++) await save({ title: 'Open ' + n, content: DISPLAY, sources: { open: { ...OPEN, arguments: { n } } } });
+  const reasons = async () => (await call(token, 'GET', '/v1/bento')).widgets.filter((one: { sources?: object }) => one.sources).map(({ reason }: { reason?: string }) => reason ?? '');
+  await source({ name: 'hub', off: true });
+  pass(5);
+  await alarm();
+  assert.ok((await reasons()).every((reason: string) => /not connected/.test(reason)));
+  await connect();
+  Object.assign(hub, { asked: [], most: 2 }); // The next read answers for some.
+  await alarm();
+  restart();
+  assert.deepEqual(await reasons(), ['', '', '', '', '']);
+  // Also when a read with the old token ends after that.
+  const real = globalThis.fetch;
+  let go = () => {}, begun = () => {};
+  const held = new Promise<void>((done) => { go = done; }), begins = new Promise<void>((done) => { begun = done; });
+  globalThis.fetch = (async () => { begun(); await held; return new Response('', { status: 401 }); }) as typeof fetch;
+  pass(5);
+  const old = wake();
+  await begins;
+  globalThis.fetch = real;
+  await connect();
+  go();
+  await old;
+  assert.deepEqual(await reasons(), ['', '', '', '', '']);
+});
+
+test('each widget gets its turn also when a source rests for an hour after ten answers', async (t) => {
+  const { hub, save, connect, call, token, alarm, restart } = await reading(t);
+  await connect();
+  for (let n = 0; n < 20; n++) await save({ title: 'Open ' + n, content: DISPLAY, sources: { open: { ...OPEN, arguments: { n } } } });
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let calls = 0;
+  globalThis.fetch = (async (input: string, init: RequestInit) => {
+    if (!String(init.body).includes('tools/call') || ++calls <= 10) return real(input, init);
+    if (calls === 11) t.mock.timers.tick(1000); // So the hour ends just after a read.
+    return new Response('', { status: 429, headers: { 'Retry-After': calls === 11 ? '3600' : '60' } });
+  }) as typeof fetch;
+  let read = 0;
+  for (let i = 0; i < 12 * 13; i++) {
+    t.mock.timers.tick(5 * 60_000 - (calls ? 1000 : 0));
+    calls = 0; hub.open = read + 1;
+    await alarm();
+    if (!calls) continue;
+    read++;
+    restart();
+  }
+  assert.equal(read, 12); // Of 13 reads in 65 minutes, one asks. The longest wait counts.
+  for (const { title, data } of (await call(token, 'GET', '/v1/bento')).widgets.filter((one: { sources?: object }) => one.sources))
+    assert.ok(data.open > read - 5, `${title} has ${data.open} of ${read}`);
+});
+
+test('a list from a source keeps the rows with the nearest dates', async (t) => {
+  const { hub, save, connect, shown } = await reading(t);
+  await connect();
+  hub.titles = ['2027-03-09', 'none', '2027-03-01', '2027-03-04'];
+  const content = { tiles: [{ kind: 'list', label: 'Needs me', tasks: true, rows: '{{tasks}}' }] };
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: string, init: RequestInit) => new Response((await (await real(input, init)).text()).replaceAll('none', ''), { headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+  await save({ title: 'Tasks', content, sources: { tasks: { ...OPEN, value: 'items', row: { title: 'number', due: 'title' }, limit: 2 } } });
+  globalThis.fetch = real;
+  assert.deepEqual((await shown()).data.tasks.map(({ due }: { due: string }) => due), ['2027-03-01', '2027-03-04']);
+  // The longest list that fits in an answer holds up nobody.
+  const { found } = await import('../connector/sources'), rows = Array.from({ length: 100_000 }, (_, i) => i % 2 ? 0 : { due: i });
+  t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => {
+    const { id, method } = JSON.parse(String(init.body));
+    return Response.json({ jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'search', annotations: { readOnlyHint: true } }] } : { structuredContent: { rows } } });
+  });
+  const url = 'https://mcp.example.com/mcp', source = { ...OPEN, url, value: 'rows', row: { title: 'due', due: 'due' }, limit: 2 }, start = process.cpuUsage();
+  assert.deepEqual((await found([source], { hub: { url, by: 'Ann', token: 'x' } }, async () => ({ url, token: 'x' }))).get(source), [{ title: '0', due: '0' }, { title: '10', due: '10' }]);
+  const { user } = process.cpuUsage(start); // Not the time, which a busy computer makes longer.
+  assert.ok(user < 150_000, `${user / 1000} ms`);
+});
+
+test('a value that is empty in the answer never shows as a word', async (t) => {
+  const { hub, save, connect, shown, alarm, pass } = await reading(t), page = { title: 'Page', content: '<p>{{open}}</p>', sources: READS.sources };
+  await connect();
+  hub.open = null;
+  assert.match((await save(page, 400)).error, /total_count is empty/);
+  hub.open = 3;
+  await save(page);
+  hub.open = null;
+  pass(15);
+  await alarm();
+  assert.deepEqual([(await shown()).data, (await shown()).reason], [{ open: 3 }, 'total_count is empty in the answer.']);
+  const list = { content: { tiles: [{ kind: 'list', label: 'Issues', rows: '{{open}}' }] }, sources: { open: { ...OPEN, value: 'items', row: { title: 'body' } } } };
+  assert.match((await save({ title: 'List', ...list }, 400)).error, /body is empty/); // No row has a title.
+});
+
+test('a second read waits for the first one, so the values of a new connection come last', async (t) => {
+  const { hub, pass, save, connect, alarm, shown } = await reading(t);
+  await connect();
+  await save({ title: 'Open', ...READS });
+  const real = globalThis.fetch;
+  let go = () => {}, here = () => {};
+  const held = new Promise<void>((done) => { go = done; }), asked = new Promise<void>((done) => { here = done; });
+  globalThis.fetch = (async (input: string, init: RequestInit) => {
+    const answer = await real(input, init);
+    if (String(init.body).includes('tools/call')) { here(); await held; }
+    return answer;
+  }) as typeof fetch;
+  pass(15);
+  const first = alarm();
+  await asked;
+  globalThis.fetch = real;
+  hub.open = 9;
+  await connect();
+  globalThis.fetch = (async (input: string, init: RequestInit) => { // The second read would begin before the first one ends, and end after it.
+    if (String(init.body).includes('tools/call')) await new Promise((done) => setTimeout(done, 100));
+    return real(input, init);
+  }) as typeof fetch;
+  pass(1);
+  const second = alarm();
+  await new Promise((done) => setTimeout(done, 50));
+  go();
+  await Promise.all([first, second]);
+  globalThis.fetch = real;
+  assert.equal((await shown()).data.open, 9);
+});
+
+test('a phone hears when a source is silent for an hour, and when it is back', async (t) => {
+  const { hub, save, connect, alarm, pass, call, token, source } = await reading(t);
+  await connect();
+  await call(token, 'PUT', '/v1/device/push', { token: 'F'.repeat(40), environment: 'fcm', enabled: true, widgets: true,
+    relay: { route_id: 'b'.repeat(64), send_token: 'c'.repeat(64), public_key: Buffer.from(await publicKeyOf(random(32))).toString('base64') } });
+  let sent = 0;
+  relay = async () => { sent++; return Response.json({ status: 200, reason: 'OK' }); };
+  await save({ title: 'Open', ...READS });
+  const heard = async (minutes: number) => {
+    sent = 0;
+    for (let i = 0; i < minutes; i += 5) { pass(5); await alarm(); }
+    return sent;
+  };
+  await heard(30);
+  hub.status = 500;
+  assert.deepEqual([await heard(50), await heard(30), await heard(60)], [0, 1, 0]);
+  hub.status = 200;
+  assert.deepEqual([await heard(30), await heard(60)], [1, 0]); // The same value as before.
+  // It also hears that somebody connected the source again, when no answer came yet.
+  await source({ name: 'hub', off: true });
+  assert.deepEqual([await heard(10), await heard(10)], [1, 0]);
+  await connect();
+  hub.status = 500;
+  assert.deepEqual([await heard(10), await heard(10)], [1, 0]);
+});
+
 test('a source that answers only some calls at each read gives each widget its turn', async (t) => {
   const { hub, save, connect, alarm, pass, call, token } = await reading(t);
   await connect();
@@ -2423,9 +2720,10 @@ test('a source that answers only some calls at each read gives each widget its t
     Object.assign(hub, { open, asked: [] });
     pass(15);
     await alarm();
+    assert.ok(hub.asked.length <= 13, `${hub.asked.length} calls`); // Nearly no call goes out after the source says to wait.
     if (open < 12) continue;
     for (const { title, reason, data } of (await call(token, 'GET', '/v1/bento')).widgets.filter((one: { sources?: object }) => one.sources)) {
-      assert.equal(!!reason, title === 'Open 1', title); // The last values stay, with no fault to see.
+      assert.equal(!!reason, title === 'Open 1' || (title === 'Open 0' && open > 12), `${title} at ${open}`); // The last values stay, and only a widget that waits an hour says so.
       if (title !== 'Open 0' && title !== 'Open 1') assert.ok(data.open > open - 3, `${title} has ${data.open} at ${open}`);
     }
   }
@@ -2433,6 +2731,70 @@ test('a source that answers only some calls at each read gives each widget its t
   await call(token, 'DELETE', `/v1/bento/${(await call(token, 'GET', '/v1/bento')).widgets.find(({ title }: { title: string }) => title === 'Open 2').id}`);
   hub.asked.length = 10;
   assert.match((await save({ title: 'New', content: DISPLAY, sources: { open: { ...OPEN, arguments: { n: 30 } } } }, 503)).error, /did not answer. Try again in a minute/);
+  // The reads leave the next calls to this person, and go on after that.
+  const looks = async (seconds: number) => {
+    Object.assign(hub, { asked: [], most: Infinity });
+    for (let i = 0; i < seconds; i += 20) { t.mock.timers.tick(20_000); await call(token, 'GET', '/v1/updates?after=0'); await alarm(); }
+    return hub.asked.length > 0;
+  };
+  const refused = async () => {
+    Object.assign(hub, { asked: [], most: 0 });
+    await save({ title: 'New', content: DISPLAY, sources: { open: { ...OPEN, arguments: { n: 30 } } } }, 503);
+  };
+  assert.deepEqual([await looks(100), await looks(80)], [false, true]);
+  // Also when an open app has the next read planned within a minute. More tries do not hold the reads again and again.
+  await looks(600);
+  await refused();
+  assert.equal(await looks(100), false);
+  await refused();
+  assert.equal(await looks(80), true);
+});
+
+test('the company reads each minute while somebody has the app open, and at once when they open it', async (t) => {
+  const { hub, save, connect, alarm, call, token, pass } = await reading(t);
+  await connect();
+  await save({ title: 'Open', ...READS });
+  const reads = async (minutes: number, open: boolean) => {
+    hub.asked.length = 0;
+    for (let i = 0; i < minutes * 3; i++) {
+      t.mock.timers.tick(20_000);
+      if (open) await call(token, 'GET', '/v1/updates?after=0');
+      await alarm();
+    }
+    return hub.asked.length;
+  };
+  assert.deepEqual([await reads(60, false), await reads(10, true), await reads(60, false)], [12, 10, 12]);
+  pass(3);
+  hub.asked.length = 0;
+  await call(token, 'GET', '/v1/updates?after=0');
+  await alarm();
+  assert.equal(hub.asked.length, 1); // The last read was more than a minute ago.
+  await call(token, 'GET', '/v1/updates?after=0');
+  await alarm();
+  assert.equal(hub.asked.length, 1);
+  // Many open apps that ask together bring one read, a minute after the last one.
+  for (const [seconds, reads] of [[20, 1], [20, 1], [20, 2], [20, 2], [20, 2], [20, 3]]) {
+    t.mock.timers.tick(seconds * 1000);
+    await Promise.all(Array.from({ length: 5 }, () => call(token, 'GET', '/v1/updates?after=0')));
+    await alarm();
+    assert.equal(hub.asked.length, reads);
+  }
+});
+
+test('reads do not pile up behind a slow one', async (t) => {
+  const { hub, save, connect, pass, wake } = await reading(t);
+  await connect();
+  await save({ title: 'Open', ...READS });
+  hub.asked.length = 0;
+  const real = globalThis.fetch;
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  globalThis.fetch = (async (input: string, init: RequestInit) => { await held; return real(input, init); }) as typeof fetch;
+  const all = [];
+  for (let i = 0; i < 5; i++) { pass(5); all.push(wake()); await new Promise((done) => setTimeout(done, 5)); }
+  go();
+  await Promise.all(all);
+  assert.equal(hub.asked.length, 2); // The slow one, and one for all that came during it.
 });
 
 test('a widget with several calls gets them in one read when a source answers only some', async (t) => {
@@ -2448,6 +2810,23 @@ test('a widget with several calls gets them in one read when a source answers on
     for (const { title, data } of open < 12 ? [] : (await call(token, 'GET', '/v1/bento')).widgets.filter((one: { sources?: object }) => one.sources))
       assert.ok(data.open > open - 3, `${title} has ${data.open} at ${open}`);
   }
+});
+
+test('a widget that asks for more than a source answers takes the turn of no other one', async (t) => {
+  const { hub, save, connect, alarm, pass, call, token, restart } = await reading(t);
+  await connect();
+  await save({ title: 'Small', ...READS });
+  const names = ['a', 'b', 'c', 'd'];
+  await save({ title: 'Large', content: { accent: '', tiles: names.map((name) => ({ kind: 'stat', label: name, value: `{{${name}}}` })) },
+    sources: Object.fromEntries(names.map((name) => [name, { ...OPEN, arguments: { name } }])) });
+  hub.most = 3;
+  for (let open = 10; open < 20; open++) {
+    Object.assign(hub, { open, asked: [] });
+    pass(5);
+    await alarm();
+    restart(); // The turn is kept, also when no widget changed.
+  }
+  assert.ok((await call(token, 'GET', '/v1/bento')).widgets.find(({ title }: { title: string }) => title === 'Small').data.open > 16);
 });
 
 test('one source answers two different questions at the same time', async (t) => {
@@ -2714,6 +3093,68 @@ test('a GitHub connection that ended stops the daily check of no other one', asy
   hub.silent = true;
   t.mock.timers.tick(25 * 60 * 60_000);
   await call(token, 'POST', '/v1/sessions/display', { title: 'Other', content: DISPLAY, sources: { open: { from: 'hub', tool: 'search_issues', value: 'total_count' } } });
+});
+
+test('a widget waits only for the check of its own source, also when another one is older', async (t) => {
+  const { hub, ask, link, code, save, call, token } = await allowing(t, 'google:umbra.example');
+  for (const [name, installation] of [['first', 10], ['github', 20]] as const) {
+    const one = await link(undefined, name);
+    await ask(one, { go: true });
+    assert.equal((await ask(one, { code: code('ann', [101, 201]), installation })).connected, true);
+    t.mock.timers.tick(1000);
+  }
+  t.mock.timers.tick(3 * 24 * 60 * 60_000); // No widget has a source, so nothing was read.
+  const real = globalThis.fetch;
+  let checks = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+    if (new URL(input).pathname === '/installation/repositories') checks++;
+    return real(input, init);
+  });
+  for (const { key } of await Promise.all([save(), save(), save()])) assert.ok(key);
+  assert.equal(checks, 1); // Saves at the same time share it.
+  assert.ok((await call(token, 'POST', '/v1/sessions/display', { title: 'Both', content: DISPLAY, sources: { open: { from: 'first', tool: 'search_issues', value: 'total_count' } } })).key);
+  assert.ok(hub.read.length);
+});
+
+test('an answer of GitHub with no list ends no connection', async (t) => {
+  const { hub, ask, link, code, save, later, source, alarm } = await allowing(t), one = await link();
+  await ask(one, { go: true });
+  assert.equal((await ask(one, { code: code('ann', [101, 102]) })).connected, true);
+  await save();
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => new URL(input).pathname === '/installation/repositories' ? Response.json({}) : real(input, init));
+  assert.deepEqual(await later(25), ['101,102']);
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => input.endsWith('/user/6') ? Response.json({}) : real(input, init));
+  assert.deepEqual(await later(1), ['101,102']);
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => input.endsWith('/permission') ? Response.json({}) : real(input, init));
+  assert.deepEqual(await later(1), ['101,102']);
+  assert.deepEqual(await later(25), []); // It is no yes either, so the reads wait for an answer.
+  let checks = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+    if (new URL(input).pathname === '/installation/repositories') { checks++; return Response.json({}); }
+    return real(input, init);
+  });
+  for (let i = 0; i < 12; i++) { t.mock.timers.tick(5 * 60_000); await alarm(); }
+  assert.equal(checks, 4); // A check that fails gets a rest too.
+  t.mock.timers.tick(15 * 60_000);
+  // Its daily check asks GitHub about a few repositories at one time.
+  let now = 0, most = 0;
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+    if (!input.endsWith('/permission')) return real(input, init);
+    most = Math.max(most, ++now);
+    await new Promise((done) => setTimeout(done, 1));
+    now--;
+    return Response.json({ permission: 'read' });
+  });
+  const { 10: own } = hub.installations;
+  own.repositories = Array.from({ length: 60 }, (_, i) => 101 + i);
+  const two = await link();
+  await ask(two, { go: true });
+  assert.equal((await ask(two, { code: code('ann', own.repositories) })).repositories, 60);
+  assert.equal((await later(25))[0].split(',').length, 60);
+  assert.equal(most, 10);
+  assert.equal((await source()).sources.length, 1);
+  assert.equal(hub.live, 0);
 });
 
 test('a server whose sign-in uses another GitHub does not use the app', async (t) => {
