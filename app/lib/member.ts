@@ -23,6 +23,7 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
     case 'save_widget': return mac.send('POST', '/v1/sessions/display', args);
     case 'set_data': return mac.send('POST', '/v1/sessions/set_data', args);
     case 'webhook': return mac.send('POST', '/v1/sessions/webhook', args);
+    case 'connect_source': return mac.send('POST', '/v1/sessions/connect_source', args);
     case 'record_usage': return mac.send('POST', '/v1/usage', args);
     case 'company_settings': case 'set_company_settings': {
       const path = `/v1/team/rooms/${encodeURIComponent((await mac.member()).room)}/settings`;
