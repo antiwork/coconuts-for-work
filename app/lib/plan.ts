@@ -3,17 +3,19 @@
 import type { Mac } from './mac';
 import type { Bought, Offer, Phone, Shop } from './purchases';
 
-// `payer`: this person pays. `store`: the phone store that has the membership. `held`: it is not paid, and that store can
-// still charge for it. `next`: fewer seats from then on. `apple`, `google`: the name of the company for a purchase there. The
-// store of this phone adds `offers`, and `mine` when its account pays.
+// `payer`: this person pays, and opens the page behind `manage` in the app. `store`: the phone store that has the membership.
+// `held`: it is not paid, and that store can still charge for it. `next`: fewer seats from then on. `apple`, `google`: the
+// name of the company for a purchase there. The store of this phone adds `offers`, and `mine` when its account pays.
 export interface Plan {
   price: string; people: number; seats: number; until?: number; buy?: string; manage?: string; payer?: boolean;
   store?: Phone; held?: boolean; next?: { seats: number; at: number }; apple?: string; google?: string; offers?: Offer[]; mine?: Bought;
 }
-export interface Words { title: string; line?: string; act?: string; quiet?: boolean; seats?: boolean } // `seats`: the act is the choice of seats.
+// `seats`: the act is the choice of seats. `more`: the act only adds seats, and a second, quiet one opens the membership.
+export interface Words { title: string; line?: string; act?: string; quiet?: boolean; seats?: boolean; more?: string }
 export const PRICE = process.env.EXPO_PUBLIC_COCONUTS_PRICE ?? '';
 export const THERE = { apple: 'the App Store', google: 'Google Play' };
 export const ACCOUNT = { apple: 'Apple Account', google: 'Google account' };
+const MANAGE = 'Manage Subscription';
 
 const persons = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`;
 export const seatsOf = (count: number) => `${count} ${count === 1 ? 'seat' : 'seats'}`;
@@ -113,7 +115,7 @@ export const opening = (mac: Mac, shop?: Shop): Promise<Plan | null | undefined>
 
 // What the person who can pay sees, and the one thing to do about it. `here`: the web, or the store of this phone. A phone
 // may not lead to a payment outside its own store, so there it says only what is paid.
-export function said({ price, people, seats, until, buy, manage, store, held, next, offers, mine }: Plan, here?: 'web' | Phone): Words | undefined {
+export function said({ price, people, seats, until, buy, manage, payer, store, held, next, offers, mine }: Plan, here?: 'web' | Phone): Words | undefined {
   const web = here === 'web', sum = total(price, people), short = people - seats, enough = offers?.length ? offers[enoughAt(offers, people)] : undefined;
   if (!seats && !held) {
     if (!web) return enough && { title: 'One seat for each person', act: 'Choose Seats', seats: true,
@@ -126,27 +128,31 @@ export function said({ price, people, seats, until, buy, manage, store, held, ne
   const words = (...lines: (string | false | undefined)[]): Words => ({ title, ...(lines.some(Boolean) && { line: lines.filter(Boolean).join(' ') }) });
   const there = store && THERE[store], later = next && `From ${day(next.at)} it is ${seatsOf(next.seats)}.`;
   const soon = next && short <= 0 && people > next.seats && `${persons(people - next.seats)} will have no seat then.`;
-  const spare = !next && short < 0 && `${persons(people)} now.`;
+  const spare = !next && short < 0 && `${persons(people)} now.`, missing = short > 0 && `${persons(short)} ${short === 1 ? 'has' : 'have'} no seat yet.`;
   if (held && (web || store === here)) return { ...words(`See why in ${there}. Your seats show here when it is paid.`), ...(!web && { act: `Open ${there}` }) };
   if (web && store) return until ? words(`It is cancelled. Renew it in ${there}.`)
     : words(later, soon, spare, !next && `Bought in ${there}.`, `${short > 0 ? 'Add seats' : next ? 'Change it' : 'Change or cancel it'} in the phone app.`);
-  if (web && manage) return until ? { ...words('It is cancelled and does not renew.'), act: 'Restart' }
-    : short > 0 ? { ...words(`Set the seats to ${people} on the page that opens. You pay the difference now.`), act: `Add ${onButton(seatsOf(short))}` }
-    : { ...words(spare), act: 'Change Seats or Cancel', quiet: true };
+  if (web && manage) {
+    const link = !payer && 'A new tab opens and emails a link to the person who paid.';
+    if (until) return { ...words('It is cancelled and does not renew.', missing, link), act: 'Restart' };
+    if (short <= 0) return { ...words(later, soon, spare, link), act: MANAGE, quiet: true };
+    return { act: `Add ${onButton(seatsOf(short))}`, ...(payer ? { ...words(missing, later), more: MANAGE }
+      : words(later, link, `They set the seats to ${people} there.`)) };
+  }
   if (web || store !== here || !offers) return words(held ? 'It can only be changed where it was bought.' : later);
   if (!mine) return words(later, `It was bought with another ${ACCOUNT[store!]}. Only that account can change it.`);
   if (until) return { ...words('It is cancelled and does not renew.'), act: 'Renew' };
-  const missing = short > 0 && `${persons(short)} ${short === 1 ? 'has' : 'have'} no seat yet.`;
   if (missing && enough && enough.seats > seats) return { act: `Add ${onButton(seatsOf(enough.seats - seats))}`, seats: true,
     ...words(missing, later, enough.seats > people && `The next size is ${seatsOf(enough.seats)}.`) };
   return { ...words(missing, later, soon, spare), ...(enough ? { act: 'Change Seats or Cancel', seats: true } : { act: `Cancel in ${there}` }), quiet: true };
 }
 
 // Said before the last device leaves: the company goes, and its membership at the store does not. `mine`: this person can
-// cancel it from here.
-export function stillPaid({ seats, until, manage, store, held, mine }: Partial<Plan>, here?: 'web' | Phone): { note: string; mine?: boolean } {
+// cancel it from here, or reach the page that asks who they are.
+export function stillPaid({ seats, until, manage, payer, store, held, mine }: Partial<Plan>, here?: 'web' | Phone): { note: string; mine?: boolean } {
   if (held) return { note: `The subscription is not cancelled. ${store === 'apple' ? 'The App Store' : 'Google Play'} can still charge for it.`, mine: store === here };
-  if (!seats || until) return { note: '' };
-  return mine || here === 'web' && manage ? { note: 'You still pay for the subscription until you cancel it. Cancel it first.', mine: true }
+  if (!seats || until) return { note: until ? 'The subscription is already cancelled.' : '' };
+  if (mine || here === 'web' && payer) return { note: 'You still pay for the subscription until you cancel it. Cancel it first.', mine: true };
+  return here === 'web' && manage ? { note: 'The subscription goes on until the person who paid cancels it. If that was you, cancel it first.', mine: true }
     : { note: `The subscription goes on until the payer cancels it${here === 'web' && store ? ` in ${THERE[store]}` : ''}.` };
 }

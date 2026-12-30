@@ -21,7 +21,7 @@ deploys ([company.md](company.md)).
 | `lib/data.ts` | Widget data and requests to the service |
 | `lib/glass.tsx` | The controls: Liquid Glass, or solid where there is none |
 | `lib/hosted.tsx` | Starting a company, its people and devices |
-| `lib/plan.ts`, `lib/checkout.tsx` | What a company pays for its people, in words; the checkout of the web app in a sheet |
+| `lib/plan.ts`, `lib/checkout.tsx` | What a company pays for its people, in words; the checkout and the subscription in a sheet of the web app |
 | `lib/purchases.ts`, `lib/seats.tsx`, `plugins/purchases.js` | Buying on a phone: the App Store and Google Play; the choice of seats; the lock of the Swift package in the iPhone build |
 | `lib/mac.ts` | The pairing and the connection to the company, or through the relay to a Mac service installed before |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |

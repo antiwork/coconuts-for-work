@@ -86,7 +86,7 @@ export async function paid({ store, ticket, payer, product, subscription }: Purc
     ...(later && later.quantity !== now.quantity && { next: { seats: later.quantity, at: Date.parse(later.effective_as_of) } }) };
 }
 
-// The page of the store where the payer changes the membership, open for an hour and without a code by email.
+// The page of the store where the payer changes the membership, open for an hour and without a link by email.
 export async function session({ subscription }: Purchase, keys: Keys) {
   const { manage_session: made } = await ask(`subscribers/${encodeURIComponent(subscription)}/manage_session`, keys, 'POST');
   if (!made) throw new Error('The store opens no such page now.');

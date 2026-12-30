@@ -358,24 +358,25 @@ also gets a link: `buy` opens the checkout with a seat for each person, and `man
 changes the seats, the card or cancels. `payer: true` says that it is the membership of this person, who has the link also
 when somebody else is first.
 
-In the web app the first person of the company pays in **Invite People**, and the checkout opens in a sheet of the app. It
-takes the colors, sizes and corners of the app, light or dark, and the sheet closes when the payment is done. The
-store turns this on for one account at a time. Then add the address of the app in the settings of the store, under
-**Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own address. Without this, or in a
-browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first screen of the web app says the price
-before a company starts. The phone apps sell the plan only through their own store (below), at its price. Without that store
-they say how many people are paid for, and name no price and no way to pay.
+In the web app the first person of the company pays in **Invite People**, and the checkout opens in a sheet of the app.
+It takes the colors, sizes and corners of the app, light or dark, and the sheet closes when the payment is done. The
+payer changes the seats or the card, cancels and starts again in such a sheet too, there and before they sign out or
+delete their account. The store turns this on for one account at a time. Then add the address of the app in the settings
+of the store, under **Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own
+address. Without this, or in a browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first
+screen of the web app says the price before a company starts. The phone apps sell the plan only through their own store
+(below), at its price. Without that store they say how many people are paid for, and name no price and no way to pay.
 
 - The company believes only the store. It asks again when an app reads the plan, at most once in ten seconds, and when the
   store does not answer it keeps what it knows. `POST /company/<route>/v1/plan` with `{}` asks at once, for an app in which
   the payer just changed the membership.
-- `POST /company/<route>/v1/plan/manage` gives the payer the address of that page without a code by email, for an hour. An app
-  can show it inside. The page can charge the card of the payer, so nobody else gets it (403), also not the first person of
-  the company. The store turns this page on for one account at a time. Without it the answer is 503, and `manage` still
-  works.
+- `POST /company/<route>/v1/plan/manage` gives the payer the address of that page for an hour, without the link by email that
+  `manage` starts with. The web app shows it in its sheet. The page can charge the card of the payer, so nobody else gets it
+  (403), also not the first person of the company. The store turns this page on for one account at a time. Without it the
+  answer is 503, and `manage` still works.
 - The payer is the person who got the link `buy` and whose app then sent the sale: `POST /company/<route>/v1/plan` with
   `{"sale": "<ID>"}`. A link or a receipt can go to somebody else, so one of the two is not enough. After any other payment
-  the page of `manage` asks for a code by email.
+  the page of `manage` first emails a link to the person who paid.
 - The link `buy` names the company with a signed ticket. A purchase without this link belongs to no company: refund it,
   and buy with the link.
 - A refund alone does not end a membership. Cancel it too.

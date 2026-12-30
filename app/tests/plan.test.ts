@@ -11,10 +11,12 @@ const until = new Date(2027, 0, 28, 12).getTime();
 const day = new Date(until).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 const unpaid = (price: string, people: number): Plan => ({ price, people, seats: 0, buy });
 const paid = (people: number, seats: number, more?: Partial<Plan>): Plan => ({ price: '$4', people, seats, manage, ...more });
-const change = { act: 'Change Seats or Cancel', quiet: true };
+const pays = (people: number, seats: number, more?: Partial<Plan>) => paid(people, seats, { payer: true, ...more });
+const next = (seats: number) => ({ next: { seats, at: until } });
+const membership = { act: 'Manage Subscription', quiet: true };
 
 test('the web says what a company pays and the one thing to do about it', async () => {
-  const { said } = await load();
+  const { said } = await load(), link = 'A new tab opens and emails a link to the person who paid.';
   const cases: [Plan, Words | undefined][] = [
     [unpaid('$4', 3), { title: '$4 a month for each person', line: '3 people now: $12 a month, plus tax where it applies.', act: 'Pay for 3 People' }],
     [unpaid('$4', 1), { title: '$4 a month for each person', line: '1 person now: $4 a month, plus tax where it applies.', act: 'Pay for 1 Person' }],
@@ -23,13 +25,25 @@ test('the web says what a company pays and the one thing to do about it', async 
     // The app cannot multiply a price that is written in another way, so it names no total.
     [unpaid('4,99 €', 3), { title: '4,99 € a month for each person', line: '3 people now. Tax is added where it applies.', act: 'Pay for 3 People' }],
     [{ ...unpaid('$4', 3), buy: undefined }, undefined],
-    [paid(3, 3), { title: 'Paid for 3 people', ...change }],
-    [paid(1, 1), { title: 'Paid for 1 person', ...change }],
-    [paid(3, 5), { title: 'Paid for 5 people', line: '3 people now.', ...change }],
-    [paid(5, 3), { title: 'Paid for 3 of 5 people', line: 'Set the seats to 5 on the page that opens. You pay the difference now.', act: 'Add 2 Seats' }],
-    [paid(4, 3), { title: 'Paid for 3 of 4 people', line: 'Set the seats to 4 on the page that opens. You pay the difference now.', act: 'Add 1 Seat' }],
-    [paid(3, 3, { until }), { title: `Paid for 3 people until ${day}`, line: 'It is cancelled and does not renew.', act: 'Restart' }],
-    [paid(5, 3, { until }), { title: `Paid for 3 people until ${day}`, line: 'It is cancelled and does not renew.', act: 'Restart' }],
+    // The person who pays opens the page of the store in the app.
+    [pays(3, 3), { title: 'Paid for 3 people', ...membership }],
+    [pays(1, 1), { title: 'Paid for 1 person', ...membership }],
+    [pays(3, 5), { title: 'Paid for 5 people', line: '3 people now.', ...membership }],
+    [pays(3, 5, next(3)), { title: 'Paid for 5 people', line: `From ${day} it is 3 seats.`, ...membership }],
+    [pays(5, 5, next(3)), { title: 'Paid for 5 people', line: `From ${day} it is 3 seats. 2 people will have no seat then.`, ...membership }],
+    [pays(5, 3), { title: 'Paid for 3 of 5 people', line: '2 people have no seat yet.', act: 'Add 2 Seats', more: membership.act }],
+    [pays(4, 3), { title: 'Paid for 3 of 4 people', line: '1 person has no seat yet.', act: 'Add 1 Seat', more: membership.act }],
+    [pays(5, 3, next(2)), { title: 'Paid for 3 of 5 people', line: `2 people have no seat yet. From ${day} it is 2 seats.`, act: 'Add 2 Seats', more: membership.act }],
+    [pays(3, 3, { until }), { title: `Paid for 3 people until ${day}`, line: 'It is cancelled and does not renew.', act: 'Restart' }],
+    [pays(5, 3, { until }), { title: `Paid for 3 people until ${day}`, line: 'It is cancelled and does not renew. 2 people have no seat yet.', act: 'Restart' }],
+    // The lead can be another person. The page of the store then asks who they are.
+    [paid(3, 3), { title: 'Paid for 3 people', line: link, ...membership }],
+    [paid(3, 5), { title: 'Paid for 5 people', line: `3 people now. ${link}`, ...membership }],
+    [paid(5, 5, next(3)), { title: 'Paid for 5 people', line: `From ${day} it is 3 seats. 2 people will have no seat then. ${link}`, ...membership }],
+    [paid(5, 3), { title: 'Paid for 3 of 5 people', line: `${link} They set the seats to 5 there.`, act: 'Add 2 Seats' }],
+    [paid(5, 3, next(2)), { title: 'Paid for 3 of 5 people', act: 'Add 2 Seats',
+      line: `From ${day} it is 2 seats. ${link} They set the seats to 5 there.` }],
+    [paid(5, 3, { until }), { title: `Paid for 3 people until ${day}`, line: `It is cancelled and does not renew. 2 people have no seat yet. ${link}`, act: 'Restart' }],
     [paid(3, 3, { manage: undefined }), { title: 'Paid for 3 people' }],
   ];
   for (const [plan, words] of cases) assert.deepEqual(said(plan, 'web'), words);
@@ -38,7 +52,6 @@ test('the web says what a company pays and the one thing to do about it', async 
 // A membership of a phone store, and the numbers of seats that the store sells.
 const bought = (people: number, seats: number, more?: Partial<Plan>): Plan => ({ price: '$4', people, seats, store: 'apple', ...more });
 const offers = [1, 2, 3, 4, 5, 30, 35].map((seats) => ({ seats, price: `$${seats * 4}.00`, id: `com.acme.seats.${seats}` }));
-const next = (seats: number) => ({ next: { seats, at: until } });
 
 test('the web says where a membership of a phone store changes', async () => {
   const { said } = await load();
@@ -98,14 +111,16 @@ test('the last device hears of a membership that goes on, and only of that', asy
   const { stillPaid } = await load();
   const mine = { id: '1', product: 'com.acme.seats.3', seats: 3 }, own = { note: 'You still pay for the subscription until you cancel it. Cancel it first.', mine: true };
   const other = 'The subscription goes on until the payer cancels it', held = (store: string) => `The subscription is not cancelled. ${store} can still charge for it.`;
-  assert.deepEqual(stillPaid(paid(3, 3), 'web'), own);
+  assert.deepEqual(stillPaid(pays(3, 3), 'web'), own);
+  assert.deepEqual(stillPaid(paid(3, 3), 'web'), { note: 'The subscription goes on until the person who paid cancels it. If that was you, cancel it first.', mine: true });
   assert.deepEqual(stillPaid(bought(3, 3, { mine }), 'apple'), own);
-  for (const here of ['apple', undefined] as const) assert.deepEqual(stillPaid(paid(3, 3), here), { note: other + '.' });
+  for (const here of ['apple', undefined] as const) assert.deepEqual(stillPaid(pays(3, 3), here), { note: other + '.' });
   assert.deepEqual(stillPaid(paid(3, 3, { manage: undefined }), 'web'), { note: other + '.' });
   assert.deepEqual(stillPaid(bought(3, 3), 'web'), { note: other + ' in the App Store.' });
   assert.deepEqual(stillPaid(bought(3, 0, { held: true }), 'apple'), { note: held('The App Store'), mine: true });
   assert.deepEqual(stillPaid(bought(3, 0, { held: true, store: 'google' }), 'web'), { note: held('Google Play'), mine: false });
-  for (const plan of [{}, unpaid('$4', 3), paid(3, 3, { until })]) assert.deepEqual(stillPaid(plan, 'web'), { note: '' });
+  assert.deepEqual(stillPaid(pays(3, 3, { until }), 'web'), { note: 'The subscription is already cancelled.' });
+  for (const plan of [{}, unpaid('$4', 3)]) assert.deepEqual(stillPaid(plan, 'web'), { note: '' });
 });
 
 const refusal = (status: number) => Object.assign(new Error('Refused.'), { status });

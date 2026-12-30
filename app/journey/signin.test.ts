@@ -180,12 +180,44 @@ test('the first person of a company pays for its people without leaving the app'
   await plan.getByText('Paid for 1 of 2 people').waitFor();
   assert.equal(store.seats, 1);
 
-  // The payer adds a seat at the store, and the panel shows it by itself.
-  const [membership] = await Promise.all([page.context().waitForEvent('page'), plan.getByRole('button', { name: 'Add 1 Seat' }).click()]);
+  // The payer adds a seat, also without leaving the app. The button that opened the sheet is gone then, so the words of the
+  // plan have the focus.
+  const subscription = page.frameLocator('[title="Subscription"]'), press = (name: string) => subscription.getByRole('button', { name }).click();
+  await plan.getByText('1 person has no seat yet.').waitFor();
+  await plan.getByRole('button', { name: 'Add 1 Seat' }).click();
+  await sheet.getByText('127.0.0.1:8796 takes the payments').waitFor();
+  assert.equal(await subscription.locator('.stripe').getByLabel('Seats').inputValue(), '2');
+  await press('Save');
+  await sheet.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Paid for 2 people');
+  assert.equal(store.seats, 2);
+
+  // A new card changes no plan: the app asks the server again, and the sheet stays with the answer of the store.
+  const asked = () => page.waitForResponse((answer) => answer.request().method() === 'POST' && answer.url().endsWith('/v1/plan'));
+  const manage = plan.getByRole('button', { name: 'Manage Subscription' });
+  await manage.click();
+  await Promise.all([asked().then(asked), press('New card')]);
+  // The page is open for a short time only. Then the sheet waits for a new one, and has nothing of the old one.
+  store.session = '';
+  await page.route('**/v1/plan/manage', async (route) => { await sheet.getByTestId('juggle').waitFor(); await route.continue(); });
+  await press('Cancel membership');
+  await press('Cancel membership');
+  await plan.getByText(/^Paid for 2 people until /).waitFor();
+  await plan.getByRole('button', { name: 'Restart' }).click();
+  await press('Restart membership');
+  await plan.getByText('Paid for 2 people', { exact: true }).waitFor();
+  // A page that is expired from the start does not come again by itself.
+  const late = page.getByText('The page did not open here. A new tab emails you a link first.'), old = GITHUB + '/subscriptions/membership/manage?manage_session=old';
+  await page.route('**/v1/plan/manage', (route) => route.fulfill({ json: { manage: old } }), { times: 1 });
+  await manage.click();
+  await late.waitFor();
+  await page.getByTestId('checkout-close').click();
+  // The store does not open the page for the app now.
+  store.silent = true;
+  await manage.click();
+  await late.waitFor();
+  const [membership] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: 'Open in New Tab' }).click()]);
   await membership.waitForURL(GITHUB + '/subscriptions/membership/manage');
-  store.seats = 2;
-  await plan.getByText('Paid for 2 people').waitFor();
-  await plan.getByRole('button', { name: 'Change Seats or Cancel' }).waitFor();
 
   // Nobody else sees it.
   const other = await signIn(ada, 'acme');
@@ -209,7 +241,7 @@ test('a checkout that does not open in the app opens in a tab, and the last devi
   const leave = async () => {
     await page.getByTestId('company-menu').click();
     await page.getByTestId('sign-out').click();
-    await page.getByText('all its data are erased for good. You still pay for the subscription until you cancel it. Cancel it first.', { exact: false }).waitFor();
+    await page.getByText('all its data are erased for good. The subscription goes on until the person who paid cancels it. If that was you, cancel it first.', { exact: false }).waitFor();
   };
   await leave();
   const membership = page.context().waitForEvent('page');
@@ -225,25 +257,56 @@ test('a checkout that does not open in the app opens in a tab, and the last devi
   await page.getByTestId('sign-in').waitFor();
 });
 
-test('the person who pays keeps the plan when the first person comes back', { timeout: 300_000, skip: unsold }, async () => {
-  const enter = async (id: number, name: string) => {
-    const page = await signIn({ id, login: name.toLowerCase(), name, orgs: ['wayne'] }, 'wayne');
+test('the person who pays keeps the plan when the first person comes back, and cancels it before they leave', { timeout: 300_000, skip: unsold }, async () => {
+  const enter = async (id: number, name: string, before?: Page) => {
+    const page = await signIn({ id, login: name.toLowerCase(), name, orgs: ['wayne'] }, 'wayne', before);
     await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
     return page;
   };
+  const leave = async (page: Page) => {
+    await page.getByTestId('company-menu').click();
+    await page.getByTestId('sign-out').click();
+  };
+  const out = async (page: Page) => {
+    await page.getByTestId('menu-Sign Out').click();
+    await page.getByTestId('sign-in').waitFor();
+  };
   const first = await enter(13, 'Ida'), page = await enter(14, 'Max');
-  await first.getByTestId('company-menu').click();
-  await first.getByTestId('sign-out').click();
-  await first.getByTestId('menu-Sign Out').click();
-  await first.getByTestId('sign-in').waitFor();
+  await leave(first);
+  await out(first);
   await people(page, 'Max');
   await page.getByRole('button', { name: 'Pay for 1 Person' }).click();
   await page.frameLocator('iframe[title="Checkout"]').getByRole('button', { name: 'Pay' }).click();
   await page.getByText('Paid for 1 person').waitFor();
-  await enter(13, 'Ida');
+  await enter(13, 'Ida', first);
   await people(page, 'Ida', 'Max');
   await page.getByText('Paid for 1 of 2 people').waitFor();
   await page.getByRole('button', { name: 'Add 1 Seat' }).waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // The first person did not pay, so for them the page opens in a tab, and first asks who they are.
+  await people(first, 'Ida', 'Max');
+  await first.getByText('A new tab opens and emails a link to the person who paid. They set the seats to 2 there.').waitFor();
+  const [membership] = await Promise.all([first.context().waitForEvent('page'), first.getByRole('button', { name: 'Add 1 Seat' }).click()]);
+  await membership.waitForURL(GITHUB + '/subscriptions/membership/manage');
+  await first.getByRole('button', { name: 'Done' }).click();
+  await leave(first);
+  await out(first);
+
+  // After the cancel the app asks again, and says that there is nothing left to pay for.
+  await leave(page);
+  await page.getByText('You still pay for the subscription until you cancel it. Cancel it first.', { exact: false }).waitFor();
+  await page.getByTestId('menu-Cancel Subscription').click();
+  await page.frameLocator('[title="Subscription"]').getByRole('button', { name: 'Cancel membership' }).click();
+  await page.getByText(/all its data are erased for good\. The subscription is already cancelled\.$/).waitFor();
+  assert.equal(await page.getByTestId('menu-Cancel Subscription').count(), 0);
+  await page.getByTestId('menu-Stay Signed In').click();
+  await page.getByTestId('company-menu').click();
+  await page.getByTestId('delete-account').click();
+  await page.getByText('The subscription is already cancelled.', { exact: false }).waitFor();
+  await page.getByTestId('menu-Keep Account').click();
+  await leave(page);
+  await out(page);
 });
 
 test('a new address asks a person of two organizations which one it is, and then takes only its members', { timeout: 300_000 }, async () => {
