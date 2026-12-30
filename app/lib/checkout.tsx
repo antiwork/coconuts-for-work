@@ -7,7 +7,7 @@ import { AppState, Linking, Modal, Platform, Pressable, Text, View, type HostIns
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Quiet } from './invite';
 import type { Mac } from './mac';
-import { FREE, PRICE, THERE, askAgain, inside, paid, readPlan, restore, said, waiting, type Plan } from './plan';
+import { FREE, PRICE, THERE, askAgain, buy, inside, paid, readPlan, restore, said, waiting, type Plan } from './plan';
 import { shopOf } from './purchases';
 import { Seats } from './seats';
 import { useTheme, type Theme } from './theme';
@@ -236,11 +236,7 @@ export function Membership({ mac, plan, setPlan, choosing, choose, loading }: {
   if (choosing && shop && name && plan?.offers?.length) return <Seats company={mac.name} people={plan.people} inside={inside(plan)} start={choosing} seats={plan.seats} next={plan.next?.seats}
     offers={plan.offers} there={THERE[shop.store]} apple={shop.store === 'apple'} busy={busy} error={error} terms={SITE + '/terms'} privacy={SITE + '/privacy'}
     onManage={manage} onRestore={() => run('restore', () => restore(mac, shop))} onBack={() => { setError(''); choose(); }}
-    onBuy={(offer) => run('buy', async () => {
-      const end = await shop.buy(offer, name);
-      if (end !== 'closed' && offer.seats > plan.seats) paid.set(mac, { at: Date.now(), made: offer.seats, waits: end === 'waits' });
-      return end !== 'closed';
-    })} />;
+    onBuy={(offer) => run('buy', () => buy(mac, shop, plan, offer, name))} />;
   return <>
     {words && <View testID="plan" style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: t.faint, paddingTop: 14, paddingBottom: quiet || words.more ? 8 : 14, gap: quiet ? 8 : 12, marginBottom: -16 }}>
       <View ref={region} tabIndex={-1} accessibilityLiveRegion="polite" style={{ gap: 2, outlineStyle: 'solid', outlineWidth: 0 }}>

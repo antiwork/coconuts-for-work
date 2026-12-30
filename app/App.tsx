@@ -17,8 +17,9 @@ import { EDGE, fit, gridOf, type Box } from './lib/grid';
 import { RELAY, InvalidCode, Unpaired, appAddress, inviteOf, setupOfLink, type Mac } from './lib/mac';
 import { Approval } from './lib/approval';
 import { Subscription, shop } from './lib/checkout';
+import { Source, SOURCE } from './lib/source';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Quiet, Send, Title, deadline, useInvite } from './lib/invite';
-import { Address, DELETE, DELETED, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, deletion, hostedFailure, leaving, takeSigned } from './lib/hosted';
+import { Address, DELETE, DELETED, DELETES, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, deletion, hostedFailure, leaving, takeSigned } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
 import { tellServer, type Plan } from './lib/plan';
@@ -71,8 +72,8 @@ function Juggle({ size = 22, fill = false, color }: { size?: number; fill?: bool
 }
 
 // `first` and `back`: the page that connects an agent opens this at the other ways to sign in, with one of its own.
-// `gone`: an account was deleted here a moment ago. `deletes`: the person opened the link to delete theirs.
-function Pair({ onMac, onStart = onMac, first, back, gone, deletes }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void; first?: React.ReactNode; back?: () => void; gone?: boolean; deletes?: boolean }) {
+// `gone`: an account was deleted here a moment ago. `asks`: what the link that the person opened needs the sign-in for.
+function Pair({ onMac, onStart = onMac, first, back, gone, asks }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void; first?: React.ReactNode; back?: () => void; gone?: boolean; asks?: { title: string; line: string } }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { height: high } = useWindowDimensions();
@@ -177,8 +178,7 @@ function Pair({ onMac, onStart = onMac, first, back, gone, deletes }: { onMac: (
       {/* It hangs from one line, so a step with more in it does not move the title. */}
       <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center', gap: 32 }}>
         <Brand />
-        {!others ? <><SignIn onOther={leave} {...gone ? { title: DELETED, line: 'You can sign in again at any time and start over. If you are in another company too, your account there stays until you delete it.' } : deletes && { title: 'Delete your account',
-          line: 'Sign in to see what goes and what stays. Nothing is deleted until you confirm.' }} />{said}</> : <>
+        {!others ? <><SignIn onOther={leave} {...gone ? { title: DELETED, line: 'You can sign in again at any time and start over. If you are in another company too, your account there stays until you delete it.' } : asks} />{said}</> : <>
           {SIGNIN.length > 0 && <Title>Other ways to sign in</Title>}
           {first}
           <Address onGo={leave} />
@@ -1210,11 +1210,12 @@ function Root() {
   const close = () => { setLaunch({ id: null, saved: null }); invite.close(); };
   if (invite.approval) return <Approval key={invite.approval} request={invite.approval} mac={mac} onMac={setMac} close={close}
     pair={(first, back) => <Pair onMac={setMac} onStart={started} first={first} back={back} />} loading={<Juggle size={12} />} />;
-  if (invite.url && !invite.deletes) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={close} />;
+  if (invite.source && mac) return <Source key={invite.source.join()} link={invite.source} mac={mac} onMac={setMac} close={close} loading={<Juggle size={12} />} />;
+  if (invite.url && !invite.deletes && !invite.source) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={close} />;
   if (mac === null) {
     return RELAY === ''
       ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>{HOSTED ? 'This build has no server, so it reaches no company.' : 'This build has no company, so it reaches no Mac.'}</Text></View>
-      : <Pair onMac={setMac} onStart={started} gone={gone} deletes={invite.deletes} />;
+      : <Pair onMac={setMac} onStart={started} gone={gone} asks={invite.source ? SOURCE : invite.deletes ? DELETES : undefined} />;
   }
   return <Home mac={mac} launch={launch} fresh={fresh} deletes={invite.deletes} onDeletes={invite.close} onUnpaired={(deleted) => { setGone(deleted); setFresh(false); setMac(null); setLaunch({ id: null, saved: null }); }} />;
 }

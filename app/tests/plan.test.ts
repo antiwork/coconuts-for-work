@@ -239,7 +239,7 @@ test('a purchase stays open at the store until the server has it', async () => {
 test('a purchase that needs a yes waits for it', async () => {
   const { paid, readPlan, waiting } = await load();
   const open: Bought[] = [], shop = shopWith(open), { mac } = server((body) => body ? { seats: 3 } : { seats: 0 });
-  paid.set(mac, { at: Date.now(), made: 3, waits: true });
+  paid.set(mac, { at: Date.now(), had: 0, waits: true });
   await readPlan(mac, shop);
   assert.deepEqual(waiting(mac), { title: 'Waiting for approval', line: 'Your seats show here when the payment is approved. If the answer was no, try again.',
     act: 'Try Again', quiet: true, seats: true });
@@ -248,10 +248,31 @@ test('a purchase that needs a yes waits for it', async () => {
   assert.equal(waiting(mac), undefined);
 });
 
+test('what waits for a yes ends with the seats that come, and with a choice of fewer', async () => {
+  const { buy, readPlan, waiting } = await load();
+  let seats = 0, end = 'waits';
+  const { mac } = server(() => ({ seats })), shop = shopWith([], { buy: async () => end } as Partial<Shop>);
+  const pick = (count: number) => buy(mac, shop, bought(5, seats), offers.find((one) => one.seats === count)!, 'us');
+  assert.equal(await pick(3), true);
+  assert.equal(await pick(5), true); // Google Play keeps the three that wait, and sells nothing beside them.
+  await readPlan(mac, shop);
+  assert.equal(waiting(mac)?.title, 'Waiting for approval');
+  seats = 3;
+  await readPlan(mac, shop);
+  assert.equal(waiting(mac), undefined);
+  await pick(5);
+  end = 'closed';
+  assert.equal(await pick(2), false);
+  assert.equal(waiting(mac)?.title, 'Waiting for approval');
+  end = 'paid'; // The App Store does not tell the app that the answer for the five was no.
+  assert.equal(await pick(2), true);
+  assert.equal(waiting(mac), undefined);
+});
+
 test('a purchase that was just made waits until the server has its seats', async () => {
   const { paid, readPlan, waiting } = await load();
   let answer: () => unknown = () => refusal(404), seats = 0;
-  const { mac } = server((body) => body ? answer() : { seats }), made = () => paid.set(mac, { at: Date.now(), made: 3 });
+  const { mac } = server((body) => body ? answer() : { seats }), made = () => paid.set(mac, { at: Date.now(), had: 2 });
   const read = async (...open: Bought[]) => { await readPlan(mac, shopWith(open)); return waiting(mac)?.title; }, one = { id: '1', product: '', seats: 3 };
   made();
   assert.equal(await read(one), 'Paid. Adding your seats…'); // The server of a store can be slow to know it.
@@ -294,9 +315,9 @@ test('the panel asks again until each person has a seat and no payment waits', a
   const { mac } = server(() => undefined);
   assert.deepEqual([paid(3, 3), paid(3, 5), { ...unpaid('$4', 3), free: until }, null].map((plan) => askAgain(mac, plan)), [undefined, undefined, undefined, undefined]);
   assert.deepEqual([undefined, unpaid('$4', 3), paid(3, 2), paid(3, 3, { until })].map((plan) => askAgain(mac, plan)), [10_000, 10_000, 10_000, 10_000]);
-  payment.set(mac, { at: Date.now(), made: 5 }); // More seats than people: the three from before are not the answer.
+  payment.set(mac, { at: Date.now(), had: 3 }); // More seats than people: the three from before are not the answer.
   assert.equal(askAgain(mac, paid(3, 3)), 3000);
-  payment.set(mac, { at: Date.now(), made: 5, waits: true });
+  payment.set(mac, { at: Date.now(), had: 3, waits: true });
   assert.equal(askAgain(mac, paid(3, 3)), 10_000);
 });
 

@@ -80,6 +80,17 @@
             "codex": { "type": "string", "pattern": "^https://[a-z0-9.-]+/[A-Za-z0-9._/~%-]+$" },
             "rate_limit": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$" },
             "companies": { "type": "string", "pattern": "^[1-9][0-9]{0,8}$", "description": "With it anyone can start a company with no Mac in the app at `url`. A second Cloudflare rate limit namespace, for how many one address starts." },
+            "github_app": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["client_id", "slug"],
+              "description": "With it a person connects GitHub for widgets on a page of GitHub, and never sees a token. One GitHub App serves every company of the server, and each company reads only the repositories that its own people connected. Its secrets are Worker secrets: GITHUB_APP_PRIVATE_KEY and GITHUB_APP_CLIENT_SECRET.",
+              "properties": {
+                "client_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$", "description": "The client ID of the GitHub App, whose callback is `url`/connect/github/callback." },
+                "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,99}$", "description": "The name of the app in its address, github.com/apps/<slug>." },
+                "server": { "type": "string", "pattern": "^http://127\\.0\\.0\\.1:[0-9]{1,5}$", "description": "A GitHub that a test plays, with its MCP server at /mcp/." }
+              }
+            },
             "sign_in": {
               "type": "object",
               "additionalProperties": false,

@@ -183,7 +183,7 @@ def settings(found: dict) -> str:
         '[[durable_objects.bindings]]\nname = "COMPANIES"\nclass_name = "Company"\n\n'
         '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["ConnectorGrant"]\n\n'
         '[[migrations]]\ntag = "v2"\nnew_sqlite_classes = ["Company"]\n\n'
-        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/company", "/company/*", "/signin/*", "/delete-account"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/connect/*", "/company", "/company/*", "/signin/*", "/delete-account"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
         f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
         f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits
         + (f'\n[[routes]]\npattern = "{host}"\ncustom_domain = true\n' if own else '')
@@ -220,7 +220,7 @@ def worker(folder: Path, found: dict, manifests: dict) -> None:
     (folder / 'manifests.json').write_text(json.dumps(manifests))
     config = updates.get('connector', {})
     bundle(folder / 'connector.js', updates['url'], found['relay']['url'], callbacks=callbacks(found), sign_in=config.get('sign_in'),
-           plan=plan(found))
+           plan=plan(found), github_app=config.get('github_app'))
     source = WORKER.replace('RELAY_URL', found['relay']['url'])
     if sold := plan(found):  # The checkout of the store opens in a frame of the app.
         source = source.replace("frame-src 'none'", 'frame-src {0.scheme}://{0.netloc}'.format(urlsplit(sold['checkout'])))

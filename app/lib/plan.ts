@@ -39,9 +39,9 @@ function total(price: string, count: number) {
 }
 
 // A payment that the server does not have yet. It outlives the panel, so a panel that opens again does not ask to pay again.
-// `sale`: its number at the checkout. `made`: the seats that this phone bought just now. `waits`: a parent or a bank must
-// say yes first.
-export const paid = new WeakMap<Mac, { at: number; sale?: string; made?: number; waits?: boolean }>();
+// `sale`: its number at the checkout. `had`: the seats before this phone bought more just now. `waits`: a parent or a bank
+// must say yes first.
+export const paid = new WeakMap<Mac, { at: number; sale?: string; had?: number; waits?: boolean }>();
 export const waiting = (mac: Mac): Words | undefined => {
   const now = paid.get(mac);
   if (!now) return;
@@ -52,9 +52,9 @@ export const waiting = (mac: Mac): Words | undefined => {
     : { title: 'Paid. Your seats are on their way.', line: 'They show here soon. Do not pay again.' };
 };
 
-// A purchase that was just made waits until the server has its seats: the server of the store can be slow to know it. A sale
-// of the checkout waits until the server took it.
-const settle = (mac: Mac, seats = 0) => { const now = paid.get(mac); if (!now?.sale && seats >= (now?.made ?? 0)) paid.delete(mac); };
+// A purchase that was just made waits until the server has more seats than before: the server of the store can be slow to
+// know it. A sale of the checkout waits until the server took it.
+const settle = (mac: Mac, seats = 0) => { const now = paid.get(mac); if (!now?.sale && seats > (now?.had ?? -1)) paid.delete(mac); };
 
 // When the panel asks again, in milliseconds. It asks until each person has a seat and no payment waits: the payment can be
 // in another tab, and the store can be slow. In the free days there is nothing to pay. No `plan`: there was no answer.
@@ -83,6 +83,14 @@ export async function tellServer(mac: Mac, shop?: Shop, bought?: Bought[]): Prom
   }
   settle(mac, plan?.seats);
   return plan;
+}
+
+// `false`: the person closed the sheet of the store. Fewer seats come later, so then nothing waits any more.
+export async function buy(mac: Mac, shop: Shop, { seats }: Plan, offer: Offer, name: string): Promise<boolean> {
+  const end = await shop.buy(offer, name);
+  if (end !== 'closed' && offer.seats > seats) paid.set(mac, { at: Date.now(), had: seats, waits: end === 'waits' });
+  else if (end === 'paid') paid.delete(mac);
+  return end !== 'closed';
 }
 
 // For a person who bought on another phone. `false`: they closed the sheet of the store.
@@ -161,7 +169,7 @@ export function said(plan: Plan, here?: 'web' | Phone): Words | undefined {
 }
 
 // Said before the last device leaves: the company goes, and its membership at the store does not. `mine`: this person can
-// cancel it from here, or reach the page that asks who they are.
+// cancel it from here, or reach the page of the store. That page sends its link only to the payer.
 export function stillPaid({ seats, until, manage, payer, store, held, mine }: Partial<Plan>, here?: 'web' | Phone): { note: string; mine?: boolean } {
   if (held) return { note: `The subscription is not cancelled. ${store === 'apple' ? 'The App Store' : 'Google Play'} can still charge for it.`, mine: store === here };
   if (!seats || until) return { note: until ? 'The subscription is already cancelled.' : '' };
