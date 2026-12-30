@@ -4,7 +4,7 @@ import * as github from './github';
 import type { Installation } from './github';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
-import { bought, lasts, links, names, NOT_OURS, paid, price, taken, type Keys, type Purchase } from './plan';
+import { bought, lasts, links, names, NOT_OURS, paid, price, session, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { address, call, CALLS, fitted, found, named, open, REST, sourced, type Enter, type Server, type Sources } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
@@ -265,12 +265,13 @@ export class Company {
       let body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
       if (page && 'sources' in body) body = await this.filled(request, body); // A source can be slow, and the other requests go on.
       if (request.method === 'POST' && url.pathname === '/v1/source') return reply(await this.connect(request, body));
+      if (this.sells && request.method === 'POST' && url.pathname === '/v1/plan/manage') return reply(await this.manage(await this.load(), request));
       if (this.sells && ['/paid', '/v1/plan'].includes(url.pathname)) {
-        const state = await this.load(), company = state?.company, app = url.pathname === '/v1/plan';
-        if (app) this.device(state, request); // Nobody else starts a question to the store.
-        const store = app && company?.home && (['apple', 'google'] as const).find((one) => one in body);
-        await this.look('sale' in body ? await bought(text(body, 'sale', 100), company?.route ?? text(body, 'route', 64), this.env.CHECKOUT_TOKEN!)
-          : store ? taken(store, text(body, store, 2000), this.ticket(company), this.env) : undefined);
+        const state = await this.load(), company = state?.company;
+        const device = url.pathname === '/v1/plan' && this.device(state, request); // Nobody else starts a question to the store.
+        const store = device && company?.home && (['apple', 'google'] as const).find((one) => one in body);
+        await this.look('sale' in body ? await bought(text(body, 'sale', 100), company?.route ?? text(body, 'route', 64), this.env, device && this.payer(company!, device))
+          : store ? taken(store, text(body, store, 2000), this.ticket(company), this.env) : request.method === 'POST' ? {} : undefined);
       }
       return await this.next(() => this.answer(request, url, body));
     } catch (error) {
@@ -864,8 +865,10 @@ export class Company {
   // How a checkout names this company. Everybody in the company knows the route, and only the lead gets the ticket.
   // After a company is erased, another organization can take its route.
   private ticket = ({ route, home }: Records) => `${route}.${this.vault.proof('plan', `${route}/${home}`)}`;
+  // How it names the person who gets the link. They are the same person when they sign in again to an erased company.
+  private payer = ({ route, people }: Records, { member }: Device) => this.vault.proof('payer', `${route}/${people.find((one) => one.id === member)!.identity}`);
 
-  // What was bought for this route at the store, by license key. It is no part of the company, because its payer can pay
+  // What was bought for this route at the store, by the ID of the membership. It is no part of the company, because its payer can pay
   // while the company is erased, or while the next company has the route. A company counts only what has its own ticket.
   private async purchases(): Promise<Record<string, Purchase>> {
     const [stored] = [...(await this.ctx.storage.get(['~plan'])).values()];
@@ -874,8 +877,8 @@ export class Company {
 
   private locked = async (purchases: Record<string, Purchase>) => ({ '~plan': await this.vault.lock(this.ctx.id + '/~plan', purchases) });
 
-  // Asks the store what is paid, at most once in ten seconds, and always for a new purchase. The other requests go on
-  // meanwhile. When the store does not answer, what the company knows stays true.
+  // Asks the store what is paid, at most once in ten seconds, and always for a new purchase or a change (`{}`). The other
+  // requests go on meanwhile. When the store does not answer, what the company knows stays true.
   private look(made?: Record<string, Purchase>) {
     if (!made && this.asked.at > Date.now() - 10_000) return this.asked.done;
     const done = this.asked.done.then(() => this.ask(made));
@@ -886,15 +889,15 @@ export class Company {
   private async ask(made: Record<string, Purchase> = {}) {
     const known = await this.purchases(), sample = (await this.load())?.company.home === DEMO;
     let failed: unknown; // Why the company cannot take `made`. What the store said of the others counts all the same.
-    const found = await Promise.all(Object.keys({ ...known, ...made }).map(async (license) => {
-      const was = known[license], sent = made[license], other = sent && sent.ticket !== was?.ticket;
-      const now = await paid(license, other ? sent : was, this.env, sample).catch((error) => { if (sent) failed = error; return was; });
+    const found = await Promise.all(Object.keys({ ...known, ...made }).map(async (id) => {
+      const was = known[id], sent = made[id], other = sent && sent.ticket !== was?.ticket;
+      const now = await paid(other ? sent : { ...was, ...sent }, this.env, sample).catch((error) => { if (sent) failed = error; return was; });
       if (sent && !now) failed ??= new Refused(NOT_OURS, 404);
-      return [license, now ?? (other ? was : undefined)] as const; // What is not of this company can be of the one before.
+      return [id, now ?? (other ? was : undefined)] as const; // What is not of this company can be of the one before.
     }));
     await this.next(async () => { // The last device can have left meanwhile.
       const now = await this.purchases(), company = (await this.load())?.company;
-      const left = Object.fromEntries(found.flatMap(([license, one]) => one && (license in now || license in made || lasts(one)) ? [[license, one]] : []));
+      const left = Object.fromEntries(found.flatMap(([id, one]) => one && (id in now || id in made || lasts(one)) ? [[id, one]] : []));
       if (!company) return this.erase(left);
       const kept = this.outlive(left, company);
       if (JSON.stringify(kept) === JSON.stringify(now)) return;
@@ -908,23 +911,36 @@ export class Company {
   // back. No app asks the store about it, so the alarm does: each day, and at the end of the paid time after a cancel.
   private outlive(purchases: Record<string, Purchase>, company?: Records) {
     const ticket = company && this.ticket(company), now = Date.now();
-    return Object.fromEntries(Object.entries(purchases).flatMap(([license, { ask, ...one }]) => {
-      if (ticket && names(one, ticket)) return [[license, one]];
+    return Object.fromEntries(Object.entries(purchases).flatMap(([id, { ask, ...one }]) => {
+      if (ticket && names(one, ticket)) return [[id, one]];
       const next = ask! > now ? ask : Math.min(now + day, one.until! > now ? one.until! : Infinity);
-      return lasts(one) ? [[license, { ...one, ask: next }]] : [];
+      return lasts(one) ? [[id, { ...one, ask: next }]] : [];
     })) as Record<string, Purchase>;
   }
 
-  // A seat is for a person with the app on a device. Agents need none. Only the lead gets the way to the store, so two
-  // people do not pay for the same company, and an agent never gets it.
+  // The paid memberships of a company, and `one`: the membership that its payer manages.
+  private async memberships(ticket: string) {
+    const ours = Object.values(await this.purchases()).filter((one) => names(one, ticket) && !(one.until! <= Date.now()));
+    const live = ours.filter((one) => one.seats);
+    return { live, one: live.find((one) => !one.until) ?? live[0] ?? ours.find((one) => one.held) };
+  }
+
+  // A seat is for a person with the app on a device. Agents need none. Only the lead gets the way to pay, so two people do
+  // not pay for the same company. The payer keeps the way to the membership when another person leads. An agent gets none.
   private async plan({ company }: State, device: Device) {
-    const ticket = this.ticket(company), ours = Object.values(await this.purchases()).filter((one) => names(one, ticket) && !(one.until! <= Date.now()));
-    const live = ours.filter((one) => one.seats), one = live.find((one) => !one.until) ?? live[0] ?? ours.find((one) => one.held);
+    const ticket = this.ticket(company), payer = this.payer(company, device), { live, one } = await this.memberships(ticket);
     const people = company.people.filter(({ id }) => company.devices.some((one) => !one.agent && one.member === id)).length;
     return { price: price(), people, seats: live.reduce((sum, one) => sum + one.seats, 0),
       ...(live.length && live.every((one) => one.until) && { until: Math.max(...live.map((one) => one.until!)) }),
-      ...(one?.store && { store: one.store, held: one.held, next: one.next }),
-      ...(!device.agent && this.lead(company)?.id === device.member && links(ticket, people, this.env, one)) };
+      ...(one && { store: one.store, held: one.held, next: one.next }),
+      ...(!device.agent && (this.lead(company)?.id === device.member || one?.payer === payer) && links(ticket, payer, people, this.env, one)) };
+  }
+
+  // The page of the store can charge the card of the payer, so nobody else opens it here.
+  private async manage(state: State | null, request: Request) {
+    const device = this.device(state, request), { company } = state!, { one } = await this.memberships(this.ticket(company));
+    if (device.agent || !one || one.payer !== this.payer(company, device)) throw new Refused('Only the person who pays for the seats can open this page.', 403);
+    return session(one, this.env);
   }
 
   private members = ({ people }: Records) => people.filter((one) => !one.left);
