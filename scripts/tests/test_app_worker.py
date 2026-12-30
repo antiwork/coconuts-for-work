@@ -36,6 +36,7 @@ class SignIn(unittest.TestCase):
     def test_the_worker_answers_the_sign_in_before_the_files(self):
         found = tomllib.loads(app.settings(company('https://work.globex.test', rate_limit='7')))
         self.assertIn('/signin/*', found['assets']['run_worker_first'])
+        self.assertIn('/connect/*', found['assets']['run_worker_first'])
         self.assertIn('/delete-account', found['assets']['run_worker_first'])
 
     def test_a_server_sells_a_plan_only_with_a_checkout_and_a_price(self):
@@ -81,6 +82,7 @@ class SignIn(unittest.TestCase):
         good = json.loads(company_file.EXAMPLE.read_text())
         good['app_updates']['connector']['sign_in'] = {'addresses': 'globex.test', 'github': {'client_id': 'Ov23abc'},
                                                         'google': {'client_id': '1-a.apps.googleusercontent.com', 'domain': 'globex.test'}}
+        good['app_updates']['connector']['github_app'] = {'client_id': 'Iv23abc', 'slug': 'coconuts-for-work'}
         self.assertEqual(company_file.problems(good, schema), [])
         for change in ({'github': {'organization': 'globex'}}, {'google': {'client_id': 'x', 'domain': 'Globex'}},
                        {'github': {'client_id': 'a', 'secret': 'x'}}, {'addresses': 'https://globex.test'}):

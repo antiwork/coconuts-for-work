@@ -16,7 +16,7 @@ const slot = /^\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}$/;
 const slots = /\{\{([A-Za-z_][A-Za-z_0-9]{0,63})\}\}/g;
 // Comments, styles and tags. Each part also ends with the page, so a page that leaves one open takes no more time.
 const markup = /<!--[^]*?(?:-->|$)|<style\b[^]*?(?:<\/style\s*>|$)|<[!?/a-z](?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^"'>]+)*(?:>|$)/gi;
-const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;' };
+const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#x27;', '-': '&#45;' };
 
 const record = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
 const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -39,6 +39,12 @@ function day(given: unknown) {
   return given as string;
 }
 
+// The nearest date first, no date last.
+export const sooner = (a?: unknown, b?: unknown) => a === b ? 0 : !b || (!!a && String(a) < String(b)) ? -1 : 1;
+
+// An address that a tap can open.
+export const opens = (url: unknown): url is string => typeof url === 'string' && [...url].length <= LINK && /^https:\/\/[A-Za-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/.test(url);
+
 // One row of a list. The note shows in the expanded widget only. The address also goes to the Home Screen, and only an
 // https address is kept.
 function row(given: Row) {
@@ -46,7 +52,7 @@ function row(given: Row) {
   const note = line(given.note, NOTE), url = given.url, due = day(given.due);
   if (note) out.note = note;
   if (due) out.due = due;
-  if (typeof url === 'string' && [...url].length <= LINK && /^https:\/\/[A-Za-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/.test(url)) out.url = url;
+  if (opens(url)) out.url = url;
   return out;
 }
 
@@ -133,7 +139,7 @@ function tileOf(id: string, tile: Row): Row {
   const rows = (Array.isArray(tile.rows) ? tile.rows.filter(record) : []).map(row);
   if (tasks) {
     out.tasks = true;
-    rows.sort((a, b) => a.due === b.due ? 0 : !b.due || (!!a.due && a.due < b.due) ? -1 : 1); // The nearest first, no date last.
+    rows.sort((a, b) => sooner(a.due, b.due));
   }
   out.count = rows.length;
   out.rows = rows.slice(0, ROWS);
@@ -218,7 +224,7 @@ function drawn(content: unknown, value: (name: string, key: string) => unknown, 
     if (all.length !== (content.replace(markup, ' ').match(slots) ?? []).length)
       throw new Refused('Place {{name}} in HTML text only, outside tags, scripts and styles.');
     if (all.length > SLOTS) throw new Refused(`Use at most ${SLOTS} placeholders.`);
-    return { html: page(content.replace(slots, (_, name) => String(value(name, 'text')).replace(/[&<>"']/g, (one) => escapes[one]))) };
+    return { html: page(content.replace(slots, (_, name) => String(value(name, 'text')).replace(/[&<>"']|-(?=equiv)/gi, (one) => escapes[one]))) };
   }
   if (!record(content) || !Array.isArray(content.tiles) || content.tiles.length > TILES || !content.tiles.every(record))
     throw new Refused(`Give HTML or up to ${TILES} tiles with named values.`);

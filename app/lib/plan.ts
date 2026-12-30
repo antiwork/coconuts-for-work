@@ -143,10 +143,11 @@ export function said({ price, people, seats, until, buy, manage, store, held, ne
 }
 
 // Said before the last device leaves: the company goes, and its membership at the store does not. `mine`: this person can
-// cancel it from here.
-export function stillPaid({ seats, until, manage, store, held, mine }: Partial<Plan>, here?: 'web' | Phone): { note: string; mine?: boolean } {
+// cancel it from here, or reach the page of the store. That page sends its link only to the payer.
+export function stillPaid({ seats, until, manage, payer, store, held, mine }: Partial<Plan>, here?: 'web' | Phone): { note: string; mine?: boolean } {
   if (held) return { note: `The subscription is not cancelled. ${store === 'apple' ? 'The App Store' : 'Google Play'} can still charge for it.`, mine: store === here };
   if (!seats || until) return { note: '' };
-  return mine || here === 'web' && manage ? { note: 'You still pay for the subscription until you cancel it. Cancel it first.', mine: true }
+  if (mine || here === 'web' && payer) return { note: 'You still pay for the subscription until you cancel it. Cancel it first.', mine: true };
+  return here === 'web' && manage ? { note: 'The subscription goes on until the person who paid cancels it. If that was you, cancel it first.', mine: true }
     : { note: `The subscription goes on until the payer cancels it${here === 'web' && store ? ` in ${THERE[store]}` : ''}.` };
 }

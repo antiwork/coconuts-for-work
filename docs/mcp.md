@@ -19,7 +19,8 @@ In Claude on the web, add the same address as a custom connector. Allow the conn
 The operator of the address must [turn this on](company.md#companies-on-the-server).
 
 - Send tiles or HTML. HTML is a static page here: CSS and SVG, with no script, link, frame or `http-equiv`.
-- For new numbers on a schedule, use [named values](#named-values) with a [webhook](#a-webhook-for-one-widget).
+- For new numbers on a schedule, use [named values](#named-values) with a [source](#sources) that the company reads
+  itself, or with a [webhook](#a-webhook-for-one-widget).
 - For a widget with `refresh_minutes`, make a scheduled task in Claude or Codex that says “Refresh my Coconuts
   widgets”. It calls `next_question`, reads the sources, calls `save_widget` and then `answer`. The company starts
   no AI. A client takes the widgets that its member can edit, when they are in a list.
@@ -32,7 +33,7 @@ The operator of the address must [turn this on](company.md#companies-on-the-serv
   agent to unpair an old phone. The links that a device made end when it is removed.
   An invite is a private link that works once for 24 hours: do not put it in a widget. Your agent cannot remove your
   last device with the app, or delete your account. `people` has the link where you do that. An agent that is allowed in has these tools with no other question, so ask it to confirm a removal.
-  `invite` and `remove_access` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
+  `invite`, `remove_access` and `connect_source` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
   For the same reason `set_data` then changes no widget of another person.
 
 ## On your computer
@@ -281,7 +282,7 @@ intact. Each successful update stamps the time, wakes the same devices as a save
 and leaves the widget’s recorded spending alone. No model runs.
 
 A widget that nothing keeps current has `still` in `bento`, and `save_widget` then answers with a `next` step. It goes
-away with a webhook, `data_minutes` or `refresh_minutes`, or when the display changes later than ten minutes after the
+away with sources, a webhook, `data_minutes` or `refresh_minutes`, or when the display changes later than ten minutes after the
 first complete save. The app tells the person.
 
 `bento` reports `refresh` as `data`, `ai` or `manual`, with `due_at` and `overdue`. For a feed on a timer, set
@@ -291,6 +292,55 @@ named values stops an old AI schedule unless you explicitly keep it with `refres
 time. Data updates never start a paid refresh.
 
 Anyone in the company can call `set_data`, with any agent: `{"key":"<key>","data":{"open":12}}`.
+
+## Sources
+
+The company reads a value itself, every 5 minutes, or each minute while somebody has the app open, with no agent, no AI and no job. It leaves a source alone for some time when that source says to wait or does not answer. A source is an MCP server:
+GitHub, or another one that takes a token. Each value is one field in the answer of one of its tools. Any member can
+connect one:
+
+1. The agent calls `connect_source` with `{"name":"github","url":"https://api.githubcopilot.com/mcp/"}`.
+2. The answer has a link that works once, for one hour, for a person who is signed in to the company.
+   For GitHub, the person taps **Continue to GitHub** and chooses the repositories there. When an owner of the organization
+   must allow it first, the link works for 7 more days. For another server, the page shows the
+   address and who asked. The person puts a read-only token there, so the token never goes through an agent or a chat.
+   On a server with no [GitHub App](company.md#the-github-app-for-widgets), GitHub takes a token too: a
+   [fine-grained token](https://github.com/settings/personal-access-tokens/new) that only reads the issues and pull
+   requests of the chosen repositories. The page has a link that fills in this form.
+3. The agent saves the widget with `sources` in place of `data`:
+
+```json
+{"title":"Issues","content":{"tiles":[{"label":"Open","value":"{{open}}"},{"kind":"list","label":"Newest","rows":"{{newest}}"}]},
+ "sources":{
+  "open":{"from":"github","tool":"list_issues","arguments":{"owner":"acme","repo":"shop","state":"OPEN","perPage":1},"value":"totalCount"},
+  "newest":{"from":"github","tool":"search_issues","arguments":{"query":"repo:acme/shop is:issue is:open"},"value":"items",
+   "row":{"title":"title","detail":"number","url":"html_url"},"limit":5}}}
+```
+
+`value` is a path, like `items.0.title`. `row` makes a list and gives the path of each field: `title`, and `detail`,
+`note`, `url` or `due`. With `due`, the nearest date comes first. Two values with the same tool and arguments are one call. A company makes 20 different calls at most, and only for widgets that somebody has in their list.
+The company keeps the first 241 letters of a text, or fewer when the values of a widget are too large together, and a value has three levels at most.
+
+- **Everyone in the company can use a source**, and see what it reads. Connect only what they may all see.
+- GitHub knows the company and no person there, so a query names a login, like `assignee:hal`, and not `@me`.
+- Choose the tool of GitHub by what the widget shows, because GitHub answers `search_issues` only about 10 times a minute:
+  - `list_issues` counts the issues of one repository (`totalCount`). Its rows have no link.
+  - `search_pull_requests` counts and lists pull requests.
+  - `search_issues` is for a list of issues with links, or for issues in more than one repository.
+- The company calls only a tool that its server marks as read-only (`readOnlyHint`). This is the word of that server, so
+  a read-only token is the real limit.
+- `set_data`, a webhook, `data_minutes` and `refresh_minutes` do not go with sources. New content ends them too, so its author sends `sources` again with it.
+- When the server refuses, the widget keeps its last values and says why. It also says so after 60 minutes with no answer.
+  When a server answers only some calls, each read starts at another widget, so each one gets its turn.
+- `connect_source` with nothing lists the sources and never a token. The same name and address again replace the token, and
+  `"off":true` removes it. A name keeps its address until then, and a widget reads only from the address that it was saved with.
+- A token is of the person who gave it. It goes with their account or their last device, and when they leave the organization.
+  GitHub too. It gives the repositories that the GitHub App has and that this person can open. To add one later, choose it
+  on GitHub and connect GitHub again.
+- An agent that answers a scheduled refresh cannot connect a source or save `sources`, because another person can write the text of that widget.
+- The address is public, with `https`, no port and no query.
+
+Gmail and Google Workspace are not possible yet: Google takes no such token, and each person must sign in.
 
 ## A webhook for one widget
 

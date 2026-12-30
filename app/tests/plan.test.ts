@@ -98,7 +98,8 @@ test('the last device hears of a membership that goes on, and only of that', asy
   const { stillPaid } = await load();
   const mine = { id: '1', product: 'com.acme.seats.3', seats: 3 }, own = { note: 'You still pay for the subscription until you cancel it. Cancel it first.', mine: true };
   const other = 'The subscription goes on until the payer cancels it', held = (store: string) => `The subscription is not cancelled. ${store} can still charge for it.`;
-  assert.deepEqual(stillPaid(paid(3, 3), 'web'), own);
+  assert.deepEqual(stillPaid(paid(3, 3, { payer: true }), 'web'), own);
+  assert.deepEqual(stillPaid(paid(3, 3), 'web'), { note: 'The subscription goes on until the person who paid cancels it. If that was you, cancel it first.', mine: true });
   assert.deepEqual(stillPaid(bought(3, 3, { mine }), 'apple'), own);
   for (const here of ['apple', undefined] as const) assert.deepEqual(stillPaid(paid(3, 3), here), { note: other + '.' });
   assert.deepEqual(stillPaid(paid(3, 3, { manage: undefined }), 'web'), { note: other + '.' });

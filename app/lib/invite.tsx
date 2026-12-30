@@ -1,6 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import React, { useEffect, useState } from 'react';
-import { Image, Linking, Platform, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Image, Linking, Platform, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toQR } from 'toqr';
 import { appAddress, computerLink, RELAY, Unpaired, inviteOf, pairLink, setupOfLink, type Mac } from './mac';
 import { SAVED, pair } from './store';
@@ -10,13 +11,13 @@ import { useTheme } from './theme';
 export const CONNECT = 'Connect Claude Code or Codex';
 const web = Platform.OS === 'web';
 export const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// A request to connect an agent, or to delete an account, stays in this tab through a sign-in or a reload, until `settled`. It allows nothing by itself.
+// A request to connect an agent or a source, or to delete an account, stays in this tab through a sign-in or a reload, until `settled`. It allows nothing by itself.
 const ASKED = 'coconuts.approval';
 export const settled = () => { if (web) sessionStorage.removeItem(ASKED); };
 const here = () => {
   if (!web) return '';
-  if (!/^#((pair|invite|connect|phone|approve)\/|delete-account$)/.test(location.hash)) return sessionStorage.getItem(ASKED) ?? '';
-  if (/^#(approve\/|delete-account$)/.test(location.hash)) sessionStorage.setItem(ASKED, location.href);
+  if (!/^#((pair|invite|connect|phone|approve|source)\/|delete-account$)/.test(location.hash)) return sessionStorage.getItem(ASKED) ?? '';
+  if (/^#((approve|source)\/|delete-account$)/.test(location.hash)) sessionStorage.setItem(ASKED, location.href.replace(/(#source\/[a-f0-9]{64}).*/, '$1')); // The answer of GitHub works once.
   return location.href;
 };
 const sentence = (url: string) => `Set up Coconuts for me: ${url}`;
@@ -49,7 +50,7 @@ export function useInvite() {
     return () => { window.removeEventListener('hashchange', read); window.removeEventListener('storage', out); };
   }, []);
   const approval = url.split(web ? '#approve/' : 'coconut://approve/')[1];
-  return { url, approval, deletes: url.endsWith('#delete-account'), close: () => { settled(); set(''); } };
+  return { url, approval, source: /#source\/([a-f0-9]{64})(?:\/([^/]*)\/([^/]*))?$/.exec(url)?.slice(1), deletes: url.endsWith('#delete-account'), close: () => { settled(); set(''); } };
 }
 
 export function Brand() {
@@ -58,6 +59,18 @@ export function Brand() {
     <Image source={require('../assets/icon.png')} style={{ width: 40, height: 40, borderRadius: 10 }} />
     <Text style={{ color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '600' }}>Coconuts for Work</Text>
   </View>;
+}
+
+// The page of a link that asks the person something.
+export function Sheet({ children }: { children: React.ReactNode }) {
+  const t = useTheme(), insets = useSafeAreaInsets(), { height } = useWindowDimensions();
+  return <ScrollView style={{ backgroundColor: t.ground }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1,
+    padding: 16, paddingTop: insets.top + Math.max(16, Math.round(height * 0.12)), paddingBottom: insets.bottom + 24 }}>
+    <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center', gap: 32 }}>
+      <Brand />
+      {children}
+    </View>
+  </ScrollView>;
 }
 
 // The title of a screen, or of a part of it.
