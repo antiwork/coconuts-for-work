@@ -21,7 +21,8 @@ deploys ([company.md](company.md)).
 | `lib/data.ts` | Widget data and requests to the service |
 | `lib/glass.tsx` | The controls: Liquid Glass, or solid where there is none |
 | `lib/hosted.tsx` | Starting a company, its people and devices |
-| `lib/plan.ts`, `lib/checkout.tsx` | What a company pays for its people, in words; the checkout of the store in a sheet |
+| `lib/plan.ts`, `lib/checkout.tsx` | What a company pays for its people, in words; the checkout of the web app in a sheet |
+| `lib/purchases.ts`, `lib/seats.tsx`, `plugins/purchases.js` | Buying on a phone: the App Store and Google Play; the choice of seats; the lock of the Swift package in the iPhone build |
 | `lib/mac.ts` | The pairing and the connection to the company, or through the relay to a Mac service installed before |
 | `lib/tunnel.ts`, `lib/crypto.ts` | The phone's end of the tunnel (docs/relay-transport.md) |
 | `lib/notify.ts` | Notifications: permission, the device token, the relay route, the Android data message, and the tap |
@@ -94,7 +95,8 @@ deploys ([company.md](company.md)).
 - `lib/glass.tsx` draws the controls: back, **…**, the dots and the main button. They are Liquid Glass on iOS 26 and later,
   and solid elsewhere or with Reduce Transparency. Widgets are always solid. Menus are the system’s own on iPhone and
   Android (`@expo/ui/community/menu`). On iPhone a question and a message are the system’s own too, and longer steps come
-  in its sheet, which a swipe down closes. The app draws one menu in a browser, where a right click opens it too and the arrow
+  in its sheet, which a swipe down closes. A step inside a sheet, as the seats inside **People**, gives the sheet its title and
+  a back button (`Steps` in `lib/seats.tsx`). The app draws one menu in a browser, where a right click opens it too and the arrow
   keys and Escape work, and on an iPhone for a widget of your own list, because a system menu there ends the drag.
 - The app follows Apple’s Human Interface Guidelines. The words of buttons and menus are in title style, and those of
   headings and sentences are not. Text in a tile grows up to 1.4 times with the text size of the phone, and the open widget
@@ -255,8 +257,8 @@ not the upload key, is the relay's `ANDROID_CERT_SHA256`. Keystores, service acc
 `.aab` files stay out of git (`.gitignore`).
 
 When native code changes, increase `runtimeVersion` in `app.config.ts` for each affected platform and build it again.
-For example, `expo-glass-effect` needs iOS runtime 6. `react-native-webview` is the exception: the app looks for it
-first, and an older build shows “Update Coconuts to see this widget.” in place of HTML.
+For example, `expo-glass-effect` needs iOS runtime 6. `react-native-webview` and `expo-iap` are the exceptions: the app looks
+for them first. An older build shows “Update Coconuts to see this widget.” in place of HTML, and sells no seats.
 
 ## Notifications
 
@@ -379,7 +381,8 @@ company or paste the link of an invite, as on a phone.
 
 `COCONUTS_MAC=1` (set by the command) adds `plugins/mac.js` to the build: Mac Catalyst on the app and the widget
 extension, the App Sandbox that macOS asks of a widget, React Native and Expo's modules built from source (the
-precompiled ones have no Mac Catalyst part that builds and signs), no notification service and no expo-camera. The Mac app keeps the bundle ID of a build by cable
+precompiled ones have no Mac Catalyst part that builds and signs), no notification service, no expo-camera and no expo-iap,
+so it sells no seats. The Mac app keeps the bundle ID of a build by cable
 (`bundle_ids.exact`), its App Group `group.<bundle id>` and the widget extension `<bundle id>.widgets`.
 
 Xcode signs it with a Mac Catalyst development profile that it makes with `-allowProvisioningUpdates`: from an account

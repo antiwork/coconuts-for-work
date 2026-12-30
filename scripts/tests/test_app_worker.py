@@ -50,7 +50,7 @@ class SignIn(unittest.TestCase):
             app.plan({**found, 'checkout_url': checkout})
 
     def test_a_plan_gives_the_app_its_price_and_lets_only_its_checkout_into_a_frame(self):
-        free = company('https://work.globex.test', rate_limit='7')
+        free = {**company('https://work.globex.test', rate_limit='7'), 'site': {'url': 'https://www.globex.test'}}
         sold = {**free, 'monthly_price_per_user': '$9', 'checkout_url': 'https://store.globex.test/checkout?product=abc'}
         # A price alone is for the site: this server asks nobody to pay.
         for found, price, frame in ((free, '', "'none'"), ({**free, 'monthly_price_per_user': '$9'}, '', "'none'"), (sold, r'\$9', 'https://store.globex.test')):
@@ -58,7 +58,7 @@ class SignIn(unittest.TestCase):
                     patch.dict(app.os.environ, {'COCONUTS_COMPANY': 'company.json'}):
                 app.env(found)
                 app.worker(Path(folder), found, {})
-                self.assertIn(f'EXPO_PUBLIC_COCONUTS_PRICE={price}\n', (Path(folder) / '.env.local').read_text())
+                self.assertIn(f'EXPO_PUBLIC_COCONUTS_PRICE={price}\nEXPO_PUBLIC_COCONUTS_SITE=https://www.globex.test\n', (Path(folder) / '.env.local').read_text())
                 self.assertIn(f"frame-ancestors 'none'; frame-src {frame}; base-uri 'none'", (Path(folder) / 'worker.js').read_text())
 
     def test_the_app_shows_the_accounts_of_the_company_file_github_first(self):

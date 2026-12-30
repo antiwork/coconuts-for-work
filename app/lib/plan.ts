@@ -1,13 +1,26 @@
 // What a company pays for its people, in words. A server that sells no plan gives the app no price, and then the app
 // asks for nothing and says nothing.
 import type { Mac } from './mac';
+import type { Bought, Offer, Phone, Shop } from './purchases';
 
-export interface Plan { price: string; people: number; seats: number; until?: number; buy?: string; manage?: string; payer?: boolean }
-export interface Words { title: string; line?: string; act?: string; quiet?: boolean }
+// `payer`: this person pays. `store`: the phone store that has the membership. `held`: it is not paid, and that store can
+// still charge for it. `next`: fewer seats from then on. `apple`, `google`: the name of the company for a purchase there. The
+// store of this phone adds `offers`, and `mine` when its account pays.
+export interface Plan {
+  price: string; people: number; seats: number; until?: number; buy?: string; manage?: string; payer?: boolean;
+  store?: Phone; held?: boolean; next?: { seats: number; at: number }; apple?: string; google?: string; offers?: Offer[]; mine?: Bought;
+}
+export interface Words { title: string; line?: string; act?: string; quiet?: boolean; seats?: boolean } // `seats`: the act is the choice of seats.
 export const PRICE = process.env.EXPO_PUBLIC_COCONUTS_PRICE ?? '';
+export const THERE = { apple: 'the App Store', google: 'Google Play' };
+export const ACCOUNT = { apple: 'Apple Account', google: 'Google account' };
 
 const persons = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`;
+export const seatsOf = (count: number) => `${count} ${count === 1 ? 'seat' : 'seats'}`;
+export const onButton = (words: string) => words.replace(/ [a-z]/, (one) => one.toUpperCase()); // "2 Seats": buttons use title style.
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+// The place in the offers of the fewest seats that are enough, or of the most.
+export const enoughAt = (offers: Offer[], count: number) => { const at = offers.findIndex(({ seats }) => seats >= count); return at < 0 ? offers.length - 1 : at; };
 
 // Only a plain dollar price can be multiplied. Any other price stays as the deployment wrote it.
 function total(price: string, count: number) {
@@ -16,42 +29,133 @@ function total(price: string, count: number) {
   return '$' + sum.toLocaleString('en-US', { minimumFractionDigits: sum % 1 ? 2 : 0 });
 }
 
-// `null`: the server sells no plan.
-export const readPlan = (mac: Mac): Promise<Plan | null> => !PRICE ? Promise.resolve(null)
-  : mac.get<Plan>('/v1/plan').catch((error) => { if (error.status === 404) return null; throw error; });
-
 // A payment that the server does not have yet. It outlives the panel, so a panel that opens again does not ask to pay again.
-export const paid = new WeakMap<Mac, { sale: string; at: number }>();
+// `sale`: its number at the checkout. `had`: the seats before this phone bought more just now. `waits`: a parent or a bank
+// must say yes first.
+export const paid = new WeakMap<Mac, { at: number; sale?: string; had?: number; waits?: boolean }>();
 export const waiting = (mac: Mac): Words | undefined => {
-  const at = paid.get(mac)?.at;
-  if (!at) return;
-  return Date.now() - at < 60_000 ? { title: 'Paid. Adding your seats…', line: 'This can take a minute.' }
+  const now = paid.get(mac);
+  if (!now) return;
+  // The App Store does not tell the app about a no.
+  return now.waits ? { title: 'Waiting for approval', line: 'Your seats show here when the payment is approved. If the answer was no, try again.',
+      act: 'Try Again', quiet: true, seats: true }
+    : Date.now() - now.at < 60_000 ? { title: 'Paid. Adding your seats…', line: 'This can take a minute.' }
     : { title: 'Paid. Your seats are on their way.', line: 'They show here soon. Do not pay again.' };
 };
 
-// What the People panel opens with: the plan, or `null` for a payment that waits. A plan that came later would push
-// "Copy link" away from under the pointer, so a slow answer shows only when the panel opens again.
-export const opening = (mac: Mac): Promise<Plan | null | undefined> => paid.has(mac) ? Promise.resolve(null)
-  : Promise.race([readPlan(mac).then((plan) => plan ?? undefined).catch(() => undefined), new Promise<undefined>((done) => setTimeout(done, 3000, undefined))]);
+// A purchase that was just made waits until the server has more seats than before: the server of the store can be slow to
+// know it. A sale of the checkout waits until the server took it.
+const settle = (mac: Mac, seats = 0) => { const now = paid.get(mac); if (!now?.sale && seats > (now?.had ?? -1)) paid.delete(mac); };
 
-// What the person who can pay sees, and the one thing to do about it. A phone may not lead to a payment outside its own
-// store, so it says only what is paid.
-export function said({ price, people, seats, until, buy, manage }: Plan, web: boolean): Words | undefined {
-  const sum = total(price, people), short = people - seats;
-  if (!seats) return !web || !buy ? undefined : { title: `${price} a month for each person`, act: `Pay for ${people} ${people === 1 ? 'Person' : 'People'}`,
-    line: `${persons(people)} now${sum ? `: ${sum} a month, plus tax where it applies.` : '. Tax is added where it applies.'}` };
-  const title = until ? `Paid for ${persons(seats)} until ${day(until)}` : short > 0 ? `Paid for ${seats} of ${persons(people)}` : `Paid for ${persons(seats)}`;
-  if (!web || !manage) return { title };
-  if (until) return { title, line: 'It is cancelled and does not renew.', act: 'Restart' };
-  if (short > 0) return { title, line: `Set the seats to ${people} on the page that opens. You see today’s charge there before you pay.`, act: `Add ${short} ${short === 1 ? 'Seat' : 'Seats'}` };
-  return { title, ...(short < 0 && { line: `${persons(people)} now.` }), act: 'Change Seats or Cancel', quiet: true };
+// When the panel asks again, in milliseconds. It asks until each person has a seat and no payment waits: the payment can be
+// in another tab, and the store can be slow. No `plan`: there was no answer.
+export function askAgain(mac: Mac, plan?: Plan | null) {
+  const now = paid.get(mac);
+  if (now) return now.waits ? 10_000 : 3000;
+  return plan === null || plan && plan.seats >= plan.people && !plan.until ? undefined : 10_000;
 }
 
-// Said before the last device leaves: the company goes, and its membership at the store does not. The first person gets the
-// page of the store also when another person paid. That page sends its link only to the payer.
-export function stillPaid(plan: Plan | null, web: boolean): { note: string; manage?: string } {
-  if (!plan?.seats || plan.until) return { note: '' };
-  if (!web || !plan.manage) return { note: 'The membership goes on until the payer cancels it.' };
-  return { manage: plan.manage, note: plan.payer ? 'You still pay for the membership until you cancel it. Cancel it first.'
-    : 'The membership goes on until the person who paid cancels it. If that was you, cancel it first.' };
+// Gives the server each payment that it may not have. A phone app can close before that, or the yes can come later, so
+// this also runs each time that the app opens. Nothing: the server took none.
+export async function tellServer(mac: Mac, shop?: Shop, bought?: Bought[]): Promise<Plan | undefined> {
+  if (!PRICE) return;
+  const now = paid.get(mac);
+  const open: { body: object; done?: () => Promise<void> }[] = now?.sale ? [{ body: { sale: now.sale }, done: async () => { paid.delete(mac); } }]
+    : (bought ?? await shop?.open().catch((error) => { if (now) throw error; return []; }) ?? []).map(({ id, done }) => ({ body: { [shop!.store]: id }, done }));
+  let plan: Plan | undefined;
+  for (const { body, done } of open) {
+    if (!paid.has(mac)) paid.set(mac, { at: Date.now() });
+    try {
+      plan = await mac.send<Plan>('POST', '/v1/plan', body);
+      await done?.();
+    } catch (error) {
+      if ((error as { status?: number }).status !== 404) throw error; // It is of another company.
+    }
+  }
+  settle(mac, plan?.seats);
+  return plan;
+}
+
+// `false`: the person closed the sheet of the store. Fewer seats come later, so then nothing waits any more.
+export async function buy(mac: Mac, shop: Shop, { seats }: Plan, offer: Offer, name: string): Promise<boolean> {
+  const end = await shop.buy(offer, name);
+  if (end !== 'closed' && offer.seats > seats) paid.set(mac, { at: Date.now(), had: seats, waits: end === 'waits' });
+  else if (end === 'paid') paid.delete(mac);
+  return end !== 'closed';
+}
+
+// For a person who bought on another phone. `false`: they closed the sheet of the store.
+export async function restore(mac: Mac, shop: Shop): Promise<boolean> {
+  let bought: Bought[], plan: Plan | undefined;
+  try {
+    bought = await shop.restore();
+    plan = await tellServer(mac, shop, bought);
+  } catch (error) {
+    if ((error as { code?: string }).code === 'user-cancelled') return false;
+    throw new Error('The purchase could not be checked now. Try again later.');
+  }
+  if (plan) return true;
+  const account = `this ${ACCOUNT[shop.store]}`;
+  throw new Error(bought.length ? `The purchase of ${account} is for another company.` : `There is no purchase of ${account} to restore.`);
+}
+
+// `null`: the server sells no plan.
+export async function readPlan(mac: Mac, shop?: Shop): Promise<Plan | null> {
+  if (!PRICE) return null;
+  const plan = await tellServer(mac, shop) ?? await mac.get<Plan>('/v1/plan').catch((error) => { if (error.status === 404) return null; throw error; });
+  settle(mac, plan?.seats); // Another question can have told the server.
+  const name = shop && plan?.[shop.store];
+  if (!name) return plan;
+  return Promise.all([shop.offers(), shop.live()]).then(async ([offers, live]) => {
+    const mine = live.find((one) => (one.name ?? name) === name);
+    // The App Store can leave a purchase out of the open ones, so the server also hears of one that it does not count.
+    return { ...(mine && mine.seats > plan!.seats && await tellServer(mac, shop, [mine]) || plan!), offers, mine };
+  }).catch(() => plan); // Without its store, a phone says only what the server knows.
+}
+
+// What the People panel opens with: the plan, or `null` for a payment that waits. A plan that came later would push
+// "Copy link" away from under the pointer, so a slow answer shows only when the panel opens again.
+export const opening = (mac: Mac, shop?: Shop): Promise<Plan | null | undefined> => paid.has(mac) ? Promise.resolve(null)
+  : Promise.race([readPlan(mac, shop).then((plan) => plan ?? undefined).catch(() => undefined), new Promise<undefined>((done) => setTimeout(done, 3000, undefined))])
+    .then((plan) => plan ?? (paid.has(mac) ? null : undefined));
+
+// What the person who can pay sees, and the one thing to do about it. `here`: the web, or the store of this phone. A phone
+// may not lead to a payment outside its own store, so there it says only what is paid.
+export function said({ price, people, seats, until, buy, manage, store, held, next, offers, mine }: Plan, here?: 'web' | Phone): Words | undefined {
+  const web = here === 'web', sum = total(price, people), short = people - seats, enough = offers?.length ? offers[enoughAt(offers, people)] : undefined;
+  if (!seats && !held) {
+    if (!web) return enough && { title: 'One seat for each person', act: 'Choose Seats', seats: true,
+      line: `${persons(people)} now${enough.seats < people ? '' : `: ${seatsOf(enough.seats)} for ${enough.price} a month`}.` };
+    return buy ? { title: `${price} a month for each person`, act: `Pay for ${onButton(persons(people))}`,
+      line: `${persons(people)} now${sum ? `: ${sum} a month, plus tax where it applies.` : '. Tax is added where it applies.'}` } : undefined;
+  }
+  const title = held ? 'The subscription is not paid now' : until ? `Paid for ${persons(seats)} until ${day(until)}`
+    : short > 0 ? `Paid for ${seats} of ${persons(people)}` : `Paid for ${persons(seats)}`;
+  const words = (...lines: (string | false | undefined)[]): Words => ({ title, ...(lines.some(Boolean) && { line: lines.filter(Boolean).join(' ') }) });
+  const there = store && THERE[store], later = next && `From ${day(next.at)} it is ${seatsOf(next.seats)}.`;
+  const soon = next && short <= 0 && people > next.seats && `${persons(people - next.seats)} will have no seat then.`;
+  const spare = !next && short < 0 && `${persons(people)} now.`;
+  if (held && (web || store === here)) return { ...words(`See why in ${there}. Your seats show here when it is paid.`), ...(!web && { act: `Open ${there}` }) };
+  if (web && store) return until ? words(`It is cancelled. Renew it in ${there}.`)
+    : words(later, soon, spare, !next && `Bought in ${there}.`, `${short > 0 ? 'Add seats' : next ? 'Change it' : 'Change or cancel it'} in the phone app.`);
+  if (web && manage) return until ? { ...words('It is cancelled and does not renew.'), act: 'Restart' }
+    : short > 0 ? { ...words(`Set the seats to ${people} on the page that opens. You see today’s charge there before you pay.`), act: `Add ${onButton(seatsOf(short))}` }
+    : { ...words(spare), act: 'Change Seats or Cancel', quiet: true };
+  if (web || store !== here || !offers) return words(held ? 'It can only be changed where it was bought.' : later);
+  if (!mine) return words(later, `It was bought with another ${ACCOUNT[store!]}. Only that account can change it.`);
+  if (until) return { ...words('It is cancelled and does not renew.'), act: 'Renew' };
+  const missing = short > 0 && `${persons(short)} ${short === 1 ? 'has' : 'have'} no seat yet.`;
+  if (missing && enough && enough.seats > seats) return { act: `Add ${onButton(seatsOf(enough.seats - seats))}`, seats: true,
+    ...words(missing, later, enough.seats > people && `The next size is ${seatsOf(enough.seats)}.`) };
+  return { ...words(missing, later, soon, spare), ...(enough ? { act: 'Change Seats or Cancel', seats: true } : { act: `Cancel in ${there}` }), quiet: true };
+}
+
+// Said before the last device leaves: the company goes, and its membership at the store does not. `mine`: this person can
+// cancel it from here, or reach the page of the store. That page sends its link only to the payer.
+export function stillPaid({ seats, until, manage, payer, store, held, mine }: Partial<Plan>, here?: 'web' | Phone): { note: string; mine?: boolean } {
+  if (held) return { note: `The subscription is not cancelled. ${store === 'apple' ? 'The App Store' : 'Google Play'} can still charge for it.`, mine: store === here };
+  if (!seats || until) return { note: '' };
+  if (mine || here === 'web' && payer) return { note: 'You still pay for the subscription until you cancel it. Cancel it first.', mine: true };
+  return here === 'web' && manage ? { note: 'The subscription goes on until the person who paid cancels it. If that was you, cancel it first.', mine: true }
+    : { note: `The subscription goes on until the payer cancels it${here === 'web' && store ? ` in ${THERE[store]}` : ''}.` };
 }

@@ -1,10 +1,15 @@
-// How a company pays: the price before it starts, its plan in the People panel, and the checkout of the store in a sheet.
+// How a company pays: the price before it starts, its plan in the People panel, and then the checkout of the store in a
+// sheet, or on a phone the choice of seats.
 import React, { useEffect, useReducer, useRef, useState } from 'react';
+import { applicationId } from 'expo-application';
+import { requireOptionalNativeModule } from 'expo';
 import { AppState, Linking, Modal, Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Quiet } from './invite';
 import type { Mac } from './mac';
-import { PRICE, paid, readPlan, said, waiting, type Plan } from './plan';
+import { PRICE, THERE, askAgain, buy, paid, readPlan, restore, said, waiting, type Plan } from './plan';
+import { shopOf } from './purchases';
+import { Seats } from './seats';
 import { useTheme, type Theme } from './theme';
 
 const web = Platform.OS === 'web';
@@ -42,11 +47,21 @@ const look = (t: Theme) => ({
   },
 });
 
-// The phones have the price of their own store, so this says the price of the server only on the web.
+// An app from before this module still gets updates over the air. It has no store to ask, and neither has a browser.
+const iap = process.env.EXPO_OS !== 'web' && requireOptionalNativeModule('ExpoIap') ? require('expo-iap') as typeof import('expo-iap') : undefined;
+export const shop = iap && shopOf(iap, applicationId!, Platform.OS === 'ios' ? 'apple' : 'google');
+export const here = web ? 'web' : shop?.store;
+const SITE = process.env.EXPO_PUBLIC_COCONUTS_SITE ?? '';
+
+// A phone says the price of its own store, and nothing without it.
 export function Price() {
   const t = useTheme();
-  return web && PRICE ? <Text testID="plan-price" style={{ color: t.soft, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>
-    {`A company pays ${PRICE} a month for each person.`}</Text> : null;
+  const [price, setPrice] = useState(web ? PRICE : '');
+  useEffect(() => {
+    if (PRICE) shop?.offers().then(([one]) => { if (one?.seats === 1) setPrice(one.price); }).catch(() => undefined);
+  }, []);
+  return price ? <Text testID="plan-price" style={{ color: t.soft, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>
+    {`A company pays ${price} a month for ${web ? 'each' : 'one'} person.`}</Text> : null;
 }
 
 // The checkout tells this page when it starts, how high it is, when its form is complete, and each sale. Its messages prove
@@ -108,25 +123,30 @@ function Checkout({ company, buy, loading, onSale, onClose }: {
   );
 }
 
-// In the People panel, above the list. Only the lead and the person who pays see it. `first`: see `opening`.
-export function Membership({ mac, first, loading }: { mac: Mac; first: Plan | null; loading: React.ReactNode }) {
+// In the People panel, above the list. Only the lead and the person who pays see it. `first`: see `opening`. The choice of
+// seats takes the whole panel.
+export function Membership({ mac, first, choosing, choose, loading }: {
+  mac: Mac; first: Plan | null; choosing: boolean; choose: (on: boolean) => void; loading: React.ReactNode;
+}) {
   const t = useTheme();
   const [plan, setPlan] = useState(first);
+  const [busy, setBusy] = useState<'buy' | 'restore'>();
+  const [error, setError] = useState('');
   const [wait, setWait] = useState(() => waiting(mac));
   const [buying, setBuying] = useState<string>(); // The address of the open checkout. A new one would empty its form.
   const [turn, again] = useReducer((count: number) => count + 1, 0);
-  // It asks until each person has a seat: the payment can be in another tab, and the store can be slow.
   useEffect(() => {
     let closed = false, timer: ReturnType<typeof setTimeout>;
-    const sale = paid.get(mac)?.sale;
-    (sale ? mac.send<Plan>('POST', '/v1/plan', { sale }) : !turn && first ? Promise.resolve(first) : readPlan(mac)).then((now) => {
-      if (sale) paid.delete(mac);
-      if (!closed) setPlan(now);
-      return !now || now.seats >= now.people && !now.until;
-    }).catch(() => false).then((settled) => {
+    (!turn && first ? Promise.resolve(first) : readPlan(mac, shop)).then((now) => {
+      if (closed) return;
+      setPlan(now);
+      if (!now?.offers?.length) choose(false); // Another store has the membership now.
+      return now;
+    }).catch(() => undefined).then((now) => {
       if (closed) return;
       setWait(waiting(mac));
-      if (!settled) timer = setTimeout(again, paid.has(mac) ? 3000 : 10_000);
+      const later = askAgain(mac, now);
+      if (later) timer = setTimeout(again, later);
     });
     return () => { closed = true; clearTimeout(timer); };
   }, [mac, turn]);
@@ -135,8 +155,25 @@ export function Membership({ mac, first, loading }: { mac: Mac; first: Plan | nu
     return () => active.remove();
   }, []);
 
-  const words = wait ?? (plan ? said(plan, web) : undefined), quiet = words?.quiet;
-  const press = () => plan?.manage ? void Linking.openURL(plan.manage) : setBuying(plan?.buy);
+  const words = wait ?? (plan ? said(plan, here) : undefined), quiet = words?.quiet, name = shop && plan?.[shop.store];
+  // The App Store opens in the app, so this ends when it closes.
+  const manage = () => void (web ? Linking.openURL(plan!.manage!) : shop!.manage(plan?.mine?.product)).then(() => { choose(false); again(); }, () => undefined);
+  const press = () => words?.seats ? choose(!!plan?.offers?.length) : web && !plan?.manage ? setBuying(plan?.buy) : manage();
+  // `work` answers whether something changed. Then the panel comes back, and it asks the server.
+  const run = (what: 'buy' | 'restore', work: () => Promise<boolean>) => {
+    setBusy(what);
+    setError('');
+    work().then((changed) => {
+      if (!changed) return;
+      setWait(waiting(mac));
+      choose(false);
+      again();
+    }).catch((e: Error) => setError(e.message)).finally(() => setBusy(undefined));
+  };
+  if (choosing && shop && name && plan?.offers?.length) return <Seats company={mac.name} people={plan.people} seats={plan.seats} next={plan.next?.seats}
+    offers={plan.offers} there={THERE[shop.store]} apple={shop.store === 'apple'} busy={busy} error={error} terms={SITE + '/terms'} privacy={SITE + '/privacy'}
+    onManage={manage} onRestore={() => run('restore', () => restore(mac, shop))} onBack={() => { setError(''); choose(false); }}
+    onBuy={(offer) => run('buy', () => buy(mac, shop, plan, offer, name))} />;
   return <>
     {words && <View testID="plan" style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: t.faint, paddingTop: 14, paddingBottom: quiet ? 8 : 14, gap: quiet ? 8 : 12, marginBottom: -16 }}>
       <View accessibilityLiveRegion="polite" style={{ gap: 2 }}>
