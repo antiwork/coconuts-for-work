@@ -28,20 +28,20 @@ struct Tried: Codable {
 actor Reader {
   static let shared = Reader()
   private var reading: Task<Void, Never>?
+  // The widget whose button a person tapped, and the time of the values it showed. A tap also counts for a read that already runs.
+  private var asked: (widget: String, at: String?)?
 
-  // `asked`: the widget whose button a person tapped, and the time of the values it showed. Otherwise a list or a try of the last minute is new enough.
-  func read(asked: (widget: String, at: String?)? = nil) async {
-    if reading == nil { reading = Task { await fetch(asked); reading = nil } }
+  // Without a tap, a list or a try of the last minute is new enough.
+  func read(asked tap: (widget: String, at: String?)? = nil) async {
+    if let tap { asked = tap }
+    if reading == nil { reading = Task { await fetch(); (reading, asked) = (nil, nil) } }
     await reading?.value
   }
 
-  private func fetch(_ asked: (widget: String, at: String?)?) async {
+  private func fetch() async {
     guard let key = Shelf.key(), let url = URL(string: key.address), let stock = Shelf.stock(), let folder = Shelf.folder() else { return }
     let last = Tried.last, now = Date.now
-    var tried = Tried(failed: asked != nil || last?.failed == true)
-    // Another widget may have read newer values that this one did not show yet.
-    let same = { (items: [Item]) in asked.flatMap { asked in items.contains { $0.id == asked.widget && $0.at == asked.at } ? asked.widget : nil } }
-    if let last, last.at <= now, now < last.wait { tried.wait = last.wait; return tried.save() }
+    if let last, last.at <= now, now < last.wait { return Tried(at: now, wait: last.wait, failed: asked != nil || last.failed).save() }
     if asked == nil, [last?.at, Shelf.date(stock.as_of)].contains(where: { $0.map { abs(now.timeIntervalSince($0)) < 55 } ?? false }) { return }
 
     var request = URLRequest(url: url)
@@ -51,7 +51,10 @@ actor Reader {
     settings.urlCache = nil
     settings.timeoutIntervalForResource = 8
     let (data, reply) = (try? await URLSession(configuration: settings).data(for: request)) ?? (Data(), URLResponse())
-    let http = reply as? HTTPURLResponse
+    let http = reply as? HTTPURLResponse, asked = asked // With a tap that came while the server answered.
+    var tried = Tried(at: now, failed: asked != nil || last?.failed == true)
+    // Another widget may have read newer values that this one did not show yet.
+    let same = { (items: [Item]) in asked.flatMap { asked in items.contains { $0.id == asked.widget && $0.at == asked.at } ? asked.widget : nil } }
     switch http?.statusCode {
     case 200:
       guard let answer = try? JSONDecoder().decode(Answer.self, from: data) else { break }
