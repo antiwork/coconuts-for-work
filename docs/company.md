@@ -339,9 +339,10 @@ does not pay keeps all that it has.
 
 A Gumroad account sells it:
 
-1. Make a monthly Gumroad membership with one tier at the price, and turn on its license keys and seats.
+1. Make a monthly Gumroad membership with one tier at the price, and turn on its seats.
 2. Set `checkout_url` to `https://gumroad.com/checkout?product=<permalink>&option=<id of the tier>&recurrence=monthly`.
-3. Make an access token of the account with the scope `view_sales`, and set it as a secret of the Worker:
+3. Make an access token of the account with the scopes `view_sales` and `edit_sales`. The second opens the membership for its
+   payer. It can also refund a sale, so keep the token only as a secret of the Worker:
 
    ```bash
    printf %s "<token>" | npx wrangler secret put CHECKOUT_TOKEN --name <worker>
@@ -350,12 +351,22 @@ A Gumroad account sells it:
 4. Set `<url>/webhook/sale` as the ping address of the account. It tells the company about a sale at once.
 
 `GET /company/<route>/v1/plan` tells an app of the company the price, how many people need a seat, how many seats are paid,
-and `until`, the end of the paid time after the payer cancelled. A person needs a seat while they have the app on a device,
-and an agent needs none. The first person of the company also gets a link: `buy` opens the checkout with a seat for each
-person, and `manage` opens the membership, where the payer changes the seats, the card or cancels.
+`until`, the end of the paid time after the payer cancelled, and `next`, the seats of the next month after the payer took
+fewer. A person needs a seat while they have the app on a device, and an agent needs none. The first person of the company
+also gets a link: `buy` opens the checkout with a seat for each person, and `manage` opens the membership, where the payer
+changes the seats, the card or cancels. `payer: true` says that it is the membership of this person, who has the link also
+when somebody else is first.
 
-- The company believes only the store. It asks again each time that an app reads the plan, and when the store does not
-  answer it keeps what it knows.
+- The company believes only the store. It asks again when an app reads the plan, at most once in ten seconds, and when the
+  store does not answer it keeps what it knows. `POST /company/<route>/v1/plan` with `{}` asks at once, for an app in which
+  the payer just changed the membership.
+- `POST /company/<route>/v1/plan/manage` gives the payer the address of that page without a code by email, for an hour. An app
+  can show it inside. The page can charge the card of the payer, so nobody else gets it (403), also not the first person of
+  the company. The store turns this page on for one account at a time. Without it the answer is 503, and `manage` still
+  works.
+- The payer is the person who got the link `buy` and whose app then sent the sale: `POST /company/<route>/v1/plan` with
+  `{"sale": "<ID>"}`. A link or a receipt can go to somebody else, so one of the two is not enough. After any other payment
+  the page of `manage` asks for a code by email.
 - The link `buy` names the company with a signed ticket. A purchase without this link belongs to no company: refund it,
   and buy with the link.
 - A refund alone does not end a membership. Cancel it too.
@@ -386,8 +397,7 @@ it (`appAccountToken`, `obfuscatedAccountId`) and sends the purchase to `POST /c
 - 503: the store does not answer. Send it again later.
 
 A membership of a phone store changes only there. The answer names it in `store`, and only that store gets the name of the
-company, so nobody pays twice. `next` gives the seats of the next month when the payer takes fewer, and `held` says that
-no seat is paid now while the store still tries to take the money.
+company, so nobody pays twice. `held` says that no seat is paid now while the store still tries to take the money.
 
 ### What the server keeps, and who stays
 
@@ -433,9 +443,9 @@ Give the stores that link. It asks a signed-out person to sign in first.
 The same person can sign in again, as a new person. GitHub and Google still list Coconuts among the apps that the person
 allowed, until the person removes it there.
 
-A company with [a plan](#a-plan-for-the-server) also keeps the seats and the ID of its membership (a license key, or the
-purchase in a phone store), encrypted with its other records. It keeps nothing of the card or the address of the payer:
-the store has them.
+A company with [a plan](#a-plan-for-the-server) also keeps the seats, the ID of its membership and a code that only the
+server can match with the person who paid, encrypted with its other records. It keeps nothing of the card or the address of
+the payer: the store has them.
 
 A check does not stop a [webhook of a widget](mcp.md#a-webhook-for-one-widget). One person has at most 10 devices
 from sign-ins: the oldest leaves when an eleventh comes.
