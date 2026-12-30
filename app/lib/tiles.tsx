@@ -392,8 +392,10 @@ export function Face({ session, width, height, working }: { session: Session; wi
   };
   const tell = (unit: string, wide: number, more = true, top = 2) => {
     if (!about && !unit) return { high: 0, text: null };
-    const after = more ? about?.more ?? '' : '', all = [unit, about && about.words + after].filter(Boolean).join(' · '), count = lines(all, 13, wide, top);
-    return { high: tall(13, count), text: say(<>{unit}{!!unit && !!about && ' · '}{about && <Text style={{ color: about.color, fontWeight: about.bold ? '600' : '400' }}>{about.words}</Text>}{after}</>, 13, c.soft, count) };
+    // Words with no room beside the unit start a line, so no dot ends one. Then the change stands alone when all of it does not fit there.
+    const breaks = !!unit && !!about && lines(`${unit} · ${about.words.split(' ')[0]}`, 13, wide) > 1;
+    const after = about && more && (!breaks || lines(about.words + about.more, 13, wide) === 1) ? about.more : '', all = [unit, about && about.words + after].filter(Boolean).join(' · '), count = breaks ? 2 : lines(all, 13, wide, top);
+    return { high: tall(13, count), text: say(<>{unit}{!!unit && !!about && (breaks ? '\n' : ' · ')}{about && <Text style={{ color: about.color, fontWeight: about.bold ? '600' : '400' }}>{about.words}</Text>}{after}</>, 13, c.soft, count) };
   };
 
   // A sentence, as large as the place allows.
@@ -535,7 +537,7 @@ export function Face({ session, width, height, working }: { session: Session; wi
   );
   if (!beside) return <View style={card}>{main}</View>;
   // The second column has the order of the first one: a name, the next main thing, and what is said of it at the bottom. Or it has the next numbers.
-  const figures = item && (item.fact || !item.sub), head = figures ? '' : item?.head || '';
+  const figures = item && (item.fact || !item.sub), head = figures || item?.head === label ? '' : item?.head || ''; // The name of the number is not there twice.
   return (
     <View style={{ ...card, flexDirection: 'row' }}>
       {main}
@@ -543,7 +545,7 @@ export function Face({ session, width, height, working }: { session: Session; wi
         {!item ? <View style={{ flex: 1, justifyContent: 'flex-end' }}><Lanes squares={squares!} wide={half} c={c} most={LARGEST} /></View> : figures ? column(high) : <>
           <View style={{ gap: 4 }}>
             {!!head && say(head, 13, c.strong, 1, semi)}
-            {flow(item.title, half, high - (head ? tall(13) + 4 : 0) - tall(13) - 8, item.urgent ? c.bad : c.ink).text}
+            {flow(item.title, half, high - (item.head ? tall(13) + 4 : 0) - tall(13) - 8, item.urgent ? c.bad : c.ink).text}
           </View>
           {say([item.sub, item.side].filter(Boolean).join(' · '), 13, c.soft)}
         </>}

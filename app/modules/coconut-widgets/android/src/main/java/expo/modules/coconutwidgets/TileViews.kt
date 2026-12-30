@@ -212,8 +212,10 @@ private class TileViews(private val context: Context, private val item: Item, pr
     // The unit stands beside the number when it fits there, else in the line below, but it takes no place from bad news.
     val unit = wide(face.unit, detail)
     val beside = unit > 0 && number && wide(face.main, best, true) + dp(4) + unit <= inside
+    // Words with no room beside the unit start a line, so no dot ends one.
+    fun joint(line: CharSequence) = if (wide("${face.unit} · ", detail) + wide(line.toString().substringBefore(' '), detail, true) > inside) "\n" else " · "
     val below = if (beside || face.unit.isEmpty()) lines else lines.map { (question, line) ->
-      question to if (line.isEmpty()) face.unit else if (face.lineColor == R.color.coconut_widget_words_bad) line else SpannableStringBuilder(face.unit).append(" · ").append(line)
+      question to if (line.isEmpty()) face.unit else if (face.lineColor == R.color.coconut_widget_words_bad) line else SpannableStringBuilder(face.unit).append(joint(line)).append(line)
     } + if (urgent) lines.last() else "" to ""
     // Other words have a place only while a number keeps the size that it has alone, and while a main text stays near it.
     var names = 2
@@ -420,7 +422,7 @@ private class TileViews(private val context: Context, private val item: Item, pr
       large -> Look(if (bars) 8 else 0)
       else -> Look(if (bars) 4 else 0, beside = face.main.isEmpty(), pair = pair)
     }
-    val head = if (face.head.isEmpty()) null else line(bold(face.head), width)
+    val head = if (face.head.isEmpty() || aside && face.head == face.label) null else line(bold(face.head), width) // The name of the number is not there twice.
     val top = if (aside) 0f else dp(apart) // Above the name of a list. The second column starts at the top.
     val start = if (head != null) dp(4) else if (ruled) dp(if (dueWord.isEmpty()) apart else 12) else 0f // Above the first row, where it is not the same as between two rows.
     // In a small widget the parts belong to the number, but another number is another thing.
