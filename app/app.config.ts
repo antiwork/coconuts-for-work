@@ -48,6 +48,8 @@ const config: ExpoConfig = {
     appleTeamId: company.apple_team_id,
     supportsTablet: true,
     infoPlist: { ITSAppUsesNonExemptEncryption: false },
+    // macOS puts a square picture on a gray plate. An Icon Composer file fills the shape, in each icon style.
+    ...(mac ? { icon: './assets/AppIcon.icon' } : {}),
     entitlements: mac ? {} : { 'com.apple.developer.devicecheck.appattest-environment': 'production' },
   },
   android: {

@@ -389,6 +389,7 @@ extension, the App Sandbox that macOS asks of a widget, React Native and Expo's 
 precompiled ones have no Mac Catalyst part that builds and signs), no notification service, no expo-camera and no expo-iap,
 so it sells no seats. The Mac app keeps the bundle ID of a build by cable
 (`bundle_ids.exact`), its App Group `group.<bundle id>` and the widget extension `<bundle id>.widgets`.
+It has an icon of its own, `assets/AppIcon.icon`, because macOS puts a square picture on a gray plate.
 
 Xcode signs it with a Mac Catalyst development profile that it makes with `-allowProvisioningUpdates`: from an account
 of the team in Xcode (Settings, Accounts), or from the App Store Connect API key when `COCONUTS_ASC_KEY`,
