@@ -55,6 +55,7 @@ with no updates, and this repository no longer builds it. Only `relay.url` is re
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
 | `monthly_price_per_user` | Optional. The price for each user and month on your server, such as `$9`. The site names a price only with this key ("The store links of the site"). |
 | `checkout_url` | Optional. The checkout that sells [a plan for the server](#a-plan-for-the-server) at `monthly_price_per_user`. Without it the server asks nobody to pay. |
+| `free_days` | Optional, with `checkout_url`. After so many days of a company, [a new person needs a free seat](#a-seat-for-a-new-person). Nobody who is in the company loses access. Without it nobody needs a seat to join. |
 | `cloudflare_account_id` | The account of the Workers. |
 
 
@@ -334,8 +335,8 @@ the domain (`github:<id>`, `google:<domain>`), the address (`acme`) or the route
 ### A plan for the server
 
 The operator can sell a plan: a company pays `monthly_price_per_user` each month for each of its people. It is off until
-the company file has `checkout_url` and the Worker has the secret `CHECKOUT_TOKEN`. A plan closes nothing: a company that
-does not pay keeps all that it has.
+the company file has `checkout_url` and the Worker has the secret `CHECKOUT_TOKEN`. A company that does not pay keeps all
+that it has. Only with `free_days` does [a new person need a seat](#a-seat-for-a-new-person).
 
 A Gumroad account sells it:
 
@@ -364,8 +365,9 @@ payer changes the seats or the card, cancels and starts again in such a sheet to
 delete their account. The store turns this on for one account at a time. Then add the address of the app in the settings
 of the store, under **Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own
 address. Without this, or in a browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first
-screen of the web app says the price before a company starts. The phone apps sell the plan only through their own store
-(below), at its price. Without that store they say how many people are paid for, and name no price and no way to pay.
+screen of the web app says the price, and the free days, before a company starts. The phone apps sell the plan only
+through their own store (below), at its price. Without that store they say how many people are paid for, and name no
+price and no way to pay.
 
 - The company believes only the store. It asks again when an app reads the plan, at most once in ten seconds, and when the
   store does not answer it keeps what it knows. `POST /company/<route>/v1/plan` with `{}` asks at once, for an app in which
@@ -409,6 +411,35 @@ it (`appAccountToken`, `obfuscatedAccountId`) and sends the purchase to `POST /c
 
 A membership of a phone store changes only there. The answer names it in `store`, and only that store gets the name of the
 company, so nobody pays twice. `held` says that no seat is paid now while the store still tries to take the money.
+
+### A seat for a new person
+
+With `free_days`, a new person can join a company only when a seat is free. Each company first has that many free days:
+everybody can join, and the app sells nothing.
+
+- Nobody who is in the company loses access: not after the free days, not when the membership ends, and not when they
+  sign out and come back. Only a person who deleted their account comes back as a new person.
+- So a team that joined in the free days pays nothing until its next new person. The company then needs a seat for each
+  person who is in, and one for the new person. One person alone needs none.
+- The free days start when the first person signs in. A company from before `free_days` starts them at its next sign-in,
+  or when an app reads its plan. A company keeps its date, also when the operator changes the number.
+- After the free days a new person can sign in while the company has more paid seats than people with the app. The server
+  asks the store first, so a seat that somebody just added counts, and one that ended does not.
+- Without a free seat, the sign-in says whom to ask: the person who pays, or else the first person of the company. These
+  two see who waits in **Invite People**, and the price there has a seat for each person who waits.
+- The server keeps the name and the account of a person who waits for 7 days after their last try, for at most 20 people.
+  It keeps no seat for them: the next new person who signs in takes a free one.
+- An agent needs no seat. [The demo company](#a-demo-company-for-a-reviewer) never asks for one, because the reviewer of a
+  phone store looks for the purchase there.
+
+A phone app sells seats only through its own store. Set `free_days` when both stores sell them. Before that, a person who
+has only a phone reads that each new person needs a seat, and cannot add one.
+
+While nothing is paid, `GET /company/<route>/v1/plan` tells these two people `free`, the end of the free days, and gives no
+way to pay before it. After that `full` says that no seat is free, and `waits` has the names of who waits. `people` counts
+them too. With nobody waiting, `want` is how many seats let the next person in. `GET /company/<route>/v1/people` has
+`join.ask_for_seat` for everybody while no seat is free: the name of the person who can add one, and nothing in it for that
+person.
 
 ### What the server keeps, and who stays
 

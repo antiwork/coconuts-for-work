@@ -1923,6 +1923,190 @@ test('there is no plan without a store, without its token, or for a company with
   assert.equal((await made.call(made.token, 'GET', '/v1/plan')).seats, 0);
 });
 
+// A server where a new person needs a free seat after `free` days of the company. Ann starts it, and Ben is there too.
+// `enters` is a sign-in, and answers why it is refused. `ask` is whom the list of people names for a seat.
+async function wall(t: test.TestContext, free = 14) {
+  const made = await store(t), mine = await duo(), { call, token } = mine, ben = await mine.join('Ben');
+  Object.assign(build.PLAN as object, { free });
+  await call(token, 'GET', '/v1/plan'); // The free days start.
+  const days = (count: number) => t.mock.timers.tick(count * 86400_000);
+  const enters = async (who: string, home = 'github:1') => (await call('', 'POST', '/enter',
+    { route, name: 'Acme', home, identity: `${home}:${who}`, member: who, token: 'token-of-' + who }, 402)).error as string;
+  const ask = async (who: string) => {
+    build.SIGNIN = { github: { client_id: 'client-1' } };
+    const { join } = await call(who, 'GET', '/v1/people');
+    build.SIGNIN = null;
+    return join.ask_for_seat as string | undefined;
+  };
+  return { ...made, ...mine, ben, days, enters, ask };
+}
+const needs = (who: string) => `Acme has no seat for you yet. Ask ${who} to add one, then try again.`;
+
+test('in the free days everybody joins and nothing is sold, and the date stays', async (t) => {
+  const { call, token, ben, join, ask, days, restart, buy, sell } = await wall(t), free = Date.now() + 14 * 86400_000, plan = { price: '$4', people: 2, seats: 0 };
+  assert.deepEqual(await call(token, 'GET', '/v1/plan'), { ...plan, free });
+  assert.deepEqual(await call(ben, 'GET', '/v1/plan'), plan); // Only the person who can pay hears of it.
+  days(13);
+  Object.assign(build.PLAN as object, { free: 1 }); // The operator shortens the free days. A company keeps its date.
+  restart();
+  await join('Eve');
+  assert.deepEqual(await call(token, 'GET', '/v1/plan'), { ...plan, people: 3, free });
+  assert.equal(await ask(token), undefined);
+  // A payment that comes all the same counts.
+  sell('one', 3, buy(3));
+  assert.deepEqual(await call(token, 'POST', '/v1/plan', { sale: 'one' }), { ...plan, people: 3, seats: 3, ...manage('one') });
+});
+
+test('after the free days a new person needs a free seat, and everybody who was in comes back', async (t) => {
+  const { call, token, ben, join, enters, ask, days, sell, buy, stored } = await wall(t), plan = { price: '$4', people: 2, seats: 0, full: true };
+  days(14);
+  // Seats for the two who are in would let nobody new in, so the checkout starts with one more.
+  assert.deepEqual(await call(token, 'GET', '/v1/plan'), { ...plan, want: 3, buy: buy(3) });
+  assert.deepEqual([await ask(token), await ask(ben)], ['', 'Ann']);
+  assert.equal(await enters('Eve'), needs('Ann'));
+  assert.equal(await enters('Eve'), needs('Ann'));
+  assert.doesNotMatch([...stored.values()].join(), /Eve/);
+  // Ann sees who waits, once, and pays for them too. The others do not see it.
+  assert.deepEqual(await call(token, 'GET', '/v1/plan'), { ...plan, people: 3, waits: ['Eve'], buy: buy(3) });
+  assert.deepEqual(await call(ben, 'GET', '/v1/plan'), { price: '$4', people: 3, seats: 0 });
+  assert.deepEqual((await call(ben, 'GET', '/v1/people')).people.map((one: { name: string }) => one.name), ['Ann', 'Ben']);
+  // Ben needs no seat to come back.
+  await call(ben, 'DELETE', '/v1/device');
+  await join('Ben');
+  sell('one', 3);
+  assert.deepEqual(await call(token, 'POST', '/v1/plan', { sale: 'one' }), { price: '$4', people: 3, seats: 3, waits: ['Eve'], ...manage('one') });
+  assert.equal(await ask(token), undefined);
+  const eve = await join('Eve');
+  assert.deepEqual(await call(token, 'GET', '/v1/plan'), { ...plan, people: 3, seats: 3, want: 4, ...manage('one') }); // One more, as before.
+  assert.equal(await enters('Max'), needs('Ann'));
+  // Eve leaves for good, so her seat is free. As a new person she needs one too.
+  await call(eve, 'DELETE', '/v1/account', { revision: (await call(eve, 'GET', '/v1/account')).revision });
+  await join('Max');
+  assert.equal(await enters('Eve'), needs('Ann'));
+});
+
+test('the store says how many seats there are before a new person comes in', async (t) => {
+  const { call, token, join, enters, days, later, sell, members, asked, shop } = await wall(t);
+  sell('one', 2);
+  await call(token, 'POST', '/v1/plan', { sale: 'one' });
+  days(14);
+  // Ann adds a seat at the store, and no app asks for the plan.
+  members['sub-one'].quantity = 3;
+  await join('Eve');
+  // Everybody who is in comes back without a question.
+  later();
+  const before = asked.length;
+  await join('Ben');
+  assert.equal(asked.length, before);
+  // With no answer, what the company knows stays true.
+  members['sub-one'].quantity = 4;
+  shop.down = true;
+  assert.equal(await enters('Max'), needs('Ann'));
+  shop.down = false;
+  later();
+  await join('Max');
+  // The membership ends. Nobody told the company, and a seat was free.
+  members['sub-one'].quantity = 9;
+  later();
+  assert.equal((await call(token, 'GET', '/v1/plan')).seats, 9);
+  members['sub-one'].ended_at = new Date().toISOString();
+  later();
+  assert.equal(await enters('Zoe'), needs('Ann'));
+});
+
+test('a person who finds no free seat hears the name of the one who can add it', async (t) => {
+  const { call, token, ben, join, forget, enters, ask, days, sell, buy } = await wall(t);
+  // Ben leads and pays while Ann is away.
+  await call(token, 'DELETE', '/v1/device');
+  sell('one', 1, buy(1, 'github:1', 'Ben'));
+  await call(ben, 'POST', '/v1/plan', { sale: 'one' });
+  const ann = await join('Ann');
+  days(14);
+  // Of the two who are in, one has no seat. That one comes first.
+  assert.deepEqual(await call(ben, 'GET', '/v1/plan'), { price: '$4', people: 2, seats: 1, full: true, ...manage('one') });
+  assert.equal(await enters('Eve'), needs('Ben'));
+  assert.deepEqual([await ask(ann), await ask(ben)], ['Ben', '']);
+  // Both can add a seat, and see who waits.
+  for (const who of [ann, ben]) assert.deepEqual((await call(who, 'GET', '/v1/plan')).waits, ['Eve']);
+  // Also when no device of Ben is there now. Without Ben, it is the lead.
+  await call(ben, 'DELETE', '/v1/device');
+  assert.equal(await enters('Eve'), needs('Ben'));
+  await forget(await join('Ben'));
+  assert.equal(await enters('Eve'), needs('Ann'));
+});
+
+test('a name waits for a seat for seven days after the last try, and at most twenty wait', async (t) => {
+  const { call, token, enters, days, alarm, restart } = await wall(t, 0), waits = async () => (await call(token, 'GET', '/v1/plan')).waits;
+  await enters('Eve');
+  days(6);
+  await enters('Max');
+  await enters('Eve');
+  days(6);
+  assert.deepEqual([await alarm(), await waits()], [false, ['Max', 'Eve']]);
+  await enters('Eve');
+  restart(); // The Worker sleeps until the alarm.
+  days(1);
+  assert.deepEqual([await alarm(), await waits()], [true, ['Eve']]);
+  days(6);
+  assert.deepEqual([await alarm(), await waits(), await alarm()], [true, undefined, false]);
+  for (let i = 0; i < 21; i++) await enters('Person ' + i);
+  assert.deepEqual(await waits(), Array.from({ length: 20 }, (_, i) => 'Person ' + (i + 1)));
+  delete (build.PLAN as { free?: number }).free; // Nobody waits on a server that asks for no seat.
+  assert.equal(await waits(), undefined);
+});
+
+test('the first person of a company with nobody in it needs no seat', async (t) => {
+  const { call, token, ben, forget, join, enters } = await wall(t, 0), [eve] = [await enters('Eve')];
+  assert.equal(eve, needs('Ann'));
+  await call(ben, 'DELETE', '/v1/device'); // Ben can come back, so the company stays when Ann deletes her account.
+  await forget(token);
+  const next = await join('Eve');
+  assert.deepEqual(await call(next, 'GET', '/v1/plan'), { price: '$4', people: 1, seats: 0, full: true, want: 2, buy: (await call(next, 'GET', '/v1/plan')).buy });
+  assert.equal(await enters('Max'), needs('Eve'));
+});
+
+test('the free days start when the first person signs in, also when no app reads the plan', async (t) => {
+  const { days } = await wall(t), { enter, pair } = await address();
+  await pair(await enter('github:1'));
+  days(13);
+  await enter('github:1', 200, 'Ben');
+  days(1);
+  await enter('github:1', 402, 'Max');
+});
+
+test('a company from before the free days gets them all, and a server without them keeps no date', async (t) => {
+  const { call, token, join, enters, days, restart } = await wall(t);
+  await join('Eve');
+  delete (build.PLAN as { free?: number }).free;
+  const plain = await address(), ann = await plain.pair(await plain.enter('github:1'));
+  days(30);
+  await plain.enter('github:1', 200, 'Zoe');
+  assert.equal('full' in await plain.call(ann, 'GET', '/v1/plan'), false);
+  assert.equal((await plain.call(ann, 'GET', '/v1/plan')).buy.includes('quantity=1&'), true);
+  Object.assign(build.PLAN as object, { free: 14 });
+  const free = Date.now() + 14 * 86400_000;
+  assert.equal((await plain.call(ann, 'GET', '/v1/plan')).free, free);
+  days(13);
+  plain.restart();
+  assert.equal((await plain.call(ann, 'GET', '/v1/plan')).free, free);
+  await plain.enter('github:1', 200, 'Max');
+  days(1);
+  await plain.enter('github:1', 402, 'Uma');
+  restart();
+  assert.equal(await enters('Uma'), needs('Ann'));
+  assert.equal((await call(token, 'GET', '/v1/plan')).people, 4);
+});
+
+test('the demo company has the purchase from the first day, and lets everybody in', async (t) => {
+  await store(t);
+  const { DEMO } = await import('../connector/company'), { enter, pair, call } = await address();
+  Object.assign(build.PLAN as object, { free: 14 });
+  const sam = await pair(await enter(DEMO)), plan = await call(sam, 'GET', '/v1/plan');
+  assert.deepEqual([plan.free, plan.full, plan.want, !!plan.buy], [undefined, undefined, undefined, true]);
+  Object.assign(build.PLAN as object, { free: 0 });
+  await pair(await enter(DEMO, 200, 'Alex'));
+});
+
 // The stores of the phones, which sell the plan in the app. `sold`: what they say of a purchase, by its ID. `next`: the
 // seats of the next month, and 0 after the payer cancelled. `test`: nobody paid money. `waits`: Google Play waits for the
 // yes of the server, and `confirmed` has each yes.

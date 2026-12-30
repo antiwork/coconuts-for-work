@@ -6,19 +6,26 @@ import type { Bought, Offer, Phone, Shop } from './purchases';
 // `payer`: this person pays, and opens the page behind `manage` in the app. `store`: the phone store that has the membership.
 // `held`: it is not paid, and that store can still charge for it. `next`: fewer seats from then on. `apple`, `google`: the
 // name of the company for a purchase there. The store of this phone adds `offers`, and `mine` when its account pays.
+// `free`: nobody needs a seat before that time. `full`: nobody new can join now. `waits`: the names of those who tried, and
+// `people` counts them too. `want`: the seats that let one more person in, when nobody waits and each seat is used.
 export interface Plan {
   price: string; people: number; seats: number; until?: number; buy?: string; manage?: string; payer?: boolean;
+  free?: number; full?: boolean; waits?: string[]; want?: number;
   store?: Phone; held?: boolean; next?: { seats: number; at: number }; apple?: string; google?: string; offers?: Offer[]; mine?: Bought;
 }
 // `seats`: the act is the choice of seats. `more`: the act only adds seats, and a second, quiet one opens the membership.
 export interface Words { title: string; line?: string; act?: string; quiet?: boolean; seats?: boolean; more?: string }
 export const PRICE = process.env.EXPO_PUBLIC_COCONUTS_PRICE ?? '';
+export const FREE = Number(process.env.EXPO_PUBLIC_COCONUTS_FREE); // The free days of a new company, or 0.
 export const THERE = { apple: 'the App Store', google: 'Google Play' };
 export const ACCOUNT = { apple: 'Apple Account', google: 'Google account' };
-const MANAGE = 'Manage Subscription';
+const MANAGE = 'Manage Subscription', CHANGE = 'Change Seats or Cancel';
 
-const persons = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`;
+export const persons = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`;
 export const seatsOf = (count: number) => `${count} ${count === 1 ? 'seat' : 'seats'}`;
+const areWaiting = (names: string[]) => `${names.length === 1 ? `${names[0]} is` : `${persons(names.length)} are`} waiting`;
+// Who is in the company, and who found no free seat.
+export const inside = ({ people, waits = [] }: Plan) => `${persons(people - waits.length)} now${waits.length ? `, and ${areWaiting(waits)}` : ''}`;
 export const onButton = (words: string) => words.replace(/ [a-z]/, (one) => one.toUpperCase()); // "2 Seats": buttons use title style.
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 // The place in the offers of the fewest seats that are enough, or of the most.
@@ -50,11 +57,11 @@ export const waiting = (mac: Mac): Words | undefined => {
 const settle = (mac: Mac, seats = 0) => { const now = paid.get(mac); if (!now?.sale && seats >= (now?.made ?? 0)) paid.delete(mac); };
 
 // When the panel asks again, in milliseconds. It asks until each person has a seat and no payment waits: the payment can be
-// in another tab, and the store can be slow. No `plan`: there was no answer.
+// in another tab, and the store can be slow. In the free days there is nothing to pay. No `plan`: there was no answer.
 export function askAgain(mac: Mac, plan?: Plan | null) {
   const now = paid.get(mac);
   if (now) return now.waits ? 10_000 : 3000;
-  return plan === null || plan && plan.seats >= plan.people && !plan.until ? undefined : 10_000;
+  return plan === null || plan && (plan.free || plan.seats >= plan.people && !plan.until) ? undefined : 10_000;
 }
 
 // Gives the server each payment that it may not have. A phone app can close before that, or the yes can come later, so
@@ -115,36 +122,42 @@ export const opening = (mac: Mac, shop?: Shop): Promise<Plan | null | undefined>
 
 // What the person who can pay sees, and the one thing to do about it. `here`: the web, or the store of this phone. A phone
 // may not lead to a payment outside its own store, so there it says only what is paid.
-export function said({ price, people, seats, until, buy, manage, payer, store, held, next, offers, mine }: Plan, here?: 'web' | Phone): Words | undefined {
-  const web = here === 'web', sum = total(price, people), short = people - seats, enough = offers?.length ? offers[enoughAt(offers, people)] : undefined;
+export function said(plan: Plan, here?: 'web' | Phone): Words | undefined {
+  const { price, people, seats, until, buy, manage, payer, store, held, next, offers, mine, free, full, waits, want = people } = plan;
+  const web = here === 'web', sum = total(price, want), short = people - seats, enough = offers?.length ? offers[enoughAt(offers, want)] : undefined;
+  if (free) return { title: `Free until ${day(free)}`,
+    line: `After that, nobody new can join until each person has a seat.${web ? ` A seat is ${price} a month.` : ''} Nobody loses access.` };
   if (!seats && !held) {
+    const now = `${inside(plan)}${want > people ? `, and ${seatsOf(want - people)} for the next` : ''}`;
     if (!web) return enough && { title: 'One seat for each person', act: 'Choose Seats', seats: true,
-      line: `${persons(people)} now${enough.seats < people ? '' : `: ${seatsOf(enough.seats)} for ${enough.price} a month`}.` };
-    return buy ? { title: `${price} a month for each person`, act: `Pay for ${onButton(persons(people))}`,
-      line: `${persons(people)} now${sum ? `: ${sum} a month, plus tax where it applies.` : '. Tax is added where it applies.'}` } : undefined;
+      line: `${now}${enough.seats < want ? '' : `: ${seatsOf(enough.seats)} for ${enough.price} a month`}.` };
+    return buy ? { title: `${price} a month for each person`, act: `Pay for ${onButton(full ? seatsOf(want) : persons(people))}`,
+      line: `${now}${sum ? `: ${sum} a month, plus tax where it applies.` : '. Tax is added where it applies.'}` } : undefined;
   }
   const title = held ? 'The subscription is not paid now' : until ? `Paid for ${persons(seats)} until ${day(until)}`
     : short > 0 ? `Paid for ${seats} of ${persons(people)}` : `Paid for ${persons(seats)}`;
   const words = (...lines: (string | false | undefined)[]): Words => ({ title, ...(lines.some(Boolean) && { line: lines.filter(Boolean).join(' ') }) });
   const there = store && THERE[store], later = next && `From ${day(next.at)} it is ${seatsOf(next.seats)}.`;
   const soon = next && short <= 0 && people > next.seats && `${persons(people - next.seats)} will have no seat then.`;
-  const spare = !next && short < 0 && `${persons(people)} now.`, missing = short > 0 && `${persons(short)} ${short === 1 ? 'has' : 'have'} no seat yet.`;
+  const spare = !next && short <= 0 && (waits ? `${waits.length === 1 ? waits[0] : persons(waits.length)} can sign in now.` : short < 0 && `${persons(people)} now.`);
+  const missing = short > 0 ? waits?.length === short ? `${areWaiting(waits)} for a seat.` : `${persons(short)} ${short === 1 ? 'has' : 'have'} no seat yet.`
+    : full && (seats === 1 ? 'The seat is used.' : `All ${seats} seats are used.`);
   if (held && (web || store === here)) return { ...words(`See why in ${there}. Your seats show here when it is paid.`), ...(!web && { act: `Open ${there}` }) };
   if (web && store) return until ? words(`It is cancelled. Renew it in ${there}.`)
-    : words(later, soon, spare, !next && `Bought in ${there}.`, `${short > 0 ? 'Add seats' : next ? 'Change it' : 'Change or cancel it'} in the phone app.`);
+    : words(full && missing, later, soon, spare, !next && `Bought in ${there}.`, `${missing ? 'Add seats' : next ? 'Change it' : 'Change or cancel it'} in the phone app.`);
   if (web && manage) {
     const link = !payer && 'A new tab opens and emails a link to the person who paid.';
     if (until) return { ...words('It is cancelled and does not renew.', missing, link), act: 'Restart' };
-    if (short <= 0) return { ...words(later, soon, spare, link), act: MANAGE, quiet: true };
-    return { act: `Add ${onButton(seatsOf(short))}`, ...(payer ? { ...words(missing, later), more: MANAGE }
-      : words(later, link, `They set the seats to ${people} there.`)) };
+    if (!missing) return { ...words(later, soon, spare, link), act: MANAGE, quiet: true };
+    return { act: `Add ${onButton(seatsOf(want - seats))}`, ...(payer ? { ...words(missing, later, soon), more: MANAGE }
+      : words(later, link, `They set the seats to ${want} there.`)) };
   }
-  if (web || store !== here || !offers) return words(held ? 'It can only be changed where it was bought.' : later);
-  if (!mine) return words(later, `It was bought with another ${ACCOUNT[store!]}. Only that account can change it.`);
+  if (web || store !== here || !offers) return words(!held && missing, later, store !== here && (held || missing) && 'It can only be changed where it was bought.');
+  if (!mine) return words(full && missing, later, `It was bought with another ${ACCOUNT[store!]}. Only that account can change it.`);
   if (until) return { ...words('It is cancelled and does not renew.'), act: 'Renew' };
-  if (missing && enough && enough.seats > seats) return { act: `Add ${onButton(seatsOf(enough.seats - seats))}`, seats: true,
-    ...words(missing, later, enough.seats > people && `The next size is ${seatsOf(enough.seats)}.`) };
-  return { ...words(missing, later, soon, spare), ...(enough ? { act: 'Change Seats or Cancel', seats: true } : { act: `Cancel in ${there}` }), quiet: true };
+  if (missing && enough && enough.seats > seats) return { act: `Add ${onButton(seatsOf(enough.seats - seats))}`, seats: true, ...(full && { more: CHANGE }),
+    ...words(missing, later, soon, enough.seats > want && `The next size is ${seatsOf(enough.seats)}.`) };
+  return { ...words(missing, later, soon, spare), ...(enough ? { act: CHANGE, seats: true } : { act: `Cancel in ${there}` }), quiet: true };
 }
 
 // Said before the last device leaves: the company goes, and its membership at the store does not. `mine`: this person can

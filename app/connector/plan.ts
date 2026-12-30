@@ -5,8 +5,9 @@ import { apple, google } from './stores';
 
 // The plan of a server that sells one: a company pays each month for its people. A store has the money and the
 // memberships, and the company asks it what is paid. A server without `checkout_url` in the company file sells none.
-// The app of a phone sells the same plan in its store. `app`: its ID in both.
-declare const PLAN: { price: string; checkout: string; app?: string } | null;
+// The app of a phone sells the same plan in its store. `app`: its ID in both. `free`: after so many days of a company, a
+// new person needs a free seat. Without it nobody does.
+declare const PLAN: { price: string; checkout: string; app?: string; free?: number | null } | null;
 
 // Secrets of the server. A phone store sells only with its key.
 export interface Keys { CHECKOUT_TOKEN?: string; APPLE_STORE_KEY?: string; GOOGLE_STORE_KEY?: string }
@@ -30,6 +31,7 @@ interface Answer {
 
 export const NOT_OURS = 'This purchase is not of this company.';
 export const price = () => PLAN?.price;
+export const freeDays = () => PLAN?.free ?? undefined;
 export const lasts = (one: Purchase) => !!(one.seats || one.held); // Paid, or the store still tries to take the money.
 const shop = () => new URL(PLAN!.checkout);
 

@@ -98,7 +98,8 @@ class Stack:
                            EXPO_PUBLIC_COCONUTS_RELAY=self.relay_url, EXPO_PUBLIC_COCONUTS_WEB=self.relay_url,
                            EXPO_PUBLIC_COCONUTS_DIRECT='', EXPO_PUBLIC_COCONUTS_START='1',
                            EXPO_PUBLIC_COCONUTS_SIGNIN=','.join(app.sign_ins(self.company)),
-                           EXPO_PUBLIC_COCONUTS_ADDRESSES=app.addresses(self.company), EXPO_PUBLIC_COCONUTS_PRICE=app.price(self.company)))
+                           EXPO_PUBLIC_COCONUTS_ADDRESSES=app.addresses(self.company), EXPO_PUBLIC_COCONUTS_PRICE=app.price(self.company),
+                           EXPO_PUBLIC_COCONUTS_FREE=str(self.company.get('free_days', ''))))
         connect.build(public, self.relay_url, self.relay_url, self.company)
         if self.service == 'node':
             config = self.company['app_updates'].get('connector', {})

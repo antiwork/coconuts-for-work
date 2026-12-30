@@ -79,6 +79,8 @@ def problems(value, schema: dict, where: str = 'company') -> list[str]:
         # JSON Schema ends a pattern at the end of the text. In Python, `$` also matches before a last line break.
         if 'pattern' in schema and (not re.search(schema['pattern'], value) or value.endswith('\n')):
             return [f'{where} does not match {schema["pattern"]}: {value!r}']
+    if schema.get('type') == 'integer' and (type(value) is not int or value < schema['minimum']):
+        return [f'{where} must be a whole number from {schema["minimum"]} up: {value!r}']
     return []
 
 

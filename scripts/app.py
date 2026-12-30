@@ -143,6 +143,7 @@ def env(found: dict) -> None:
                                     f'EXPO_PUBLIC_COCONUTS_SIGNIN={",".join(sign_ins(found))}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ADDRESSES={addresses(found) if sign_ins(found) else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_PRICE={cost}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_FREE={found.get("free_days", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_SITE={found.get("site", {}).get("url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_IPHONE={found.get("site", {}).get("iphone_url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ANDROID={found.get("android_url", "")}\n'
@@ -199,10 +200,13 @@ def callbacks(found: dict) -> dict:
 def plan(found: dict) -> dict | None:
     """What a company pays on this server, and where. Without `checkout_url` the server asks for no payment."""
     if 'checkout_url' not in found:
+        if 'free_days' in found:
+            sys.exit('free_days says when a new person needs a seat, and only checkout_url sells one. Give both (docs/company.md).')
         return None
     if 'monthly_price_per_user' not in found:
         sys.exit('checkout_url sells the plan at monthly_price_per_user. Give both (docs/company.md).')
-    return {'price': found['monthly_price_per_user'], 'checkout': found['checkout_url'], 'app': found.get('bundle_ids', {}).get('phone')}
+    return {'price': found['monthly_price_per_user'], 'checkout': found['checkout_url'], 'app': found.get('bundle_ids', {}).get('phone'),
+            'free': found.get('free_days')}
 
 
 def price(found: dict) -> str:

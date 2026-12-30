@@ -166,6 +166,12 @@ class Schema(unittest.TestCase):
                     'https://store.globex.test/checkout?product=abc&option=<b>', 'https://store.globex.test/checkout?product=abc\n', 9):
             self.assertTrue(self.problems(lambda value: value.update(checkout_url=url)), url)
 
+    def test_free_days_are_a_whole_number(self):
+        for days in (0, 14):
+            self.assertEqual(self.problems(lambda value: value.update(free_days=days)), [], days)
+        for days in (-1, 1.5, '14', True, None):
+            self.assertEqual(self.problems(lambda value: value.update(free_days=days)), [f'company.free_days must be a whole number from 0 up: {days!r}'])
+
     def test_a_scratch_company_has_its_relay_on_this_mac_and_makes_no_release(self):
         value = other()
         value['relay']['url'] = 'http://127.0.0.1:8797'

@@ -135,6 +135,7 @@
       }
     },
     "monthly_price_per_user": { "type": "string", "pattern": "^[^0-9\\s<>&]{1,3} ?[0-9]+([.,][0-9]{2})?$", "description": "Optional. The price for each user and month on the server of this deployment: a currency sign or code, then the amount, such as \"$9\". The site names the price only with this key (scripts/company_site.py). The key charges nobody." },
-    "checkout_url": { "type": "string", "pattern": "^https://[a-z0-9.-]+/checkout\\?product=[A-Za-z0-9_-]+(&[a-z_]+=[A-Za-z0-9%+._=-]+)*$", "description": "Optional. The checkout that sells the plan of the server at monthly_price_per_user (docs/company.md, \"A plan for the server\"). Without it the server has no plan and asks nobody to pay." }
+    "checkout_url": { "type": "string", "pattern": "^https://[a-z0-9.-]+/checkout\\?product=[A-Za-z0-9_-]+(&[a-z_]+=[A-Za-z0-9%+._=-]+)*$", "description": "Optional. The checkout that sells the plan of the server at monthly_price_per_user (docs/company.md, \"A plan for the server\"). Without it the server has no plan and asks nobody to pay." },
+    "free_days": { "type": "integer", "minimum": 0, "description": "Optional, with checkout_url. After so many days of a company, a new person can join it only when a seat is free (docs/company.md, \"A seat for a new person\"). Nobody who is in the company loses access. Without it a new person never needs a seat." }
   }
 }
