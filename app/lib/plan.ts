@@ -139,7 +139,7 @@ export function said({ price, people, seats, until, buy, manage, store, held, ne
   if (web && store) return until ? words(`It is cancelled. Renew it in ${there}.`)
     : words(later, soon, spare, !next && `Bought in ${there}.`, `${short > 0 ? 'Add seats' : next ? 'Change it' : 'Change or cancel it'} in the phone app.`);
   if (web && manage) return until ? { ...words('It is cancelled and does not renew.'), act: 'Restart' }
-    : short > 0 ? { ...words(`Set the seats to ${people} on the page that opens. You pay the difference now.`), act: `Add ${onButton(seatsOf(short))}` }
+    : short > 0 ? { ...words(`Set the seats to ${people} on the page that opens. You see today’s charge there before you pay.`), act: `Add ${onButton(seatsOf(short))}` }
     : { ...words(spare), act: 'Change Seats or Cancel', quiet: true };
   if (web || store !== here || !offers) return words(held ? 'It can only be changed where it was bought.' : later);
   if (!mine) return words(later, `It was bought with another ${ACCOUNT[store!]}. Only that account can change it.`);
