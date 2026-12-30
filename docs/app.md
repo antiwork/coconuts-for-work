@@ -48,7 +48,7 @@ deploys ([company.md](company.md)).
   first and the last line says how many more there are.
 - One color fills the whole widget, on its tile, opened and on the Home Screen (`colorOf` in `lib/data.ts`). The server keeps the color of a widget
   (`accent`). With an older server the ID of the widget chooses it. Bad news is red and never changes the
-  color. A task list is gray, and yellow while its first task is due soon or late. A widget with no answer yet, and a
+  color. A task list is gray. The words “Due soon” and “Late” have a yellow mark. A widget with no answer yet, and a
   page with no first view, stand on a plain card.
 - A task says **Due soon** today and tomorrow, and **Late** after its day, by the clock of the phone.
 - The open widget shows all rows and parts, and a control for the period. A task has no
@@ -317,7 +317,7 @@ for the next page of a list and for the period. The Lock Screen has three sizes 
 buttons, and iOS 27 or later adds an extra large size on the Home Screen. Android draws the same main thing with its chart, parts and rows. It has no
 buttons and no Lock Screen widget, and it shows less of the tiles after the first.
 An HTML page with no `first_view` shows its title and a line. The last line of the iPhone widget has the title and the time of the update, such as
-“Finance · Updated 12:28”, with the weekday or the date when it is not of today. The small size shows only the time.
+“Finance · Updated 12:28”, with the weekday or the date when it is not of today. The small size leaves out the title, and shows the time alone.
 
 - On [iPhone or iPad](https://support.apple.com/en-us/118610), hold the Home Screen, tap **Edit**,
   **Add Widget**, find Coconuts and choose a size. iOS 18 or later then asks what the widget
@@ -347,8 +347,10 @@ while the app is closed:
 - They ask for a read each 30 minutes, 48 a day, as WidgetKit gives a widget in use [40 to 70 reloads a
   day](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date). iOS can wait longer. One read
   serves all the widgets of the phone, and the last list to arrive stays, from the app or from a widget.
-- The button on the medium and the large size reads at once. After a read that fails the numbers stay. When a person
-  asked for it, the last line says “Could not refresh”.
+- The button reads at once. After a read that fails the numbers stay. When a person asked for it, the last line says
+  “Could not refresh”. When the read brings nothing newer, the widget with that button says “Nothing new since 12:28”
+  until the next read, because the time is that of the values and does not move. The small size has room for “Not updated”
+  and “Nothing new”.
 
 If you change a widget’s native code, rebuild the app for each affected platform. A build by cable
 (`scripts/app.py iphone`, `-allowProvisioningUpdates`) registers the App Group and the App ID `<bundle id>.widgets`
@@ -376,7 +378,9 @@ company or paste the link of an invite, as on a phone.
 - Hold a widget of your list, or open it, and choose **Add to Desktop** for the steps: Control-click the desktop and
   choose **Edit Widgets**, find Coconuts, choose a size and drag it to the desktop or to Notification Center.
   Control-click the widget and choose **Edit "Coconuts"** to set what it shows.
-- The widget reads the list itself, as on [iPhone](#home-screen-widgets), and changes when the app reads the list.
+- The widget reads the list itself, as on [iPhone](#home-screen-widgets): about every 30 minutes, also with the app closed.
+- After a sign-in the browser opens a `coconut:` link. When another app on the Mac takes that link, such as an old build, the
+  sign-in ends in that app. Remove the other app.
 - The Mac gets no notifications: the relay asks for App Attest, and a Mac has none. There is no camera either, as
   expo-camera does not build for Mac Catalyst. Paste the link of an invite.
 
@@ -393,5 +397,5 @@ of the team in Xcode (Settings, Accounts), or from the App Store Connect API key
 The Mac build is Mac Catalyst, a Mac app of its own that this command builds and installs. The iPad app on a Mac with
 Apple silicon comes only from the App Store. There is no store build for the Mac yet.
 
-Not confirmed yet: the build compiles and the app pairs with a company, but nobody has signed it with a team's Mac
-Catalyst profile, so the widget has not been seen in the widget gallery or on a desktop.
+Confirmed on a Mac with macOS 27, with a build signed for a team: a member signed in, put widgets on the desktop, and they updated
+with the app closed. Not confirmed: a new company started in the Mac app.

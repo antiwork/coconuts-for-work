@@ -6,8 +6,8 @@ struct Entry: TimelineEntry {
   let date: Date
   let item: Item?
   let empty: String
-  // The widgets have a key to read with, and the last tap on Refresh did not work.
-  var live = false, failed = false
+  // The widgets have a key to read with, and the last tap on Refresh did not work, or brought nothing newer for this widget.
+  var live = false, failed = false, same = false
   var turn = Turn()
 
   var tasks: Tile? { item?.tiles?.first.flatMap { $0.tasks == true ? $0 : nil } }
@@ -16,21 +16,14 @@ struct Entry: TimelineEntry {
   var more: Int { max(0, (tasks?.count ?? 0) - open.count) }
   var left: Int { open.count + more }
 
-  // A page has `per` tasks, and the last page is full too, so it can repeat some.
-  func first(_ per: Int) -> Int { min(turn.page * per, max(0, open.count - per)) }
-  func soon(_ family: WidgetFamily, _ type: DynamicTypeSize) -> Bool {
-    let at = first(1 + family.rows(type))
-    return open.indices.contains(at) && due(open[at]).map { $0.left < 2 } == true
-  }
-
-  // The words of the day of a row, as `dueOf` of lib/data.ts has them. `left`: how many days it is from the day of this entry.
-  struct Due { let left: Int; let state, long, short, number, below: String }
+  // The words of the day of a row, as `dueOf` of lib/data.ts has them.
+  struct Due { let state, long, short, name, number, below: String }
   func due(_ row: Tile.Row) -> Due? {
     guard let day = row.due.flatMap(Self.day) else { return nil }
     let left = Self.days(date, day)
-    // Below the number stands the month when the weekday alone could mean this month.
-    return Due(left: left, state: left < 0 ? "Late" : left < 2 ? "Due soon" : "", long: day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
-      short: day.formatted(.dateTime.month(.abbreviated).day()), number: day.formatted(.dateTime.day()), below: left < 0 ? "Late" : day.formatted(left > 27 ? .dateTime.month(.abbreviated) : .dateTime.weekday(.abbreviated)))
+    // Below the number stands the month when the weekday alone could mean another day.
+    return Due(state: left < 0 ? "Late" : left < 2 ? "Due soon" : "", long: day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()),
+      short: day.formatted(.dateTime.month(.abbreviated).day()), name: day.formatted(.dateTime.weekday(.abbreviated)), number: day.formatted(.dateTime.day()), below: day.formatted(left < 0 || left > 27 ? .dateTime.month(.abbreviated) : .dateTime.weekday(.abbreviated)))
   }
   static var calendar: Calendar { Calendar(identifier: .gregorian) } // Not kept, because the person can go to another time zone.
   // A day is its noon. Where the clock changes at midnight, one midnight a year does not exist, and a day would be lost.
@@ -53,12 +46,6 @@ extension WidgetFamily {
   // The extra large size of an iPhone, which is new in iOS 27.
   var tall: Bool { if #available(iOS 27.0, *) { self == .systemExtraLargePortrait } else { false } }
 
-  // The tasks in rows below the large one. Large text has room for fewer.
-  func rows(_ type: DynamicTypeSize) -> Int {
-    let grown = type >= .xxxLarge ? 2 : type >= .xLarge ? 1 : 0
-    return tall ? [6, 5, 3][grown] : self == .systemLarge ? [3, 2, 1][grown] : 0
-  }
-
   static var all: [WidgetFamily] {
     var all: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline]
     if #available(iOS 27.0, *) { all.insert(.systemExtraLargePortrait, at: 3) }
@@ -75,7 +62,7 @@ struct Provider: AppIntentTimelineProvider {
     var entry = entry(configuration, context)
     guard context.isPreview else { return entry }
     // The gallery shows what the widgets look like, also before the phone has one: the first page, and no sign of a failed update.
-    (entry.turn, entry.failed) = (Turn(), false)
+    (entry.turn, entry.failed, entry.same) = (Turn(), false, false)
     return entry.item == nil ? placeholder(in: context) : entry
   }
 
@@ -125,7 +112,7 @@ struct Provider: AppIntentTimelineProvider {
     // The clock of the phone can go back, so a read is never later than now.
     let next = max(entry.date.addingTimeInterval(60), min(entry.date, Tried.last?.at ?? entry.date).addingTimeInterval(1800))
     return Timeline(entries: [entry] + later.map {
-      Entry(date: $0, item: entry.item, empty: "", live: entry.live, failed: entry.failed, turn: entry.turn)
+      Entry(date: $0, item: entry.item, empty: "", live: entry.live, failed: entry.failed, same: entry.same, turn: entry.turn)
     }, policy: entry.live || entry.item == nil ? .after(next) : later.count < coming.count ? .atEnd : .never)
   }
 
@@ -138,7 +125,8 @@ struct Provider: AppIntentTimelineProvider {
       return Entry(date: .now, item: nil, empty: "This is no longer in your widgets. Touch and hold to choose another.")
     }
     guard let item = chosen ?? stock.items.first else { return Entry(date: .now, item: nil, empty: "You have no widgets yet.") }
-    return Entry(date: .now, item: item, empty: "", live: Shelf.key() != nil, failed: Tried.last?.failed == true, turn: Turns.kept.of(item, "\(context.family)"))
+    let tried = Tried.last
+    return Entry(date: .now, item: item, empty: "", live: Shelf.key() != nil, failed: tried?.failed == true, same: tried?.same == item.id, turn: Turns.kept.of(item, "\(context.family)"))
   }
 }
 
@@ -146,15 +134,11 @@ struct WidgetView: View {
   let entry: Entry
   let family: WidgetFamily
   @Environment(\.colorScheme) private var scheme
-  @Environment(\.dynamicTypeSize) private var type
   @Environment(\.widgetRenderingMode) private var mode
-  @Environment(\.showsWidgetContainerBackground) private var grounded
   @Environment(\.redactionReasons) private var reasons
 
   var body: some View {
-    let locked = reasons.contains(.privacy), name = Paint.name(entry.item, soon: !locked && entry.soon(family, type)), entry = locked ? entry.shut : entry
-    // Beside the clock of a charging phone the ground is black, and the dark words of yellow would be lost.
-    let paint = mode != .fullColor ? .plain : Paint(name == "yellow" && !grounded ? "gray" : name)
+    let locked = reasons.contains(.privacy), entry = locked ? entry.shut : entry, paint = mode != .fullColor ? .plain : Paint(Paint.name(entry.item))
     Group {
       if [.accessoryCircular, .accessoryRectangular, .accessoryInline].contains(family) { LockFace(entry: entry, family: family) } else { face(entry, paint) }
     }
@@ -177,8 +161,8 @@ struct WidgetView: View {
     } else if let item = entry.item {
       VStack(alignment: .leading, spacing: 4) {
         let large = family == .systemLarge || family.tall
-        Text(item.title).set(large ? 34 : family == .systemSmall ? 20 : 28, .bold).foregroundStyle(paint.ink).lineLimit(family == .systemSmall ? 3 : 2)
-        Text(item.line).set(family == .systemSmall ? Scale.note : Scale.row).foregroundStyle(paint.soft)
+        Text(item.title).set(family == .systemSmall ? 20 : 28, .bold).foregroundStyle(paint.ink).lineLimit(family == .systemSmall ? 3 : 2)
+        Text(item.line).set(Scale.note).foregroundStyle(paint.soft)
           .lineLimit(family == .systemSmall ? 4 : large ? 10 : 3)
         Spacer(minLength: 0)
         LastLine(entry: entry, item: item, small: family == .systemSmall, paint: paint)
@@ -202,14 +186,14 @@ struct LastLine: View {
   var body: some View {
     HStack(spacing: 8) {
       ViewThatFits(in: .horizontal) { ForEach(Array(lines.enumerated()), id: \.offset) { Text($0.element) } }
-        .font(.footnote).foregroundStyle(paint.soft).lineLimit(1).invalidatableContent().accessibilityElement(children: .ignore).accessibilityLabel(lines[0])
+        .font(.footnote).foregroundStyle(paint.soft).lineLimit(1).minimumScaleFactor(0.8).invalidatableContent().accessibilityElement(children: .ignore).accessibilityLabel(lines[0])
       Spacer(minLength: 0)
-      if button && entry.live && !small {
-        Button(intent: Refresh()) {
+      if button && entry.live {
+        Button(intent: Refresh(item)) {
           Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold)).foregroundStyle(paint.strong)
             .frame(width: 36, height: 36).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).invalidatableContent().accessibilityLabel("Refresh").padding(-10)
+        .buttonStyle(.plain).invalidatableContent().accessibilityLabel("Refresh").padding(-10).padding(.trailing, -2) // The sign ends at the edge.
       }
     }
   }
@@ -217,9 +201,9 @@ struct LastLine: View {
   private var lines: [String] {
     let caption = entry.failed ? "Could not refresh" : item.caption ?? ""
     let label = item.tiles?.isEmpty != false && item.pictures.isEmpty ? item.title : item.tiles?.first?.label, title = small || (label == item.title && entry.tasks == nil) ? "" : item.title
-    let time = Shelf.date(item.at).map(time) ?? "", updated = time.isEmpty ? "" : "Updated \(time)"
+    let time = Shelf.date(item.at).map(time) ?? "", updated = time.isEmpty ? "" : "\(entry.same ? "Nothing new since" : "Updated") \(time)"
     // A small widget has only the time, as every size has it at the same place.
-    return (small ? [[caption, time], [caption], [entry.failed ? "Not updated" : time]] : [[title, caption, updated], [caption, updated], [caption], [updated], [time]]).map { $0.filter { !$0.isEmpty }.joined(separator: " · ") }.filter { !$0.isEmpty }
+    return (small ? entry.same && caption.isEmpty ? [[updated], ["Nothing new"]] : [[caption, time], [caption], [entry.failed ? "Not updated" : time]] : [[title, caption, updated], [caption, updated], [caption], [updated], [time]]).map { $0.filter { !$0.isEmpty }.joined(separator: " · ") }.filter { !$0.isEmpty }
   }
 
   // The words stay true until the next entry of the timeline.
@@ -238,20 +222,11 @@ private struct Placed: View {
   }
 }
 
-private struct Ground: View {
-  let entry: Entry
-  @Environment(\.widgetFamily) private var family
-  @Environment(\.dynamicTypeSize) private var type
-  @Environment(\.redactionReasons) private var reasons
-  // Yellow would say that something is due.
-  var body: some View { Paint(Paint.name(entry.item, soon: !reasons.contains(.privacy) && entry.soon(family, type))).ground }
-}
-
 struct CoconutWidget: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "CoconutWidget", intent: Choose.self, provider: Provider()) { entry in
       Placed(entry: entry)
-        .containerBackground(for: .widget) { Ground(entry: entry) }
+        .containerBackground(for: .widget) { Paint(Paint.name(entry.item)).ground }
         .widgetURL(URL(string: entry.item?.url ?? "coconut://"))
     }
     .configurationDisplayName("Coconuts")

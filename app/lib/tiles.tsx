@@ -129,19 +129,29 @@ const Day = ({ due, c, most }: { due?: string; c: Colors; most?: number }) => {
     </View>
   );
 };
-// The date of a task. A date that is near or late says so.
-const Due = ({ due, c, most }: { due?: string; c: Colors; most?: number }) => {
-  const day = dueOf(due);
-  return <Text testID="due" maxFontSizeMultiplier={most} style={{ color: day ? c.ink : c.soft, fontSize: 15, lineHeight: 20, ...(day && semi) }}>
-    {!!day?.word && `${day.word} · `}{day ? day.date : 'No date'}
-  </Text>;
+// "Due soon" and "Late" stand on their own yellow, so they read the same on each color of a widget. Nothing comes nearer to the yellow than 8 points.
+const Mark = ({ word, most, size = 15 }: { word: string; most?: number; size?: 13 | 15 }) => (
+  <View style={{ borderRadius: 6, backgroundColor: '#FFD60A', paddingVertical: 2, paddingHorizontal: size === 15 ? 8 : 6 }}>
+    <Text maxFontSizeMultiplier={most} numberOfLines={1} style={{ color: '#111111', fontSize: size, lineHeight: HIGH[size], fontWeight: '600' }}>{word}</Text>
+  </View>
+);
+// The date of a task. A date that is near or late says so. In a narrow place, `wide`, the weekday goes first, and then the month.
+const Due = ({ due, c, most, wide }: { due?: string; c: Colors; most?: number; wide?: number }) => {
+  const day = dueOf(due), grown = Math.min(most ?? 9, PixelRatio.getFontScale()), left = (wide ?? 9e9) - (day?.word ? ems(day.word) * 15 * grown + 24 : 0);
+  const [week = '', short = ''] = day?.date.split(', ') ?? [], date = [day?.date ?? '', short, day?.word === 'Late' ? '' : week].find((one) => ems(one) * 15 * grown <= left) ?? '';
+  return (
+    <View testID="due" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 }}>
+      {!!day?.word && <Mark word={day.word} most={most} />}
+      {(!day || !!date) && <Text maxFontSizeMultiplier={most} style={{ color: day ? c.ink : c.soft, fontSize: 15, lineHeight: 20, ...(day && semi) }}>{day ? date : 'No date'}</Text>}
+    </View>
+  );
 };
 
 const semi = { fontWeight: '600' } as const;
 const words = { fontSize: 13, lineHeight: 16 } as const;
 
 // One line of a tile, with its figure on the right: a row of a list, or another number of the widget.
-interface Item { title: string; sub: string; side: string; unit?: string; fact?: boolean; urgent?: boolean; bad?: boolean; tone?: string; head?: string }
+interface Item { title: string; word?: string; sub: string; side: string; unit?: string; fact?: boolean; urgent?: boolean; bad?: boolean; tone?: string; head?: string }
 const itemOf = ({ title, detail, urgent, due }: Row): Item => {
   const { sub, side } = partsOf(detail), day = dueOf(due);
   return { title, side, urgent, sub: [sub, day && [day.word, day.date].filter(Boolean).join(' ')].filter(Boolean).join(' · ') };
@@ -151,16 +161,17 @@ const factOf = (tile: Tile, c: Colors): Item => {
   return { title: tile.label, side: tile.value ?? NONE, unit: tile.unit, fact: true, bad: tile.tone === 'bad', sub: about ? about.words + about.more : '', tone: about?.color };
 };
 // `lines`: in a tile, how many the title can have. At full size nothing is cut, and text grows with all of the text size.
-function Line({ item: { title, sub, side, unit, fact, urgent, bad, tone }, c, lines, link }: { item: Item; c: Colors; lines?: number; link?: boolean }) {
+function Line({ item: { title, word, sub, side, unit, fact, urgent, bad, tone }, c, lines, link }: { item: Item; c: Colors; lines?: number; link?: boolean }) {
   const most = lines && LARGEST, below = !lines && PixelRatio.getFontScale() > 1.5; // Very large words need the whole width.
   return (
-    <View style={below ? { gap: 2 } : { flexDirection: 'row', alignItems: 'baseline', gap: 16 }}>
+    <View style={below ? { gap: 2 } : { flexDirection: 'row', alignItems: word ? 'center' : 'baseline', gap: word ? APART : 16 }}>
       <View style={!below && { flex: 1 }}>
         <Text maxFontSizeMultiplier={most} numberOfLines={lines} style={{ color: urgent ? c.bad : c.ink, fontSize: 15, lineHeight: 20, ...(!fact && semi) }}>
           {title}{link && <Text style={{ color: c.soft, fontWeight: '400' }}>{'\u00a0↗'}</Text>}
         </Text>
         {!!sub && <Text maxFontSizeMultiplier={most} numberOfLines={lines && 1} style={{ ...words, color: tone ?? c.soft }}>{sub}</Text>}
       </View>
+      {!!word && <Mark word={word} most={most} size={13} />}
       {!!side && <Text maxFontSizeMultiplier={most} numberOfLines={lines && 1} style={{ fontSize: 15, lineHeight: 20, ...(fact && semi), ...(!below && { maxWidth: '55%', textAlign: 'right' }), color: bad ? c.bad : c.ink, fontVariant: ['tabular-nums'] }}>{side}{!!unit && <Text style={{ ...words, fontWeight: '400', color: c.soft }}> {unit}</Text>}</Text>}
     </View>
   );
@@ -210,8 +221,11 @@ export function Picture({ session, tile }: { session: Session; tile?: { width: n
 const PAD = 16;
 // A medium tile has two columns. They stand below the text of two small tiles: the gutter is the space between those and their two edges.
 const GUTTER = PAD + GAP + PAD;
-// The one type scale of the widgets. A label or a detail is 13 points and each row is 15. Main words are 20, and main numbers 34, or 28 and 48
-// on a large tile and at full size. Words that stand alone in a tile take one size more. What does not fit takes the next size, never one between.
+// The one type scale of the widgets, each size with one job. 13: a name above, a question, a note, a unit. 15: the title of a row, a date, a
+// further number and its name. Main words are 20 in a small tile and in a column, else 28. Main numbers are 34, or 48 on a large tile and at
+// full size. What does not fit takes the next size, never one between.
+// The spaces: 4 in one thing, and 12 between two things.
+const INSIDE = 4, APART = 12, ROW = 44, TWO = 48, MOST = 56; // The rows of a large list share the free height up to 56. A row has at least 44, or 48 when a title needs two lines.
 const WORDS = [20, 15], LARGE_WORDS = [28, ...WORDS], NUMBERS = [34, ...LARGE_WORDS], LARGE_NUMBERS = [48, ...NUMBERS];
 // The height of the name and the age below a tile.
 export const labelHigh = () => Math.round(8 + 28 * Math.min(LARGEST, PixelRatio.getFontScale()));
@@ -232,7 +246,7 @@ export function Face({ session, width, height, working }: { session: Session; wi
   const card = { ...box, padding: PAD, justifyContent: 'space-between' } as const;
   const room = width - 2 * PAD, high = height - 2 * PAD, small = size === 'small', large = size === 'large', medium = !small && !large;
   const half = Math.floor((room - GUTTER) / 2);
-  const alone = small ? WORDS : medium ? LARGE_WORDS : NUMBERS;
+  const alone = small ? WORDS : LARGE_WORDS;
   const tall = (points: number, lines = 1) => HIGH[points] * lines * grown;
   const say = (text: React.ReactNode, points: number, color: string, most = 1, style?: TextStyle) => (
     <Text {...even} maxFontSizeMultiplier={LARGEST} numberOfLines={most} style={{ ...balance, color, fontSize: points, lineHeight: HIGH[points], ...style }}>{text}</Text>
@@ -259,23 +273,22 @@ export function Face({ session, width, height, working }: { session: Session; wi
   const table = (items: Item[], space: number, wide: number, day?: (i: number) => React.ReactNode) => {
     const shown: React.ReactNode[] = [];
     let used = 0, named = '';
-    const sizeOf = (item: Item) => {
-      const text = wide - (day ? DAY * grown + 8 : 0) - (item.side ? Math.min(wide * 0.55, (ems(item.side) * 15 + ems(item.unit ?? '') * 13) * grown) + 16 : 0);
-      const top = lines(item.title, 15, text);
-      return { top, row: Math.max(tall(15, top) + (item.sub ? tall(13) : 0), day ? 36 * grown : 0) + 13 };
-    };
-    const HEAD = tall(13) + 16;
+    const topOf = (item: Item) => lines(item.title, 15, wide - (day ? DAY * grown + 8 : 0) - (item.word ? ems(item.word) * 13 * grown + 24 : 0) - (item.side ? Math.min(wide * 0.55, (ems(item.side) * 15 + ems(item.unit ?? '') * 13) * grown) + 16 : 0));
+    const least = (items.some((item) => topOf(item) > 1) ? TWO : ROW) * grown;
+    const HEAD = tall(13) + INSIDE + 8;
     // Things to do keep the order of their dates, also when one is urgent.
     const all = day ? items.map((item) => ({ ...item, item, urgent: false })) : items.map((item) => ({ ...item, item }));
-    const fit = rowsIn(all, space, (one, before) => sizeOf(one).row + (one.head && !before.some(({ head }) => head === one.head) ? HEAD : 0));
+    const fit = rowsIn(all, space, (one, before) => least + (one.head && !before.some(({ head }) => head === one.head) ? HEAD : 0));
+    const heads = new Set(fit.map(({ head }) => head).filter(Boolean)).size * HEAD, row = Math.max(least, Math.min(MOST * grown, (space - heads) / Math.max(1, fit.length)));
     for (const [i, { item }] of fit.entries()) {
-      const { top, row } = sizeOf(item), head = item.head && item.head !== named ? HEAD : 0;
+      const top = topOf(item), head = item.head && item.head !== named ? HEAD : 0;
+      const one = top > 1 ? { ...item, sub: '' } : item; // Two lines leave no room for a third.
       named = item.head || '';
       used += row + head;
-      if (head) shown.push(<View key={`head-${i}`} style={{ paddingTop: 8, paddingBottom: 8 }}>{say(item.head, 13, c.strong, 1, semi)}</View>);
+      if (head) shown.push(<View key={`head-${i}`} style={{ paddingTop: i ? 8 : 0, paddingBottom: INSIDE }}>{say(item.head, 13, c.strong, 1, semi)}</View>);
       shown.push(
-        <View key={i} style={{ flexGrow: 1, paddingVertical: 6, maxHeight: Math.max(row, large ? 80 : 48), justifyContent: 'center', borderTopWidth: large || i ? 1 : 0, borderTopColor: c.line }}>
-          {day ? <View style={{ flexDirection: 'row', gap: 8 }}>{day(i)}<View style={{ flex: 1 }}><Line item={item} c={c} lines={top} /></View></View> : <Line item={item} c={c} lines={top} />}
+        <View key={i} style={{ height: row, justifyContent: 'center', borderTopWidth: 1, borderTopColor: c.line }}>
+          {day ? <View style={{ flexDirection: 'row', gap: 8 }}>{day(i)}<View style={{ flex: 1 }}><Line item={one} c={c} lines={top} /></View></View> : <Line item={one} c={c} lines={top} />}
         </View>,
       );
     }
@@ -291,20 +304,23 @@ export function Face({ session, width, height, working }: { session: Session; wi
   if (lead.tasks) {
     const { rows, count } = listOf(lead), [task, ...rest] = rows;
     if (!task) return none(count > 0 ? `${count} more` : lead.empty ?? 'Nothing to do', c.strong);
-    const day = dueOf(task.due);
-    const foot = small ? <View>{!!day?.word && say(day.word, 13, c.ink)}{say(day?.date ?? 'No date', 15, day ? c.ink : c.soft, 1, day ? semi : undefined)}</View> : <Due due={task.due} c={c} most={LARGEST} />;
-    const below = tall(15) + (small && day?.word ? tall(13) : 0);
-    const room1 = high - tall(13) - 12 - below - 8, asked = !small && task.detail && room1 > tall(15) + tall(20) + 4 ? task.detail : '';
-    const act = flow(task.title, room, (large && rest.length ? high * 0.3 : room1) - (asked ? tall(15) + 4 : 0), c.ink, large && rest.length ? LARGE_WORDS : alone);
-    const top = (
-      <View>
+    const marked = !!dueOf(task.due)?.word, near = !marked ? 0 : large ? 8 : 4, below = tall(15) + near + (marked ? 4 : 0), space = high - tall(13) - INSIDE - below, asked = small ? '' : task.detail ?? '';
+    const above = (gap: number) => gap + (asked ? tall(13) + INSIDE : 0);
+    // On a large tile the rows below keep the room of at least one of them.
+    const act = flow(task.title, room, space - above(small ? INSIDE : APART) - (large && rest.length ? APART + TWO * grown : 0), c.ink, alone);
+    const gap = Math.min(APART, Math.max(INSIDE, space - above(0) - act.high)); // It gives way to the words first.
+    const later = large ? table(rest.map((row) => ({ title: row.title, word: dueOf(row.due)?.word, sub: row.detail, side: '' })), space - above(gap) - act.high - APART, room, (i) => <Day due={rest[i].due} c={c} most={LARGEST} />).shown : [];
+    return (
+      <View style={{ ...card, justifyContent: 'flex-start' }}>
         {say(small ? `${count} open` : `${count} need${count === 1 ? 's' : ''} you`, 13, c.strong, 1, semi)}
-        {asked ? <View style={{ marginTop: 12, marginBottom: 4 }}>{say(asked, 15, c.soft)}</View> : <View style={{ height: small ? 4 : 12 }} />}
-        {act.text}
+        <View style={{ marginTop: gap, gap: INSIDE }}>
+          {!!asked && say(asked, 13, c.soft)}
+          {act.text}
+          <View style={{ marginTop: near }}><Due due={task.due} c={c} most={LARGEST} wide={room} /></View>
+        </View>
+        {later.length > 0 && <View style={{ marginTop: APART }}>{later}</View>}
       </View>
     );
-    const later = large ? table(rest.map((row) => ({ title: row.title, sub: row.detail, side: '' })), high - tall(13) - 14 - (asked ? tall(15) + 4 : 0) - act.high - 12 - below - 12, room, (i) => <Day due={rest[i].due} c={c} most={LARGEST} />).shown : [];
-    return <View style={card}>{later.length ? <><View style={{ gap: 12, paddingBottom: 16 }}>{top}{foot}</View><View style={{ flex: 1 }}>{later}</View></> : <>{top}{foot}</>}</View>;
   }
 
   // What follows the first tile: other numbers, and the rows of a list.
@@ -313,24 +329,28 @@ export function Face({ session, width, height, working }: { session: Session; wi
 
   // A list: its name with its count, then its rows. A medium tile gives a row one line, the others give it two.
   if (lead.kind === 'list') {
-    const { rows, count } = listOf(lead), gap = large ? 12 : 8;
+    const { rows, count } = listOf(lead), gap = 8;
     if (!rows.length && !(large && items.length)) return none(lead.empty ?? 'Nothing yet', c.strong);
     const line = ({ title: name, detail, due, urgent }: Row) => ({ title: name, urgent, sub: [detail, dueOf(due)?.word, dueOf(due)?.date].filter(Boolean).join(' · ') });
     const all = rows.length ? rows.map(line) : [{ title: lead.empty ?? 'Nothing yet', urgent: false, sub: '' }];
-    const long = (one: typeof all[0]) => lines(one.title, 15, room), space = high - tall(13) - 8 + gap;
+    const head = (
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flex: 1 }}>{say(lead.label || title, 13, c.strong, 1, semi)}</View>
+        {lead.count !== undefined && <View style={medium && { width: half }}>{say(count, 13, c.soft)}</View>}
+      </View>
+    );
+    if (large) return <View style={{ ...card, justifyContent: 'flex-start', gap: APART }}>{head}<View>{table([...all.map((one) => ({ ...one, side: '' })), ...items], high - tall(13) - APART, room).shown}</View></View>;
+    const long = (one: typeof all[0]) => lines(one.title, 15, room), space = high - tall(13) - (medium ? APART : 8) + gap;
     const need = (one: typeof all[0]) => tall(15, medium ? 1 : long(one)) + (one.sub && !medium ? tall(13) : 0) + gap;
     const beside = (one: string, two: string) => pair(one, '', 15, room - half) && pair(two, '', 13, half + 10);
     // In the small tile a long title leaves the rest to "3 more".
-    const shown = rowsIn(all, space, (one, before) => before.length >= (large ? 6 : medium ? 4 : 2) || (small && before.length && (long(before[0]) > 1 || long(one) > 1)) ? Infinity : need(one));
+    const shown = rowsIn(all, space, (one, before) => before.length >= (medium ? 4 : 2) || (small && before.length && (long(before[0]) > 1 || long(one) > 1)) ? Infinity : need(one));
     const left = shown.reduce((rest, one) => rest - need(one), space);
-    const more = small && count > shown.length && left >= tall(13), rest = large ? table(items, left - 8, room) : null; // Another list comes with its own name.
+    const more = small && count > shown.length && left >= tall(13);
     return (
-      <View style={{ ...card, justifyContent: 'flex-start', gap: 8 }}>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <View style={{ flex: 1 }}>{say(lead.label || title, 13, c.strong, 1, semi)}</View>
-          {lead.count !== undefined && <View style={medium && { width: half }}>{say(count, 13, c.soft)}</View>}
-        </View>
-        <View style={{ gap, ...(!rest?.used && !small && { flexGrow: 1, justifyContent: 'space-between', maxHeight: shown.length * (medium ? 36 : 64) * grown }) }}>
+      <View style={{ ...card, justifyContent: 'flex-start', gap: medium ? APART : 8 }}>
+        {head}
+        <View style={{ gap }}>
           {shown.map(({ title: name, sub, urgent }, i) => (
             <View key={i} style={medium && { flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
               <View style={medium && { flex: 1 }}>{say(name, 15, urgent ? c.bad : c.ink, medium ? 1 : 2, semi)}</View>
@@ -339,15 +359,15 @@ export function Face({ session, width, height, working }: { session: Session; wi
           ))}
           {more && say(`${count - shown.length} more`, 13, c.soft)}
         </View>
-        {!!rest?.used && <View>{rest.shown}</View>}
       </View>
     );
   }
 
   // The next numbers in the second column: each has its name above it, as the main one has.
   const column = (space: number) => {
-    const fits = rowsIn(items, space + 8, (one) => (one.fact ? tall(13) + tall(15) : tall(15, lines(one.title, 15, half)) + (one.side ? tall(13) : 0)) + 8);
-    return <View style={{ flex: 1, justifyContent: fits.length > 2 ? 'space-between' : 'flex-start', gap: fits.length > 2 ? 0 : 16 }}>{fits.map((one, i) => <View key={i}>{one.fact
+    const tallOf = (one: typeof items[number]) => one.fact ? tall(13) + tall(15) : tall(15, lines(one.title, 15, half)) + (one.side ? tall(13) : 0);
+    const fits = rowsIn(items, space + 8, (one) => tallOf(one) + 8), left = space - fits.reduce((sum, one) => sum + tallOf(one), 0);
+    return <View style={{ flex: 1, gap: Math.min(APART, left / Math.max(1, fits.length - 1)) }}>{fits.map((one, i) => <View key={i}>{one.fact
       ? <>{say(one.title, 13, c.soft)}{say(<>{one.side}{!!one.unit && ` ${one.unit}`}</>, 15, one.bad ? c.bad : c.ink, 1, { ...semi, fontVariant: ['tabular-nums'] })}</>
       : <>{say(one.title, 15, one.urgent ? c.bad : c.ink, 2, semi)}{!!one.side && say(one.side, 13, c.soft)}</>}</View>)}</View>;
   };
@@ -370,15 +390,15 @@ export function Face({ session, width, height, working }: { session: Session; wi
       </View>
     ) };
   };
-  const tell = (unit: string, wide: number, more = true, top = 2, points = 13) => {
+  const tell = (unit: string, wide: number, more = true, top = 2) => {
     if (!about && !unit) return { high: 0, text: null };
-    const after = more ? about?.more ?? '' : '', all = [unit, about && about.words + after].filter(Boolean).join(' · '), count = lines(all, points, wide, top);
-    return { high: tall(points, count), text: say(<>{unit}{!!unit && !!about && ' · '}{about && <Text style={{ color: about.color, fontWeight: about.bold ? '600' : '400' }}>{about.words}</Text>}{after}</>, points, c.soft, count) };
+    const after = more ? about?.more ?? '' : '', all = [unit, about && about.words + after].filter(Boolean).join(' · '), count = lines(all, 13, wide, top);
+    return { high: tall(13, count), text: say(<>{unit}{!!unit && !!about && ' · '}{about && <Text style={{ color: about.color, fontWeight: about.bold ? '600' : '400' }}>{about.words}</Text>}{after}</>, 13, c.soft, count) };
   };
 
   // A sentence, as large as the place allows.
   if (now.text && value !== NONE) {
-    const said = tell('', room, true, 2, small ? 13 : 15);
+    const said = tell('', room);
     return (
       <View style={{ ...card, justifyContent: 'flex-start', gap: 4 }}>
         {say(label, 13, c.strong, 1, semi)}
@@ -397,15 +417,14 @@ export function Face({ session, width, height, working }: { session: Session; wi
     const size = some.every(({ label, value, state }) => !state || fits(label, value ?? STATES[state], 15)) ? 15 : 13;
     return some.map((part) => ({ size, part: part.state ? { ...part, value: [part.value, STATES[part.state]].find((word) => word && fits(part.label, word, size)) ?? '' } : part }));
   };
-  const pieces = (space: number, most: number, wide: number, roomy = false): { used: number; text: React.ReactNode } => {
-    const bar = small || !parts.some((part) => part.level !== undefined) ? 0 : roomy ? 16 : large ? 8 : 4, close = small ? 0 : !large ? 8 : roomy ? 16 : parts.length > 6 ? 4 : 8;
-    const row = tall(15) + (bar && bar + 4) + close;
-    const fits = Math.min(most, Math.floor((space + close) / row)), some = parts.length <= fits ? parts : partsIn(parts, Math.max(1, fits - 1));
-    if (roomy && some.length < parts.length) return pieces(space, most, wide);
+  const pieces = (space: number, most: number, wide: number, thick = false): { used: number; text: React.ReactNode } => {
+    const bar = small || !parts.some((part) => part.level !== undefined) ? 0 : thick ? 16 : large ? 8 : 4, row = tall(15) + (bar && bar + INSIDE), least = small ? 0 : INSIDE;
+    const fits = Math.min(most, Math.floor((space + least) / (row + least))), some = parts.length <= fits ? parts : partsIn(parts, Math.max(1, fits - 1));
+    if (thick && some.length < parts.length) return pieces(space, most, wide);
     if (fits < 1 || !parts.length) return { used: 0, text: null };
-    const more = fits > 1 ? parts.length - some.length : 0, count = some.length + (more ? 1 : 0);
-    return { used: count * row - close, text: (
-      <View style={{ flexGrow: 1, flexShrink: 1, gap: close, justifyContent: roomy ? 'space-evenly' : 'space-between', maxHeight: roomy ? undefined : count * (row + 10 * grown) - close }}>
+    const more = fits > 1 ? parts.length - some.length : 0, count = some.length + (more ? 1 : 0), gap = small ? 0 : Math.min(APART, (space - count * row) / Math.max(1, count - 1));
+    return { used: count * (row + gap) - gap, text: (
+      <View style={{ gap }}>
         {partsOn(some, wide).map((one, i) => <PartLine key={i} {...one} bar={bar} c={c} most={LARGEST} />)}
         {more > 0 && say(`${more} more`, 13, c.soft)}
       </View>
@@ -431,15 +450,15 @@ export function Face({ session, width, height, working }: { session: Session; wi
         </View>}
       </View>
     );
-    const space = left - said.high - (meter ? 24 : 0) - 8, roomy = parts.length <= 4 && !meter && !items.length && parts.some((part) => part.level !== undefined);
-    const some = pieces(space, parts.some((part) => part.level !== undefined) ? 6 : 8, room, roomy), rows = table(items, space - some.used - 12, room);
+    const space = left - said.high - (meter ? 8 + APART : 0) - APART, thick = parts.length <= 4 && !meter && !items.length && parts.some((part) => part.level !== undefined);
+    const some = pieces(space, parts.some((part) => part.level !== undefined) ? 6 : 8, room, thick), rows = table(items, space - some.used - 12, room);
     return (
       <View style={{ ...card, justifyContent: 'flex-start' }}>
         {top}
         {said.text && <View style={{ marginTop: 4 }}>{said.text}</View>}
         {meter && <View style={{ marginTop: 12 }}>{meter}</View>}
-        {some.used > 0 && <View style={{ marginTop: 16, ...(!rows.used && { flex: 1 }) }}>{some.text}</View>}
-        {rows.used > 0 && <View style={{ flex: 1, marginTop: 12 }}>{rows.shown}</View>}
+        {some.used > 0 && <View style={{ marginTop: APART }}>{some.text}</View>}
+        {rows.used > 0 && <View style={{ marginTop: APART }}>{rows.shown}</View>}
       </View>
     );
   }
@@ -454,7 +473,7 @@ export function Face({ session, width, height, working }: { session: Session; wi
     if (high - taken() < 24) said = { high: 0, text: null };
     if (high - taken() < 16) bars = null;
     // The bars of a large tile give room to one more row.
-    const space = high - taken(), { shown: rows, used } = table(large ? items : [], space - 72 - 12, room), tail = Math.max(space - 12 - 132, used);
+    const space = high - taken(), { shown: rows, used } = table(large ? items : [], space - 72 - 12, room);
     return (
       <View style={card}>
         <View>
@@ -466,8 +485,8 @@ export function Face({ session, width, height, working }: { session: Session; wi
           </View>
           {said.text && <View style={{ marginTop: 4 }}>{said.text}</View>}
         </View>
-        {bars && <Bars bars={bars} before={now.before} height={rows.length ? space - 12 - tail : space} c={c} />}
-        {rows.length > 0 && <View style={{ height: tail, marginTop: 12 }}>{rows}</View>}
+        {bars && <Bars bars={bars} before={now.before} height={rows.length ? space - 12 - used : space} c={c} />}
+        {rows.length > 0 && <View style={{ height: used, marginTop: 12 }}>{rows}</View>}
       </View>
     );
   }
@@ -479,12 +498,12 @@ export function Face({ session, width, height, working }: { session: Session; wi
   if (large && (items.length > 0 || (squares?.length ?? 0) > 1)) {
     const number = figure(room), named = lines(label, 13, room), said = squares && items.length ? { high: 0, text: null } : tell(number.unit, room); // The squares and the rows say it better.
     const lanes = squares ? squares.length * (Math.round(16 * grown) + 4) + 12 : 0;
-    const rows = table(items, high - tall(13, named) - 4 - number.high - (said.high ? said.high + 4 : 0) - lanes - 8, room).shown;
+    const rows = table(items, high - tall(13, named) - 4 - number.high - (said.high ? said.high + 4 : 0) - lanes - APART, room).shown;
     return (
       <View style={{ ...card, justifyContent: 'flex-start' }}>
         <View style={{ gap: 4 }}>{say(label, 13, c.strong, named, semi)}{number.text}{said.text}</View>
         {squares && <View style={{ marginTop: 12 }}><Lanes squares={squares} wide={room} c={c} most={LARGEST} /></View>}
-        <View style={{ flex: 1, marginTop: 8 }}>{rows}</View>
+        <View style={{ marginTop: APART }}>{rows}</View>
       </View>
     );
   }
@@ -495,12 +514,14 @@ export function Face({ session, width, height, working }: { session: Session; wi
   const drawn = left < 12 || !squares || lanes ? null : squaresIn(squares[0].value, wide, Math.min(left, large ? 80 : 36), most);
   left -= drawn?.high ? drawn.high + 8 : 0;
   let said = tell(number.unit, wide);
+  // The title of a row says enough without its figure. A name says nothing without its number, which goes below it when it has no
+  // room beside it. When both do not fit, neither is there.
   if (!said.text && !beside && item) {
-    const side = ems(item.title) * 13 * grown + 8 + ems(item.side) * 13 * grown <= wide ? item.side : '', count = side ? 1 : lines(item.title, 13, wide);
-    said = { high: tall(13, count), text: (
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={{ flex: 1 }}>{say(item.title, 13, item.urgent ? c.bad : c.soft, count)}</View>
-        {!!side && say(side, 13, c.ink, 1, semi)}
+    const one = pair(item.title, item.side, 15, wide), under = !one && !!item.fact, size = under ? 13 : 15, count = one ? 1 : lines(item.title, size, wide, under ? 3 : 2);
+    if (count < 3) said = { high: tall(size, count) + (under ? tall(15) : 0), text: (
+      <View style={!under && { flexDirection: 'row', gap: 8 }}>
+        <View style={!under && { flex: 1 }}>{say(item.title, size, item.urgent ? c.bad : under ? c.soft : c.ink, count, item.fact ? undefined : semi)}</View>
+        {!!item.side && (one || under) && say(item.side, 15, c.ink, 1, semi)}
       </View>
     ) };
   }
@@ -542,10 +563,10 @@ export function Tiles({ session }: { session: Session }) {
   return (
     <View style={{ gap: 24 }}>
       {lead.tasks ? <Tasks tile={lead} c={c} /> : lead.kind === 'list' ? <List tile={lead} c={c} /> : <Main tile={lead} over={over} onOver={setOver} c={c} />}
-      {facts.length > 0 && <View>{facts.map((tile) => {
+      {facts.length > 0 && <View>{facts.map((tile, i) => {
         const now = overOf(tile, over), bars = barsOf(now), own = tile.periods && tile.periods.some(({ label }) => !lead.periods?.some((one) => one.label === label));
         return (
-          <View key={tile.id} style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 12, gap: 12 }}>
+          <View key={tile.id} style={{ borderTopWidth: 1, borderTopColor: c.line, paddingTop: 12, paddingBottom: i < facts.length - 1 ? 12 : 0, gap: 12 }}>
             {own && <Periods tile={tile} over={now.over} onOver={setOver} c={c} />}
             <Line item={factOf(now, c)} c={c} />
             {bars && <Bars bars={bars} before={now.before} height={40} c={c} />}
@@ -632,7 +653,7 @@ function List({ tile, c }: { tile: Tile; c: Colors }) {
       </View>
       {rows.length === 0 && <Text style={{ color: c.soft, fontSize: 15, lineHeight: 20 }}>{tile.empty ?? 'Nothing yet'}</Text>}
       {rows.map((row, i) => (
-        <View key={i} style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 12 }}>
+        <View key={i} style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: c.line, paddingTop: 12, paddingBottom: i < rows.length - 1 ? 12 : 0 }}>
           <Opens row={row} id={`row-${tile.id}-${i}`} says={[row.title, row.detail, row.note].filter(Boolean).join('. ')}>
             <Line item={itemOf(row)} c={c} link={!!row.url} />
             <Note note={row.note} c={c} />
@@ -660,10 +681,10 @@ function Tasks({ tile, c }: { tile: Tile; c: Colors }) {
         </Opens>
       </View>
       <View style={{ marginTop: 16 }}>{rest.map((row, i) => (
-        <View key={i} style={{ flexDirection: 'row', gap: 8, borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 12 }}>
+        <View key={i} style={{ flexDirection: 'row', gap: 8, borderTopWidth: 1, borderTopColor: c.line, paddingTop: 12, paddingBottom: more > 0 || i < rest.length - 1 ? 12 : 0 }}>
           <Day due={row.due} c={c} />
           <Opens row={row} id={`row-${tile.id}-${i + 1}`} says={says(row)}>
-            <Line item={{ title: row.title, sub: [dueOf(row.due)?.word, row.detail].filter(Boolean).join(' · '), side: '' }} c={c} link={!!row.url} />
+            <Line item={{ title: row.title, word: dueOf(row.due)?.word, sub: row.detail ?? '', side: '' }} c={c} link={!!row.url} />
             <Note note={row.note} c={c} />
           </Opens>
         </View>

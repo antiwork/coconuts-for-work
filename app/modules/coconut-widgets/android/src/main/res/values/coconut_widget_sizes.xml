@@ -19,4 +19,16 @@
     <item name="android:paddingBottom">@dimen/coconut_widget_row_space</item>
     <item name="android:textSize">@dimen/coconut_widget_row</item>
   </style>
+
+  <!-- "Due soon" and "Late": 24dp high beside the main date and 20dp in a row, with the capital letters in the middle. -->
+  <style name="CoconutWidgetMark" parent="CoconutWidgetDetail">
+    <item name="android:layout_width">wrap_content</item>
+    <item name="android:background">@drawable/coconut_widget_mark</item>
+    <item name="android:maxLines">1</item>
+    <item name="android:paddingStart">6dp</item>
+    <item name="android:paddingTop">2.6dp</item>
+    <item name="android:paddingEnd">6dp</item>
+    <item name="android:paddingBottom">2.2dp</item>
+    <item name="android:textStyle">bold</item>
+  </style>
 </resources>

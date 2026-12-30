@@ -304,7 +304,7 @@ function Working({ color }: { color: string }) {
   </View>;
 }
 
-// Why a task list is yellow, for a person who does not see the color.
+// Why a day has a yellow mark, for a person who does not see the color.
 const soon = ({ first_view, display }: Session) => {
   const lead = (first_view ?? display)?.tiles[0];
   return lead?.tasks && dueOf(lead.rows?.[0]?.due)?.word;
@@ -696,10 +696,10 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
         <Pressable testID="menu-close" accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={{ flex: 1 }} />
         {menu !== null && (
-          <View style={{ backgroundColor: t.ground, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 12, paddingBottom: insets.bottom + 12, gap: 8,
+          <View style={{ backgroundColor: t.ground, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: EDGE, paddingBottom: insets.bottom + EDGE, gap: 8,
             width: '100%', maxWidth: 488, maxHeight: height - insets.top, alignSelf: 'center' }}>
-            <View style={{ padding: 10, gap: 4 }}>
-              <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{step?.title ?? menu.title}</Text>
+            <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 4 }}>
+              <Text numberOfLines={2} style={{ color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '600', textAlign: 'center' }}>{step?.title ?? menu.title}</Text>
               {menu.note !== undefined && menu.note !== '' && <Text testID="menu-note" style={menu.strong ? { color: t.ink, fontSize: 15, lineHeight: 20, textAlign: 'center', paddingTop: 4 } : { color: t.soft, fontSize: 13, textAlign: 'center' }}>{menu.note}</Text>}
             </View>
             {menu.body && <ScrollView ref={page} style={{ maxHeight: Math.max(120, height - insets.top - insets.bottom - 144), backgroundColor: t.card, borderRadius: 16 }} contentContainerStyle={{ padding: 16 }}><Steps value={setStep}>{menu.body}</Steps></ScrollView>}
@@ -707,7 +707,7 @@ function Menu({ menu, onClose }: { menu: MenuOf | null; onClose: () => void }) {
               <Text style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>{step ? 'Back' : 'Done'}</Text>
             </Pressable>}
             {menu.choices.length > 0 && <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>{menu.choices.map((choice, index) => (
-              <Pressable key={index} accessibilityRole="button" testID={choice.testID ?? `menu-${choice.text}`} onPress={() => { onClose(); choice.onPress?.(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 18, padding: 16, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
+              <Pressable key={index} accessibilityRole="button" testID={choice.testID ?? `menu-${choice.text}`} onPress={() => { onClose(); choice.onPress?.(); }} style={({ pressed }) => ({ backgroundColor: t.card, borderRadius: 26, minHeight: 52, padding: 12, justifyContent: 'center', alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
                 <Text style={{ color: choice.bad ? t.bad : t.ink, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{choice.text}</Text>
               </Pressable>
             ))}</ScrollView>}
@@ -809,10 +809,11 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
   const above = useAnimatedStyle(() => ({ transform: [{ translateY: still ? 0 : (grown.value - 1) * (head + 8) }] }));
   const below = useAnimatedStyle(() => ({ transform: [{ translateY: still ? 0 : (1 - grown.value) * (insets.bottom + 80) }] }));
   const column = { width: '100%', maxWidth: 720, alignSelf: 'center' } as const;
-  const fact = (name: string, says: React.ReactNode) => (
-    <View style={{ flexDirection: 'row', gap: 16 }}>
-      <Text style={{ width: 80, color: t.soft, fontSize: 15, lineHeight: 20 }}>{name}</Text>
-      <Text selectable style={{ flex: 1, color: t.ink, fontSize: 15, lineHeight: 20 }}>{says}</Text>
+  // On the two edges of the rows above. A long text goes below its name.
+  const fact = (name: string, says: string, long?: boolean) => (
+    <View style={long ? { gap: 4 } : { flexDirection: 'row', gap: 16 }}>
+      {!!name && <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{name}</Text>}
+      <Text selectable style={{ color: t.ink, fontSize: 15, lineHeight: 20, ...(!long && { flex: 1, textAlign: 'right' }) }}>{says}</Text>
     </View>
   );
 
@@ -849,11 +850,12 @@ function Expanded({ mac, bento, session: opened, acts, placeOf, onMore, onAdd, o
         </Animated.View>}
         </Animated.View>
         </Animated.View>
-        <Animated.View style={[{ paddingHorizontal: 16, paddingTop: 24, gap: 12 }, body]}>
-          {fact('Updated', <>{time || 'Not yet'}{session.still && <Text testID="still" style={{ color: t.soft }}>{'\n'}Nothing updates this widget yet. Ask {author?.name ?? 'Claude Code or Codex'} to keep it current.</Text>}</>)}
+        <Animated.View style={[{ paddingHorizontal: 16, paddingTop: 24, gap: 16 }, body]}>
+          {fact('Updated', time || 'Not yet')}
+          {session.still && <Text testID="still" style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>Nothing updates this widget yet. Ask {author?.name ?? 'Claude Code or Codex'} to keep it current.</Text>}
           {author && fact('Made by', author.name)}
-          {fact(by ? 'Asked by' : 'Company', by ? by.name : bento.company)}
-          {asked.length > 0 && <View testID="questions" style={{ gap: 12 }}>{asked.map((words, index) => <React.Fragment key={index}>{fact(index ? '' : 'Request', words)}</React.Fragment>)}</View>}
+          {fact(by ? 'Asked by' : 'Company', (by ? by.name : bento.company) ?? '')}
+          {asked.length > 0 && <View testID="questions" style={{ gap: 12 }}>{asked.map((words, index) => <React.Fragment key={index}>{fact(index ? '' : 'Request', words ?? '', true)}</React.Fragment>)}</View>}
         </Animated.View>
       </Animated.ScrollView>
       {press && <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 12 }, below]}>
@@ -1136,9 +1138,9 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
         <View pointerEvents="box-none" onLayout={(e) => setInvited(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: page.foot + 4, paddingHorizontal: 16,
           paddingTop: 44, gap: 12, alignItems: 'center', backgroundImage: `linear-gradient(${t.ground}00, ${t.ground} 32px)` }}>
           <Text style={{ color: t.soft, fontSize: 15, textAlign: 'center' }}>{agent ? TRY : MAKE}</Text>
-          {!agent && <Control tint={t.mine} onPress={connect} style={{ minHeight: 52, borderRadius: 26, paddingHorizontal: 20 }}>
+          {!agent && <View style={{ width: '100%', maxWidth: 688 }}><Control tint={t.mine} onPress={connect} style={{ minHeight: 52, borderRadius: 26, paddingHorizontal: 20 }}>
             <Text maxFontSizeMultiplier={1.6} style={{ color: t.onMine, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>{CONNECT}</Text>
-          </Control>}
+          </Control></View>}
         </View>
       )}
     </View>

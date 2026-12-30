@@ -43,15 +43,15 @@
 
       <TextView
         android:id="@+id/coconut_widget_question"
-        style="@style/CoconutWidgetRow"
-        android:layout_marginTop="8dp" />
+        style="@style/CoconutWidgetDetail" />
 
       <LinearLayout
         android:id="@+id/coconut_widget_value"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="-1dp"
-        android:layout_marginTop="4dp">
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="-4dp">
 
         <TextView
           android:id="@+id/coconut_widget_main"
@@ -68,10 +68,23 @@
           android:layout_marginStart="4dp" />
       </LinearLayout>
 
-      <TextView
-        android:id="@+id/coconut_widget_line"
-        style="@style/CoconutWidgetDetail"
-        android:layout_marginTop="4dp" />
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+          android:id="@+id/coconut_widget_mark"
+          style="@style/CoconutWidgetMark"
+          android:layout_marginTop="4dp"
+          android:layout_marginEnd="8dp" />
+
+        <TextView
+          android:id="@+id/coconut_widget_line"
+          style="@style/CoconutWidgetDetail"
+          android:layout_width="0dp"
+          android:layout_marginTop="4dp"
+          android:layout_weight="1" />
+      </LinearLayout>
 
       <!-- What follows stands on the bottom line. -->
       <FrameLayout

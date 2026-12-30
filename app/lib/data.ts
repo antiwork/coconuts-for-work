@@ -87,13 +87,13 @@ export const dueOf = (due = '', now = new Date()) => {
 };
 
 const COLORS = ['green', 'teal', 'blue', 'violet', 'pink', 'orange'] as const, STEADY = ['blue', 'orange', 'violet', 'teal', 'pink'] as const;
-export type ColorName = (typeof COLORS)[number] | 'gray' | 'yellow';
+export type ColorName = (typeof COLORS)[number] | 'gray';
 
-// The color of a widget. A task list is yellow while its first row is due soon or late, else gray. Any other widget has the color
+// The color of a widget. A task list is gray. Any other widget has the color
 // that the server keeps for it, or one that its ID always gives. What a widget says never changes its color.
-export const colorOf = ({ id, accent, display, first_view = display ?? undefined }: Pick<Session, 'id' | 'accent' | 'display' | 'first_view'>, now?: Date): ColorName => {
+export const colorOf = ({ id, accent, display, first_view = display ?? undefined }: Pick<Session, 'id' | 'accent' | 'display' | 'first_view'>): ColorName => {
   const lead = first_view?.tiles[0], named = accent ?? first_view?.accent;
-  if (lead?.tasks) return dueOf(lead.rows?.[0]?.due, now)?.word ? 'yellow' : 'gray';
+  if (lead?.tasks) return 'gray';
   return COLORS.find((color) => color === named)
     ?? STEADY[Array.from(id).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 9973, 7) % STEADY.length];
 };

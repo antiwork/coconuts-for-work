@@ -6,7 +6,7 @@
   <!-- The index of android:visibility, not View.GONE: 0 is visible, 2 is gone (8 crashes the inflation). -->
   <integer name="coconut_widget_light_visibility">0</integer>
   <integer name="coconut_widget_dark_visibility">2</integer>
-  <!-- The colors of the app (lib/theme.ts): one full ground for each widget. Gray and yellow are only for a task list. -->
+  <!-- The colors of the app (lib/theme.ts): one full ground for each widget. Gray is only for a task list. -->
   <color name="coconut_widget_green_ground">#D5F0E4</color>
   <color name="coconut_widget_green_ink">#002415</color>
   <color name="coconut_widget_green_soft">#083F28</color>
@@ -49,12 +49,9 @@
   <color name="coconut_widget_gray_strong">#111113</color>
   <color name="coconut_widget_gray_line">#B9B9C1</color>
   <color name="coconut_widget_gray_rest">#B9B9C1</color>
-  <color name="coconut_widget_yellow_ground">#FFD60A</color>
-  <color name="coconut_widget_yellow_ink">#111111</color>
-  <color name="coconut_widget_yellow_soft">#3D3500</color>
-  <color name="coconut_widget_yellow_strong">#111111</color>
-  <color name="coconut_widget_yellow_line">#A98F00</color>
-  <color name="coconut_widget_yellow_rest">#A98F00</color>
   <color name="coconut_widget_words_bad">#A8201A</color>
   <color name="coconut_widget_words_good">#006038</color>
+  <!-- "Due soon" and "Late" have the same mark in light and dark, so they read the same on each ground. -->
+  <color name="coconut_widget_mark">#FFD60A</color>
+  <color name="coconut_widget_marked">#111111</color>
 </resources>

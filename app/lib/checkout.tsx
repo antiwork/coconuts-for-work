@@ -118,10 +118,10 @@ function StorePage({ name, title, says, high, late, address, tab, loading, onHea
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)', paddingTop: insets.top }}>
-        <View testID="checkout" style={{ backgroundColor: t.ground, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 12, paddingBottom: insets.bottom + 12, gap: 8,
+        <View testID="checkout" style={{ backgroundColor: t.ground, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 16, paddingBottom: insets.bottom + 16, gap: 8,
           width: '100%', maxWidth: 488, maxHeight: '100%', alignSelf: 'center' }}>
-          <View style={{ paddingVertical: 10, paddingHorizontal: 72, gap: 4 }}>
-            <Text accessibilityRole="header" numberOfLines={1} style={{ color: t.ink, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
+          <View style={{ paddingBottom: 8, paddingHorizontal: 72, gap: 4 }}>
+            <Text accessibilityRole="header" numberOfLines={2} style={{ color: t.ink, fontSize: 17, lineHeight: 24, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
             <Text numberOfLines={1} style={{ color: t.soft, fontSize: 13, textAlign: 'center' }}>{new URL(tab).host} {says}</Text>
             <Pressable testID="checkout-close" accessibilityRole="button" onPress={onClose} style={({ pressed }) => ({
               position: 'absolute', top: 0, right: 0, bottom: 0, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, opacity: pressed ? 0.65 : 1 })}>

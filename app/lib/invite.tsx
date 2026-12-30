@@ -73,10 +73,10 @@ export function Sheet({ children }: { children: React.ReactNode }) {
   </ScrollView>;
 }
 
-// The title of a screen, or of a part of it.
+// The title of a screen, or of a part of it. It stands nearer to its own text than the parts of a page to each other.
 export function Title({ second, children }: { second?: boolean; children: React.ReactNode }) {
   const t = useTheme();
-  return <Text accessibilityRole="header" style={{ color: t.ink, ...(second ? { fontSize: 20, lineHeight: 24, fontWeight: '600' } : { fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }) }}>{children}</Text>;
+  return <Text accessibilityRole="header" style={{ color: t.ink, marginBottom: -8, ...(second ? { fontSize: 20, lineHeight: 24, fontWeight: '600' } : { fontSize: 28, lineHeight: 32, letterSpacing: -0.7, fontWeight: '700' }) }}>{children}</Text>;
 }
 
 export function Button({ text, onPress, secondary, disabled, bad, logo }: { text: string; onPress: () => void; secondary?: boolean; disabled?: boolean; bad?: boolean; logo?: React.ReactNode }) {
@@ -146,7 +146,7 @@ export function Copy({ value, what, expires, secondary }: { value: string; what:
   };
   return <View style={{ gap: 8 }}>
     <Pressable accessibilityRole="button" accessibilityLabel={expanded ? `Collapse ${what}` : `Show full ${what}`}
-      style={{ borderColor: t.faint, borderWidth: 1, borderRadius: 12, padding: 12 }} onPress={() => expand(!expanded)}>
+      style={{ borderColor: t.faint, borderWidth: 1, borderRadius: 16, padding: 15 }} onPress={() => expand(!expanded)}>
       <Text testID={`connect-${what}`} numberOfLines={expanded ? undefined : 2} selectable style={{
         color: t.ink, fontFamily: what.endsWith('command') ? 'monospace' : undefined, fontSize: 13, lineHeight: 16,
         ...(web && { wordBreak: 'break-all' }),

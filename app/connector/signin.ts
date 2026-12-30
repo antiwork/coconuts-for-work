@@ -170,21 +170,18 @@ export const providers = (): Record<string, Provider | undefined> =>
 
 const escaped = (value: string) => value.replace(/[&<>"']/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
-// The look of the app (lib/theme.ts and the cards of lib/hosted.tsx), light and dark. The policy lets a page style itself and load nothing.
-const STYLE = `<style>:root { color-scheme: light dark; --ground: #F2F2F5; --card: #FFF; --ink: #111113; --soft: #6E6E76; --on: #FFF }
-@media (prefers-color-scheme: dark) { :root { --ground: #000; --card: #1C1C1F; --ink: #F5F5F7; --soft: #9A9AA3; --on: #111113 } }
-body { font: 16px/1.4 system-ui, sans-serif; margin: 0; padding: 12vh 16px 24px; background: var(--ground); color: var(--soft) }
-header, main, body > a { display: flex; justify-content: center; align-items: center; gap: 10px; max-width: 24em; margin: 0 auto 12px }
-header { font-size: 20px } main { display: block; padding: 20px; border-radius: 24px; background: var(--card) }
-h1, b, header, [role=alert] { color: var(--ink); font-weight: 700 } h1 { font-size: 25px; letter-spacing: -.5px }
-h1, p, ul { margin: 12px 0 0; padding: 0; list-style: none } main > :first-child { margin-top: 0 } li + li { margin-top: 8px } [role=alert] { font-size: 17px; font-weight: 600 }
-a { color: inherit; text-underline-offset: 3px } body > a { min-height: 44px; font-size: 15px; text-decoration: none }
-.b { display: block; padding: 13px 14px; border-radius: 16px; background: var(--ground); color: var(--ink); font-weight: 600; text-decoration: none }
+// The look of the app (lib/theme.ts, and Sheet, Title and Button of lib/invite.tsx), light and dark. The policy lets a page style itself and load nothing.
+const STYLE = `<style>:root { color-scheme: light dark; --ground: #F2F2F5; --card: #FFF; --faint: #E4E4E9; --ink: #111113; --soft: #62626A; --on: #FFF }
+@media (prefers-color-scheme: dark) { :root { --ground: #000; --card: #1C1C1F; --faint: #2C2C31; --ink: #F5F5F7; --soft: #A6A6AF; --on: #111113 } }
+body { font: 17px/24px system-ui, sans-serif; max-width: 400px; margin: 0 auto; padding: 12vh 16px 24px; background: var(--ground); color: var(--soft) }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 32px } h1, b, header, [role=alert] { color: var(--ink); font-weight: 600 }
+h1 { font-size: 28px; line-height: 32px; letter-spacing: -.7px; font-weight: 700 } h1, p, ul, form { margin: 16px 0 0; padding: 0; list-style: none } main > :first-child { margin-top: 0 } h1 + p:not(:has(.b)) { margin-top: 8px } li + li { margin-top: 8px }
+a { color: inherit; text-underline-offset: 3px } body > a { display: block; margin-top: 16px; padding: 10px; color: var(--ink); font-weight: 600; text-align: center; text-decoration: none }
+.b { display: block; padding: 14px 16px; border-radius: 26px; background: var(--faint); color: var(--ink); font-weight: 600; text-decoration: none }
 li .b::after { content: "›" / ""; float: right; color: var(--soft) } .t { text-align: center } .m { background: var(--ink); color: var(--on) }
-label { display: block; margin-top: 14px; font-size: 15px } input, button { box-sizing: border-box; width: 100%; font: inherit; border: 0 }
-input { display: block; margin-top: 6px; padding: 12px 13px; border: 1px solid var(--soft); border-radius: 16px; background: var(--ground); color: var(--ink) } button { margin-top: 20px; cursor: pointer }
-aside { margin-top: 20px; border-top: 1px solid var(--ground); padding-top: 4px; font-size: 15px } p:has(> .b) { margin-top: 16px }</style>`;
-const BRAND = `<header><svg width="38" height="38" aria-hidden="true"><rect width="38" height="38" rx="11" fill="var(--card)"/><g fill="var(--ink)"><circle cx="13" cy="14" r="4"/><circle cx="25" cy="14" r="4"/><circle cx="20" cy="25" r="4"/></g></svg>Coconuts for Work</header>`;
+label { display: block; margin-top: 16px } input, button { box-sizing: border-box; width: 100%; font: inherit; border: 0 } button { margin-top: 16px; cursor: pointer }
+input { display: block; margin-top: 8px; padding: 16px; border-radius: 16px; background: var(--faint); color: var(--ink) } aside { margin-top: 32px }</style>`;
+const BRAND = `<header><svg width="40" height="40" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="9.5" fill="var(--card)"/><g fill="var(--ink)"><circle cx="13" cy="14" r="4"/><circle cx="25" cy="14" r="4"/><circle cx="20" cy="25" r="4"/></g></svg>Coconuts for Work</header>`;
 
 const sheet = (body: string, status: number, headers: Record<string, string>) => new Response(
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Coconuts</title>${STYLE}

@@ -1329,8 +1329,8 @@ test('a starter takes a color with its first real content, and a task list has n
   assert.equal((await save({ key: 'support', content: tilesOf('green') })).color, 'teal');
   const tasks = await save({ title: 'Needs me', content: { ...TASKS, accent: 'blue' }, data: { todo: [] } });
   assert.equal(tasks.color, 'gray');
-  assert.match((await save({ key: tasks.key, color: 'blue' }, 400)).error, /gray, and yellow/);
-  assert.match((await save({ title: 'More', content: TASKS, data: { todo: [] }, color: 'blue' }, 400)).error, /gray, and yellow/);
+  assert.match((await save({ key: tasks.key, color: 'blue' }, 400)).error, /always gray/);
+  assert.match((await save({ title: 'More', content: TASKS, data: { todo: [] }, color: 'blue' }, 400)).error, /always gray/);
   assert.equal((await save({ title: 'Orders', content: tilesOf('blue') })).color, 'blue'); // A task list takes no color from the others.
   assert.deepEqual(await accents(), { Finance: 'green', Product: '', Support: 'teal', Marketing: '', 'Needs me': '', Orders: 'blue' });
   assert.equal((await save({ key: tasks.key, content: tilesOf('green') })).color, 'violet'); // It is no task list any more.

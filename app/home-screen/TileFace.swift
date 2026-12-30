@@ -2,11 +2,18 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// The only sizes of text, so all the lists and all the widgets look the same. What does not fit takes a second line, then there
-// are fewer rows, and only then it takes the next step. Only a mark in a shape and the letters under bars are smaller: 11.
+// The only sizes of text, each with one job, so all the widgets look the same. `note`: a name above, a question, a note, a unit, a
+// time. `row`: the title of a row, a date, a further number and its name. `steps`: the main number, and the main words from 28.
+// What does not fit takes a second line, then there are fewer rows, and only then it takes the next step. Only the letters under bars are smaller: 11.
 enum Scale {
   static let note: CGFloat = 13, row: CGFloat = 15, steps: [CGFloat] = [48, 34, 28, 20, row]
   static let high: [CGFloat: CGFloat] = [note: 16, row: 20, 20: 24, 28: 32, 34: 40, 48: 52] // The height of a line.
+}
+
+// The spaces that most parts share. Where the words of a small widget need the room, `apart` and `foot` go down to `inside`.
+enum Space {
+  static let inside: CGFloat = 4, foot: CGFloat = 8, apart: CGFloat = 12 // In one thing, above the last line, and between two things.
+  static let row: CGFloat = 44 // The least height of a row of a large widget: a finger hits it. The rows of a list can be higher (`high`).
 }
 
 // The first view of a widget: a task list, or a number with what stands around it. Each size shows one main thing. What does
@@ -16,7 +23,6 @@ struct TileFace: View {
   let item: Item
   let family: WidgetFamily
   let paint: Paint
-  @Environment(\.dynamicTypeSize) private var type
   @Environment(\.widgetRenderingMode) private var mode
   @ScaledMetric(relativeTo: .footnote) private var percent = 100.0 // It rounds to a pixel, so a scale of 1 would not grow.
 
@@ -25,8 +31,7 @@ struct TileFace: View {
   private var large: Bool { family == .systemLarge || family.tall }
   private var main: CGFloat { large ? 48 : 34 }
   private var steps: [CGFloat] { Scale.steps.filter { $0 <= main } }
-  private var words: CGFloat { large ? 28 : 20 }
-  private var only: CGFloat { small ? 20 : large ? 34 : 28 } // Main words with nothing beside or below them.
+  private var words: CGFloat { small || family == .systemMedium && !alone ? 20 : 28 } // Main words. 20 in a column.
   private var tiles: [Tile] { item.tiles! }
   // A medium widget has two columns: 48 points between them, and the second one starts at the same place in all of them.
   private let gutter: CGFloat = 48
@@ -41,37 +46,43 @@ struct TileFace: View {
 
   private var last: LastLine { LastLine(entry: entry, item: item, small: small, paint: paint) }
 
+  // The space between two things, which gives way to the words before anything else does.
+  private var apart: some View { Spacer(minLength: Space.inside).frame(maxHeight: Space.apart).layoutPriority(0.5) }
+
   // MARK: A task list
 
+  // The first page has the task with the nearest day as its heading. The next pages of a large widget are only rows, so no task looks
+  // more important than it is. No task is there twice.
   @ViewBuilder private func tasks(_ list: Tile, _ room: CGSize) -> some View {
-    let open = entry.open, below = family.rows(type), shown = Array(open.dropFirst(entry.first(1 + below)).prefix(1 + below))
+    let tight = small && room.height < 124 // The widget of a small phone.
+    let open = entry.open, wraps = large && open.dropFirst().contains { wraps($0, room.width) }, least = lowest(wraps), one = measure(open.first?.title ?? "", 28, .bold) <= room.width
+    let spare = Space.apart + Space.foot, words = 32 * grown // The first and the last line.
+    // The rows below a heading of one line or of two. A longer one gets smaller.
+    let heading = (one ? 72 : 104) * grown + 3 * Space.inside + Space.apart + (open.first.map(marks) == true ? 3 * Space.inside : 0)
+    let free = room.height - words - spare, below = large ? max(0, min(open.count - 1, Int((free - heading) / least))) : 0 // With large text the heading can stand alone.
+    let high = high(free - heading, below, wraps), per = large ? max(1, Int(free / high)) : 1 // After the first page.
+    let pages: Int = 1 + max(0, open.count - 1 - below + per - 1) / per
+    let page = min(entry.turn.page, pages - 1), from = page == 0 ? 0 : 1 + below + (page - 1) * per
+    let left = entry.left - (large ? from : 0), more = left < entry.left ? " more" : ""
     VStack(alignment: .leading, spacing: 0) {
-      if let row = shown.first {
-        top([small ? "\(entry.left) open" : "\(entry.left) need\(entry.left == 1 ? "s" : "") you", "\(entry.left)"], of: open.count, per: 1 + below)
-        if shown.count == 1 {
+      if !open.isEmpty {
+        top([small ? "\(left) open" : "\(left)\(more) need\(left == 1 ? "s" : "") you", "\(left)"], pages)
+        if !large || page == 0 {
+          let row = open[from]
+          apart
           link(row) {
-            VStack(alignment: .leading, spacing: 0) {
-              act(row, only, room.width).padding(.top, small || room.height < 120 ? 4 : 8).frame(maxHeight: .infinity, alignment: .topLeading)
-              due(row, small ? Scale.note : Scale.row)
-            }
+            VStack(alignment: .leading, spacing: !marks(row) ? Space.inside : large ? Space.apart : Space.foot) { sentence(row.title, bad: false, small ? 20 : 28, room.width, above: small ? "" : row.detail ?? "").layoutPriority(1); due(row, tight) }
           }
-          .fades(row.id)
-          last.padding(.top, small ? 0 : 4)
-        } else {
-          // The height for two lines, also when the words need one, so the rows below it do not move. Very large text leaves room for them.
-          let high = min(124 * grown, room.height - 16 - (32 + 40 * CGFloat(shown.count - 1)) * grown)
-          link(row) {
-            VStack(alignment: .leading, spacing: 0) { act(row, words, room.width).layoutPriority(1); Spacer(minLength: 4).frame(maxHeight: 12); due(row, Scale.row) }.frame(maxWidth: .infinity, alignment: .leading).frame(height: high, alignment: .topLeading)
-          }
-          .padding(.top, 12).fades(row.id)
-          GeometryReader { frame in
-            let high = min(80, frame.size.height / CGFloat(shown.count - 1))
-            VStack(alignment: .leading, spacing: 0) {
-              ForEach(Array(shown.dropFirst().enumerated()), id: \.offset) { at, row in task(row, high, room.width).fades("\(at)/\(row.id)") }
-            }
-          }
-          last.padding(.top, 4)
+          .layoutPriority(1).fades(row.id)
         }
+        if large {
+          VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array((page == 0 ? open.dropFirst().prefix(below) : open.dropFirst(from).prefix(per)).enumerated()), id: \.offset) { at, row in task(row, high, room.width).fades("\(at)/\(row.id)") }
+          }
+          .padding(.top, Space.apart)
+        }
+        Spacer(minLength: large || marks(open[from]) ? Space.foot : Space.inside)
+        last
       } else {
         label(list.label, 1)
         nothing(entry.more > 0 ? "\(entry.more) more" : list.none("Nothing to do"), room.width)
@@ -81,13 +92,9 @@ struct TileFace: View {
 
   private func nothing(_ words: String, _ room: CGFloat) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      sentence(words, bad: false, only, room).padding(.top, 4).frame(maxHeight: .infinity, alignment: .topLeading)
+      sentence(words, bad: false, small ? 20 : 28, room).padding(.top, Space.inside).frame(maxHeight: .infinity, alignment: .topLeading)
       last
     }
-  }
-
-  private func act(_ row: Tile.Row, _ most: CGFloat, _ room: CGFloat) -> some View {
-    sentence(row.title, bad: false, most, room, above: small ? "" : row.detail ?? "")
   }
 
   // The main words, with small words above them when there is room, and a note below them.
@@ -100,8 +107,8 @@ struct TileFace: View {
     all += (0...parts.count).reversed().map { ($0 == parts.count ? words : parts.prefix(max(1, $0)).joined(separator: " ") + "…", Scale.row, false, false, true) }
     return ViewThatFits(in: .vertical) {
       ForEach(Array(all.enumerated()), id: \.offset) { _, one in
-        VStack(alignment: .leading, spacing: 4) {
-          if one.above { Text(above).set(Scale.row).foregroundStyle(paint.soft) }
+        VStack(alignment: .leading, spacing: Space.inside) {
+          if one.above { Text(above).set(Scale.note).foregroundStyle(paint.soft) }
           Text(one.words).tracking(one.size * grown * -0.022).foregroundStyle(bad ? paint.bad : paint.ink).set(one.size, .bold, close: one.close)
           if one.note { below }
         }
@@ -110,28 +117,50 @@ struct TileFace: View {
     .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .topLeading)
   }
 
-  // The day of the main task. In a narrow place the weekday goes first, and then the state, which the yellow ground says too.
-  private func due(_ row: Tile.Row, _ points: CGFloat) -> some View {
-    let due = entry.due(row), state = due.map { $0.state.isEmpty ? "" : $0.state + (small ? " " : " · ") } ?? ""
-    let all = due.map { [(state, $0.long), (state, $0.short), ("", $0.long), ("", $0.short)] } ?? [("", "No date")]
-    return ViewThatFits(in: .horizontal) { ForEach(all.indices, id: \.self) { Text(all[$0].0).fontWeight(small ? .regular : .semibold) + Text(all[$0].1) } }
-      .set(points, due == nil ? .regular : .semibold).foregroundStyle(due == nil ? paint.soft : paint.ink).lineLimit(1)
+  // The day of the main task. In a narrow place the weekday goes first, then the month: a task that is due soon is so tomorrow at the latest.
+  @ViewBuilder private func due(_ row: Tile.Row, _ tight: Bool) -> some View {
+    if let due = entry.due(row) {
+      ViewThatFits(in: .horizontal) {
+        ForEach([due.long, due.short] + (due.state.isEmpty ? [] : due.state == "Late" ? [""] : [due.name, ""]), id: \.self) { day in
+          HStack(alignment: .firstTextBaseline, spacing: Space.foot) { if !due.state.isEmpty { mark(due.state, tight ? Scale.note : Scale.row) }; if !day.isEmpty { Text(day) } }
+        }
+      }
+      .set(Scale.row, .semibold).foregroundStyle(paint.ink).lineLimit(1)
+      .accessibilityElement(children: .ignore).accessibilityLabel([due.state, due.long].filter { !$0.isEmpty }.joined(separator: ", "))
+    } else {
+      Text("No date").set(Scale.row).foregroundStyle(paint.soft)
+    }
   }
 
+  // "Due soon" and "Late" stand on their own yellow, so they read the same on each colour of a widget. Nothing comes nearer to the yellow than 8 points.
+  private func mark(_ state: String, _ points: CGFloat) -> some View {
+    Text(state).set(points, .semibold).foregroundStyle(paint.marked).lineLimit(1).fixedSize().padding(.horizontal, points == Scale.row ? 8 : 6).padding(.vertical, 2)
+      .background(paint.mark, in: RoundedRectangle(cornerRadius: 6))
+  }
+
+  private func marks(_ row: Tile.Row) -> Bool { entry.due(row)?.state.isEmpty == false }
+
+  private func wraps(_ row: Tile.Row, _ room: CGFloat) -> Bool {
+    let state = entry.due(row)?.state ?? ""
+    return measure(row.title, Scale.row, .semibold) > room - 48 * grown - 8 - (state.isEmpty ? 0 : measure(state, Scale.note, .semibold) + 24)
+  }
   private func task(_ row: Tile.Row, _ high: CGFloat, _ room: CGFloat) -> some View {
-    let due = entry.due(row), state = due?.state ?? "", day = 48 * grown, two = measure(row.title, Scale.row, .semibold) > room - day - 8
+    let due = entry.due(row), state = due?.state ?? "", day = 48 * grown, two = wraps(row, room)
     return link(row) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        VStack(alignment: .leading, spacing: 0) {
-          if let due { Text(due.number).set(Scale.row, .semibold).foregroundStyle(paint.ink) }
-          Text(due?.below ?? "No date").set(Scale.note).foregroundStyle(paint.soft).fixedSize()
+      HStack(spacing: Space.apart) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          VStack(alignment: .leading, spacing: 0) {
+            if let due { Text(due.number).set(Scale.row, .semibold).foregroundStyle(paint.ink) }
+            Text(due?.below ?? "No date").set(Scale.note).foregroundStyle(paint.soft).fixedSize()
+          }
+          .frame(width: day, alignment: .leading).accessibilityElement(children: .ignore).accessibilityLabel(due?.long ?? "No date")
+          VStack(alignment: .leading, spacing: 0) {
+            Text(row.title).set(Scale.row, .semibold).foregroundStyle(paint.ink).lineLimit(two ? 2 : 1)
+            if !two || high >= 64 * grown, let below = row.detail, !below.isEmpty { Text(below).set(Scale.note).foregroundStyle(paint.soft).lineLimit(1) }
+          }
+          .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: day, alignment: .leading).accessibilityElement(children: .ignore).accessibilityLabel(due?.long ?? "No date")
-        VStack(alignment: .leading, spacing: 0) {
-          Text(row.title).set(Scale.row, .semibold).foregroundStyle(paint.ink).lineLimit(two ? 2 : 1)
-          if !two, let below = state.isEmpty ? row.detail : state, !below.isEmpty { Text(below).set(Scale.note).foregroundStyle(paint.soft).lineLimit(1) }
-        }
-        .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        if !state.isEmpty { mark(state, Scale.note) }
       }
       .frame(height: high)
     }
@@ -141,8 +170,8 @@ struct TileFace: View {
   // MARK: The first line, with the buttons
 
   // The arrows keep their place, and one that cannot act is dim. `words`: the first that fits, and else the last one is cut.
-  private func top(_ words: [String], name: Color? = nil, of all: Int, per: Int) -> some View {
-    let pages = max(1, (all + per - 1) / per), page = min(entry.turn.page, pages - 1), turns = pages > 1
+  private func top(_ words: [String], name: Color? = nil, _ pages: Int) -> some View {
+    let page = min(entry.turn.page, pages - 1), turns = pages > 1
     return HStack(spacing: 0) {
       ViewThatFits(in: .horizontal) { ForEach(Array(words.enumerated()), id: \.offset) { Text($0.element) }; Text(words.last!) }
         .set(Scale.note, .semibold).foregroundStyle(name ?? paint.ink).lineLimit(1)
@@ -167,33 +196,35 @@ struct TileFace: View {
   // The name above the rows is always the name of their list. An empty first list says so, and the next lists come after it.
   private func listing(_ room: CGSize) -> some View {
     let all = lists.reduce(0) { $0 + $1.rows!.count }, quiet = lead.rows?.isEmpty != false
-    let free = room.height - 16 * grown - 8 - 16 * grown - 8 - (quiet ? 36 * grown + heads : 0)
-    let per = all == 0 ? 0 : large ? fits(free, min(all, family.tall ? 10 : 6), 44 * grown) : small ? 1 : min(4, all, max(1, Int(free / (20 * grown))))
-    let high = min((large ? 64 : 28) * grown, (free - heads * CGFloat(most(per) - 1)) / CGFloat(max(1, per))), page = page(max(1, per))
+    let free = room.height - 32 * grown - Space.apart - Space.foot - (quiet ? 36 * grown + heads : 0)
+    let wraps = large && wraps(room.width, below: true), per = all == 0 ? 0 : large ? fits(free, min(all, family.tall ? 10 : 6), lowest(wraps)) : small ? 1 : min(4, all, max(1, Int(free / (20 * grown))))
+    let high = large ? high(free - heads * CGFloat(most(per) - 1), per, wraps) : min(28 * grown, free / CGFloat(max(1, per))), page = page(max(1, per)), split = !large && splits(page.rows.map(\.row), room.width)
     return VStack(alignment: .leading, spacing: 0) {
       if page.pages > 1 && !small && !quiet {
-        top([page.rows[0].head], name: paint.strong, of: page.all, per: page.per)
+        top([page.rows[0].head], name: paint.strong, page.pages)
       } else {
         HStack(spacing: 8) {
           label(lead.label, 1).frame(maxWidth: .infinity, alignment: .leading)
-          if let count = lead.count, count > 0 { Text("\(count)").set(Scale.note).foregroundStyle(paint.soft).contentTransition(.numericText()).frame(width: small || large ? nil : half(room.width), alignment: .leading) }
+          if let count = lead.count, count > 0 { Text("\(count)").set(Scale.note).foregroundStyle(paint.soft).contentTransition(.numericText()).frame(width: split && !small ? half(room.width) : nil, alignment: .leading) }
         }
       }
       if all == 0 {
         nothing(lead.none("Nothing yet"), room.width)
       } else if small {
-        few.padding(.top, 4).frame(maxHeight: .infinity, alignment: .topLeading)
+        apart
+        few.layoutPriority(1)
+        Spacer(minLength: Space.inside)
         last
       } else {
         VStack(alignment: .leading, spacing: 0) {
           if quiet { Text(lead.none("Nothing yet")).set(Scale.row, .semibold).foregroundStyle(paint.ink).lineLimit(1).frame(height: 36 * grown, alignment: .top) }
           ForEach(Array(page.rows.enumerated()), id: \.offset) { at, one in
             if at == 0 ? quiet : page.rows[at - 1].list != one.list { head(one.head, at == 0 ? page : nil).frame(height: heads) }
-            Group { if large { line(one.row, high, room.width, below: true) } else { flat(one.row, high, room.width) } }.fades("\(at)/\(one.row.id)")
+            Group { if large { line(one.row, high, room.width, below: true).overlay(alignment: .top) { rule } } else { flat(one.row, high, room.width, split) } }.fades("\(at)/\(one.row.id)")
           }
         }
-        .padding(.top, 8).frame(maxHeight: .infinity, alignment: .topLeading)
-        last
+        .padding(.top, Space.apart).frame(maxHeight: .infinity, alignment: .topLeading)
+        last.padding(.top, Space.foot)
       }
     }
   }
@@ -225,15 +256,20 @@ struct TileFace: View {
     }
   }
 
-  // One line: the title, and its detail at the second column. When one of the two is longer, the detail stands at the end, or it goes.
-  private func flat(_ row: Tile.Row, _ high: CGFloat, _ room: CGFloat) -> some View {
-    let title = called(row).set(Scale.row, .semibold).lineLimit(1), half = half(room), detail = detail(row)
-    let below = detail.map { Text($0).set(Scale.note).foregroundStyle(paint.soft).lineLimit(1) }
+  // The details of a list stand at the second column, or all at the right edge when one title or detail is too long for that.
+  private func splits(_ rows: [Tile.Row], _ room: CGFloat) -> Bool {
+    let half = half(room)
+    return rows.allSatisfy { row in detail(row).map { measure(row.title, Scale.row, .semibold) <= room - half - 8 && measure($0, Scale.note, .regular) <= half } ?? true }
+  }
+
+  // One line: the title and its detail. A detail with no room goes.
+  private func flat(_ row: Tile.Row, _ high: CGFloat, _ room: CGFloat, _ split: Bool) -> some View {
+    let title = called(row).set(Scale.row, .semibold).lineLimit(1), below = detail(row).map { Text($0).set(Scale.note).foregroundStyle(paint.soft).lineLimit(1) }
     return link(row) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        if let detail, measure(row.title, Scale.row, .semibold) <= room - half - 8, measure(detail, Scale.note, .regular) <= half {
+        if split {
           title.frame(maxWidth: .infinity, alignment: .leading)
-          below.frame(width: half, alignment: .leading)
+          below.frame(width: half(room), alignment: .leading)
         } else {
           ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 8) { title; Spacer(minLength: 0); below }
@@ -305,7 +341,7 @@ struct TileFace: View {
     return VStack(alignment: .leading, spacing: 0) {
       figure(room.width, most, says: news || says && (level == nil || !draws) && (parts == nil || !draws), gap: gap)
       if let bars, draws {
-        chart(bars).frame(minHeight: 24).padding(.top, 8)
+        chart(bars).frame(minHeight: 20).padding(.top, Space.apart)
       } else {
         Spacer(minLength: gap)
         if draws {
@@ -319,17 +355,17 @@ struct TileFace: View {
       }
       if after {
         if let next = tiles.first(where: { $0.kind == "list" }).flatMap({ Tile.Row.chosen($0.rows ?? [], 1).first }) {
-          called(next).set(Scale.row, .semibold).lineLimit(2).padding(.top, 4).frame(maxWidth: .infinity, alignment: .leading).overlay(alignment: .top) { rule }
+          called(next).set(Scale.row, .semibold).lineLimit(2)
         } else if let next = facts.first {
-          fact(next, nil, room.width).padding(.top, 4).overlay(alignment: .top) { rule }
+          fact(next, nil, room.width)
         }
       }
-      last.padding(.top, lead.text == true ? 0 : 4)
+      last.padding(.top, lead.text == true || gap == 0 ? Space.inside : Space.foot)
     }
   }
 
   @ViewBuilder private func wide(_ room: CGSize) -> some View {
-    let half = half(room.width), full = lead.text == true || facts.count > 2 || (lists.first?.rows!.count ?? 0) > 1
+    let half = half(room.width)
     VStack(alignment: .leading, spacing: 0) {
       if !periods.isEmpty { title.padding(.bottom, 4) }
       if alone || bars == nil && parts == nil && lists.isEmpty && facts.isEmpty && (lead.squares?.count ?? 1) < 2 {
@@ -344,7 +380,7 @@ struct TileFace: View {
           }
         }
       }
-      last.padding(.top, full ? 4 : 8)
+      last.padding(.top, Space.foot)
     }
   }
 
@@ -364,13 +400,13 @@ struct TileFace: View {
     }
   }
 
-  // The parts that have room. Few parts with levels have thick bars in all the height of a large widget.
+  // The parts that have room. Few parts with levels have thick bars in a large widget.
   private func pieces(_ parts: [Tile.Part], _ room: CGSize) -> some View {
     let drawn = parts.contains { $0.level != nil }, thick = large && drawn && level == nil && parts.count <= 4 && room.height / CGFloat(parts.count) >= 52 * grown
     let bar: CGFloat = !drawn ? 0 : thick ? 16 : large && parts.count < 7 ? 8 : 4, row = 20 * grown + (drawn ? bar + 4 : 0)
     let most = min(parts.count, large ? 20 : drawn ? 3 : 4, max(1, Int((room.height + 4) / (row + 4)))), free = room.height - row * CGFloat(most)
-    return Parts(parts: parts, most: most, gap: thick ? free / CGFloat(most + 1) : min(large && !family.tall ? 16 : 32, free / CGFloat(max(1, most - 1))), bar: bar, paint: paint, grown: grown)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: thick ? .leading : .topLeading)
+    return Parts(parts: parts, most: most, gap: min(Space.apart, free / CGFloat(max(1, most - 1))), bar: bar, paint: paint, grown: grown)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 
   // The rows at the second column of a medium widget. Only one row is a main thing, and its detail stands on the line of the words of the first column.
@@ -413,7 +449,7 @@ struct TileFace: View {
   // MARK: Large
 
   @ViewBuilder private func tall(_ room: CGSize) -> some View {
-    let gap: CGFloat = grown > 1.3 ? 4 : 12 // Very large text needs the room for the rows.
+    let gap = grown > 1.3 ? Space.inside : Space.apart // Very large text needs the room for the rows.
     VStack(alignment: .leading, spacing: 0) {
       if !periods.isEmpty { title.padding(.bottom, 4) }
       figure(room.width, main)
@@ -424,26 +460,26 @@ struct TileFace: View {
         if level != nil { drawn(room.width).padding(.top, gap) } else if let squares = lead.squares { lanes(squares, room.width).padding(.top, gap) }
         GeometryReader { frame in if let parts { pieces(parts, frame.size) } else { rest(frame.size) } }.padding(.top, gap)
       }
-      last.padding(.top, 8)
+      last.padding(.top, Space.foot)
     }
   }
 
   // The chart has the height that the rows leave, and the rows keep room for it.
   private func rest(_ room: CGSize) -> some View {
     let chart = bars == nil ? 0 : 58 + (days != nil ? 17 * grown : 0)
-    let listed = lists.reduce(0) { $0 + $1.rows!.count }, wanted = min(listed > 0 ? listed : facts.count, bars == nil ? 12 : family.tall ? 6 : 3), least = (listed > 0 ? 40 : 36) * grown
+    let listed = lists.reduce(0) { $0 + $1.rows!.count }, wanted = min(listed > 0 ? listed : facts.count, bars == nil ? 12 : family.tall ? 6 : 3), wraps = listed > 0 && wraps(room.width), least = lowest(wraps)
     func most(_ free: CGFloat) -> Int { listed > 0 ? fits(free - heads, wanted, least) : min(wanted, max(0, Int(free / least))) }
     // With no room for one row, the numbers above the list go first, and then the list.
     let block = listed > 0 && !facts.isEmpty ? 36 * grown + 12 : 0, columns = most(room.height - chart - block) > 0 ? block : 0
     let free = room.height - chart - columns, count = most(free), named = listed > 0 ? heads * CGFloat(self.most(count)) : 0
-    let high = count == 0 ? 0 : min(bars != nil ? (family.tall ? 60 : 48) : 80, (free - named) / CGFloat(count))
+    let high = high(free - named, count, wraps)
     return VStack(alignment: .leading, spacing: 0) {
       if let bars {
         VStack(spacing: 4) {
           self.chart(bars)
           if let days { days }
         }
-        .padding(.bottom, count > 0 ? 12 : 0)
+        .padding(.bottom, count > 0 ? Space.apart : 0)
       }
       if listed > 0, count > 0 {
         if columns > 0 {
@@ -459,21 +495,29 @@ struct TileFace: View {
         }
         .frame(height: high * CGFloat(count) + named, alignment: .top)
       } else if count > 0 {
-        ForEach(0..<count, id: \.self) { at in fact(facts[at], facts[at].note, room.width).frame(height: high).overlay(alignment: .top) { rule } }
+        ForEach(0..<count, id: \.self) { at in fact(facts[at], facts[at].note, room.width).frame(height: least).overlay(alignment: .top) { rule } }
       }
     }
   }
+
+  // The rows of a large list share the free height up to 56 points, so that the words stand clear of the next row. A row has at least
+  // 44 points, or 48 when a title needs two lines. Such a title has its detail below it in the extra large size, where a row can have 72.
+  private func lowest(_ wraps: Bool) -> CGFloat { (wraps ? 48 : Space.row) * grown }
+  private func high(_ free: CGFloat, _ rows: Int, _ wraps: Bool) -> CGFloat {
+    max(lowest(wraps), min((family.tall && wraps ? 72 : 56) * grown, free / CGFloat(max(1, rows))))
+  }
+  private func wraps(_ room: CGFloat, below: Bool = false) -> Bool { lists.contains { $0.rows!.contains { split($0, room, below).two } } }
 
   // The most rows for each page, so that each page has room for its rows and for the names of its next lists. 0: not even one.
   private func fits(_ free: CGFloat, _ wanted: Int, _ least: CGFloat) -> Int {
     (1...max(1, wanted)).last { CGFloat($0) * least + heads * CGFloat(most($0) - 1) <= free } ?? 0
   }
-  private var heads: CGFloat { 24 * grown }
+  private var heads: CGFloat { 16 * grown + Space.inside }
   // The lists that the fullest page shows rows of.
   private func most(_ per: Int) -> Int {
     guard per > 0, !lists.isEmpty else { return 1 }
     let rows = ordered(per).map(\.list)
-    return stride(from: 0, to: rows.count, by: per).map { Set(rows[min($0, max(0, rows.count - per))...].prefix(per)).count }.max()!
+    return stride(from: 0, to: rows.count, by: per).map { Set(rows[$0...].prefix(per)).count }.max()!
   }
 
   private func lanes(_ squares: [Tile.Square], _ room: CGFloat) -> some View {
@@ -492,33 +536,41 @@ struct TileFace: View {
     }
   }
 
+  // The figure at the end of a detail, such as an age.
+  private static let figure = /(?:(.+) · )?([$€£+−-]?\d[\d.,]*[%a-zA-Z]?(?: [a-zA-Z]{1,7})?)/
+
+  // What stands below the title of a row and beside it, and if the title needs two lines.
+  private func split(_ row: Tile.Row, _ room: CGFloat, _ below: Bool) -> (detail: String?, side: String?, two: Bool) {
+    let found = below ? nil : (row.detail ?? "").wholeMatch(of: Self.figure), side = found.map { String($0.2) }
+    return (detail(row, found.map { String($0.1 ?? "") }), side, measure(row.title, Scale.row, .semibold) > room - (side.map { measure($0, Scale.row, .regular) + 16 } ?? 0))
+  }
+
   // A row of a list that is not a task list. A figure at the end of its detail, such as an age, stands at the end of the row. `below`: all of it stays below the title.
   private func line(_ row: Tile.Row, _ high: CGFloat?, _ room: CGFloat, below: Bool = false, all: Bool = false) -> some View {
-    let found = below ? nil : (row.detail ?? "").wholeMatch(of: /(?:(.+) · )?([$€£+−-]?\d[\d.,]*[%a-zA-Z]?(?: [a-zA-Z]{1,7})?)/), side = found.map { String($0.2) }
-    let detail = detail(row, found.map { String($0.1 ?? "") }), two = measure(row.title, Scale.row, .semibold) > room - (side.map { measure($0, Scale.row, .regular) + 16 } ?? 0)
+    let (detail, side, two) = split(row, room, below)
     return link(row) {
       HStack(alignment: .firstTextBaseline, spacing: 16) {
         VStack(alignment: .leading, spacing: 0) {
           called(row).set(Scale.row, .semibold).lineLimit(two ? 2 : 1)
-          if !two || all || (high ?? 0) >= 56 * grown, let detail { Text(detail).set(Scale.note).foregroundStyle(paint.soft).lineLimit(all ? 2 : 1) }
+          if !two || all || (high ?? 0) >= 64 * grown, let detail { Text(detail).set(Scale.note).foregroundStyle(paint.soft).lineLimit(all ? 2 : 1) }
         }
         .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         if let side { Text(side).set(Scale.row).foregroundStyle(paint.ink).lineLimit(1).fixedSize() }
       }
-      .frame(height: high, alignment: below ? .top : .center)
+      .frame(height: high)
     }
   }
 
   // All the numbers have their unit, or none of them when one has no room for it in a line.
   private func united(_ room: CGFloat) -> Bool {
-    facts.prefix(3).allSatisfy { measure($0.label, large ? Scale.row : Scale.note, .regular) + measure($0.value!, Scale.row, .semibold) + measure(" " + ($0.unit ?? ""), Scale.note, .regular) + 9 <= room }
+    facts.prefix(3).allSatisfy { measure($0.label, Scale.row, .regular) + measure($0.value!, Scale.row, .semibold) + measure(" " + ($0.unit ?? ""), Scale.note, .regular) + 9 <= room }
   }
 
   // A number in a row, and in a pair with its name above it.
   private func fact(_ tile: Tile, _ note: String?, _ room: CGFloat) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
-        Text(tile.label).set(large ? Scale.row : Scale.note).foregroundStyle(paint.ink).lineLimit(note == nil ? 2 : 1)
+        Text(tile.label).set(Scale.row).foregroundStyle(paint.ink).lineLimit(note == nil ? 2 : 1)
         if let note { told(note, tile.note_tone).lineLimit(1).set(Scale.note) }
       }
       Spacer(minLength: 8)
@@ -544,7 +596,7 @@ struct TileFace: View {
   // MARK: Pages of a list
 
   private struct Line { let at, list: Int; let head: String; let row: Tile.Row }
-  private struct Page { let rows: [Line]; let all, per, pages: Int }
+  private struct Page { let rows: [Line]; let all, pages: Int }
 
   // The rows of all the lists, one list after the other. With more than one page the urgent ones come on the first.
   private func ordered(_ per: Int) -> [Line] {
@@ -552,16 +604,16 @@ struct TileFace: View {
     return all.count <= per ? all : all.filter { $0.row.urgent == true } + all.filter { $0.row.urgent != true }
   }
 
-  // The rows of a page have the order that they were given in. The last page is full too, so it can repeat rows.
+  // The rows of a page have the order that they were given in. No row is there twice.
   private func page(_ per: Int) -> Page {
     let all = ordered(per)
-    let pages = max(1, (all.count + per - 1) / per), first = min(min(entry.turn.page, pages - 1) * per, max(0, all.count - per))
-    return Page(rows: all.dropFirst(first).prefix(per).sorted { $0.at < $1.at }, all: all.count, per: per, pages: pages)
+    let pages = max(1, (all.count + per - 1) / per), first = min(entry.turn.page, pages - 1) * per
+    return Page(rows: all.dropFirst(first).prefix(per).sorted { $0.at < $1.at }, all: all.count, pages: pages)
   }
 
   @ViewBuilder private func head(_ name: String, _ page: Page?) -> some View {
     if let page, page.pages > 1 {
-      top([name], name: paint.strong, of: page.all, per: page.per)
+      top([name], name: paint.strong, page.pages)
     } else {
       Text(name).set(Scale.note, .semibold).foregroundStyle(paint.strong).lineLimit(1)
     }
@@ -580,7 +632,7 @@ struct TileFace: View {
   // The name of the number, and the buttons of the periods. When these leave no room for the name, one button goes to the next period.
   private var title: some View {
     func line(_ buttons: some View) -> some View { HStack(spacing: 8) { label(name, 1); Spacer(minLength: 0); buttons } }
-    return ViewThatFits(in: .horizontal) { line(choice(10)); line(choice(6)); line(choice(10, one: true)) }.frame(height: 24)
+    return ViewThatFits(in: .horizontal) { line(choice(10)); line(choice(6)); line(choice(10, one: true)) }.frame(height: 16 * grown)
   }
 
   private func choice(_ side: CGFloat, one: Bool = false) -> some View {
@@ -592,12 +644,12 @@ struct TileFace: View {
             Text(period.label).font(size(Scale.note, .semibold, most: 1.2)).lineLimit(1)
             if one { Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).accessibilityLabel("Next period") }
           }
-          .foregroundStyle(at == chosen ? paint.on : paint.ink).padding(.horizontal, side).frame(minWidth: 40).frame(height: 32).background(at == chosen ? paint.button : .clear, in: Capsule()).contentShape(Capsule())
+          .foregroundStyle(at == chosen ? paint.on : paint.ink).padding(.horizontal, side).frame(minWidth: 40).frame(height: 24).background(at == chosen ? paint.button : .clear, in: Capsule()).padding(.vertical, 4).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityAddTraits(at == chosen ? .isSelected : [])
       }
     }
-    .background(paint.track.opacity(mode == .fullColor ? 1 : 0.65), in: Capsule()).padding(.trailing, -4)
+    .background { Capsule().fill(paint.track.opacity(mode == .fullColor ? 1 : 0.65)).padding(.vertical, 4) }
   }
 
   private func label(_ words: String, _ lines: Int = 2) -> some View {
@@ -610,7 +662,7 @@ struct TileFace: View {
   @ViewBuilder private func number(_ most: CGFloat, _ room: CGFloat) -> some View {
     let bad = lead.tone == "bad"
     if lead.text == true {
-      sentence(value, bad: bad, alone ? only : words, room, below: said(most, room))
+      sentence(value, bad: bad, words, room, below: said(most, room))
     } else if !value.isEmpty {
       let one = step(most, room), words = one < 20 && value.contains(" "), points = words ? 20 : one
       HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -633,20 +685,19 @@ struct TileFace: View {
   // How the number changed and since when, or a note, or that a list is empty. The unit comes first when it has no room beside the number.
   // In a small widget the change stands alone when all of it does not fit in one line.
   private func said(_ most: CGFloat, _ room: CGFloat, short: Bool = false) -> AnyView? {
-    let points = lead.text == true && alone && !small ? Scale.row : Scale.note
     let unit = lead.unit.flatMap { $0.isEmpty || lead.text == true || taken(most, room) <= room ? nil : $0 }, empty = alone ? tiles.first { $0.kind == "list" }.map { $0.none("Nothing yet") } : nil
-    var words = (lead.note ?? empty).map { told($0, lead.note_tone, points) }
+    var words = (lead.note ?? empty).map { told($0, lead.note_tone) }
     if let delta = lead.delta, delta.up != true || !warned {
       let up = delta.up ?? false, change = "\(delta.rise ?? up ? "↑" : "↓")\u{a0}\(delta.text)", against = delta.label.map { " " + $0 } ?? ""
-      words = Text(change).font(size(points, .semibold)).foregroundStyle(up ? paint.ink : paint.bad)
-      if !small && !short || measure(change, points, .semibold) + measure(against + (unit.map { $0 + " · " } ?? ""), points, .regular) <= room { words = words! + Text(against).font(size(points)).foregroundStyle(paint.soft) }
+      words = Text(change).font(size(Scale.note, .semibold)).foregroundStyle(up ? paint.ink : paint.bad)
+      if !small && !short || measure(change, Scale.note, .semibold) + measure(against + (unit.map { $0 + " · " } ?? ""), Scale.note, .regular) <= room { words = words! + Text(against).font(size(Scale.note)).foregroundStyle(paint.soft) }
     }
-    if let unit { words = Text(words == nil ? unit : unit + " · ").font(size(points)).foregroundStyle(paint.soft) + (words ?? Text("")) }
-    return words.map { AnyView($0.set(points).lineLimit(2)) }
+    if let unit { words = Text(words == nil ? unit : unit + " · ").font(size(Scale.note)).foregroundStyle(paint.soft) + (words ?? Text("")) }
+    return words.map { AnyView($0.set(Scale.note).lineLimit(2)) }
   }
-  private func told(_ note: String, _ tone: String?, _ points: CGFloat = Scale.note) -> Text {
+  private func told(_ note: String, _ tone: String?) -> Text {
     let color = tone == "good" ? paint.good : tone == "bad" ? paint.bad : nil
-    return Text(note).font(size(points, color == nil ? .regular : .semibold)).foregroundStyle(color ?? paint.soft)
+    return Text(note).font(size(Scale.note, color == nil ? .regular : .semibold)).foregroundStyle(color ?? paint.soft)
   }
 
   // The letters of the days, when each bar is one day and the last one is the day of the update.
