@@ -18,7 +18,7 @@ both with the access that your company gave it.
   agent when a widget is due for a scheduled refresh ([make widgets with your agent](docs/mcp.md)).
 - **A Mac is a client.** Use the web app in its browser, and connect its agent as above. Nothing is installed on a Mac
   for the company. The Mac build of the Expo app is for widgets on the desktop of the Mac and in Notification Center.
-  It builds, and is not confirmed with a signed build yet ([the Mac app](docs/app.md#the-mac-app-and-desktop-widgets)).
+  There is no download yet, so each person builds it ([the Mac app](docs/app.md#the-mac-app-and-desktop-widgets)).
 
 ## Start
 

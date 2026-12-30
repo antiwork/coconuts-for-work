@@ -378,7 +378,9 @@ company or paste the link of an invite, as on a phone.
 - Hold a widget of your list, or open it, and choose **Add to Desktop** for the steps: Control-click the desktop and
   choose **Edit Widgets**, find Coconuts, choose a size and drag it to the desktop or to Notification Center.
   Control-click the widget and choose **Edit "Coconuts"** to set what it shows.
-- The widget reads the list itself, as on [iPhone](#home-screen-widgets), and changes when the app reads the list.
+- The widget reads the list itself, as on [iPhone](#home-screen-widgets): about every 30 minutes, also with the app closed.
+- After a sign-in the browser opens a `coconut:` link. When another app on the Mac takes that link, such as an old build, the
+  sign-in ends in that app. Remove the other app.
 - The Mac gets no notifications: the relay asks for App Attest, and a Mac has none. There is no camera either, as
   expo-camera does not build for Mac Catalyst. Paste the link of an invite.
 
@@ -395,5 +397,5 @@ of the team in Xcode (Settings, Accounts), or from the App Store Connect API key
 The Mac build is Mac Catalyst, a Mac app of its own that this command builds and installs. The iPad app on a Mac with
 Apple silicon comes only from the App Store. There is no store build for the Mac yet.
 
-Not confirmed yet: the build compiles and the app pairs with a company, but nobody has signed it with a team's Mac
-Catalyst profile, so the widget has not been seen in the widget gallery or on a desktop.
+Confirmed on a Mac with macOS 27, with a build signed for a team: a member signed in, put widgets on the desktop, and they updated
+with the app closed. Not confirmed: a new company started in the Mac app.
