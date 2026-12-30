@@ -206,6 +206,13 @@ PEOPLE_TOOLS = [
          {'name': {'type': 'string', 'maxLength': 40, 'description': 'A short name in small letters, like github.'},
           'url': {'type': 'string', 'maxLength': 300, 'description': 'The https address of the MCP server.'},
           'off': {'type': 'boolean', 'enum': [True], 'description': 'True removes this source and its access, for when the person asks. Its widgets stop.'}}, company=False),
+    # Only a server that has a bot and a browser lists this one (`tools` of app/lib/member.ts).
+    tool('send_widgets', 'Sends pictures of the widgets in the list of this person to one Telegram chat, every day at the times that they choose, for when they ask for it. No AI runs for it. '
+         'The answer to times has two links, for a chat with the bot and for a group. The person opens one in Telegram, and the first pictures come at once. Each link works once, for one hour, and gives the pictures to whoever opens it. '
+         'Everybody in that chat sees each widget of the list, also later ones. With no arguments, the answer is what is on now, and why the last pictures did not go out. '
+         'An empty times turns it off, and so does blocking the bot in Telegram or taking it out of the group.',
+         {'times': {'type': 'array', 'maxItems': 24, 'items': {'type': 'string'}, 'description': 'Times of the day, like ["09:00", "17:30"]. Empty turns it off.'},
+          'time_zone': {'type': 'string', 'maxLength': 64, 'description': 'The time zone of the person, like America/New_York. The first call needs it.'}}, company=False),
 ]
 
 # What the company reads itself for a widget: `Source` of app/connector/sources.ts.
@@ -236,14 +243,15 @@ LABELS = {
     'next_question': ('Take the next widget refresh', 'adds'), 'answer': ('Finish a widget refresh', 'changes'),
     'people': ('Read people and devices', 'reads'), 'invite': ('Invite your own device', 'adds'),
     'remove_access': ('Remove one of your devices', 'changes'), 'connect_source': ('Connect a source', 'changes'),
+    'send_widgets': ('Send your widgets to Telegram', 'changes'),
 }
 
 
 def labeled(item):
-    """The tool with its title and its annotations. Only a source is outside the company."""
+    """The tool with its title and its annotations. Only a source and a chat are outside the company."""
     title, does = LABELS[item['name']]
     return {**item, 'title': title, 'annotations': {'title': title, 'readOnlyHint': does == 'reads',
-                                                  'destructiveHint': does == 'changes', 'openWorldHint': item['name'] in ('connect_source', 'save_widget')}}
+                                                  'destructiveHint': does == 'changes', 'openWorldHint': item['name'] in ('connect_source', 'save_widget', 'send_widgets')}}
 
 
 def settings_tools(item):

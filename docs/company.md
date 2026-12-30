@@ -366,6 +366,22 @@ total. The server keeps a hash of each company and the time in one encrypted lis
 The secret `UNCOUNTED` leaves out the companies of the operator. It is a list with spaces between: the organization or
 the domain (`github:<id>`, `google:<domain>`), the address (`acme`) or the route of a company.
 
+### A bot for pictures in a chat
+
+People can get [pictures of their widgets in a Telegram chat](mcp.md#pictures-in-a-chat). It is off until the Worker has
+the secret `TELEGRAM_BOT_TOKEN`:
+
+1. Write `/newbot` to [@BotFather](https://t.me/BotFather) in Telegram. It asks for a name and gives you a token.
+2. Set the token as a secret of the Worker:
+
+   ```bash
+   printf %s "<token>" | npx wrangler secret put TELEGRAM_BOT_TOKEN --name <worker>
+   ```
+
+Use a bot that does nothing else: the server takes its webhook when a person first turns the pictures on.
+[Browser Run](https://developers.cloudflare.com/browser-run/) of your Cloudflare account draws the pictures, in about a
+second for each screen. Cloudflare has a free amount of browser time and then charges for it.
+
 ### A plan for the server
 
 The operator can sell a plan: a company pays `monthly_price_per_user` each month for each of its people. It is off until
@@ -501,7 +517,7 @@ also when nobody has a device any more.
 A person deletes their account with **…**, then **Delete Account**, or at `<app_updates.url>/delete-account` in a browser.
 Give the stores that link. It asks a signed-out person to sign in first.
 
-- These go at once: the name, the account, the login and the token of the person, the tokens that they gave for sources, their list, devices, agents and invites,
+- These go at once: the name, the account, the login and the token of the person, the tokens that they gave for sources, the chat that gets their pictures, their list, devices, agents and invites,
   and each widget that they asked for and nobody else has in a list.
 - These stay: a widget in the list of another person, which then says "Former member", with its webhook but with no schedule for an agent, and the usage of the
   company, which has only the ID of the person. A person who has such a widget in their list can change it or its webhook,
@@ -570,6 +586,7 @@ What it does not have yet:
 - **Updates.** It runs the code of the checkout. Pull, then start it again.
 - **Phones.** It listens on `127.0.0.1` only, and no relay leads to it. The apps of a store and a browser on another
   computer do not reach it.
+- **Pictures in a chat.** The browser of a Cloudflare Worker draws them.
 - What every [company on a server](architecture.md#the-server) lacks: a picture of an HTML widget for the Home Screen.
 
 ## An address of your own, deployed from main

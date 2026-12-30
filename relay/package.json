@@ -12,10 +12,7 @@
     "node-app-attest": "1.0.1"
   },
   "devDependencies": {
-    "miniflare": "5.20260908.0-alpha",
-    "wrangler": "4.130.0"
-  },
-  "overrides": {
-    "sharp": "0.35.4"
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.177.0"
   }
 }

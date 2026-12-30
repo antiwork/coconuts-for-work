@@ -33,7 +33,7 @@ The operator of the address must [turn this on](company.md#companies-on-the-serv
   agent to unpair an old phone. The links that a device made end when it is removed.
   An invite is a private link that works once for 24 hours: do not put it in a widget. Your agent cannot remove your
   last device with the app, or delete your account. `people` has the link where you do that. An agent that is allowed in has these tools with no other question, so ask it to confirm a removal.
-  `invite`, `remove_access` and `connect_source` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
+  `invite`, `remove_access`, `connect_source` and `send_widgets` do nothing while your agent answers a scheduled refresh, because another person can write the text of that widget.
   For the same reason `set_data` then changes no widget of another person.
 
 ## On your computer
@@ -341,6 +341,35 @@ The company keeps the first 241 letters of a text, or fewer when the values of a
 - The address is public, with `https`, no port and no query.
 
 Gmail and Google Workspace are not possible yet: Google takes no such token, and each person must sign in.
+
+## Pictures in a chat
+
+`send_widgets` sends pictures of the widgets in your list to one Telegram chat, every day at the times that you choose.
+No AI runs for it.
+
+1. Your agent calls `send_widgets` with your times, up to 24 a day, and your time zone:
+
+   ```json
+   {"times":["09:00","17:30"],"time_zone":"America/New_York"}
+   ```
+
+2. Open `link` from the answer for a chat with the bot, or `group_link` for a group, and press **Start**. You can use one
+   of the two, once, within an hour. The chat of whoever opens it gets the pictures.
+3. The first pictures come at once, and the next ones at your times.
+
+The pictures show your list as the screens of a phone, in the order and the sizes of the app. A widget with nothing to
+show yet is left out. When the values of a widget are over a day old, its name says how old. After a refresh that failed
+or did not come, it says so when they are over an hour old.
+
+- **Everybody in the chat sees every widget of your list**, also the ones that you add later. Telegram keeps the pictures.
+  Mail addresses and long account numbers are hidden in them.
+- Each person has one chat. New `times` keep it. A new link moves the pictures to the chat where you open it.
+- `send_widgets` with nothing says what is on, the `next` time and, in `problem`, why the last pictures did not go out.
+- `{"times":[]}` turns it off. So does blocking the bot, or taking it out of the group. It ends too when you leave the
+  company or remove your last device.
+- When the pictures do not go out, the company tries twice more, five minutes apart, and then waits for the next time.
+- The bot only sends. It reads nothing in the chat but the link that starts it.
+- A server lists `send_widgets` only when it has [a bot](company.md#a-bot-for-pictures-in-a-chat).
 
 ## A webhook for one widget
 

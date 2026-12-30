@@ -769,20 +769,20 @@ test('records from before sign-in only lose the people without an account and th
 });
 
 // A company of two people. Each one signs in with an account of its organization.
-async function duo() {
+async function duo(at = route) {
   (globalThis as { SIGNIN?: unknown }).SIGNIN = null; // These tests check no membership.
-  const made = await address();
+  const made = await address(at);
   const join = async (who: string) => made.pair(await made.enter('github:1', 200, who));
   return { ...made, join, token: await join('Ann') };
 }
 
 // A new address. The company of the helper leaves first, so nothing is stored there.
-async function address() {
-  const made = await company();
+async function address(at = route) {
+  const made = await company(at);
   await made.call(made.token, 'DELETE', '/v1/device');
   assert.equal(made.stored.size, 0);
   const enter = async (home: string, status = 200, who = 'Ann', token = 'token-of-' + who) => (await made.call('', 'POST', '/enter',
-    { route, name: 'Acme', home, identity: `${home}:${who}`, member: who, token }, status)).link as string;
+    { route: at, name: 'Acme', home, identity: `${home}:${who}`, member: who, token }, status)).link as string;
   return { ...made, enter, home: async () => (await made.call('', 'POST', '/home')).home as string | null };
 }
 
@@ -3417,4 +3417,148 @@ test('a server whose sign-in uses another GitHub does not use the app', async (t
   build.SIGNIN = { github: { client_id: 'x', server: 'https://github.acme.example' } };
   t.after(() => { build.SIGNIN = null; });
   assert.equal((await ask(await link())).allow, undefined);
+});
+
+// A company of Ann whose server has a bot and a browser. `open`: a person opens a link of the bot in a chat, and the answer
+// is what the bot says. `telegram.wrong`: what Telegram answers in place of taking the pictures.
+async function chatting(t: { after(work: () => void): void; mock: typeof test.mock }) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 29, 12) }); // 07:00 in New York.
+  Object.assign(globalThis, { MCP: { versions: [], hosted: { hello: {}, tools: [] } } }); // The build sets it.
+  const { Company, newRoute } = await import('../connector/company');
+  const { Vault } = await import('../connector/access');
+  const { connector } = await import('../connector/worker');
+  const telegram = { hook: '', got: [] as { chat: string; words: string; pictures: number }[], wrong: undefined as { error_code: number; description: string; parameters?: object } | undefined };
+  const drawn: { id: string; title: string; html?: string; display?: { tiles: { value: string }[] } }[][] = [];
+  const real = globalThis.fetch, pictures = Company.pictures, screens = { count: 2, broken: false };
+  Company.pictures = async () => ({ draw: async (_browser, widgets) => {
+    if (screens.broken) throw new Error('The browser is gone.');
+    drawn.push(widgets as never);
+    return Array.from({ length: screens.count }, () => new ArrayBuffer(8));
+  } });
+  globalThis.fetch = (async (input: string | URL, init: RequestInit) => {
+    const [, method] = /^https:\/\/api\.telegram\.org\/bot1:token\/(\w+)$/.exec(String(input))!, form = init.body as FormData;
+    if (method === 'getMe') return Response.json({ ok: true, result: { username: 'widgets_bot' } });
+    if (method === 'getWebhookInfo') return Response.json({ ok: true, result: { url: telegram.hook } });
+    if (method === 'setWebhook') telegram.hook = JSON.parse(String(init.body)).url;
+    else if (telegram.wrong) return Response.json({ ok: false, ...telegram.wrong }, { status: telegram.wrong.error_code });
+    else telegram.got.push({ chat: String(form.get('chat_id')), words: String(form.get('caption') ?? JSON.parse(String(form.get('media')))[0].caption), pictures: [...form.keys()].filter((name) => /^photo/.test(name)).length });
+    return Response.json({ ok: true, result: true });
+  }) as typeof fetch;
+  Object.assign(env, { TELEGRAM_BOT_TOKEN: '1:token', BROWSER: { quickAction: async () => new Response() } });
+  t.after(() => { globalThis.fetch = real; Company.pictures = pictures; Object.assign(env, { TELEGRAM_BOT_TOKEN: undefined, BROWSER: undefined }); });
+  const made = await duo(newRoute(new Vault(env.MCP_KEY)));
+  const hosted = { ...env, COMPANIES: { idFromName: (name: string) => name, get: () => ({ fetch: made.fetch }) }, MCP_LIMIT: { limit: async () => ({ success: true }) } };
+  const write = async (text: string, chat: object, url = telegram.hook) => (await connector(new Request(url, { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ update_id: 1, message: { text, chat } }) }), hosted as never))!;
+  const open = async (link: string, chat: object = { id: 77, type: 'private', first_name: 'Ann' }) => {
+    const [, code] = /^https:\/\/t\.me\/widgets_bot\?start(?:group)?=([\w-]{64})$/.exec(link)!;
+    return (await (await write('/start ' + code, chat)).json()).text as string;
+  };
+  const pictured = (body: object = {}, status = 200, who = made.token) => made.call(who, 'POST', '/v1/sessions/send_widgets', body, status);
+  await made.call(made.token, 'POST', '/v1/sessions/display', { title: 'Orders', content: DISPLAY, data: { open: 3 } });
+  return { ...made, telegram, drawn, screens, write, open, pictured, pass: (minutes: number) => t.mock.timers.tick(minutes * 60_000),
+    on: (more = {}) => pictured({ times: ['17:30', '09:00', '09:00'], time_zone: 'America/New_York', ...more }) };
+}
+
+test('a person turns the pictures of their widgets on for a chat, and off again', async (t) => {
+  const { call, token, join, alarm, pass, telegram, drawn, write, open, pictured, on } = await chatting(t);
+  assert.deepEqual(await pictured(), { times: [] });
+  const made = await on();
+  assert.deepEqual([made.times, made.time_zone, made.chat, made.next], [['09:00', '17:30'], 'America/New_York', null, null]);
+  assert.equal(await alarm(), false); // Nobody chose a chat, so nothing waits.
+  assert.match(await open(made.link), /Ann.*Acme.*09:00.*17:30.*America\/New_York/s);
+  // The first pictures come at once, and the next at the times of the person.
+  await alarm();
+  assert.deepEqual(telegram.got, [{ chat: '77', words: "Ann's widgets · Acme", pictures: 2 }]);
+  assert.deepEqual(drawn[0].map((one) => [one.title, one.display!.tiles[0].value]), [['Orders', '3']]); // A widget with no answer is no picture.
+  assert.deepEqual([(await pictured()).chat, (await pictured()).next], ['Ann', '2026-12-29T14:00:00.000Z']);
+  pass(119);
+  assert.equal(await alarm(), false);
+  pass(1);
+  await alarm();
+  assert.equal(telegram.got.length, 2);
+  assert.equal((await pictured()).next, '2026-12-29T22:30:00.000Z');
+  // A link works once and for one hour, and the other of the two ends with it.
+  for (const link of [made.link, made.group_link]) assert.doesNotMatch(await open(link, { id: 78, type: 'group', title: 'Team' }), /Ann|Acme/);
+  const late = await on({ times: ['12:00'] });
+  assert.deepEqual([late.chat, late.next], ['Ann', '2026-12-29T17:00:00.000Z']); // New times keep the chat.
+  pass(61);
+  assert.doesNotMatch(await open(late.group_link), /Ann|Acme/);
+  assert.match(await open((await on({ times: ['12:00'], time_zone: undefined })).group_link, { id: -5, type: 'supergroup', title: 'Team' }), /12:00/);
+  assert.equal((await pictured()).chat, 'Team');
+  // Each person has one chat, and only their own.
+  const ben = await join('Ben');
+  assert.deepEqual(await pictured({}, 200, ben), { times: [] });
+  assert.equal((await call(ben, 'GET', '/v1/team/rooms')).rooms[0].chats, true);
+  assert.deepEqual(await pictured({ times: [] }), { times: [] });
+  pass(24 * 60);
+  await alarm();
+  assert.equal(telegram.got.length, 2);
+  // The bot answers a start in a private chat, and nothing else.
+  assert.match((await (await write('/start', { id: 9, type: 'private' })).json()).text, /widgets/);
+  for (const [text, type] of [['Hello', 'private'], ['/start', 'group'], ['/stop', 'private']]) assert.deepEqual(await (await write(text, { id: 9, type })).json(), {});
+  assert.doesNotMatch((await (await write('/start ' + 'A'.repeat(64), { id: 9, type: 'private' })).json()).text, /Acme/);
+  assert.equal((await write('/start', { id: 9, type: 'private' }, telegram.hook + '0')).status, 404);
+  for (const body of [{ times: ['9:00'], time_zone: 'UTC' }, { times: '09:00', time_zone: 'UTC' }, { times: ['09:00'] }, { times: ['09:00'], time_zone: 'Mars/Base' }, { time_zone: 'UTC' },
+    { times: Array.from({ length: 25 }, (_, i) => `09:${i + 10}`), time_zone: 'UTC' }, { times: [], chat: 5 }]) await pictured(body, 400);
+});
+
+test('a chat that refuses the pictures is let go, and another failure is tried again', async (t) => {
+  const { token, call, alarm, pass, telegram, screens, open, pictured, on } = await chatting(t);
+  const start = async (id = 77) => { await open((await on()).link, { id, type: 'private', first_name: 'Ann' }); await alarm(); return pictured(); };
+  screens.broken = true;
+  let now = await start();
+  assert.deepEqual([now.chat, now.next], ['Ann', '2026-12-29T12:05:00.000Z']);
+  assert.ok(now.problem);
+  screens.broken = false;
+  telegram.wrong = { error_code: 500, description: 'Internal Server Error' };
+  for (const next of ['2026-12-29T12:10:00.000Z', '2026-12-29T14:00:00.000Z']) { pass(5); await alarm(); assert.equal((await pictured()).next, next); }
+  assert.match((await pictured()).problem, /Internal Server Error/);
+  telegram.wrong = undefined;
+  pass(110);
+  await alarm();
+  now = await pictured();
+  assert.deepEqual([now.problem, now.next, telegram.got.length], [undefined, '2026-12-29T22:30:00.000Z', 1]);
+  // A group that became a supergroup has a new number.
+  telegram.wrong = { error_code: 400, description: 'Bad Request: group chat was upgraded to a supergroup chat', parameters: { migrate_to_chat_id: -100 } };
+  await start(-5);
+  telegram.wrong = undefined;
+  await alarm();
+  assert.deepEqual(telegram.got.at(-1)!.chat, '-100');
+  // The person blocked the bot. The times stay for the next chat.
+  telegram.wrong = { error_code: 403, description: 'Forbidden: bot was blocked by the user' };
+  now = await start();
+  assert.deepEqual([now.times, now.chat, now.next], [['09:00', '17:30'], null, null]);
+  assert.match(now.problem, /blocked/);
+  telegram.wrong = undefined;
+  assert.equal(await alarm(), false);
+  assert.equal((await start()).problem, undefined);
+  // Nothing goes to the chat of a person who left.
+  const sent = telegram.got.length;
+  await call(token, 'DELETE', '/v1/device');
+  pass(24 * 60);
+  await alarm();
+  assert.equal(telegram.got.length, sent);
+});
+
+test('the pictures have no mail address and no account number', async (t) => {
+  const { call, token, alarm, drawn, open, on } = await chatting(t);
+  const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Mail of ben@acme.example', content: '<style>a@b.example{}</style><p title="1">From {{who}}</p>', data: { who: 'mia@globex.example, 1234567890' } });
+  await open((await on()).link);
+  await alarm();
+  const page = drawn[0].find((one) => one.id === key)!;
+  assert.deepEqual([page.title, page.html], ['Mail of [mail]', '<style>a@b.example{}</style><p title="1">From [mail], [account]</p>']);
+  assert.doesNotMatch(JSON.stringify(drawn), /globex|1234567890/);
+});
+
+test('a server with no bot has no pictures', async (t) => {
+  const { call, token, pictured } = await chatting(t);
+  for (const missing of ['TELEGRAM_BOT_TOKEN', 'BROWSER'] as const) {
+    const kept = (env as Record<string, unknown>)[missing];
+    Object.assign(env, { [missing]: undefined });
+    assert.equal((await call(token, 'GET', '/v1/team/rooms')).rooms[0].chats, undefined);
+    assert.match((await pictured({ times: ['09:00'], time_zone: 'UTC' }, 409)).error, /no Telegram bot/);
+    Object.assign(env, { [missing]: kept });
+  }
+  assert.equal((await call(token, 'GET', '/v1/team/rooms')).rooms[0].chats, true);
 });
