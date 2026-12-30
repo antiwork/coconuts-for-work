@@ -71,6 +71,8 @@ function Juggle({ size = 22, fill = false, color }: { size?: number; fill?: bool
   return fill ? <View style={{ height: Dimensions.get('window').height * 0.7, alignItems: 'center', justifyContent: 'center' }}>{juggler}</View> : juggler;
 }
 
+const setupIn = (value: string): Setup | null => inviteOf(value)?.setup ?? setupOfLink(value);
+
 // `first` and `back`: the page that connects an agent opens this at the other ways to sign in, with one of its own.
 // `gone`: an account was deleted here a moment ago. `asks`: what the link that the person opened needs the sign-in for.
 function Pair({ onMac, onStart = onMac, first, back, gone, asks }: { onMac: (mac: Mac) => void; onStart?: (mac: Mac) => void; first?: React.ReactNode; back?: () => void; gone?: boolean; asks?: { title: string; line: string } }) {
@@ -132,7 +134,7 @@ function Pair({ onMac, onStart = onMac, first, back, gone, asks }: { onMac: (mac
   }, [finish, withMac]);
 
   const take = useCallback((value: string): boolean => {
-    const setup = inviteOf(value)?.setup ?? setupOfLink(value);
+    const setup = setupIn(value);
     if (!setup || taken.current) return false;
     void finish(setup);
     return true;
@@ -156,6 +158,7 @@ function Pair({ onMac, onStart = onMac, first, back, gone, asks }: { onMac: (mac
   };
 
   const said = note !== '' && <Text accessibilityLiveRegion="polite" style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>{note}</Text>;
+  const wrong = link.trim() !== '' && !setupIn(link);
   const leave = () => { setScanning(false); if (back) back(); else showOthers(!others); };
   const macCard = (
     <View style={{ gap: 16 }}>
@@ -195,7 +198,7 @@ function Pair({ onMac, onStart = onMac, first, back, gone, asks }: { onMac: (mac
               value={link} onChangeText={pasted} accessibilityLabel="Pairing link" clearButtonMode="while-editing" placeholder="Or paste a pairing link" placeholderTextColor={t.soft} autoCapitalize="none" autoCorrect={false}
               style={{ backgroundColor: t.faint, color: t.ink, borderRadius: 16, padding: 16, fontSize: 17 }}
             />
-            {!withMac && said}
+            {wrong ? <Text accessibilityLiveRegion="polite" style={{ color: t.bad, fontSize: 15, lineHeight: 20 }}>This pairing link is wrong or incomplete. Copy the whole link and paste it again.</Text> : !withMac && said}
           </View>
           {HOSTED && (withMac ? macCard : (
             <View style={{ marginTop: -24 }}><Quiet testID="pair-mac" text="Pair with a Mac" onPress={() => openMac(true)} /></View>

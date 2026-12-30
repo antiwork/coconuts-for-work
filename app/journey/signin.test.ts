@@ -435,6 +435,11 @@ test('the other ways to sign in are one step behind the accounts, on the first s
   await page.getByRole('button', { name: 'Decline' }).waitFor();
   await there();
   await page.getByTestId('phone-qr').waitFor();
+  const wrong = page.getByText('This pairing link is wrong or incomplete.');
+  await invite.fill(`${site}/setup#invite/abc`);
+  await wrong.waitFor();
+  await invite.fill('');
+  await wrong.waitFor({ state: 'detached' });
   await others.click();
   await github.waitFor();
 });
