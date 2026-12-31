@@ -83,7 +83,7 @@ Everyone in the company can see it. Use the app to arrange your widgets. Ask you
 
 ## In Claude or ChatGPT
 
-In a phone or browser that is signed in, choose **Connect Claude Code or Codex** on an
+In a phone or browser that is signed in, choose **Connect Claude or ChatGPT** on an
 empty list, or **…** and **Connect an Agent** at any time. Under the app heading,
 choose **Copy Address**. Only use the public HTTPS address ending in `/mcp` here.
 Keep the private setup sentence for your own computer.
@@ -92,9 +92,12 @@ Keep the private setup sentence for your own computer.
   Name it Coconuts, paste the address, choose OAuth with automatic registration (DCR)
   and connect. If the mobile app has no Add action, use Claude on the web with the
   same account. An organization may need an admin to add the connector first.
-- **ChatGPT on the web**. Use **Apps → Create** where your workspace allows
-  [custom MCP servers](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
-  Use the same address, OAuth and dynamic registration. Mobile setup is unavailable.
+- **ChatGPT on the web**. Open **Plugins → Add → Add custom MCP server**. Name it Coconuts, paste the address in
+  **Server URL**, leave **Authentication** on OAuth, tick **I understand and want to continue** and choose
+  **Create as a plugin**, then **Continue to Coconuts**. In a chat, type `@Coconuts` and your request.
+  OpenAI names the Business, Enterprise and Edu plans for
+  [custom MCP servers](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt),
+  and in Business an admin or owner adds it. The mobile app cannot add one.
 - **Codex**. The same address works as a Streamable HTTP server for a client
   that uses OAuth with a local callback. Check the loopback address before approving
   a request from a local app. Use one Coconuts connection per client.

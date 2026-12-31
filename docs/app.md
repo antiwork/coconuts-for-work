@@ -74,7 +74,7 @@ deploys ([company.md](company.md)).
   the same choices as that menu, and a screen reader has each of them as an action of the tile
   ([Home Screen widgets](#home-screen-widgets)).
 - Ask for changes in your connected client. While your list has only the company’s widgets, the bottom of the list has
-  **Connect Claude Code or Codex**, or a request to try when your agent is connected (`GET /v1/people`, read once per
+  **Connect Claude or ChatGPT**, or a request to try when your agent is connected (`GET /v1/people`, read once per
   start). **…** connects one at any time.
 - Tiles render directly. For HTML, the app reads the page from `GET /v1/sessions/<id>/html` and draws it itself. A
   Mac service installed before sends a PNG from `GET /v1/sessions/<id>/picture`.
@@ -110,7 +110,7 @@ company, "Log in" goes to `/app`, a redirect to that address ([company.md](compa
 ## Start a company
 
 Where the operator [turned it on](company.md#companies-on-the-server), the first screen starts a company
-from its name and yours. Then **Connect Claude Code or Codex** shows the address for your agent.
+from its name and yours. Then **Connect Claude or ChatGPT** shows the address for your agent.
 **…** has **Invite People**, **Add Another Device** and **Sign Out of** your company.
 
 Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-company), the first screen

@@ -509,8 +509,8 @@ function Display({ session }: { session: Session }) {
 interface Choice { text: string; testID?: string; bad?: boolean; onPress?: () => void }
 interface Place { x: number; y: number; width: number; height: number; card?: boolean }
 interface MenuOf { title: string; at?: Place; note?: string; strong?: boolean; choices: Choice[]; body?: React.ReactNode }
-const MAKE = 'Make widgets in Claude Code or Codex';
-const TRY = 'Try in Claude Code or Codex:\n“Make a widget of our open pull requests.”';
+const MAKE = 'Make widgets in Claude or ChatGPT';
+const TRY = 'Try in Claude or ChatGPT:\n“Make a widget of our open pull requests.”';
 const noSelect = Platform.OS === 'web' ? { userSelect: 'none', WebkitTouchCallout: 'none' } as const : {};
 
 const PLACE = MAC ? 'Desktop' : 'Home Screen';
