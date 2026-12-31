@@ -3596,7 +3596,7 @@ test('the pictures have no mail address and no account number', async (t) => {
   await open((await on()).link);
   await alarm();
   const page = drawn[0].find((one) => one.id === key)!;
-  assert.deepEqual([page.title, page.html], ['Mail of [mail]', `${kept}<style>p::before { content: "[mail]" }</style><p title="[account]">From [mail], [account]</p>`]);
+  assert.deepEqual([page.title, page.html], ['Mail of [hidden]', `${kept}<style>p::before { content: "[hidden]" }</style><p title="[hidden]">From [hidden], [hidden]</p>`]);
   assert.doesNotMatch(JSON.stringify(drawn), /ben@|globex|4455667788|AB1234567/);
 });
 

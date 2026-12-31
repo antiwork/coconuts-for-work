@@ -52,7 +52,7 @@ export const retry = (chat: Chat, tries: number, wait = 5 * minute) => Object.as
 // Telegram keeps what it gets, so mail addresses and account numbers stay out of the pictures, as far as this finds them.
 // In a page they can be anywhere, also in a style. An image, a layer and the decimals of a drawing have long numbers too.
 const hidden = (words: string) => words.split(/(base64,[\w+/=]+|z-index: ?\d+)/i).map((part, i) => i % 2 ? part
-  : part.replace(/(?<![\w.%+-])[\w.%+-]+@[a-z\d-]+(\.[a-z\d-]+)+/gi, '[mail]').replace(/\b(acct_\w+|[A-Z]{1,3}\d{6,}|(?<!\d\.)\d{9,})\b/g, '[account]')).join('');
+  : part.replace(/(?<![\w.%+-])[\w.%+-]+@[a-z\d-]+(\.[a-z\d-]+)+/gi, '[hidden]').replace(/\b(acct_\w+|[A-Z]{1,3}\d{6,}|(?<!\d\.)\d{9,})\b/g, '[hidden]')).join('');
 export const masked = <T>(widgets: T): T => JSON.parse(JSON.stringify(widgets), (_, value) => typeof value === 'string' ? hidden(value) : value);
 
 export const hook = (vault: Vault) => '/webhook/telegram/' + vault.proof('telegram', 'webhook'); // Only Telegram knows this path.

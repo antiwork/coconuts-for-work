@@ -602,7 +602,7 @@ export class Company {
   private turn = 0; // Of the reads that wait for a slow one, only the newest goes on.
   async alarm() {
     let read = false; // The company reads its sources now.
-    let chats: string[] = []; // The people whose pictures go out now. The next alarm has the rest.
+    let chats: string[] = []; // The people whose pictures go out now. The next alarm has the rest, so that many chats do not hold up the phones and the sources.
     const sent = await this.next(async () => {
       const waiting = await this.load();
       if (waiting && !waiting.company.kept && !waiting.company.devices.length && !waiting.company.invites.some((one) => one.until > Date.now())) {
