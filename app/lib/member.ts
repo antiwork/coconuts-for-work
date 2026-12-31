@@ -9,8 +9,9 @@ declare const MCP: { versions: string[]; mac: Spec; hosted: Spec };
 const spec = (mac: Mac) => mac.hosted ? MCP.hosted : MCP.mac;
 
 async function tools(mac: Mac) {
-  const { member_name, chats } = await mac.member(); // `chats`: the server has a bot, so a chat can get pictures.
-  return spec(mac).tools.filter(({ name }) => chats || name !== 'send_widgets').map((item) => ({ ...item, description: `For ${member_name}. ${item.description}` }));
+  // `chats`: the server has a bot, so a chat can get pictures. `personal`: the company of one person, so their agent need not ask who may see a widget.
+  const { member_name, chats, personal } = await mac.member(), who = `For ${member_name}${personal ? ', in a company that nobody else can join or see' : ''}. `;
+  return spec(mac).tools.filter(({ name }) => chats || name !== 'send_widgets').map((item) => ({ ...item, description: who + item.description }));
 }
 
 export async function call(mac: Mac, name: string, args: Record<string, unknown>) {

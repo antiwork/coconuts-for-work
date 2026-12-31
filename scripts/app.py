@@ -126,6 +126,12 @@ def sign_ins(found: dict) -> list[str]:
     return [name for name in ('github', 'google') if name in given]
 
 
+def personal(found: dict) -> bool:
+    """Does a personal Google account sign in here? A server of one domain refuses it."""
+    google = found.get('app_updates', {}).get('connector', {}).get('sign_in', {}).get('google')
+    return google is not None and 'domain' not in google
+
+
 def addresses(found: dict) -> str:
     """The zone in which each company has its address, or ''."""
     return found.get('app_updates', {}).get('connector', {}).get('sign_in', {}).get('addresses', '')
@@ -141,6 +147,7 @@ def env(found: dict) -> None:
                                     f'EXPO_PUBLIC_COCONUTS_WEB={updates.get("url", "")}\n'
                                     f'EXPO_PUBLIC_COCONUTS_START={1 if updates.get("connector", {}).get("companies") else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_SIGNIN={",".join(sign_ins(found))}\n'
+                                    f'EXPO_PUBLIC_COCONUTS_PERSONAL={1 if personal(found) else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_ADDRESSES={addresses(found) if sign_ins(found) else ""}\n'
                                     f'EXPO_PUBLIC_COCONUTS_PRICE={cost}\n'
                                     f'EXPO_PUBLIC_COCONUTS_FREE={found.get("free_days", "")}\n'

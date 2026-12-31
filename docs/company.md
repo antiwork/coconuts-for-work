@@ -239,7 +239,8 @@ stops new companies. It does not touch the ones that exist.
 
 `app_updates.connector.sign_in` lets people sign in at `app_updates.url` with GitHub, Google or both.
 The server has one OAuth app for every company. A company sets up nothing: the company of a person is
-their GitHub organization or their Google Workspace domain. It works with or without `companies`.
+their GitHub organization or their Google Workspace domain. [A personal Google account](#a-personal-google-account)
+gets a company for one person. It works with or without `companies`.
 
 ```json
 "sign_in": {
@@ -255,7 +256,7 @@ their GitHub organization or their Google Workspace domain. It works with or wit
   reads which page of GitHub the owner opens, and can try again from there. `server` names a GitHub Enterprise Server.
   The app can have "Token expiration" on, as each new OAuth app has: its tokens end after 8 hours, and the server renews them.
 - **Google**: one OAuth client of the type "Web application", with the redirect address
-  `<url>/signin/google/callback`. Only a verified account of a Google Workspace comes in, and its domain is its company.
+  `<url>/signin/google/callback`. A Workspace account comes in only with a verified address, and its company is its domain.
   Publish the app of the client ("In production"): the tokens of an app in testing end after 7 days, and its people sign in again.
 - The secrets are secrets of the Worker: `GITHUB_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. A deploy keeps them.
 
@@ -358,6 +359,26 @@ Without `addresses`, the company is the organization or the domain itself, and
 a person of several organizations chooses one. `github.organization` and `google.domain` make a server
 of one company: nobody else comes in.
 
+### A personal Google account
+
+A Google account that is in no Workspace, such as a Gmail account, opens a company for one person. On your own server,
+set `google.domain` to refuse these accounts, and the next check unpairs the devices of those that are there already.
+Without it, everybody with a Google account can start a company there.
+
+- The first sign-in shows which account it is and asks before it starts the company. A member of a team who picked the
+  wrong account goes back from there, and the server keeps nothing of it. After that the sign-in opens the company at once.
+- Nobody else can join it or see its widgets, and each tool of the agent says so. The person adds their own devices and
+  agents, and **Invite People** says how to share with a team.
+- The company belongs to the ID of the account, never to its email address. An email address at the domain of a
+  company opens nothing there, because a person can keep a Google account with that address after they leave.
+- It has no address and can take none, so it never holds the name of another company. At an address, the sign-in says so
+  and offers the person their own company.
+- It needs no seat, so its app shows no [plan](#a-plan-for-the-server).
+- [The check of who belongs](#what-the-server-keeps-and-who-stays) asks Google only whether the person still allows the
+  sign-in.
+- When a Workspace takes over the account, the next sign-in opens the company of that Workspace. The personal company
+  stays with the devices of the person, and the Workspace sees nothing of it.
+
 ### A demo company for a reviewer
 
 A store or a directory that reviews Coconuts asks for a login and a password, and its reviewer has no organization
@@ -398,8 +419,9 @@ Screen widget that updates by itself do not count: they go on when nobody uses t
 total. The server keeps a hash of each company and the time in one encrypted list, and a company is in it at most
 7 days after its last use, plus the time until the next change or read of the list.
 
-The secret `UNCOUNTED` leaves out the companies of the operator. It is a list with spaces between: the organization or
-the domain (`github:<id>`, `google:<domain>`), the address (`acme`) or the route of a company.
+The secret `UNCOUNTED` leaves out the companies of the operator. It is a list with spaces between: the organization, the
+domain or the personal account (`github:<id>`, `google:<domain>`, `google:person:<id>`), the address (`acme`) or the route
+of a company.
 
 ### A bot for pictures in a chat
 
@@ -533,7 +555,7 @@ person.
 The server keeps the account as `github:<id>` or `google:<id>` with the person, and the name of the
 account. With GitHub it also keeps the login, which each sign-in updates, so that an agent can tell two people with one
 name apart. A person who signs in again is the same person. The same human with a GitHub account and a
-Google account is two people, and a company belongs to one organization or one domain, not both. The
+Google account is two people, and a company belongs to one organization, one domain or one personal account. The
 sign-in ends with a link that pairs the device once, in five minutes.
 
 The phone app has the same buttons. It signs in in the browser of the phone, and the end opens the app.

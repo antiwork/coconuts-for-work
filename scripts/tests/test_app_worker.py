@@ -72,6 +72,17 @@ class SignIn(unittest.TestCase):
         sign_in = {'google': {'client_id': 'b'}, 'github': {'client_id': 'a'}}
         self.assertEqual(app.sign_ins(company('https://work.globex.test', rate_limit='7', sign_in=sign_in)), ['github', 'google'])
 
+    def test_the_app_offers_a_personal_google_account_only_where_one_comes_in(self):
+        google = {'client_id': 'b'}
+        for sign_in, comes in (({'google': google}, True), ({'google': google, 'github': {'client_id': 'a'}, 'addresses': 'globex.test'}, True),
+                               ({'google': {**google, 'domain': 'globex.test'}}, False), ({'github': {'client_id': 'a'}}, False), ({}, False)):
+            found = company('https://work.globex.test', rate_limit='7', **({'sign_in': sign_in} if sign_in else {}))
+            self.assertEqual(app.personal(found), comes, sign_in)
+            with tempfile.TemporaryDirectory() as folder, patch.object(app, 'APP', Path(folder)), patch.dict(app.os.environ, {'COCONUTS_COMPANY': 'company.json'}):
+                app.env(found)
+                self.assertIn(f'EXPO_PUBLIC_COCONUTS_PERSONAL={"1" if comes else ""}\n', (Path(folder) / '.env.local').read_text())
+        self.assertFalse(app.personal({}))
+
     def test_each_company_has_an_address_in_the_zone_beside_the_address_of_the_app(self):
         sign_in = {'addresses': 'globex.test', 'github': {'client_id': 'a'}}
         found = tomllib.loads(app.settings(company('https://app.globex.test', rate_limit='7', sign_in=sign_in)))

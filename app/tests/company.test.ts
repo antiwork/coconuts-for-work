@@ -1970,7 +1970,7 @@ test('after the free days a new person needs a free seat, and everybody who was 
   assert.deepEqual([await ask(token), await ask(ben)], ['', 'Ann']);
   assert.equal(await enters('Eve'), needs('Ann'));
   assert.equal(await enters('Eve'), needs('Ann'));
-  assert.doesNotMatch([...stored.values()].join(), /Eve/);
+  assert.doesNotMatch([...stored.values()].join(), /"Eve"/); // With the quotes: three letters alone can be in what is encrypted.
   // Ann sees who waits, once, and pays for them too. The others do not see it.
   assert.deepEqual(await call(token, 'GET', '/v1/plan'), { ...plan, people: 3, waits: ['Eve'], buy: buy(3) });
   assert.deepEqual(await call(ben, 'GET', '/v1/plan'), { price: '$4', people: 3, seats: 0 });

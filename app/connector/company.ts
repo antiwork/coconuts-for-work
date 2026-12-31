@@ -8,7 +8,7 @@ import { ask, bot, masked, nextOf, retry, send, startCode, timesOf, Unsent, zone
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
 import type { Shown } from './pictures';
 import { bought, freeDays, lasts, links, names, NOT_OURS, paid, price, session, taken, type Keys, type Purchase } from './plan';
-import { providers, zone } from './signin';
+import { personal, providers, zone } from './signin';
 import { address, call, CALLS, fitted, found, named, open, REST, sourced, type Enter, type Server, type Sources } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { ACCENTS, fill, opens, prepared, steady, takes, valued, type Display } from './tiles';
@@ -35,7 +35,7 @@ interface Invite { member: string; from?: string; code: string; until: number; a
 // `failed`: the first check with no clear answer since the last good one.
 interface Account { token: string; checked: number; failed?: number }
 interface Bento { ids: string[]; sizes: Record<string, Size> }
-// `home`: the GitHub organization or the Google Workspace domain whose people sign in to this company (connector/signin.ts).
+// `home`: the GitHub organization, the Google Workspace domain or the one personal Google account that signs in to this company (connector/signin.ts).
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
   accounts?: Record<string, Account>; kept?: boolean;
@@ -124,7 +124,7 @@ export const newRoute = (vault: Vault) => {
 };
 // The `home` of the demo company. No provider has this name, so no organization or domain can be it.
 export const DEMO = 'demo:company';
-// The company of a GitHub organization or a Google Workspace domain (`key` of connector/signin.ts) at this server.
+// The company of a GitHub organization, a Google Workspace domain or a personal Google account (`key` of connector/signin.ts) at this server.
 export const homeRoute = (vault: Vault, key: string) => {
   const id = toHex(fromBase64Url(vault.proof('company-of', key))!.slice(0, 16));
   return id + proof(vault, id);
@@ -420,7 +420,7 @@ export class Company {
       || (path === '/v1/sessions/set_data' && (state.widgets.get(String(body.key).trim())?.member ?? me.id) !== me.id)) this.free(state, device);
     switch (method + ' ' + path) {
       case 'GET /v1/state': return reply({ name });
-      case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name, ...(this.sends && { chats: true }) }] });
+      case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name, ...(this.sends && { chats: true }), ...(personal(state.company.home) && { personal: true }) }] });
       case 'GET /v1/push/config': return reply(await setup(device.id, state.company.sender));
       case 'PUT /v1/device/push': case 'DELETE /v1/device/push': return reply(await this.push(state, device, method === 'PUT' ? phone(body) : undefined));
       case 'POST /v1/device/widget-key': return reply(await this.widgetKey(state, device, body));
@@ -439,7 +439,7 @@ export class Company {
       case 'POST /v1/usage': return reply(await this.outsideRun(state, me, body));
       case 'POST /v1/device/invite': return reply(await this.invite(state, device, me, body));
       case 'GET /v1/people': return reply(await this.people(state, device, me));
-      case 'GET /v1/plan': case 'POST /v1/plan': if (!this.sells || !state.company.home) break; return reply(await this.plan(state, device));
+      case 'GET /v1/plan': case 'POST /v1/plan': if (!this.sells || !state.company.home || personal(state.company.home)) break; return reply(await this.plan(state, device));
       case 'DELETE /v1/device': return reply(await this.leave(state, device));
       case 'GET /v1/account': return reply(await this.account(state, me));
       case 'DELETE /v1/account': return reply(await this.deleteAccount(state, device, me, body));
@@ -522,9 +522,11 @@ export class Company {
     const challenge = 'challenge' in body ? text(body, 'challenge', 43) : undefined;
     // The first person gives the company its organization. After that only its people come in.
     if (found && found.company.home !== home) throw new Refused('This company belongs to another organization.', 403);
+    if ((personal(home) ?? identity) !== identity) throw new Refused('This company belongs to another person.', 403);
     const state = found ?? this.fresh(body, { id: key('person:'), name, identity }), { company } = state;
     company.home = home;
     if (home.startsWith('github:')) company.organization = text(body, 'name', 80);
+    if (personal(home)) company.name = text(body, 'name', 80); // It has the name of its person, and they can change that.
     if (typeof body.address === 'string') company.address = body.address;
     const known = company.people.find((one) => one.identity === identity);
     // Both limits first: a refusal changes nothing.
@@ -961,7 +963,7 @@ export class Company {
     if (go === true) {
       const entry = one.entry ?? await oauth.enter(door, back, signal), verifier = oauth.proof();
       await change(({ one }) => { Object.assign(one, entry ? { entry, verifier, went: device } : { door: null }); });
-      return entry && { open: oauth.page(door, entry, back, one.secret, verifier, company.home?.startsWith('google:') ? company.home.slice(7) : undefined) };
+      return entry && { open: oauth.page(door, entry, back, one.secret, verifier, company.home?.startsWith('google:') && !personal(company.home) ? company.home.slice(7) : undefined) };
     }
     if (one.went === device && refused === true) throw new oauth.Shut();
     if (one.went !== device || typeof code !== 'string') return {};
@@ -1181,17 +1183,17 @@ export class Company {
   // The way in for the people of the organization or the domain: they sign in there and need no invite.
   private join({ home, address, name, route }: Records) {
     const kind = home?.split(':')[0] ?? '', secret = kind === 'github' ? this.env.GITHUB_CLIENT_SECRET : this.env.GOOGLE_CLIENT_SECRET;
-    if (!home || !secret || !providers()[kind]) return;
+    if (!home || !secret || !providers()[kind] || personal(home)) return;
     // A company from before `address` was kept: most have the name of their organization or domain.
     const own = name.toLowerCase().split('.')[0], at = address ?? (homeRoute(this.vault, 'address:' + own) === route ? own : undefined);
     return { url: zone() && at ? `https://${at}.${zone()}` : issuer, by: kind === 'github' ? 'GitHub' : 'Google' };
   }
 
   // `last`: the company is erased when this device leaves. `ask_for_seat`: nobody new can join before this person adds a
-  // seat. It is empty for the person who can.
+  // seat. It is empty for the person who can. `personal`: nobody else can join at all.
   private async people({ company }: State, device: Device, me: Person) {
     const lead = this.lead(company), join = this.join(company), adds = join && await this.full(company) ? await this.adds(company) : undefined;
-    return { ...(join && { join: { ...join, ...(adds && { ask_for_seat: adds === me ? '' : adds.name }) } }), ...(company.home && { delete_account: `${issuer}/delete-account` }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: this.members(company).map(({ id, name, account }) => {
+    return { ...(join && { join: { ...join, ...(adds && { ask_for_seat: adds === me ? '' : adds.name }) } }), ...(company.home && { delete_account: `${issuer}/delete-account` }), ...(personal(company.home) && { personal: true }), lead: lead?.id === me.id, last: !company.devices.some((one) => one !== device && !one.agent), people: this.members(company).map(({ id, name, account }) => {
       const devices = company.devices.filter((one) => one.member === id);
       return { id, name, account, me: id === me.id, lead: id === lead?.id, devices: devices.length,
         ...(id === me.id && { paired: devices.map((one) => ({ id: one.id, name: one.name, agent: one.agent, this: one === device })) }) };
