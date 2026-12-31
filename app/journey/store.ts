@@ -6,7 +6,7 @@ import { site } from './scratch';
 // `silent`: the checkout never says that it is ready, as in a browser that blocks a part of it, and the store opens no page
 // of the membership for the app. `session`: the opening of that page that still counts. `until`: cancelled, and paid until then.
 // `ended`: the membership is over.
-export const store = { silent: false, company: '', payer: '', seats: 0, until: '', ended: false, session: '' };
+export const store = { silent: false, company: '', payer: '', seats: 0, until: '', ended: false, session: '', asked: 0 };
 
 // A page that the app shows in a frame. Each button gives its name and the seats to the address of the page, and the page
 // tells the answer. `expired`: from the start. A button "Keep" leaves the question of `step`, and the page is whole again.
@@ -55,6 +55,8 @@ export async function sells(request: IncomingMessage, response: ServerResponse):
   if (called === 'POST /subscriptions/membership/manage') {
     if (session !== store.session) return answer({ type: 'expired' });
     if (store.ended) return answer({ type: 'ended' });
+    // More seats cost more, so the store first asks the person who pays, by email. `asked`: the seats that wait for the answer.
+    if (press === 'Save' && quantity > store.seats) return answer({ type: 'confirmation_sent', asked: store.asked = quantity });
     if (press === 'Save') store.seats = quantity;
     if (press?.endsWith(noun)) store.until = press === stop ? '2099-01-15T12:00:00Z' : '';
     return answer({ type: press === stop ? 'cancelled' : 'updated' });

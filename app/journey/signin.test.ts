@@ -230,7 +230,11 @@ test('the first person of a company pays for its people without leaving the app'
   await plan.getByRole('button', { name: 'Add 1 Seat' }).click();
   await sheet.getByText('127.0.0.1:8796 takes the payments').waitFor();
   assert.equal(await subscription.locator('.stripe').getByLabel('Seats').inputValue(), '2');
-  await press('Save');
+  // It costs more, so the store asks by email first. The sheet closes when the payer comes back from there.
+  await Promise.all([page.waitForResponse((answer) => answer.url().includes('press=Save')), press('Save')]);
+  assert.deepEqual([store.seats, store.asked, await sheet.isVisible()], [1, 2, true]);
+  store.seats = store.asked;
+  await page.waitForFunction(() => window.dispatchEvent(new Event('focus')) && !document.querySelector('[title="Subscription"]'));
   await sheet.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement?.textContent === 'Paid for 2 people');
   assert.equal(store.seats, 2);
