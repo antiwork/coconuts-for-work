@@ -323,6 +323,8 @@ Gmail and Google Sheets only when their address is there. An address of another 
 2. In it, enable the API and the MCP API of each service, such as `gmail.googleapis.com` and `gmailmcp.googleapis.com`.
 3. On the consent screen, add the scopes of the list and no other one.
 4. Make an OAuth client of the type "Web application". Its redirect address is `<url>/connect/source/callback`.
+   Select **Use this client for an AI-powered agent**. Without it, Google shows its page and gives a token, but its MCP
+   servers refuse that token. A change of this setting can take a few hours.
 5. Set the Worker secret `SOURCE_CLIENT_SECRETS` to a JSON object with the secret of each client: `{"<client_id>":"<secret>"}`.
 
 `gmail.readonly` reads emails, and Google calls it "restricted". For an app that is open to every company, Google verifies the
