@@ -11,9 +11,9 @@
 <style>
   /* The look of the first page (index.html): its colors, its top and its foot, and one card with the words. */
   :root {
-    --canvas: #ebf6f3; --glow: #fbfefd; --ink: #271910; --soft: #5a493c; --label: #6f4c33; --line: rgba(39, 25, 16, .12);
-    --card: #fff; --focus: #271910; --accent: #271910; --on-accent: #fff;
-    --shadow: 0 1px 0 rgba(39, 25, 16, .04), 0 24px 48px -28px rgba(18, 70, 62, .5); --gutter: 24px;
+    --canvas: #ebf6f3; --glow: #fbfefd; --ink: #12211e; --soft: #4a5d58; --label: #2f6b5f; --line: rgba(18, 33, 30, .12);
+    --card: #fff; --focus: #12211e; --accent: #12211e; --on-accent: #fff;
+    --shadow: 0 1px 0 rgba(18, 33, 30, .04), 0 24px 48px -28px rgba(18, 70, 62, .5); --gutter: 24px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -39,7 +39,7 @@
   .top { display: flex; align-items: center; gap: 12px; padding-block: 20px; }
   .brand { display: inline-flex; align-items: center; gap: 12px; margin-right: auto; font-size: 17px; font-weight: 650;
            letter-spacing: -.01em; text-decoration: none; white-space: nowrap; }
-  .brand img { width: 38px; height: 38px; border-radius: 9px; box-shadow: 0 4px 12px rgba(39, 25, 16, .12), 0 0 0 1px rgba(39, 25, 16, .06); }
+  .brand img { width: 38px; height: 38px; border-radius: 9px; box-shadow: 0 4px 12px rgba(18, 33, 30, .12), 0 0 0 1px rgba(18, 33, 30, .06); }
   .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 18px; border-radius: 999px;
             background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 
@@ -123,7 +123,7 @@ read and what deletes it.</p>
 
 <section>
 <h2>Agents and other services</h2>
-<p>Our server runs no AI. The agent that you connect, such as Claude, ChatGPT or Codex, works with the access that you
+<p>Our server runs no AI. The agent that you connect, such as Claude or ChatGPT, works with the access that you
 give it, under the terms of its provider. The same goes for the other services that you connect or sign in with. You
 pay their costs, and we are not responsible for what they do.</p>
 <p>An agent can be wrong, and a number on a widget can be old. Check a number at its source before you decide something

@@ -142,7 +142,7 @@ A plain
 ## The store links of the site
 
 The page of `site/` claims no store. As it is committed, and for a company file without `stores`, it names no store,
-has no link to `/iphone` and says nothing of a review or a test: a missing link does not say where an app stands. Its
+has no link to `/iphone` and says nothing of a review or a test. It says only that the phone apps are coming soon. Its
 first button opens the app in a browser. `/iphone` stays as a redirect to `site.iphone_url`, for links that are out already.
 
 Add a link on the day that its store shows the app to everyone, and only when that app can start or join a company on
