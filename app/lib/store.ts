@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { onHomeScreen, type Bento } from './data';
-import { direct, Mac, pairDevice, pairLink, RELAY, startCompany, type Pairing } from './mac';
+import { direct, Mac, pairDevice, pairLink, RELAY, signedPairing, startCompany, type Pairing } from './mac';
 import { boxOf, fromBase32, newBox, openBox, type Box, type Setup } from './tunnel';
 
 const web = Platform.OS === 'web';
@@ -139,6 +139,8 @@ export const pair = async (setup: Setup, device: string): Promise<Mac> => {
   await keep(SIGNED, null).catch(() => undefined);
   return mac;
 };
+
+export const enter = async (account: string, device: string): Promise<Mac> => opened(await signedPairing(account, device));
 
 export const start = async (company: string, member: string, device: string): Promise<Mac> =>
   opened(await startCompany(company, member, device));

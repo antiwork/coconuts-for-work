@@ -1,14 +1,14 @@
 // The screens of a company with no Mac: start one, its people, another device, leaving.
 import React, { useEffect, useRef, useState } from 'react';
 import { Image, Linking, Platform, Share, Text, TextInput, View } from 'react-native';
-import { Button, Copy, PhoneCode, Quiet, Title, deadline, mobile } from './invite';
+import { Button, Copy, PhoneCode, Quiet, Sheet, Title, deadline, mobile } from './invite';
 import { named } from './address';
 import { Membership, Price, here, shop } from './checkout';
 import { random, sha256 } from './crypto';
-import { Unpaired, appAddress, inviteLink, type Mac } from './mac';
+import { InvalidCode, Unpaired, appAddress, inviteLink, type Mac } from './mac';
 import { PRICE, opening, readPlan, stillPaid, type Plan } from './plan';
 import { toBase64Url, utf8 } from './tunnel';
-import { SIGNED, keep, start } from './store';
+import { SIGNED, enter, keep, start } from './store';
 import { useTheme } from './theme';
 
 export const START = process.env.EXPO_PUBLIC_COCONUTS_START === '1';
@@ -29,14 +29,17 @@ let asked = (() => {
   if (name) history.replaceState(history.state, '', '/');
   return named(name) ? name : '';
 })();
-// The server ends a sign-in at `/#signed/<code>`: a link that pairs this browser, once. It leaves the address at once.
+// The server ends a sign-in at `/#signed/<which one>`, and `Ending` then asks it for the pairing.
+// An address holds no code: whatever else is there signs in nobody. It leaves the address at once.
 let signed = (() => {
   if (Platform.OS !== 'web' || typeof location === 'undefined') return '';
-  const code = /^#signed\/([a-z2-7]+)$/.exec(location.hash)?.[1];
-  if (code) history.replaceState(history.state, '', '/');
-  return code ? `coconut://pair/${code}` : '';
+  const { hash } = location;
+  if (hash.startsWith('#signed/')) history.replaceState(history.state, '', '/');
+  return /^#signed\/(github|google|demo)$/.exec(hash)?.[1] ?? '';
 })();
-export const takeSigned = () => { const link = signed; signed = ''; return link; };
+export const takeSigned = () => { const which = signed; signed = ''; return which; };
+// A sign-in that nobody finishes: the browser forgets it now, and not after its 5 minutes.
+export const dropSigned = (account: string) => void fetch(`${appAddress}/signin/${account}/pair`, { method: 'DELETE' }).catch(() => undefined);
 export const PEOPLE = 'People';
 export const INVITE = 'Invite People';
 export const DEVICE = 'Add Another Device';
@@ -87,6 +90,42 @@ export function SignIn({ title = 'Sign in', line = FINDS, onOther }: { title?: s
         : <Quiet testID="sign-in-others" text="Other Ways to Sign In" disabled={going !== undefined} onPress={onOther} />}
       <Price />
     </View>
+  );
+}
+
+// The last step of a sign-in on the web, in place of the first screen and of the page that connects an agent. A failure on the
+// way leaves the sign-in good for 5 minutes, so the same step can run again. `onOver`: it is over, or the person starts over.
+export const ENDED = { title: 'Sign in again', line: 'The last sign-in didn’t finish.' };
+export function Ending({ account, device, onMac, onOver }: { account: string; device: string; onMac: (mac: Mac) => void; onOver: (failed: boolean) => void }) {
+  const t = useTheme();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const begun = useRef(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      onMac(await enter(account, device));
+    } catch (e) {
+      if (e instanceof InvalidCode) return onOver(true);
+      setError(hostedFailure(e));
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!begun.current) void go();
+    begun.current = true;
+  }, []);
+  return (
+    <Sheet>
+      <View testID="ending" style={{ gap: 16 }}>
+        <Title>{error ? 'Sign-in didn’t finish' : 'Signing in…'}</Title>
+        {error !== '' && <>
+          <Text accessibilityRole="alert" style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>{error}</Text>
+          <Button text={busy ? 'Signing in…' : 'Try Again'} disabled={busy} onPress={go} />
+          <Quiet text="Start Over" disabled={busy} onPress={() => { dropSigned(account); onOver(false); }} />
+        </>}
+      </View>
+    </Sheet>
   );
 }
 

@@ -19,7 +19,7 @@ import { Approval } from './lib/approval';
 import { Subscription, shop } from './lib/checkout';
 import { Source, SOURCE } from './lib/source';
 import { Brand, Button, CONNECT, Connect, Connector, Invite, Quiet, Send, Title, deadline, useInvite } from './lib/invite';
-import { Address, DELETE, DELETED, DELETES, DEVICE, Device, HOSTED, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, deletion, hostedFailure, leaving, takeSigned } from './lib/hosted';
+import { Address, DELETE, DELETED, DELETES, DEVICE, Device, ENDED, Ending, HOSTED, INVITE, PEOPLE, People, SIGNIN, START, SignIn, Start, deletion, dropSigned, hostedFailure, leaving, takeSigned } from './lib/hosted';
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
 import { tellServer, type Plan } from './lib/plan';
@@ -90,7 +90,7 @@ function Pair({ onMac, onStart = onMac, first, back, gone, asks }: { onMac: (mac
   const [withMac, openMac] = useState(!HOSTED);
   const [others, showOthers] = useState(SIGNIN.length === 0 || back !== undefined);
   useEffect(() => {
-    if (HOSTED) kept('coconuts.code').then((saved) => { if (JSON.parse(saved ?? 'null')?.expires * 1000 > Date.now()) { openMac(true); showOthers(true); } }).catch(() => undefined);
+    if (HOSTED) kept('coconuts.code').then((saved) => { if (JSON.parse(saved ?? 'null')?.expires * 1000 > Date.now()) { openMac(true); if (asks !== ENDED) showOthers(true); } }).catch(() => undefined);
   }, []);
 
   const finish = useCallback(async (setup: Setup, fromCode = false) => {
@@ -141,7 +141,7 @@ function Pair({ onMac, onStart = onMac, first, back, gone, asks }: { onMac: (mac
   }, [finish]);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return void take(takeSigned());
+    if (Platform.OS === 'web') return;
     Linking.getInitialURL().then((url) => url && take(url)).catch(() => undefined);
     const heard = Linking.addEventListener('url', ({ url }) => take(url));
     return () => heard.remove();
@@ -1203,6 +1203,15 @@ function Root() {
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);
   }, []);
+  // The end of a sign-in on the web, until this browser has its pairing. A browser that is signed in stays so.
+  const [ending, setEnding] = useState(takeSigned);
+  const [ended, setEnded] = useState(false);
+  useEffect(() => {
+    if (!mac) return;
+    setEnded(false);
+    if (ending) dropSigned(ending);
+    setEnding('');
+  }, [mac, ending, ended]);
   const scheduling = useRef(Promise.resolve());
   useEffect(() => {
     if (mac === undefined) return;
@@ -1213,14 +1222,15 @@ function Root() {
   if (mac === undefined) return <View style={{ flex: 1, backgroundColor: t.ground }} />;
   // The widget that the app started for does not open once more.
   const close = () => { setLaunch({ id: null, saved: null }); invite.close(); };
-  if (invite.approval) return <Approval key={invite.approval} request={invite.approval} mac={mac} onMac={setMac} close={close}
+  if (mac === null && ending) return <Ending account={ending} device={THIS} onMac={(made) => { setEnding(''); setMac(made); }} onOver={(over) => { setEnding(''); setEnded(over); }} />;
+  if (invite.approval) return <Approval key={invite.approval} request={invite.approval} ended={ended} mac={mac} onMac={setMac} close={close}
     pair={(first, back) => <Pair onMac={setMac} onStart={started} first={first} back={back} />} loading={<Juggle size={12} />} />;
   if (invite.source && mac) return <Source key={invite.source.join()} link={invite.source} mac={mac} onMac={setMac} close={close} loading={<Juggle size={12} />} />;
   if (invite.url && !invite.deletes && !invite.source) return <Invite key={invite.url} url={invite.url} mac={mac} onMac={setMac} onClose={close} />;
   if (mac === null) {
     return RELAY === ''
       ? <View style={{ flex: 1, backgroundColor: t.ground, padding: 28, justifyContent: 'center' }}><Text style={{ color: t.soft, fontSize: 17 }}>{HOSTED ? 'This build has no server, so it reaches no company.' : 'This build has no company, so it reaches no Mac.'}</Text></View>
-      : <Pair onMac={setMac} onStart={started} gone={gone} asks={invite.source ? SOURCE : invite.deletes ? DELETES : undefined} />;
+      : <Pair onMac={setMac} onStart={started} gone={gone} asks={ended ? ENDED : invite.source ? SOURCE : invite.deletes ? DELETES : undefined} />;
   }
   return <Home mac={mac} launch={launch} fresh={fresh} deletes={invite.deletes} onDeletes={invite.close} onUnpaired={(deleted) => { setGone(deleted); setFresh(false); setMac(null); setLaunch({ id: null, saved: null }); }} />;
 }

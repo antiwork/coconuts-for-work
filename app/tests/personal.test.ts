@@ -1,4 +1,5 @@
-// The way in with a personal Google account, through the real Worker and the real companies. Only Google is played here.
+// The way in with a personal Google account, and the last step of each sign-in on the web, through the real Worker and the
+// real companies. Only Google is played here.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
@@ -29,10 +30,10 @@ const buttons = (html: string): Record<string, string> => Object.fromEntries([..
 
 // `says`: what Google answers at another address than the one of its tokens.
 async function server(t: test.TestContext, says: Record<string, object> = {}) {
-  const { connector } = await import('../connector/worker'), { Company } = await import('../connector/company'), { hostedPairing, Mac } = await import('../lib/mac');
+  const { connector } = await import('../connector/worker'), { Company } = await import('../connector/company'), { hostedPairing, Mac, signedPairing } = await import('../lib/mac');
   const google = new Map<string, Account>(), objects = new Map<string, { object: CompanyObject; stored: Map<string, string> }>();
-  let down = false;
-  const env = { MCP_KEY: 'ab'.repeat(32), GOOGLE_CLIENT_SECRET: 'secret', CHECKOUT_TOKEN: 'secret', MCP_LIMIT: { limit: async () => ({ success: true }) },
+  let down = false, slow = false;
+  const env = { MCP_KEY: 'ab'.repeat(32), GOOGLE_CLIENT_SECRET: 'secret', CHECKOUT_TOKEN: 'secret', DEMO_PASSWORD_HASH: createHash('sha256').update('sample data').digest('hex'), MCP_LIMIT: { limit: async () => ({ success: !slow }) },
     COMPANIES: { idFromName: (name: string) => name, get: (name: string) => ({ fetch: async (request: Request) => down ? Response.json({}, { status: 500 }) : made(name).object.fetch(request) }) } };
   const made = (name: string) => {
     const known = objects.get(name);
@@ -62,10 +63,13 @@ async function server(t: test.TestContext, says: Record<string, object> = {}) {
     return Response.json({ id_token: `a.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.b`, ...(code && { refresh_token: code }) });
   });
   const browser = () => {
-    let jar = '';
+    const jar = new Map<string, string>(), cookie = () => [...jar].map((one) => one.join('=')).join('; ');
     const get = async (path: string) => {
-      const response = (await connector(new Request(new URL(path, ISSUER), { headers: { cookie: jar } }), env as never))!;
-      jar = response.headers.get('set-cookie')?.split(';')[0] ?? jar;
+      const response = (await connector(new Request(new URL(path, ISSUER), { headers: { cookie: cookie() } }), env as never))!;
+      for (const set of response.headers.getSetCookie()) {
+        const [, name, value] = /^([^=]+)=([^;]*)/.exec(set)!;
+        if (/Max-Age=0\b/.test(set)) jar.delete(name); else jar.set(name, value);
+      }
       return response;
     };
     // `path` is the button that the person taps. Google then sends this browser back as `account`.
@@ -82,15 +86,18 @@ async function server(t: test.TestContext, says: Record<string, object> = {}) {
       const response = await signIn(account, path), links = buttons(await response.clone().text()), own = links[START] ?? links[OPEN];
       return own ? get(own) : response;
     };
-    return { get, signIn, open, cookie: () => jar };
+    return { get, signIn, open, cookie };
   };
   const post = async (path: string, body: object, token = '') => (await connector(new Request(ISSUER + path, { method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) }, body: JSON.stringify(body) }), env as never))!;
-  // The device that opens the link of a sign-in, and what it asks its company later.
+  // The last step of a sign-in on the web, as the page of this server asks for it with the cookie of its browser.
+  const finish = async (cookie: string, which = 'google', headers: Record<string, string> = { origin: ISSUER }, method = 'POST', at = ISSUER) => (await connector(new Request(`${at}/signin/${which}/pair`, { method,
+    headers: { 'Content-Type': 'application/json', cookie, ...headers }, ...(method === 'POST' && { body: '{"device_name":"Coconuts on the web"}' }) }), env as never))!;
+  // The device that opens the link of a sign-in, or the browser with its cookie, and what it asks its company later.
   const pair = async (link: string, verifier?: string, status = 200) => {
-    const { route, secret } = parseSetup(link)!;
-    const response = await post(`/company/${route}/v1/pair`, { code: Buffer.from(secret).toString('base64url'), device_name: 'Device', ...(verifier && { verifier }) });
-    const { token } = await response.json() as { token: string };
+    const setup = parseSetup(link);
+    const response = setup ? await post(`/company/${setup.route}/v1/pair`, { code: setup.code, device_name: 'Device', ...(verifier && { verifier }) }) : await finish(link);
+    const { route = setup?.route, token } = await response.json() as { route?: string; token: string };
     assert.equal(response.status, status);
     const call = async (method: string, path: string, body?: object, expected = 200) => {
       const answer = method === 'GET' ? (await connector(new Request(`${ISSUER}/company/${route}${path}`, { headers: { Authorization: 'Bearer ' + token } }), env as never))! : await post(`/company/${route}${path}`, body ?? {}, token);
@@ -101,10 +108,11 @@ async function server(t: test.TestContext, says: Record<string, object> = {}) {
   };
   const linked = (response: Response) => {
     assert.equal(response.status, 302);
-    return response.headers.get('location')!.replace(ISSUER + '/#signed/', 'coconut://pair/');
+    assert.equal(response.headers.get('location'), ISSUER + '/#signed/google');
+    return response.headers.get('set-cookie')!.split(';')[0];
   };
   const opened = async (account: Account, path?: string) => pair(linked(await browser().open(account, path)));
-  return { browser, pair, linked, opened, google, asked: () => asked, fail: (now: boolean) => { down = now; }, enter: (route: string, body: object) => made(route).object.fetch(new Request(ISSUER + '/enter', { method: 'POST',
+  return { browser, connector: (request: Request) => connector(request, env as never) as Promise<Response>, finish, signedPairing, pair, linked, opened, google, asked: () => asked, fail: (now: boolean) => { down = now; }, limit: (now: boolean) => { slow = now; }, enter: (route: string, body: object) => made(route).object.fetch(new Request(ISSUER + '/enter', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, ...body }) })),
     companies: () => [...objects].filter(([, { stored }]) => stored.size).map(([name]) => name) };
 }
@@ -410,4 +418,113 @@ test('to connect their Gmail, a personal account goes to a page of Google that o
   };
   assert.deepEqual(await page(HAL), [google, 'gmail-1', at, 'gmail.readonly', null]);
   assert.deepEqual(await page(JUNO, '/signin/google?company=acme'), [google, 'gmail-1', at, 'gmail.readonly', 'acme.test']); // Only the accounts of their Workspace.
+});
+
+const JAR = '__Host-coconut-signed-', BEGUN = '__Host-coconut-signin-';
+const demo = (connector: (request: Request) => Promise<Response>) => connector(new Request(ISSUER + '/signin/demo', { method: 'POST',
+  headers: { origin: ISSUER }, body: new URLSearchParams({ login: 'demo', password: 'sample data' }) }));
+
+test('web: a sign-in ends with no code in the address, and only the browser that has its cookie pairs, once', async (t) => {
+  const { browser, connector, finish } = await server(t);
+  for (const [which, end] of [['google', () => browser().open(HAL)], ['demo', () => demo(connector)]] as const) {
+    const answer = await end(), [set, ...rest] = answer.headers.getSetCookie();
+    assert.deepEqual(rest, which === 'google' ? [`${BEGUN}google=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Secure`] : []);
+    assert.deepEqual([answer.status, answer.headers.get('location')], [302, `${ISSUER}/#signed/${which}`]);
+    assert.deepEqual([answer.headers.get('cache-control'), answer.headers.get('referrer-policy')], ['no-store', 'no-referrer']);
+    assert.match(set, new RegExp(`^${JAR}${which}=[\\w-]+; HttpOnly; SameSite=Lax; Path=/; Max-Age=300; Secure$`));
+    assert.doesNotMatch(set, /[a-z2-7]{60}/); // No link can be read in it.
+    // The same address in another browser, which has no cookie.
+    const other = await finish('', which);
+    assert.deepEqual([other.status, other.headers.get('set-cookie')], [401, null]);
+    const cookie = set.split(';')[0], mine = await finish('theme=dark; ' + cookie, which), paired = await mine.json() as { route: string; name: string; token: string };
+    assert.equal(mine.status, 200);
+    assert.deepEqual([paired.name, mine.headers.get('cache-control')], [which === 'demo' ? 'Demo company' : 'Hal Jordan’s company', 'no-store']);
+    const people = await connector(new Request(`${ISSUER}/company/${paired.route}/v1/people`, { headers: { Authorization: 'Bearer ' + paired.token } }));
+    assert.deepEqual(names(await people.json()), [which === 'demo' ? 'Sam' : 'Hal Jordan']);
+    assert.equal((await finish(cookie, which)).status, 401);
+  }
+});
+
+test('web: another tab that begins a sign-in leaves the end of this one, and a page that needs no sign-in forgets it', async (t) => {
+  const { browser, finish } = await server(t), mine = browser();
+  await mine.open(HAL);
+  await mine.get('/signin/google');
+  await mine.get('/signin/google/callback?error=access_denied');
+  const forgotten = await finish(mine.cookie(), 'google', undefined, 'DELETE');
+  assert.deepEqual([forgotten.status, forgotten.headers.get('set-cookie')], [204, `${JAR}google=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Secure`]);
+  assert.equal((await finish(mine.cookie())).status, 200);
+});
+
+test('web: a code from "Add Another Device" ends no sign-in, in the address or in the cookie', async (t) => {
+  const { opened, pair, finish } = await server(t), hal = await opened(HAL);
+  const { link } = await hal.call('POST', '/v1/device/invite') as { link: string }, code = link.slice('coconut://pair/'.length);
+  for (const value of [code, encodeURIComponent(link), Buffer.from(JSON.stringify({ link })).toString('base64url')])
+    assert.equal((await finish(`${JAR}google=${value}`)).status, 401);
+  assert.equal((await finish('', code)).status, 404);
+  await pair(link); // The code itself is good, for the device that its person gives it to.
+});
+
+test('web: the last step takes only a page of this server, and only the cookie of the end of that sign-in', async (t) => {
+  const { browser, finish, companies } = await server(t), mine = browser();
+  await mine.open(HAL);
+  const cookie = mine.cookie(), value = cookie.split('=')[1];
+  for (const headers of [{}, { origin: 'https://evil.example' }, { origin: 'null' }, { origin: 'https://acme.work.test' }] as Record<string, string>[])
+    assert.equal((await finish(cookie, 'google', headers)).status, 403, headers.origin);
+  assert.equal((await finish(cookie, 'google', undefined, 'POST', 'https://other.test')).status, 403);
+  assert.equal((await finish(cookie, 'google', undefined, 'GET')).status, 405);
+  assert.equal((await finish(cookie, 'google', { origin: 'https://evil.example' }, 'DELETE')).status, 403);
+  for (const which of ['github', 'demo']) assert.equal((await finish(`${JAR}${which}=${value}`, which)).status, 401);
+  assert.equal((await finish(cookie, 'other')).status, 404);
+  assert.equal((await finish(`${JAR}google=${value.slice(0, -2)}AA`)).status, 401);
+  // A sign-in that another tab began: it is not the end of one, and it goes on.
+  const tab = browser(), start = await tab.get('/signin/google'), begun = await finish(tab.cookie());
+  assert.deepEqual([begun.status, begun.headers.get('set-cookie')], [401, null]);
+  assert.equal(new URL(start.headers.get('location')!).host, 'accounts.google.com');
+  // And the cookie of an end begins nothing.
+  assert.equal((await mine.get('/signin/google/callback?state=x&code=y')).status, 400);
+  assert.equal(companies().length, 1);
+  assert.equal((await finish(cookie)).status, 200);
+});
+
+test('web: after a failure in the last step the same browser tries again, and the app says what to do', async (t) => {
+  const { browser, finish, signedPairing, fail, limit } = await server(t), mine = browser();
+  await mine.open(HAL);
+  const step = () => signedPairing('google', 'Coconuts on the web', async (request) => {
+    const { pathname } = new URL(request.url);
+    assert.deepEqual([pathname, request.method, await request.clone().json()], ['/signin/google/pair', 'POST', { device_name: 'Coconuts on the web' }]);
+    const answer = await finish(mine.cookie());
+    assert.equal(answer.headers.get('set-cookie'), null); // What another tab has there stays.
+    return answer;
+  });
+  fail(true);
+  await assert.rejects(step(), (error: Error) => error.message === 'Coconuts refused (500).');
+  fail(false);
+  limit(true);
+  await assert.rejects(step(), /Too many tries\. Wait a minute\./);
+  limit(false);
+  // An answer of something else on the way, such as the page of a hotel network, saves no empty sign-in.
+  await assert.rejects(signedPairing('google', 'x', async () => new Response('<html>')), /Coconuts refused \(200\)/);
+  const { token, macName } = await step();
+  assert.deepEqual([macName, token.length], ['Hal Jordan’s company', 43]);
+  const { InvalidCode } = await import('../lib/mac');
+  await assert.rejects(step(), (error: Error) => error instanceof InvalidCode && error.message === 'Sign in again.');
+});
+
+test('web: the code of a sign-in runs out after 5 minutes, whatever the browser keeps', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { browser, finish } = await server(t), mine = browser();
+  await mine.open(HAL);
+  t.mock.timers.tick(5 * 60_000 + 1);
+  const late = await finish(mine.cookie());
+  assert.equal(late.status, 401);
+});
+
+test('phone app: the end of its sign-in gives the browser no cookie that pairs', async (t) => {
+  const { browser, finish, pair } = await server(t), tab = browser(), verifier = 'v'.repeat(43);
+  await pair((await browser().open(HAL)).headers.get('set-cookie')!.split(';')[0]);
+  const end = await tab.signIn(HAL, `/signin/google?app=${hashed(verifier)}`);
+  assert.deepEqual([end.status, end.headers.get('location')], [200, null]);
+  assert.equal(end.headers.get('set-cookie'), `${BEGUN}google=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Secure`);
+  assert.equal((await finish(tab.cookie())).status, 401);
+  await pair(/coconut:\/\/pair\/[a-z2-7]+/.exec(await end.text())![0], verifier);
 });

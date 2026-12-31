@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Text, View } from 'react-native';
-import { SIGNIN, SignIn, takeSigned } from './hosted';
+import { ENDED, SIGNIN, SignIn } from './hosted';
 import { Button, Copy, mobile, PhoneCode, Quiet, Sheet, Title, settled } from './invite';
-import { appAddress, InvalidCode, setupOfLink, Unpaired, type Mac } from './mac';
+import { appAddress, Unpaired, type Mac } from './mac';
 import { disconnectPhone } from './notify';
-import { pair as pairWith } from './store';
 import { useTheme } from './theme';
 
 interface Prompt { name: string; host: string; match: string; until: number; phone?: string }
@@ -13,7 +12,6 @@ interface Identity { member_name: string; name: string }
 
 const web = Platform.OS === 'web';
 const expired = 'This request expired.';
-class Unfinished extends Error {}
 
 async function send<T>(request: string, action: string, data = {}): Promise<T> {
   if (!appAddress || !/^[\w-]{43}(?:\.[\w-]{43})?$/.test(request)) throw new Error(expired);
@@ -32,8 +30,8 @@ function redirect(result: Result, host: string) {
   window.location.replace(url.href);
 }
 
-export function Approval({ request, mac, onMac, pair, loading, close }: {
-  request: string; mac: Mac | null; onMac: (mac: Mac | null) => void; pair: (first?: React.ReactNode, back?: () => void) => React.ReactNode; loading: React.ReactNode; close: () => void;
+export function Approval({ request, ended, mac, onMac, pair, loading, close }: {
+  request: string; ended: boolean; mac: Mac | null; onMac: (mac: Mac | null) => void; pair: (first?: React.ReactNode, back?: () => void) => React.ReactNode; loading: React.ReactNode; close: () => void;
 }) {
   const t = useTheme();
   const [prompt, setPrompt] = useState<Prompt>();
@@ -44,10 +42,7 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
   const [answer, setAnswer] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
-  const entering = useRef<string>(undefined);
-  entering.current ??= takeSigned();
   const fail = (e: unknown) => {
-    if (e instanceof Unfinished) return setError(e.message);
     if (!(e instanceof Error) || e.message !== expired) return setError(mac && !mac.hosted ?
       'Couldn’t connect. Check that the company’s Mac is online. Then try again.' : 'Couldn’t connect. Check your connection. Then try again.');
     settled();
@@ -58,19 +53,6 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
     setPrompt(undefined);
     setError('');
     (async () => {
-      // The sign-in came back here with a link that signs in this browser, once. The person still chooses Allow.
-      if (!mac && entering.current) {
-        const setup = setupOfLink(entering.current);
-        try {
-          const made = await pairWith(setup!, 'Coconuts on the web');
-          entering.current = '';
-          return onMac(made);
-        } catch (e) {
-          const over = !setup || e instanceof InvalidCode; // If not, the link still works.
-          if (over) entering.current = '';
-          throw new Unfinished(`The sign-in did not finish. ${setup ? (e as Error).message + ' ' : ''}${over ? 'Sign in' : 'Try'} again.`);
-        }
-      }
       const info = await send<Prompt>(request, 'prompt');
       const who = await mac?.member().catch(async (e) => {
         if (!(e instanceof Unpaired)) throw e;
@@ -167,7 +149,7 @@ export function Approval({ request, mac, onMac, pair, loading, close }: {
         <Title>{connect}</Title>
         {warning}
       </View>}
-      {signs && <SignIn title={foreign ? undefined : connect} line="Sign in first. Then choose Allow." onOther={() => setPairing(true)} />}
+      {signs && <SignIn title={foreign ? undefined : connect} line={ended ? `${ENDED.line} Sign in again, then choose Allow.` : 'Sign in first. Then choose Allow.'} onOther={() => setPairing(true)} />}
       {!signs && <View style={card}>
         <Title>{member ? `Let ${prompt.name} make widgets for you in ${member.name}?` : connect}</Title>
         {member ? <>

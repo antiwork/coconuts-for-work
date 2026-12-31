@@ -739,3 +739,92 @@ test('a reviewer opens the demo company with a login and a password', { timeout:
   assert.equal(new URL(page.url()).hash, '');
   assert.equal(await people(page, 'Sam'), 1);
 });
+
+// Every way to the last step of a sign-in, with the address of its end in the hands of somebody else.
+const wide = async () => (await browser.newContext({ viewport: { width: 430, height: 932 } })).newPage();
+const review = async (page: Page) => {
+  await page.goto(site + '/signin/demo');
+  await page.getByLabel('Login').fill('demo');
+  await page.getByLabel('Password').fill('sample data');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+};
+const paired = (page: Page) => page.evaluate(() => localStorage.getItem('coconuts.pairing'));
+const shot = (page: Page, name: string) => process.env.JOURNEY_SHOTS ? page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/${name}.png` }) : undefined;
+
+test('the address at the end of a sign-in signs in nobody in another browser, and neither does a code in it', { timeout: 120_000 }, async () => {
+  const page = await open(), ends: string[] = [];
+  page.on('response', (response) => { if (response.headers().location?.includes('#signed/')) ends.push(response.headers().location); });
+  await signIn(hal, 'acme', page);
+  await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  await review(page); // A browser that is signed in already stays so.
+  await page.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+  assert.deepEqual(ends, [`${site}/#signed/github`, `${site}/#signed/demo`]);
+  assert.equal(JSON.parse((await paired(page))!).macName, 'acme');
+  const link: string = await page.evaluate(async () => {
+    const { route, token } = JSON.parse(localStorage.getItem('coconuts.pairing')!);
+    return (await (await fetch(`/company/${route}/v1/device/invite`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: '{}' })).json()).link;
+  });
+  for (const end of [...ends, `${site}/#signed/${link.slice('coconut://pair/'.length)}`]) {
+    const other = await wide();
+    await other.goto(end);
+    await other.getByTestId('sign-in').waitFor({ timeout: 60_000 });
+    if (ends.includes(end)) await other.getByText('The last sign-in didn’t finish.').waitFor().then(() => shot(other, 'over-first-light'));
+    else await other.waitForTimeout(1000);
+    assert.equal(await other.getByRole('button', { name: 'Try Again' }).count(), 0);
+    assert.equal(await paired(other), null, end);
+    assert.equal(new URL(other.url()).hash, '');
+  }
+});
+
+test('a sign-in whose last step fails goes on with Try Again, on the first screen and for an agent', { timeout: 180_000 }, async () => {
+  account = hal;
+  const { begin } = await client(site);
+  for (const [name, end, done] of [
+    ['first', review, (page: Page) => page.getByTestId('widget-finance').first()],
+    ['agent', (page: Page) => page.getByRole('button', { name: 'Continue with GitHub' }).click(), (page: Page) => page.getByText('Let Claude make widgets for you in acme?')],
+  ] as const) {
+    const page = await wide();
+    let tries = 0;
+    if (name === 'agent') await begin(page);
+    await page.route('**/signin/*/pair', (route) => ++tries < 3 ? route.abort() : route.continue());
+    await end(page);
+    const card = page.getByTestId('ending'), again = card.getByRole('button', { name: 'Try Again' });
+    await card.getByText('Coconuts is not reachable. Check your connection.').waitFor({ timeout: 30_000 });
+    await shot(page, `again-${name}-light`);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await shot(page, `again-${name}-dark`);
+    const second = page.waitForEvent('requestfailed');
+    await again.click();
+    await second;
+    await again.click();
+    await done(page).waitFor({ timeout: 60_000 });
+    assert.equal(tries, 3);
+  }
+  // An end that this browser does not have goes back to the sign-in of the page that connects an agent.
+  const agent = await wide();
+  await begin(agent);
+  await agent.goto('about:blank');
+  await agent.goto(site + '/#signed/github');
+  await agent.getByText('The last sign-in didn’t finish. Sign in again, then choose Allow.').waitFor();
+  await agent.getByRole('button', { name: 'Continue with GitHub' }).waitFor();
+  await shot(agent, 'over-agent-light');
+  // Start Over goes back to the first screen, and the browser forgets that sign-in.
+  const page = await wide();
+  await page.route('**/signin/*/pair', (route) => route.request().method() === 'POST' ? route.abort() : route.continue());
+  await review(page);
+  const forgets = page.waitForResponse((response) => response.request().method() === 'DELETE');
+  await page.getByRole('button', { name: 'Start Over' }).click();
+  await page.getByTestId('sign-in').waitFor();
+  assert.equal((await forgets).status(), 204);
+  assert.deepEqual((await page.context().cookies()).filter(({ name }) => name.includes('signed')), []);
+});
+
+test('two tabs of one browser that end a sign-in at the same time are both signed in', { timeout: 120_000 }, async () => {
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 } }), tabs = [await context.newPage(), await context.newPage()];
+  const held: (() => void)[] = [];
+  for (const tab of tabs) await tab.route('**/signin/demo/pair', async (route) => { await new Promise<void>((go) => { held.push(go); }); await route.continue(); });
+  for (const tab of tabs) await review(tab);
+  while (held.length < 2) await tabs[0].waitForTimeout(100);
+  for (const go of held) go();
+  for (const tab of tabs) await tab.getByTestId('widget-finance').first().waitFor({ timeout: 60_000 });
+});

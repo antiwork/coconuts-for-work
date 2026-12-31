@@ -279,6 +279,17 @@ export async function startCompany(name: string, member: string, device_name: st
   return hostedPairing(made.route, made.name, made.token);
 }
 
+// The last step of a sign-in in this browser: the server knows the browser by the cookie of that sign-in, and pairs it once.
+export async function signedPairing(account: string, device_name: string, site: Site = siteOf): Promise<Pairing> {
+  const reply = await site(new Request(`${appAddress}/signin/${account}/pair`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ device_name }) }));
+  if (reply.status === 401) throw new InvalidCode('Sign in again.');
+  const made = await reply.json().catch(() => ({})) as { route?: string; name?: string; token?: string; error?: string };
+  // Some answers hold a word for programs, such as `access_denied`.
+  if (!reply.ok || !made.route || !made.name || !made.token) throw new Error(made.error?.includes(' ') ? made.error : `Coconuts refused (${reply.status}).`);
+  return hostedPairing(made.route, made.name, made.token);
+}
+
 export const pairDevice = async (setup: Setup, device: string, socket: Socket = socketOf, site: Site = siteOf, verifier?: string | null): Promise<Pairing> => {
   if (setup.relay !== GIVEN) throw new InvalidCode(`This ${hosted(setup.macKey) ? 'company' : 'Mac'} uses another Coconuts server, which this app cannot reach.`);
   if (hosted(setup.macKey)) {
