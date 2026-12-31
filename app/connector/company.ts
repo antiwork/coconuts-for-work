@@ -618,7 +618,7 @@ export class Company {
       }
       if (state && this.sends) {
         chats = Object.keys(state.company.chats ?? {}).filter((id) => state.company.chats![id].id && state.company.chats![id].next! <= Date.now()).slice(0, 4);
-        for (const id of chats) retry(state.company.chats![id], (state.company.chats![id].tries ?? 0) % 3 + 1);
+        for (const chat of chats.map((id) => state.company.chats![id])) retry(chat, nextOf(chat, chat.next! - 1) <= Date.now() ? 1 : (chat.tries ?? 0) + 1); // Each of the times has its own tries.
       }
       if (state) await this.write(state);
       return messages;

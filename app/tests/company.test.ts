@@ -3525,6 +3525,10 @@ test('a chat that refuses the pictures is let go, and another failure is tried a
   await alarm();
   now = await pictured();
   assert.deepEqual([now.problem, now.next, telegram.got.length], [undefined, '2026-12-29T22:30:00.000Z', 1]);
+  // Each of the times has its own tries, also when the next one comes before the tries of the last one end.
+  telegram.wrong = { error_code: 500, description: 'Internal Server Error' };
+  await on({ times: ['09:01', '09:02'] });
+  for (const [minutes, next] of [[1, '2026-12-29T14:02'], [1, '2026-12-29T14:07'], [5, '2026-12-29T14:12'], [5, '2026-12-30T14:01']] as const) { pass(minutes); await alarm(); assert.equal((await pictured()).next, next + ':00.000Z'); }
   // A group that became a supergroup has a new number.
   telegram.wrong = { error_code: 400, description: 'Bad Request: group chat was upgraded to a supergroup chat', parameters: { migrate_to_chat_id: -100 } };
   await start(-5);
