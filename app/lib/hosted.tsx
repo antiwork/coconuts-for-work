@@ -174,7 +174,7 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
   return (
     <View style={{ gap: 16 }}>
       <Title second={SIGNIN.length > 0}>Start your company</Title>
-      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Then connect Claude or Codex as its agent.</Text>
+      <Text style={{ color: t.soft, fontSize: 17, lineHeight: 24 }}>Then connect Claude or ChatGPT as its agent.</Text>
       <TextInput testID="start-company" accessibilityLabel="Company name" placeholder="Company name" placeholderTextColor={t.soft}
         value={company} onChangeText={setCompany} clearButtonMode="while-editing" maxLength={80} autoFocus={!mobile && !SIGNIN.length} autoCapitalize="words" autoCorrect={false}
         autoComplete="organization" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => second.current?.focus()} style={field} />

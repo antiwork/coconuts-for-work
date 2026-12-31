@@ -8,7 +8,7 @@ import { SAVED, pair } from './store';
 import { boxOf, fromBase32, hosted } from './tunnel';
 import { useTheme } from './theme';
 
-export const CONNECT = 'Connect Claude Code or Codex';
+export const CONNECT = 'Connect Claude or ChatGPT';
 const web = Platform.OS === 'web';
 export const mobile = !web || /iPhone|iPad|Android|Mobile/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // A request to connect an agent or a source, or to delete an account, stays in this tab through a sign-in or a reload, until `settled`. It allows nothing by itself.
@@ -227,7 +227,9 @@ export function Connector() {
   if (!appAddress) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
   const address = appAddress + '/mcp';
   return <View testID="connector" style={{ gap: 12 }}>
-    <Text style={soft}>In Claude, open Settings, Connectors, Add custom connector. Paste this address.</Text>
+    <Text style={soft}>In Claude, open Settings, Connectors, Add custom connector.</Text>
+    <Text style={soft}>In ChatGPT on the web, open Plugins, Add, Add custom MCP server. Not every plan has this, and a workspace admin may need to do it.</Text>
+    <Text style={soft}>Paste this address there.</Text>
     <Copy what="address" value={address} />
     <Text style={soft}>Or run one command on your computer.</Text>
     <Copy what="Claude Code command" value={`claude mcp add --transport http coconuts ${address}`} secondary />
@@ -346,7 +348,7 @@ export function Invite({ url, mac, onMac, onClose }: { url: string; mac: Mac | n
                 {error !== '' && <Text style={{ color: t.bad }}>{error}</Text>}
               </>}
             </Step>}
-            {(invite?.link || setup) && <Step number={2} title={CONNECT}>
+            {(invite?.link || setup) && <Step number={2} title={noMac ? CONNECT : 'Connect Claude Code or Codex'}>
               {noMac ? <Connector /> : <Command link={link} expires={invite?.expires ?? setup!.expires} />}
             </Step>}
           </View>

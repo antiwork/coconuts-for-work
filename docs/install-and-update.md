@@ -16,8 +16,8 @@ For another device or an agent of your own, use **Add Another Device**, or ask y
 `invite`. The private link works once for 24 hours.
 
 1. **Get the app**. Open the link in the [phone app](iphone-install.md), or pair a browser with it.
-2. **Connect Claude Code or Codex**. Follow the [computer step](mcp.md#on-your-computer) with Node.js 22 or later, or
-   add the server's connector in [Claude or ChatGPT](mcp.md#in-claude-or-chatgpt).
+2. **Connect Claude or ChatGPT**. Add the server's connector in [Claude or ChatGPT](mcp.md#in-claude-or-chatgpt), or
+   follow the [computer step](mcp.md#on-your-computer) for Claude Code or Codex with Node.js 22 or later.
 
 Your agent removes one of your devices with `remove_access`.
 
