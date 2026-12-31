@@ -3708,12 +3708,26 @@ test('a service with no way in, or one that says something wrong about it, takes
   assert.match(no.wrong, /Try again, or ask an admin/); // Google gives no token that a person can put here.
   assert.equal(no.sign, true);
   hub.refuses = false;
+  const late = await link('gmail');
   build.SOURCES = null;
-  assert.deepEqual(await ask(await link('gmail')), { name: 'gmail', url: GMAIL, company: 'Acme' });
+  assert.deepEqual(await ask(late), { name: 'gmail', url: GMAIL, company: 'Acme' });
   assert.deepEqual((await source()).sources, []);
   hub.annotations = { destructiveHint: false };
   hub.keys.add('mine');
   assert.match((await ask(await link(), { token: 'mine' })).wrong, /no tool that is marked as read-only/);
+});
+
+test('a server with no client at Google for an address gives no link for it, and says what works in its place', async (t) => {
+  const { source, link } = await services(t), sheets = 'https://sheetsmcp.googleapis.com/mcp/v1', words = /no link for the person.*Google Apps Script.*webhook.*refresh_minutes/;
+  assert.match((await source({ name: 'sheets', url: sheets }, 409)).error, words); // The client asks only for Gmail.
+  assert.match(await link('gmail'), /#source\//);
+  for (const none of [null, {}, { clients: {} }, { clients: { 'https://sign.example': { client_id: 'x', scopes: { [GMAIL]: MAIL } } } }]) {
+    build.SOURCES = none;
+    assert.match((await source({ name: 'gmail', url: GMAIL }, 409)).error, words);
+    assert.match(await link(), /#source\//); // Any other service needs no client of this server.
+    assert.match((await source({ name: 'own', url: 'https://mcp.googleapis.com.example/mcp' })).link, /#source\//);
+  }
+  assert.deepEqual((await source()).sources, []);
 });
 
 test('the company keeps the access to a service only while the source and its person are there', async (t) => {

@@ -8,7 +8,7 @@ Call `connect_source` with Gmail. The person connects the account of the support
 [sources for emails](../../../../docs/mcp.md#emails-and-spreadsheets): the count, and the emails with their subject, sender,
 day and link. Make it `large`, so that the emails show. Everyone in the company sees them, so say so before you save it.
 
-When the answer of the link asks for a token, this server cannot read Gmail. Then use the script.
+When `connect_source` says that this server cannot connect Gmail, use the script.
 
 ## Widget
 

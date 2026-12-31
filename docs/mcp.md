@@ -296,7 +296,7 @@ Anyone in the company can call `set_data`, with any agent: `{"key":"<key>","data
 ## Sources
 
 The company reads a value itself, every 5 minutes, or each minute while somebody has the app open, with no agent, no AI and no job. It leaves a source alone for some time when that source says to wait or does not answer. A source is an MCP server:
-GitHub, Gmail, Google Sheets, Linear, Notion, or any other service that has one. Each value is one field in the answer of one of its tools. Any member can
+GitHub, Linear, Notion, or any other service that has one. Gmail and Google Sheets need [one more step on the server](#emails-and-spreadsheets). Each value is one field in the answer of one of its tools. Any member can
 connect one:
 
 1. The agent calls `connect_source` with `{"name":"github","url":"https://api.githubcopilot.com/mcp/"}`.
@@ -349,8 +349,12 @@ The company keeps the first 241 letters of a text, or fewer when the values of a
 
 ### Emails and spreadsheets
 
-The server needs a [client at Google](company.md#a-client-for-other-services). Without one, these addresses ask for a token,
-and Google gives none that lasts. Connect the account of the support inbox and not your own: any member can make a widget from
+The server needs a [client at Google](company.md#a-client-for-other-services) for each address. Without one, the tools do not
+name the service and `connect_source` gives no link for it, because Google gives no token that lasts. Your agent then offers
+[a script in Google Apps Script](../skills/coconut/references/examples/unread-support-mail.md#script) that sends the values
+to [the webhook of the widget](#a-webhook-for-one-widget), or a scheduled refresh.
+
+With a client, connect the account of the support inbox and not your own: any member can make a widget from
 any email of the connected account.
 
 | Source | `url` |

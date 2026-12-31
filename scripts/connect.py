@@ -20,7 +20,7 @@ def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=N
     server, or with `host` for Node.js on a computer of the company (app/service/host.ts)."""
     if not URL.fullmatch(web) or not URL.fullmatch(relay):
         raise ValueError('Give the addresses of the web app and relay.')
-    spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 'hosted': hosted()})
+    spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 'hosted': hosted(sources)})
     defines = [f'--define:{name}={json.dumps(value)}' for name, value in (('CALLBACKS', callbacks), ('SIGNIN', sign_in), ('PLAN', plan), ('GITHUB_APP', github_app), ('SOURCES', sources))]
     entry = ['mcp.ts', '--platform=node', '--target=node22'] if callbacks is None else [
         'service/host.ts', '--platform=node', '--target=node22', '--format=cjs', '--external:./pictures', *defines] if host else [
@@ -33,8 +33,10 @@ def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=N
 
 
 def build(folder: Path, web: str, relay: str, deployment=None) -> None:
-    bundle(folder / 'mcp.cjs', web, relay)
-    (folder / 'install').write_text(company.render_file('updates/install.sh', deployment or company.load()))
+    deployment = deployment or company.load()
+    # The tools on a computer of a member say what the server can connect, as those of the server do.
+    bundle(folder / 'mcp.cjs', web, relay, sources=deployment.get('app_updates', {}).get('connector', {}).get('sources'))
+    (folder / 'install').write_text(company.render_file('updates/install.sh', deployment))
 
     def verified(file, run):
         sha = hashlib.sha256((folder / file).read_bytes()).hexdigest()

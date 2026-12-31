@@ -311,7 +311,8 @@ that connects Google needs an OAuth client there, in `app_updates.connector.sour
 } } }
 ```
 
-An address that is not in `scopes` takes a token, as before. So this list says what the server offers.
+This list says what the server offers. `connect_source` refuses an address of Google that is not in `scopes`, and the tools name
+Gmail and Google Sheets only when their address is there. An address of another service needs no client.
 
 1. Make a project in the [Google Cloud console](https://console.cloud.google.com), apart from the project of the sign-in.
    Google limits a project that it has not verified, and that limit must not stop the sign-in.
