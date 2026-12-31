@@ -13,8 +13,9 @@ import { Seats } from './seats';
 import { useTheme, type Theme } from './theme';
 
 const web = Platform.OS === 'web';
-// The usual heights of the two pages of the store. The sheet has them from the start, so it does not move when the page is there.
-const HIGH = { checkout: 554, subscription: 496 };
+// The usual heights of the pages of the store. The sheet has them from the start, so it does not move when the page is there.
+// `question`: the page of the subscription when it opens with the question whether to cancel.
+const HIGH = { checkout: 554, subscription: 517, question: 287 };
 
 // The look of this app for the pages of the store. The names are those of Stripe's Appearance API, and the store adds three
 // parts of its own: the page, its second button and its alert.
@@ -67,7 +68,7 @@ export function Price() {
 }
 
 // What a page of the store says.
-type Heard = { type: 'loaded' | 'ready' | 'expired' | 'updated' | 'cancelled' } | { type: 'height'; height: number }
+type Heard = { type: 'loaded' | 'ready' | 'expired' | 'updated' | 'cancelled' | 'ended' } | { type: 'height'; height: number }
   | { type: 'purchase'; sales: { id: string; permalink: string }[] };
 
 // A page of the store in a sheet. It tells this one when it starts, how high it is, when it is complete, and what the person
@@ -153,9 +154,10 @@ const Checkout = ({ company, buy, loading, onSale, onClose }: {
   }} />;
 
 // The page of the subscription, for the person who pays: its seats, its card, its end. `people`: the seats to choose from the
-// start. A change closes it with the new plan. A new card changes no plan, so then it stays open with the answer of the store.
-export function Subscription({ mac, plan, people, loading, onClose }: {
-  mac: Mac; plan: Plan; people?: number; loading: React.ReactNode; onClose: (now?: Plan) => void;
+// start. `cancels`: it opens with the question whether to cancel. A change closes it with the new plan. A new card changes no plan,
+// so then it stays open with the answer of the store.
+export function Subscription({ mac, plan, people, cancels, loading, onClose }: {
+  mac: Mac; plan: Plan; people?: number; cancels?: boolean; loading: React.ReactNode; onClose: (now?: Plan) => void;
 }) {
   const [asks, ask] = useState(0); // How often to ask the server before it is clear that no plan changed.
   useEffect(() => {
@@ -169,10 +171,11 @@ export function Subscription({ mac, plan, people, loading, onClose }: {
     });
     return () => { closed = true; clearTimeout(timer); };
   }, [asks]);
-  return <StorePage name="Subscription" title={`Subscription for ${mac.name}`} says="takes the payments" high={HIGH.subscription}
+  return <StorePage name="Subscription" title={`Subscription for ${mac.name}`} says="takes the payments" high={cancels ? HIGH.question : HIGH.subscription}
     late="The page did not open here. A new tab emails you a link first."
-    address={() => mac.send<{ manage: string }>('POST', '/v1/plan/manage', {}).then(({ manage }) => people ? `${manage}&quantity=${people}` : manage)}
-    tab={plan.manage!} loading={loading} onClose={() => onClose()} onHear={({ type }) => { if (type === 'updated' || type === 'cancelled') ask(4); }} />;
+    address={() => mac.send<{ manage: string }>('POST', '/v1/plan/manage', {})
+      .then(({ manage }) => `${manage}&noun=subscription${cancels ? '&step=cancel' : ''}${people ? `&quantity=${people}` : ''}`)}
+    tab={plan.manage!} loading={loading} onClose={() => onClose()} onHear={({ type }) => { if (type === 'updated' || type === 'cancelled' || type === 'ended') ask(4); }} />;
 }
 
 // In the People panel, above the list. Only the lead and the person who pays see it. The panel keeps the plan, because its

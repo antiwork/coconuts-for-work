@@ -1177,7 +1177,7 @@ function Home({ mac, launch: { id: asked, saved }, fresh = false, deletes = fals
         <Expanded key={open.id} mac={mac} bento={list} session={open} acts={bento ? actsOf(open) : []} placeOf={placeOf} onMore={(at, choices) => setMenu({ title: open.title, at, choices })} onAdd={() => act(add(mac, open.id))} onHome={onHome ? undefined : home} onGone={gone} onClose={close} />
       )}
       <Menu menu={menu} onClose={() => setMenu(null)} />
-      {paying && <Subscription mac={mac} plan={paying.plan} loading={<Juggle size={10} />} onClose={() => { setPaying(undefined); paying.ask(); }} />}
+      {paying && <Subscription mac={mac} plan={paying.plan} cancels loading={<Juggle size={10} />} onClose={() => { setPaying(undefined); paying.ask(); }} />}
       </View>
     </Connection.Provider>
   );
