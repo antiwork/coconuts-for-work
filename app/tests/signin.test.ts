@@ -17,7 +17,12 @@ test('Google: an account of the domain comes in as itself', async () => {
   assert.match(googleMember(claims, 'client-1', undefined, now, 'acme').kept ?? '', /the address of globex.test is globex/);
   // With no domain in the company file, the company is the Workspace of the account.
   assert.deepEqual(googleMember({ ...claims, hd: 'other.test', email: 'hal@other.test' }, 'client-1', undefined, now).homes, [{ key: 'google:other.test', name: 'other.test' }]);
-  assert.throws(() => googleMember({ ...claims, hd: undefined }, 'client-1', undefined, now), /not an account of a Google Workspace/);
+  // An account of no Workspace is a company of its own, by its ID. Its email address, also one of a domain, gives it nothing.
+  const own = { identity: 'google:1234567890', name: 'Hal Jordan', email: 'Hal@globex.test', homes: [{ key: 'google:person:1234567890', name: 'Hal Jordan’s company' }] };
+  for (const asked of [undefined, 'globex', 'hal']) assert.deepEqual(googleMember({ ...claims, hd: undefined }, 'client-1', undefined, now, asked), own);
+  for (const hd of ['', 'person:1234567890', 'Globex.test', null, 7]) assert.throws(() => googleMember({ ...claims, hd }, 'client-1', undefined, now), /not an account of a Google Workspace/, String(hd));
+  const [{ name }] = googleMember({ ...claims, hd: undefined, name: '😀'.repeat(50) }, 'client-1', undefined, now).homes;
+  assert.deepEqual([name, name.isWellFormed()], ['😀'.repeat(35) + '’s company', true]);
   assert.equal(googleMember({ ...claims, name: undefined }, 'client-1', 'globex.test', now).name, 'Hal');
   const long = googleMember({ ...claims, name: 'a'.repeat(79) + '😀' }, 'client-1', 'globex.test', now).name;
   assert.deepEqual([long.length, long.isWellFormed()], [79, true]);
@@ -35,14 +40,19 @@ test('Google: a token for another app, from another issuer, or that ran out is n
     assert.throws(() => googleMember({ ...claims, ...change }, 'client-1', 'globex.test', now), (error) => !(error instanceof Denied), JSON.stringify(change));
 });
 
-test('the address of Google carries the domain, and only the accounts of the company file exist', async () => {
+test('the address of Google carries the domain, and only the accounts of the company file exist', async (t) => {
   const { providers, page } = await import('../connector/signin');
   const all = providers();
   assert.equal(all.github, undefined);
-  const url = new URL(all.google!.authorize('state-1', 'https://app.example.com/signin/google/callback'));
+  const back = 'https://app.example.com/signin/google/callback', url = new URL(all.google!.authorize('state-1', back));
   assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
-  assert.deepEqual(Object.fromEntries(url.searchParams), { client_id: 'client-1', redirect_uri: 'https://app.example.com/signin/google/callback',
-    response_type: 'code', scope: 'openid email profile', state: 'state-1', hd: '*', access_type: 'offline', prompt: 'select_account consent' });
+  // With no domain, Google offers each account, also a personal one.
+  const query = { client_id: 'client-1', redirect_uri: back, response_type: 'code', scope: 'openid email profile', state: 'state-1', access_type: 'offline', prompt: 'select_account consent' };
+  assert.deepEqual(Object.fromEntries(url.searchParams), query);
+  const scope = globalThis as { SIGNIN?: unknown }, before = scope.SIGNIN;
+  scope.SIGNIN = { google: { client_id: 'client-1', domain: 'globex.test' } };
+  t.after(() => { scope.SIGNIN = before; });
+  assert.deepEqual(Object.fromEntries(new URL(providers().google!.authorize('state-1', back)).searchParams), { ...query, hd: 'globex.test' });
   assert.match(await page('<b>"x"</b> & more', 403).text(), /&#60;b&#62;&#34;x&#34;&#60;\/b&#62; &#38; more/);
 });
 

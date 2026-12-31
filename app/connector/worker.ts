@@ -281,12 +281,20 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
       console.error(`The ${name} sign-in failed: ${reason}`);
       return enters.page(`The sign-in did not finish: ${reason}.`, 502, gone, { again });
     }
-    const help = { again, approval: provider.approval?.(me.organization) }, { homes, ...person } = me;
-    const choose = async (some: enters.Home[], title?: string) => {
+    const help = { again, approval: provider.approval?.(me.organization) }, { homes, email = '', ...person } = me;
+    const links = async (some: enters.Home[]) => {
       const ticket = await vault.lock(`signin:${name}:${address}:${nonce}`, { ...person, homes: some, until: Date.now() + 10 * minute });
-      return enters.choice(some, (index) => `/signin/${name}/choose?company=${index}&ticket=${ticket}`, title, help);
+      return (index: number) => `/signin/${name}/choose?company=${index}&ticket=${ticket}`;
     };
-    if (address === FIND) {
+    const choose = async (some: enters.Home[], title?: string) => enters.choice(some, await links(some), title, help);
+    if (enters.personal(homes[0]?.key)) {
+      // This company has no address: one is of the people of an organization. Its person goes in when they have it already.
+      const asked = address === FIND ? '' : address;
+      const there = asked ? { home: null } : await ask<{ home: string | null }>(homes[0].key, '/home').catch(() => undefined);
+      if (!there) return enters.page('The company did not answer.', 502, gone, { again });
+      if (!there.home) return enters.alone(email, asked, app, (await links(homes))(0), again);
+      home = homes[0];
+    } else if (address === FIND) {
       // The company with the name of the organization, and those that its people signed in to. Each organization gets its part of 60.
       const some = homes.slice(0, enters.HOMES), part = Math.max(2, Math.floor(2 * enters.HOMES / some.length));
       let found: enters.Home[], taken: string | undefined;
@@ -318,7 +326,7 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
       if (!home) return choose(homes.slice(0, enters.HOMES), address ? `Which organization is ${address}?` : undefined);
     }
   }
-  const at = home.address ?? address, place = at && 'address:' + at;
+  const at = enters.personal(home.key) ? '' : home.address ?? address, place = at && 'address:' + at;
   const route = homeRoute(vault, place || home.key);
   const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, name: home.name, home: home.key, ...(at && { address: at }), identity: me.identity, ...(me.account && { account: me.account }), member: me.name, token: me.token, ...(app && { challenge: app }) }) }));

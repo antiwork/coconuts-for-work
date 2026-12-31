@@ -47,8 +47,14 @@ export const hostedFailure = (error: unknown): string =>
   error instanceof TypeError || (error as Error | null)?.name === 'AbortError' ? 'Coconuts is not reachable.'
     : error instanceof Error ? error.message : String(error);
 
+// A server of one domain refuses a personal Google account, so its app does not offer one.
+const WORK = `${SIGNIN.includes('github') ? 'GitHub or ' : ''}your work Google account`;
+const FINDS = process.env.EXPO_PUBLIC_COCONUTS_PERSONAL === '1'
+  ? `For your team’s widgets, use ${WORK}. A personal Google account opens a separate company, only for you.`
+  : 'See the widgets of your company. Coconuts finds it from your GitHub organization or Google Workspace.';
+
 // The one sign-in: on the first screen, and on the page that connects an agent. The account finds the company.
-export function SignIn({ title = 'Sign in', line = 'See the widgets of your company. Coconuts finds it from your GitHub organization or Google Workspace.', onOther }: { title?: string; line?: string; onOther: () => void }) {
+export function SignIn({ title = 'Sign in', line = FINDS, onOther }: { title?: string; line?: string; onOther: () => void }) {
   const t = useTheme();
   const [going, go] = useState<Account>();
   const [company, setCompany] = useState(asked);
@@ -143,7 +149,7 @@ export function Start({ device, onMac }: { device: string; onMac: (mac: Mac) => 
 }
 
 interface Person { id: string; name: string; me: boolean; lead: boolean; devices: number }
-interface Listed { join?: { url: string; by: string; ask_for_seat?: string }; lead: boolean; last: boolean; people: Person[] }
+interface Listed { join?: { url: string; by: string; ask_for_seat?: string }; personal?: boolean; lead: boolean; last: boolean; people: Person[] }
 interface Made { phone: string; link: string; expires: number }
 
 // A QR code and a link that work once, for another device of mine.
@@ -231,13 +237,14 @@ export function People({ mac, disconnect, loading }: Panel) {
     <Text accessibilityRole="alert" style={{ color: t.bad }}>{error}</Text>
     <Button text="Try Again" onPress={() => { setError(''); retry(attempt + 1); }} secondary />
   </View> : <View style={{ alignItems: 'center' }}>{loading}</View>;
-  const { join, plan } = list, short = !!plan && plan.people > plan.seats;
+  const { join, personal, plan } = list, short = !!plan && plan.people > plan.seats;
   const rows = list.people.map(({ id, name, me }) => ({ id, name, color: t.ink, note: me ? 'You' : '' }));
   rows.splice(rows.findIndex(({ note }) => note) + 1, 0, // Under my own name, so that a long list does not hide them.
     ...(plan?.waits ?? []).map((name, at) => ({ id: `waits-${at}`, name, color: t.soft, note: short ? 'Waiting for a seat' : 'Not in yet' })));
   return (
     <View testID="people" style={{ gap: 16 }}>
       {!choosing && join && <Join url={join.url} by={join.by} ask={!plan ? join.ask_for_seat : plan.full ? '' : undefined} company={mac.name} />}
+      {personal && <Text testID="personal" style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>This company is only for you, because you signed in with a personal Google account. For a team, use {WORK}.</Text>}
       {plan !== undefined && <Membership mac={mac} plan={plan} setPlan={(now) => setList((was) => was && { ...was, plan: now })} choosing={choosing} choose={choose} loading={loading} />}
       {!choosing && <View>
         {rows.map(({ id, name, color, note }, index) => (

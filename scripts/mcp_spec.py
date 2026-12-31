@@ -192,9 +192,10 @@ PERSON = {**MEMBER, 'description': 'The other member who asked for the widget: t
 
 # Only for a company with no Mac. On a Mac, the command does this.
 PEOPLE_TOOLS = [
-    tool('people', 'Read the people of the company, with their GitHub logins, and your paired devices.', {}, company=False),
+    tool('people', 'Read the people of the company, with their GitHub logins, and your paired devices. personal says that the company is only for this person: nobody else can join it.', {}, company=False),
     tool('invite', 'Make a private link that pairs another device of this person, for when they ask for one. It works once for 24 hours, and gives '
-         'access as this person to whoever opens it. Other people need no link: they sign in at the address of the company.',
+         'access as this person to whoever opens it. Other people need no link: they sign in at the address of the company. '
+         'In a company that nobody else can join, this link is only for the person’s own devices.',
          {}, company=False),
     tool('remove_access', 'Remove one device of this person, for when they ask and have confirmed its exact name. Widgets stay. '
          'People are not removed here: who belongs is who is in the GitHub organization or the Google Workspace. '
@@ -277,7 +278,7 @@ def google_sources(sources):
     return {
         '{services}': ', '.join(['GitHub', *open_]),
         '{addresses}': ''.join(f'{name} is {url}. ' for name, url in open_.items()),
-        '{inbox}': ', so support mail takes the account of that inbox and not a personal one' if mail else '',
+        '{inbox}': ', so support mail takes the account of that inbox and not a personal one. In a company that nobody else can join, the person’s own account is fine' if mail else '',
         '{emails}': EMAILS if mail else '',
     }
 

@@ -355,7 +355,7 @@ name the service and `connect_source` gives no link for it, because Google gives
 to [the webhook of the widget](#a-webhook-for-one-widget), or a scheduled refresh.
 
 With a client, connect the account of the support inbox and not your own: any member can make a widget from
-any email of the connected account.
+any email of the connected account. In [a company for one person](company.md#a-personal-google-account), your own account is fine.
 
 | Source | `url` |
 |---|---|

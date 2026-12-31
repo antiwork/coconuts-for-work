@@ -22,8 +22,9 @@ both with the access that your company gave it.
 
 ## Start
 
-1. Open https://app.coconutsforwork.com in a browser, take an address for your company, and sign in with GitHub or
-   Google. It needs a GitHub organization or a Google Workspace account.
+1. Open https://app.coconutsforwork.com in a browser and sign in with GitHub or Google. The people of a GitHub
+   organization or a Google Workspace share a company, and the first of them gives it an address. A personal
+   Google account opens a company for one person, with no address.
 2. Connect your agent to the address that the app shows, for example
    `claude mcp add --transport http coconuts https://<host>/mcp`, and allow it in the app.
 3. Ask it for a widget. Use [named values](docs/mcp.md#named-values) for free updates from a webhook, a script or MCP.

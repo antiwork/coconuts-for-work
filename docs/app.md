@@ -115,8 +115,10 @@ from its name and yours. Then **Connect Claude Code or Codex** shows the address
 
 Where the operator set up [a sign-in](company.md#sign-in-with-an-account-of-the-company), the first screen
 has **Continue with GitHub**, **Continue with Google** or both. The sign-in finds your company. With several, you choose
-one. With none, you choose an address, and that starts the company of your organization. **Other Ways to Sign In** has
-the rest: the address of a company, an invite, a pairing link and a Mac. After that each member of the organization comes in with no invite.
+one. With none, you choose an address, and that starts the company of your organization. A personal Google account opens
+[a company for you alone](company.md#a-personal-google-account), with no address, and the first sign-in asks before it
+starts one. **Other Ways to Sign In** has the rest: the address of a company, an invite, a pairing link and a Mac. After
+that each member of the organization comes in with no invite.
 **Invite People** shows that address, and **Invite Someone** shares it. The people of a company are the people of
 its organization: the app does not add or remove one. Who leaves the organization loses access. Where
 the server [sells a plan](company.md#a-plan-for-the-server), the first person pays there too, and
