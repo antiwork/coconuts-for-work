@@ -227,7 +227,7 @@ export function Connector() {
   if (!appAddress) return <Text style={{ color: t.bad }}>Check the company’s app address.</Text>;
   const address = appAddress + '/mcp';
   return <View testID="connector" style={{ gap: 12 }}>
-    <Text style={soft}>In Claude, open Settings, Connectors, Add custom connector.</Text>
+    <Text style={soft}>In Claude, open Connectors, Add, Add custom connector.</Text>
     <Text style={soft}>In ChatGPT on the web, open Plugins, Add, Add custom MCP server. Not every plan has this, and a workspace admin may need to do it.</Text>
     <Text style={soft}>Paste this address there.</Text>
     <Copy what="address" value={address} />
@@ -264,7 +264,7 @@ export function Connect({ mac, disconnect, loading }: { mac: Mac; disconnect: ()
     </> : <View style={{ alignItems: 'center' }}>{loading}</View>}
     {!!appAddress && <View style={{ gap: 12, borderTopWidth: 1, borderTopColor: t.faint, paddingTop: 16 }}>
       <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: '600' }}>Claude app or ChatGPT on the web</Text>
-      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>Use this address for a custom connector. Choose OAuth and automatic registration.</Text>
+      <Text style={{ color: t.soft, fontSize: 15, lineHeight: 20 }}>In Claude, add a custom connector with this address, OAuth and automatic registration. In ChatGPT, add a custom MCP server with it.</Text>
       <Copy what="address" value={appAddress + '/mcp'} secondary />
     </View>}
   </View>;
