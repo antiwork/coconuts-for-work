@@ -70,10 +70,10 @@ export async function journey(name: string, steps: (page: Page) => Promise<void>
   }
 }
 
-// The server of the companies and the web app, in a scratch folder.
-export function useScratch(): void {
+// The server of the companies and the web app, in a scratch folder. `more` gives further options of `app_scratch.py`.
+export function useScratch(more: () => Promise<string[]> = async () => []): void {
   before(async () => {
-    scratch = await startScratch();
+    scratch = await startScratch(await more());
     browser = await chromium.launch({ channel: 'chrome', headless: true });
   }, { timeout: 420_000 });
 

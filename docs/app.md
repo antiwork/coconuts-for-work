@@ -146,9 +146,9 @@ computer. Open `http://127.0.0.1:8797` and choose **Start**.
 In `app/`, run `npm run typecheck` and `npm test`. Then run `npm run journey` in `app/`.
 
 The hosted journey (`journey/hosted.test.ts`) starts a company in the app, connects Claude with OAuth, saves widgets,
-pairs and unpairs devices, renews access, approves a ChatGPT connector on a paired device and checks that removing a
-device stops the next call. `journey/signin.test.ts` signs in with a GitHub and pays at a store, and the test plays
-both. The journeys need Chrome, Node 22, Python 3 and `npm ci` in `relay/` and `app/`, and run on Linux too. `SCRATCH_SERVICE=node` runs the
+pairs and unpairs devices, renews access, approves a ChatGPT connector on a paired device, sends pictures of the widgets
+to a chat and checks that removing a device stops the next call. The test plays Telegram. `journey/signin.test.ts` signs
+in with a GitHub and pays at a store, and the test plays both. The journeys need Chrome, Node 22, Python 3 and `npm ci` in `relay/` and `app/`, and run on Linux too. `SCRATCH_SERVICE=node` runs the
 companies under Node.js alone in place of a local Worker. `journey/local.test.ts` starts a [company on this computer](company.md#a-company-on-your-own-computer),
 stops the service and reads the widget again, with no browser. Use `JOURNEY_OUT` for the screenshot and the relay log of a failure and
 `JOURNEY_VIDEO` for video.

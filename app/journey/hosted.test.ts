@@ -5,9 +5,11 @@ import { createServer, type AddressInfo } from 'node:net';
 import type { Page } from 'playwright-core';
 import { connected, handoff, protocol } from './connector';
 import { journey, newPage, site, useScratch } from './scratch';
+import { playTelegram } from './telegram';
 
 process.env.SCRATCH_MINUTE_MS = '6000'; // The scheduled refresh below is due in 6 seconds, not 60.
-useScratch();
+let telegram: Awaited<ReturnType<typeof playTelegram>>;
+useScratch(async () => ['--telegram', (telegram = await playTelegram()).address]);
 
 // A company from the first tap to an agent, a second person and a webhook. Its browsers open no tunnel to a Mac.
 test('start a company, connect Claude, share it and update it by a webhook, with no Mac', { timeout: 300_000 }, () => journey('hosted', async (page) => {
@@ -66,6 +68,19 @@ test('start a company, connect Claude, share it and update it by a webhook, with
   await inside.getByText('188', { exact: true }).waitFor({ timeout: 10_000 });
   await call('set_data', { key: drawn.key, data: { total: '<i>189</i>' } });
   await inside.getByText('<i>189</i>', { exact: true }).waitFor({ timeout: 10_000 });
+  // A chat gets pictures of the widgets, this page among them, until the person switches that off.
+  if (process.env.SCRATCH_SERVICE !== 'node') {
+    const { link } = await call('send_widgets', { times: ['09:00'], time_zone: 'Europe/Paris' });
+    const said = await telegram.open(link, { id: 77, first_name: 'Hal' });
+    for (const words of ['Hal', 'Globex', '09:00', 'Europe/Paris']) assert.ok(said.includes(words), said);
+    for (let i = 0; i < 240 && !telegram.got.length; i++) await page.waitForTimeout(500); // The first time, the server gets its browser.
+    const [{ chat, words, pictures }] = telegram.got;
+    const sizes = new Set(pictures.map((picture) => `${picture.readUInt32BE(16)} x ${picture.readUInt32BE(20)}`));
+    assert.deepEqual([chat, words, [...sizes]], [77, "Hal's widgets · Globex", ['1290 x 2796']]);
+    assert.doesNotMatch(await telegram.open(link, { id: 78, first_name: 'Eve' }), /Globex/); // A link works once.
+    assert.equal((await call('send_widgets')).chat, 'Hal');
+    assert.deepEqual(await call('send_widgets', { times: [] }), { times: [] });
+  }
   await page.waitForTimeout(1000);
   assert.equal(reached, 0);
   assert.equal(await page.title(), 'Coconuts');

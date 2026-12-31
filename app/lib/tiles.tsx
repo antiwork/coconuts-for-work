@@ -4,8 +4,7 @@ import { colorOf, dueOf, listOf, pageOf, partsIn, pictureOf, rowsIn, STATES, typ
 import { GAP, ems, fit } from './grid';
 import type { Mac } from './mac';
 import { Page } from './page';
-import { useColors, useTheme, type Colors } from './theme';
-import { widgetScale } from './widget-refresh';
+import { useColors, useTheme, widgetScale, type Colors } from './theme';
 
 export const Connection = React.createContext<Mac | null>(null);
 
@@ -182,7 +181,8 @@ const FRAME: Record<Size, [number, number]> = { small: [170, 170], medium: [364,
 
 // The Mac draws a picture of a page. With no Mac, this device draws the page itself.
 // A tile shows the whole frame at the width of the tile, so nothing of the page is cut. `tile` is absent at full size.
-export function Picture({ session, tile }: { session: Session; tile?: { width: number; height: number } }) {
+// `html`: the page, when whoever draws has it already.
+export function Picture({ session, tile, html }: { session: Session; tile?: { width: number; height: number }; html?: string }) {
   const t = useTheme(), { soft } = useLook(session);
   const dark = useColorScheme() === 'dark';
   const mac = React.useContext(Connection)!;
@@ -190,7 +190,7 @@ export function Picture({ session, tile }: { session: Session; tile?: { width: n
   const [wide, high] = FRAME[size];
   const scale = tile ? tile.width / wide : 1;
   const frame = `${session.id}/${size}/${dark}`;
-  const [picture, setPicture] = useState<{ frame: string; found: string } | null>(null);
+  const [picture, setPicture] = useState(html === undefined ? null : { frame, found: html });
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let going = true;
@@ -234,14 +234,14 @@ export const LARGEST = 1.4; // Text in a tile grows this much at most with the t
 // The first view of a widget: its main thing, one chart, and as many of its next numbers and rows as fit. The height of each
 // part is known before it is drawn, so a part that does not fit is left out and nothing is cut. It has no buttons: it shows the
 // first task and the first period.
-export function Face({ session, width, height, working }: { session: Session; width: number; height: number; working: React.ReactNode }) {
+export function Face({ session, width, height, working, html }: { session: Session; width: number; height: number; working: React.ReactNode; html?: string }) {
   const c = useLook(session);
   const grown = Math.min(LARGEST, useWindowDimensions().fontScale);
   const { title, line, picture, state, reason, size = 'medium' } = session;
   const first = session.first_view ?? session.display;
   const [lead, ...next] = first?.tiles ?? [];
   const box = { width, height, borderRadius: 24, overflow: 'hidden', backgroundColor: c.ground } as const;
-  if (!first && picture) return <View style={box}><Picture session={session} tile={{ width, height }} /></View>;
+  if (!first && picture) return <View style={box}><Picture session={session} tile={{ width, height }} html={html} /></View>;
 
   const card = { ...box, padding: PAD, justifyContent: 'space-between' } as const;
   const room = width - 2 * PAD, high = height - 2 * PAD, small = size === 'small', large = size === 'large', medium = !small && !large;

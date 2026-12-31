@@ -76,8 +76,10 @@ interface Snapshot {
 export const listOf = ({ rows = [], count = rows.length }: Tile) => ({ rows, count });
 
 const DAY = 86_400_000;
+// Who draws for a person in another time zone sets this clock to theirs (connector/pictures.tsx).
+export const clock = { now: () => new Date() };
 // A due day beside today where the phone is. "Due soon" is today or tomorrow, and a day before today is "Late".
-export const dueOf = (due = '', now = new Date()) => {
+export const dueOf = (due = '', now = clock.now()) => {
   const at = /^\d{4}-\d\d-\d\d$/.test(due) ? Date.parse(due) : NaN;
   if (Number.isNaN(at)) return null;
   const days = Math.round((at - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / DAY);

@@ -169,6 +169,19 @@ the widget in their list can.</p>
 </section>
 
 <section>
+<h2>Pictures in a Telegram chat</h2>
+<p>If you turn this on, our server sends pictures of the widgets in your list to one Telegram chat, at the times that you
+choose. You choose the chat when you open a link in Telegram. Telegram gets the pictures and keeps them under its own
+terms, and everybody in the chat can see them. We hide the mail addresses and long account numbers that we find in
+them.</p>
+<p>We keep the ID and the name of the chat, your times and your time zone. We draw the pictures on Cloudflare and do not
+keep them. Telegram also gives our server what people write to our bot. We read only the link that chooses the chat, and
+keep nothing else of it.</p>
+<p>To stop, ask your agent to turn it off, and we delete all of this. You can also block the bot, or take it out of the
+group. It ends too when you leave the organization, delete your account or have no device left.</p>
+</section>
+
+<section>
 <h2>Push notifications</h2>
 <p>Our relay, also on Cloudflare, delivers push notifications. When you set them up, your phone sends it a device ID
 and a push token. An iPhone or iPad gets the token from Apple. An Android phone gets it from Google’s Firebase Cloud
@@ -211,7 +224,7 @@ the plan ends, we keep it until the plan ends.</p>
 <p>This deletes these at once:</p>
 <ul>
 <li>your name, your account ID, your GitHub username, your token and the tokens that you gave for sources</li>
-<li>your list, your devices and the access of your agents</li>
+<li>your list, your devices, the access of your agents and the chat that gets your pictures</li>
 <li>the widgets that you asked for, except those that another person has in their list</li>
 <li>the company, if nobody else is in it</li>
 </ul>

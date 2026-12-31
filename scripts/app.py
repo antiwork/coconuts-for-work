@@ -184,6 +184,7 @@ def settings(found: dict) -> str:
         '[[migrations]]\ntag = "v1"\nnew_sqlite_classes = ["ConnectorGrant"]\n\n'
         '[[migrations]]\ntag = "v2"\nnew_sqlite_classes = ["Company"]\n\n'
         '[assets]\nrun_worker_first = ["/", "/index.html", "/setup", "/mcp", "/oauth/*", "/.well-known/*", "/webhook/*", "/connect/*", "/company", "/company/*", "/signin/*", "/delete-account"]\ndirectory = "./public"\nbinding = "ASSETS"\nhtml_handling = "none"\nnot_found_handling = "none"\n'
+        '\n[browser]\nbinding = "BROWSER"\n'  # Draws the pictures of widgets for a chat (app/connector/pictures.tsx).
         f'\n[[services]]\nbinding = "WIDGETS"\nservice = "{found["relay"]["worker"]}"\nentrypoint = "WidgetData"\n'
         f'\n[[services]]\nbinding = "RELAY"\nservice = "{found["relay"]["worker"]}"\n' + limits
         + (f'\n[[routes]]\npattern = "{host}"\ncustom_domain = true\n' if own else '')
