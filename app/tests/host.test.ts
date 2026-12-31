@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { parseSetup } from '../lib/tunnel';
 import { serve } from '../service/host';
@@ -185,6 +186,17 @@ test('the operator reads for each starting week how many companies still open a 
     await send(gone.at + '/bento', gone.token);
     t.mock.timers.setTime(first + 5 * week);
     assert.deepEqual(await count(), [{ week: '2027-01-18', started: 3, fourth_week: 1 }, { week: '2027-01-25', started: 1, fourth_week: 1 }]);
+
+    // What did not arrive in the list comes with the next request of a device, although the service started again since.
+    await service.close();
+    await assert.rejects(fetch(service.address + '/health'));
+    const file = new DatabaseSync(join(data, 'companies.sqlite3'));
+    assert.equal(file.prepare("DELETE FROM records WHERE name = '~weeks'").run().changes, 1);
+    file.close();
+    service = await serve({ data, port: PORT, secrets });
+    assert.deepEqual(await count(), []);
+    for (const one of [back, later]) await send(one.at + '/bento', one.token);
+    assert.deepEqual(await count(), [{ week: '2027-01-18', started: 1, fourth_week: 1 }, { week: '2027-01-25', started: 1, fourth_week: 1 }]);
 
     // Each company leaves the list 26 weeks after the week it started in, and does not come back into it.
     t.mock.timers.setTime(first + 26 * week);

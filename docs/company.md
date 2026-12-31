@@ -438,7 +438,9 @@ A company that began before the server had this count, or while `COUNT_KEY` was 
 
 For this the server keeps a second encrypted list: a hash of each company, the week it started and the weeks in which
 somebody opened a widget on a phone. A company leaves the list 26 weeks after its starting week. One that is erased
-before that stays in the list until then, because it is a company that did not come back.
+before that stays in the list until then, because it is a company that did not come back. The
+record of the company also has the week it started and the last week of an opened widget, so that a message that did not
+reach the list is sent again. It goes when the company is erased.
 
 The secret `UNCOUNTED` leaves out the companies of the operator. It is a list with spaces between: the organization, the
 domain or the personal account (`github:<id>`, `google:<domain>`, `google:person:<id>`), the address (`acme`) or the route

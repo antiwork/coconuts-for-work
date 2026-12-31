@@ -38,8 +38,9 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 // `home`: the GitHub organization, the Google Workspace domain or the one personal Google account that signs in to this company (connector/signin.ts).
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
-  // `started`: the week when the company began. Only a server that counts companies keeps it.
-  accounts?: Record<string, Account>; kept?: boolean; started?: number;
+  // `started`: the week when the company began. `opened`: the last week when somebody opened a widget on a phone. Only a
+  // server that counts companies keeps them.
+  accounts?: Record<string, Account>; kept?: boolean; started?: number; opened?: number;
   // Until `free` a new person needs no seat. `waits`: the people who found none free, for 7 days after their last try.
   free?: number; waits?: { identity: string; name: string; at: number }[];
   // `servers`: the MCP servers that people connected, each with the token of the person `by`. `asked`: links that take such a
@@ -171,7 +172,6 @@ export class Company {
   private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
   private counted = 0; // The last time that this company told the count that a person used it.
   private noted = ''; // What this company last told the count of the weeks.
-  private untold?: { opened?: number }; // What did not arrive there. The next request of a device sends it again.
   private asked = { at: 0, done: Promise.resolve() }; // The last question to the store.
 
   constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: Env) {
@@ -428,7 +428,7 @@ export class Company {
       this.tell(state, ...late);
       await this.save(state, ...late);
     }
-    if (this.untold || this.uncounted(state.company)) this.note(state.company, this.untold?.opened);
+    this.note(state.company);
     if (home) return this.homeScreen(state, me.id, request);
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     // Another person can write the text of a widget. An agent that refreshes one must not act on it here.
@@ -467,7 +467,11 @@ export class Company {
       const widget = this.view(state, this.widget(state, parts[1]), await this.history(state));
       if (!device.agent && /iPhone|iPad|Android/.test(device.name + ' ' + request.headers.get('user-agent'))) {
         this.used(state);
-        this.note(state.company, week());
+        if (state.company.started && state.company.opened !== week()) {
+          state.company.opened = week();
+          await this.write(state);
+          this.note(state.company);
+        }
       }
       return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
     }
@@ -555,14 +559,16 @@ export class Company {
     return home === DEMO || [route, home, address].some((one) => one && out.includes(one));
   }
 
-  // The company tells the count of the weeks that it started, and once in each week that somebody opened a widget on a
-  // phone. One that the operator leaves out later takes itself out. Nobody waits for this, and nothing fails with it.
-  private note(company: Records, opened?: number) {
-    const { COMPANIES, COUNT_KEY } = this.env, start = company.started, out = this.uncounted(company), said = out ? 'out' : `${week()} ${opened}`;
-    if (!COMPANIES || !COUNT_KEY || !start || this.noted === said) return;
+  // The company tells the count of the weeks that it started and the last week that somebody opened a widget on a phone,
+  // after each change and after each start of this object, so that nothing stays lost. One that the operator leaves out
+  // later takes itself out. Nobody waits for this, and nothing fails with it.
+  private note(company: Records) {
+    const { COMPANIES, COUNT_KEY } = this.env, { started: start, opened } = company;
+    if (!COMPANIES || !COUNT_KEY || !start) return;
+    const out = this.uncounted(company), said = out ? 'out' : 'opened ' + opened;
+    if (this.noted === said) return;
     this.noted = said;
-    this.untold = undefined;
-    weeks(COMPANIES, { id: digest(this.ctx.id.toString()), start, opened, out }).catch(() => { this.noted = ''; this.untold = { opened }; });
+    weeks(COMPANIES, { id: digest(this.ctx.id.toString()), start, opened, out }).catch(() => { this.noted = ''; }); // The next request of a device sends it again.
   }
 
   // A person made or changed a widget with their agent, or opened one on a phone. The company tells the count at most
