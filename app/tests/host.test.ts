@@ -117,6 +117,92 @@ test('the operator reads how many companies a person used in the last 7 days, an
     assert.equal((await send('/company/active', 'count')).status, 404);
   } finally {
     await service.close();
+    await assert.rejects(fetch(service.address + '/health')); // No later test gets this connection.
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('the operator reads for each starting week how many companies still open a widget on a phone in their fourth week', async (t) => {
+  const week = 7 * 86_400_000, first = Date.UTC(2027, 0, 18); // A Monday.
+  t.mock.timers.enable({ apis: ['Date'], now: first + 6 * 86_400_000 }); // Its Sunday.
+  const data = mkdtempSync(join(tmpdir(), 'coconuts-host-')), secrets: Record<string, string | undefined> = { COUNT_KEY: 'count' };
+  await assert.rejects(fetch(`http://127.0.0.1:${PORT}/health`)); // Drops the connection of the last server.
+  let service = await serve({ data, port: PORT, secrets });
+  try {
+    const send = async (path: string, token?: string, body?: object, method = body ? 'POST' : 'GET') => {
+      const answer = await fetch(service.address + path, { method, body: body && JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) } });
+      return { status: answer.status, body: await answer.json() };
+    };
+    const count = async () => (await send('/company/weeks', 'count')).body.weeks;
+    const restart = async (next: typeof secrets) => {
+      await service.close();
+      await assert.rejects(fetch(service.address + '/health'));
+      service = await serve({ data, port: PORT, secrets: next });
+    };
+    const start = async (device_name = 'Coconuts on iPhone') => {
+      const { token, route } = (await send('/company', undefined, { name: 'Globex', member: 'Hal', device_name })).body;
+      const at = `/company/${route}/v1`;
+      return { token, route, at, open: async () => assert.equal((await send(at + '/sessions/finance', token)).status, 200) };
+    };
+    assert.equal((await send('/company/weeks')).status, 401);
+    assert.equal((await send('/company/weeks', 'wrong')).status, 401);
+    assert.deepEqual(await count(), []);
+
+    // Four companies start in one week, and one in the next. All count from their first device on.
+    const back = await start(), gone = await start(), agent = await start(), left = await start();
+    await back.open();
+    await gone.open();
+    t.mock.timers.setTime(first + week);
+    const later = await start();
+    const early = [{ week: '2027-01-18', started: 4, fourth_week: null }, { week: '2027-01-25', started: 1, fourth_week: null }];
+    assert.deepEqual(await count(), early);
+
+    // `gone` comes back only in its third week. The last device of `left` leaves, and the company still counts as started.
+    t.mock.timers.setTime(first + 3 * week - 1);
+    await gone.open();
+    assert.deepEqual((await send(left.at + '/device', left.token, {}, 'DELETE')).body, { left: true });
+
+    // In the fourth week `back` opens a widget twice. A changed widget is no opened one, although it makes a company active.
+    t.mock.timers.setTime(first + 3 * week);
+    const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] };
+    const { link } = (await send(agent.at + '/device/invite', agent.token, {})).body;
+    const code = Buffer.from(parseSetup(link)!.secret).toString('base64url');
+    const { token } = (await send(agent.at + '/pair', undefined, { code, device_name: 'Claude Code' })).body;
+    assert.equal((await send(agent.at + '/sessions/display', token, { title: 'Open orders', content, data: { open: 37 } })).status, 200);
+    await send(agent.at + '/bento', agent.token);
+    assert.deepEqual((await send('/company/active', 'count')).body, { active: 2 }); // `gone` was here less than 7 days ago.
+    await back.open();
+    await back.open();
+    assert.deepEqual(await count(), early); // The week is not over.
+    t.mock.timers.setTime(first + 4 * week);
+    await gone.open(); // Too late: its fifth week.
+    await later.open(); // Its fourth week.
+    assert.deepEqual(await count(), [{ week: '2027-01-18', started: 4, fourth_week: 1 }, early[1]]);
+
+    // The list stays when the service starts again. A company that the operator leaves out later takes itself out.
+    await restart({ ...secrets, UNCOUNTED: gone.route });
+    await send(gone.at + '/bento', gone.token);
+    t.mock.timers.setTime(first + 5 * week);
+    assert.deepEqual(await count(), [{ week: '2027-01-18', started: 3, fourth_week: 1 }, { week: '2027-01-25', started: 1, fourth_week: 1 }]);
+
+    // Each company leaves the list 26 weeks after the week it started in, and does not come back into it.
+    t.mock.timers.setTime(first + 26 * week);
+    await back.open();
+    assert.deepEqual(await count(), [{ week: '2027-01-25', started: 1, fourth_week: 1 }]);
+    t.mock.timers.setTime(first + 27 * week);
+    assert.deepEqual(await count(), []);
+
+    // With no key there is no count, and a company that starts then is in none.
+    await restart({});
+    assert.equal((await send('/company/weeks', 'count')).status, 404);
+    const quiet = await start();
+    await restart(secrets);
+    await quiet.open();
+    assert.deepEqual(await count(), []);
+  } finally {
+    await service.close();
+    await assert.rejects(fetch(service.address + '/health')); // No later test gets this connection.
     rmSync(data, { recursive: true, force: true });
   }
 });
@@ -161,6 +247,7 @@ test('a login and a password open the one demo company, until the operator chang
     assert.deepEqual([list.name, list.widgets.length], ['Demo company', 4]);
     assert.equal((await send(first.at + '/sessions/finance', first.token)).status, 200);
     assert.deepEqual((await send('/company/active', 'count')).body, { active: 0 }); // A reviewer is no active company.
+    assert.deepEqual((await send('/company/weeks', 'count')).body, { weeks: [] });
 
     const content = { tiles: [{ kind: 'hero', label: 'Orders', value: '{{open}}' }] };
     const { key } = (await send(first.at + '/sessions/display', first.token, { title: 'Open orders', content, data: { open: 37 } })).body;
