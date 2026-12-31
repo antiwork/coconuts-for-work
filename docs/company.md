@@ -494,13 +494,13 @@ when somebody else is first.
 
 In the web app the first person of the company pays in **Invite People**, and the checkout opens in a sheet of the app.
 It takes the colors, sizes and corners of the app, light or dark, and the sheet closes when the payment is done. The
-payer changes the seats or the card, cancels and starts again in such a sheet too, there and before they sign out or
-delete their account. The store turns this on for one account at a time. Then add the address of the app in the settings
-of the store, under **Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own
-address. Without this, or in a browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first
-screen of the web app says the price, and the free days, before a company starts. The phone apps sell the plan only
-through their own store (below), at its price. Without that store they say how many people are paid for, and name no
-price and no way to pay.
+payer changes the seats or the card, cancels and starts again in such a sheet too. Before they sign out or delete their
+account, the sheet opens with the question whether to cancel. The store turns this on for one account at a time. Then add
+the address of the app in the settings of the store, under **Advanced**, **Checkout on your website**, or
+`https://*.<zone>` when each company has its own address. Without this, or in a browser that blocks the frame, the sheet
+offers a new tab after 15 seconds. The first screen of the web app says the price, and the free days, before a company
+starts. The phone apps sell the plan only through their own store (below), at its price. Without that store they say how
+many people are paid for, and name no price and no way to pay.
 
 - The company believes only the store. It asks again when an app reads the plan, at most once in ten seconds, and when the
   store does not answer it keeps what it knows. `POST /company/<route>/v1/plan` with `{}` asks at once, for an app in which

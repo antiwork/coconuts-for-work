@@ -100,7 +100,7 @@ after(async () => {
 });
 
 // An open page goes on asking for updates, and the server limits the requests of one address.
-afterEach(() => { store.silent = false; return Promise.all(browser.contexts().map((context) => context.close())); });
+afterEach(() => { store.silent = store.ended = false; return Promise.all(browser.contexts().map((context) => context.close())); });
 
 const hal: Account = { id: 7, login: 'hal', name: 'Hal Jordan', orgs: ['acme'] };
 const ada: Account = { id: 8, login: 'ada', name: null, orgs: ['acme', 'globex'] };
@@ -243,11 +243,11 @@ test('the first person of a company pays for its people without leaving the app'
   // The page is open for a short time only. Then the sheet waits for a new one, and has nothing of the old one.
   store.session = '';
   await page.route('**/v1/plan/manage', async (route) => { await sheet.getByTestId('juggle').waitFor(); await route.continue(); });
-  await press('Cancel membership');
-  await press('Cancel membership');
+  await press('Cancel subscription');
+  await press('Cancel subscription');
   await plan.getByText(/^Paid for 2 people until /).waitFor();
   await plan.getByRole('button', { name: 'Restart' }).click();
-  await press('Restart membership');
+  await press('Restart subscription');
   await plan.getByText('Paid for 2 people', { exact: true }).waitFor();
   // A page that is expired from the start does not come again by itself.
   const late = page.getByText('The page did not open here. A new tab emails you a link first.'), old = GITHUB + '/subscriptions/membership/manage?manage_session=old';
@@ -261,6 +261,14 @@ test('the first person of a company pays for its people without leaving the app'
   await late.waitFor();
   const [membership] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: 'Open in New Tab' }).click()]);
   await membership.waitForURL(GITHUB + '/subscriptions/membership/manage');
+  // The subscription is over while its page is open: the sheet closes, and the company can pay again.
+  store.silent = false;
+  await manage.click();
+  await subscription.getByRole('button', { name: 'Save' }).waitFor();
+  store.ended = true;
+  await press('Save');
+  await sheet.waitFor({ state: 'detached' });
+  await plan.getByRole('button', { name: 'Pay for 2 People' }).waitFor();
 
   // Nobody else sees it.
   const other = await signIn(ada, 'acme');
@@ -340,7 +348,14 @@ test('the person who pays keeps the plan when the first person comes back, and c
   await leave(page);
   await page.getByText('You still pay for the subscription until you cancel it. Cancel it first.', { exact: false }).waitFor();
   await page.getByTestId('menu-Cancel Subscription').click();
-  await page.frameLocator('[title="Subscription"]').getByRole('button', { name: 'Cancel membership' }).click();
+  const subscription = page.frameLocator('[title="Subscription"]'), question = subscription.getByRole('heading', { name: 'Cancel your subscription?' });
+  await question.waitFor();
+  await subscription.getByRole('button', { name: 'Keep subscription' }).click();
+  await subscription.getByRole('button', { name: 'Save' }).waitFor();
+  await page.getByTestId('checkout-close').click();
+  await page.getByTestId('menu-Cancel Subscription').click();
+  await question.waitFor();
+  await subscription.getByRole('button', { name: 'Cancel subscription' }).click();
   await page.getByText(/all its data are erased for good\. The subscription is already cancelled\.$/).waitFor();
   assert.equal(await page.getByTestId('menu-Cancel Subscription').count(), 0);
   await page.getByTestId('menu-Stay Signed In').click();
