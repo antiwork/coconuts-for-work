@@ -432,7 +432,7 @@ curl -H "Authorization: Bearer $COUNT_KEY" https://app.acme.example/company/week
 ```
 
 `week` is the Monday of the starting week, in UTC, and that week is the first of the four. `started` is the number of
-companies that began then. `fourth_week` is how many of them opened a widget on a phone or an iPad in their fourth week, in the app
+companies that began then. `fourth_week` is how many of them opened a widget on a phone or a tablet in their fourth week, in the app
 or in its browser, and it is `null` until that week is over. A widget that an agent made or changed does not count here.
 A company that began before the server had this count, or while `COUNT_KEY` was not set, is in none of the numbers.
 
@@ -440,8 +440,8 @@ For this the server keeps a second encrypted list: a hash of each company, the w
 somebody opened a widget on a phone. A company leaves the list 26 weeks after its starting week. One that is erased
 before that stays in the list until then, because it is a company that did not come back. The
 record of the company also has the week it started and the last week of an opened widget, so that a message that did not
-reach the list is sent again. After the 26 weeks, both go the next time a device of the company connects, or when the
-company is erased.
+reach the list is sent again. Both go when the company is erased, or else the next time one of its
+devices connects after the 26 weeks.
 
 The secret `UNCOUNTED` leaves out the companies of the operator. It is a list with spaces between: the organization, the
 domain or the personal account (`github:<id>`, `google:<domain>`, `google:person:<id>`), the address (`acme`) or the route
