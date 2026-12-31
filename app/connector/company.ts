@@ -602,7 +602,7 @@ export class Company {
   private turn = 0; // Of the reads that wait for a slow one, only the newest goes on.
   async alarm() {
     let read = false; // The company reads its sources now.
-    let chats: string[] = []; // The people whose pictures go out now. The next alarm has the rest, so that many chats do not hold up the phones and the sources.
+    let chat: string | undefined; // The person whose pictures go out now. The next alarm has the next one, so that many chats do not hold up the phones and the sources.
     const sent = await this.next(async () => {
       const waiting = await this.load();
       if (waiting && !waiting.company.kept && !waiting.company.devices.length && !waiting.company.invites.some((one) => one.until > Date.now())) {
@@ -617,13 +617,14 @@ export class Company {
         state.company.reading = read ? Date.now() + READ * minute : this.held;
       }
       if (state && this.sends) {
-        chats = Object.keys(state.company.chats ?? {}).filter((id) => state.company.chats![id].id && state.company.chats![id].next! <= Date.now()).slice(0, 4);
-        for (const chat of chats.map((id) => state.company.chats![id])) retry(chat, nextOf(chat, chat.next! - 1) <= Date.now() ? 1 : (chat.tries ?? 0) + 1); // Each of the times has its own tries.
+        const [id, one] = Object.entries(state.company.chats ?? {}).find(([, { id, next }]) => id && next! <= Date.now()) ?? [];
+        if (one) retry(one, nextOf(one, one.next! - 1) <= Date.now() ? 1 : (one.tries ?? 0) + 1); // Each of the times has its own tries.
+        chat = id;
       }
       if (state) await this.write(state);
       return messages;
     });
-    const delivered = Promise.all(chats.map((id) => this.deliver(id).catch(() => undefined)));
+    const delivered = chat && this.deliver(chat).catch(() => undefined);
     const turn = read ? ++this.turn : 0, pulled = read && (this.pulled = this.pulled.catch(() => undefined).then(() => turn === this.turn ? this.pull() : undefined));
     // The company answers its people during a slow message.
     const results = await Promise.all(sent.map(async (one) => ({ ...one, pending: await notify(this.env.RELAY, one.phone, one.id, one.sender, one.tries) })));

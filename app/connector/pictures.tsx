@@ -70,8 +70,16 @@ export function pagesOf(widgets: Shown[], zone: string) {
   } finally { clock.now = usual; }
 }
 
-export const draw = (browser: Browser, widgets: Shown[], zone: string) => Promise.all(pagesOf(widgets, zone).map(async (html) => {
-  const answer = await browser.quickAction('screenshot', { html, viewport: { width: WIDTH, height: HEIGHT, deviceScaleFactor: 3 }, setJavaScriptEnabled: false });
-  if (!answer.ok) throw new Error('The browser of the server drew no picture.');
-  return answer.arrayBuffer();
-}));
+// One screen after the other, because on a free plan the browser draws only one every ten seconds. It says how long to
+// wait for the next one, and three minutes are enough for the longest list.
+export async function draw(browser: Browser, widgets: Shown[], zone: string) {
+  const end = Date.now() + 180_000, pictures: ArrayBuffer[] = [];
+  for (const html of pagesOf(widgets, zone)) for (;;) {
+    const answer = await browser.quickAction('screenshot', { html, viewport: { width: WIDTH, height: HEIGHT, deviceScaleFactor: 3 }, setJavaScriptEnabled: false });
+    if (answer.ok) { pictures.push(await answer.arrayBuffer()); break; }
+    const wait = answer.status === 429 ? Number(answer.headers.get('Retry-After')) * 1000 : 0;
+    if (!(wait > 0 && Date.now() + wait < end)) throw new Error('The browser of the server drew no picture.');
+    await new Promise((go) => setTimeout(go, wait));
+  }
+  return pictures;
+}

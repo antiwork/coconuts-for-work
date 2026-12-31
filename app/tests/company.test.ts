@@ -3593,6 +3593,13 @@ test('the pictures of a chat go out once, also when the server stops or Telegram
   assert.deepEqual([telegram.got.length, await pictured()], [4, { times: [] }]);
 });
 
+test('the pictures of two people go out one after the other', async (t) => {
+  const { call, token, join, alarm, telegram, open, pictured } = await chatting(t), ben = await join('Ben');
+  await call(ben, 'POST', '/v1/sessions/display', { title: 'Risks', content: DISPLAY, data: { open: 1 } });
+  for (const [id, who] of [[77, token], [78, ben]] as const) await open((await pictured({ times: ['09:00'], time_zone: 'UTC' }, 200, who)).link, { id, type: 'private', first_name: 'Me' });
+  for (const chats of [['77'], ['77', '78'], ['77', '78']]) { await alarm(); assert.deepEqual(telegram.got.map((one) => one.chat), chats); }
+});
+
 test('the pictures have no mail address and no account number', async (t) => {
   const { call, token, alarm, drawn, open, on } = await chatting(t);
   const kept = '<style>p { z-index: 2147483647 }</style><img src="data:image/png;base64,A1234567+/9876543210="><path d="M0.12345678901 2"/>';

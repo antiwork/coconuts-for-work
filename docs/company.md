@@ -379,8 +379,10 @@ the secret `TELEGRAM_BOT_TOKEN`:
    ```
 
 Use a bot that does nothing else: the server takes its webhook when a person first turns the pictures on.
-[Browser Run](https://developers.cloudflare.com/browser-run/) of your Cloudflare account draws the pictures, in about a
-second for each screen. Cloudflare has a free amount of browser time and then charges for it.
+[Browser Run](https://developers.cloudflare.com/browser-run/) of your Cloudflare account draws the pictures, one screen
+after the other, in about a second for each. On a free Workers plan it draws one every ten seconds, with
+[ten minutes of browser time a day](https://developers.cloudflare.com/browser-run/limits/). A paid plan has a free
+amount of browser time and then charges for it.
 
 ### A plan for the server
 

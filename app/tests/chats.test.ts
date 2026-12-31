@@ -40,10 +40,19 @@ test('a picture is the screen of a phone with the tiles of the app', () => {
       widget(11, 'medium', { display: undefined, picture: true, html: '<b>Made here</b><script>1</script>' })];
     // 02:30 in London is the evening before in New York.
     const drawn = join(folder, 'pages.json');
-    execFileSync('node', ['-e', `const { pagesOf } = require(${JSON.stringify(file)}), list = ${JSON.stringify(list)};
-      Date.now = () => Date.UTC(2026, 11, 31, 2, 30);
-      require('fs').writeFileSync(${JSON.stringify(drawn)}, JSON.stringify([pagesOf(list, 'America/New_York'), pagesOf(list.slice(0, 1), 'Europe/London')])); process.exit();`]);
-    const [screens, [alone]] = JSON.parse(readFileSync(drawn, 'utf8')) as string[][];
+    execFileSync('node', ['-e', `const { draw, pagesOf } = require(${JSON.stringify(file)}), list = ${JSON.stringify(list)}, longest = Array(24).fill(list[0]), zone = 'America/New_York';
+      let now = Date.UTC(2026, 11, 31, 2, 30), free = 0;
+      Date.now = () => now;
+      globalThis.setTimeout = (go, wait) => { now += wait; go(); };
+      const busy = (wait) => new Response('{}', { status: 429, headers: wait ? { 'Retry-After': String(wait) } : {} });
+      const slow = { quickAction: async (_, { html }) => { if (now < free) return busy((free - now) / 1000); free = now + 10_000; return new Response(html); } }; // The browser of a free plan.
+      const never = (wait) => draw({ quickAction: async () => busy(wait) }, longest, zone).then(() => 'drawn', ({ message }) => message);
+      (async () => {
+        const pages = [pagesOf(list, zone), pagesOf(list.slice(0, 1), 'Europe/London'), pagesOf(longest, zone)];
+        const pictures = (await draw(slow, longest, zone)).map((one) => Buffer.from(one).toString()), failed = [await never(10), await never(36_000), await never()];
+        require('fs').writeFileSync(${JSON.stringify(drawn)}, JSON.stringify([...pages, pictures, failed])); process.exit();
+      })();`], { timeout: 30_000 });
+    const [screens, [alone], long, pictures, failed] = JSON.parse(readFileSync(drawn, 'utf8')) as string[][];
     assert.ok(screens.length > 2 && screens.length < 8, `${screens.length} screens`);
     const all = screens.join('');
     for (let i = 0; i < list.length; i++) assert.equal(all.split(`>Widget ${i}<`).length, 2, `widget ${i} is on one screen`);
@@ -53,5 +62,9 @@ test('a picture is the screen of a phone with the tiles of the app', () => {
     // An old value says so.
     assert.deepEqual([...all.matchAll(/>Widget (\d+)<\/span><span>([^<]+)</g)].map(([, i, age]) => i + age).sort(), ['2 · 5h old', '3 · 2d old']);
     assert.match(alone, />2:30 AM<.*>Thu, Dec 31<.*>Widget 0</s);
+    // The browser of the server can be slow. When it has no time left, the company tries again later.
+    assert.equal(long.length, 12);
+    assert.deepEqual(pictures, long);
+    assert.deepEqual(failed, Array(3).fill('The browser of the server drew no picture.'));
   } finally { rmSync(folder, { recursive: true }); }
 });
