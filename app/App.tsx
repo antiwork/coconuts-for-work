@@ -23,14 +23,14 @@ import { Address, DELETE, DELETED, DELETES, DEVICE, Device, HOSTED, INVITE, PEOP
 import { SAVED, forgetCode, kept, pair, savedMac, waitForMac, type Message, keepCopy, keptCopy } from './lib/store';
 import { clearWidgets, idOfLink, lineOf, publish } from './lib/home-screen';
 import { tellServer, type Plan } from './lib/plan';
-import { scheduleWidgets, widgetScale } from './lib/widget-refresh';
+import { scheduleWidgets } from './lib/widget-refresh';
 import { MenuView, type MenuComponentRef } from '@expo/ui/community/menu';
 import { homeScreen, type Choice as Placed } from './modules/coconut-widgets';
 import { Control, Glass } from './lib/glass';
 import { Steps, type Step } from './lib/seats';
 import { onTap, onToken, register, disconnectPhone } from './lib/notify';
 import { Pager, type Shown } from './lib/pager';
-import { useTheme } from './lib/theme';
+import { useTheme, widgetScale } from './lib/theme';
 import { Connection, Face, LARGEST, Picture, Tiles, labelHigh, useLook } from './lib/tiles';
 import { BOX, MARK, holes } from './lib/juggle';
 import { hosted, type Setup } from './lib/tunnel';

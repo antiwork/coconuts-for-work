@@ -32,6 +32,8 @@ Use the Coconuts MCP tools. `docs/mcp.md` of the source repository says how a cl
 - Read current data each time. Use `spend` for the company’s agent costs. For GitHub, Google
   Workspace and other sources use the company’s approved tools. Report a missing permission or a stale source honestly.
 - For GitHub review requests and assigned issues, follow [Waiting on the agent](references/github-reviews.md).
+- For pictures of their widgets in a Telegram chat, on a schedule, call `send_widgets` with their times and time zone. Give the person `link`
+  or `group_link` ([Pictures in a chat](../../docs/mcp.md#pictures-in-a-chat)).
 - For a company that starts, or a person who asks what to put on their list, follow
   [The first widgets of a company](references/examples.md#the-first-widgets-of-a-company).
 

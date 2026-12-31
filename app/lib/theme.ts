@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { AccessibilityInfo, Platform, useColorScheme } from 'react-native';
+import { AccessibilityInfo, PixelRatio, Platform, useColorScheme } from 'react-native';
 import type { ColorName } from './data';
 
 const light = { scheme: 'light', ground: '#F2F2F5', card: '#FFFFFF', ink: '#111113', soft: '#62626A', faint: '#E4E4E9', mine: '#111113', onMine: '#FFFFFF', bad: '#D22B2B' };
@@ -57,3 +57,6 @@ export const useColors = (name: ColorName | null) => {
   return { ...found, fill: found.line, on: found.ground, ...words, ...(more && { soft: found.ink, line: restHigh, rest: restHigh }) };
 };
 export type Colors = ReturnType<typeof useColors>;
+
+// The pixels of a point in a picture of a widget.
+export const widgetScale = () => Math.min(3, Math.max(1, Math.round(PixelRatio.get())));

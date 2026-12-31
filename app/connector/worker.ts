@@ -4,13 +4,15 @@ import { sha256 } from '../lib/crypto';
 import { connect, fromBase64Url, hosted, newKeys, text, toHex, utf8 } from '../lib/tunnel';
 import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
-import { active, DEMO, failed, homeRoute, newRoute, ours } from './company';
+import { hook, routeOf, type Bot } from './chats';
+import { active, Company, DEMO, failed, homeRoute, newRoute, ours } from './company';
 import { price } from './plan';
 import * as enters from './signin';
 
-export { Company } from './company';
+Company.pictures = () => import('./pictures'); // The larger half of this server. It starts only for a chat.
+export { Company };
 
-interface Env {
+interface Env extends Bot {
   MCP_KEY: string;
   MCP_LIMIT: { limit(input: { key: string }): Promise<{ success: boolean }> };
   RELAY: { fetch(request: Request): Promise<Response & { webSocket?: WebSocket & { accept(): void } }> };
@@ -52,6 +54,8 @@ const minute = 60_000;
 const lifetime = 30 * 24 * 60 * minute;
 const access = 60 * minute;
 const grantError = () => new Refused('invalid_grant');
+const HELLO = "This bot sends pictures of a company's widgets to a chat. To start, ask the AI tool that you use with Coconuts to send your widgets to Telegram, then open the link it gives you.";
+const ENDED = 'This link does not work anymore. Each link works once and for one hour. Ask your AI tool for a new one.';
 const challenge = { resource, authorization_servers: [issuer], bearer_methods_supported: ['header'], scopes_supported: [scope] };
 const server = {
   issuer, authorization_endpoint: issuer + '/oauth/authorize', token_endpoint: issuer + '/oauth/token',
@@ -162,6 +166,22 @@ async function sold(request: Request, env: Env) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ route, sale }) }));
   if (!answer || answer.status >= 500) throw new Refused('temporarily_unavailable', 503);
   return reply({});
+}
+
+// What somebody writes to the bot. Only a start link of a company says something to it: which chat gets the pictures.
+async function chat(request: Request, env: Env, vault: Vault) {
+  if (request.method !== 'POST') return reply(null, 405, { Allow: 'POST' });
+  const { message } = JSON.parse(await read(request, 'application/json', 65536)), { id, type, title, first_name = '', last_name = '', username } = message?.chat ?? {};
+  const [start, code] = /^\/start(?:@\w+)?(?: ([\w-]{64}))?$/.exec(message?.text ?? '') ?? [];
+  const say = (text: string) => reply({ method: 'sendMessage', chat_id: id, text }); // Telegram takes the answer as a call.
+  if (!start || (!code && type !== 'private')) return reply({});
+  if (!code) return say(HELLO);
+  const route = routeOf(code);
+  const answer = ours(vault, route) && await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, id, title: title ?? ([first_name, last_name].join(' ').trim() || username) }) }));
+  if (answer && !answer.ok) throw new Refused('temporarily_unavailable', 503); // Telegram sends it again.
+  const { name, company, times, zone } = answer ? await answer.json() as Record<string, any> : {};
+  return say(times ? `This chat now gets pictures of the widgets of ${name} at ${company}, every day at ${times.join(', ')} (${zone}). To stop them, ${name} can ask their AI tool to turn them off. Anybody here can also block the bot, or remove it from the group.` : ENDED);
 }
 
 // Passes a request to the company with no Mac that its path names.
@@ -356,6 +376,7 @@ export async function connector(request: Request, env: Env): Promise<Response | 
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path === '/webhook/sale' && price() && env.CHECKOUT_TOKEN) return sold(request, env).catch(refused);
+  if (path.startsWith('/webhook/telegram/')) return env.TELEGRAM_BOT_TOKEN && path === hook(new Vault(env.MCP_KEY)) ? chat(request, env, new Vault(env.MCP_KEY)).catch(refused) : reply(null, 404);
   if (path.startsWith('/webhook/')) return webhook(request, env, url).catch(refused);
   if (path === '/company' || path.startsWith('/company/')) return companies(request, env, url).catch(failed);
   if (path !== '/mcp' && !path.startsWith('/.well-known/oauth-') && !path.startsWith('/oauth/')) return null;

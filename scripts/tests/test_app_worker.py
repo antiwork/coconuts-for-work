@@ -23,6 +23,7 @@ class Settings(unittest.TestCase):
         self.assertFalse(found['workers_dev'])
         self.assertEqual([one['name'] for one in found['ratelimits']], ['MCP_LIMIT', 'START_LIMIT'])
         self.assertEqual([one['binding'] for one in found['services']], ['WIDGETS', 'RELAY'])
+        self.assertEqual(found['browser'], {'binding': 'BROWSER'})
 
     def test_a_workers_dev_address_and_this_computer_have_no_route(self):
         for url in ('https://globex-app.globex.workers.dev', 'http://127.0.0.1:8799'):

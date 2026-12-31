@@ -4,7 +4,9 @@ import * as github from './github';
 import * as oauth from './oauth';
 import type { Installation } from './github';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
+import { ask, bot, masked, nextOf, retry, send, startCode, timesOf, Unsent, zoneOf, type Bot, type Chat } from './chats';
 import { notify, phone, setup, soon, type Pending, type Phone, type Relay } from './phones';
+import type { Shown } from './pictures';
 import { bought, freeDays, lasts, links, names, NOT_OURS, paid, price, session, taken, type Keys, type Purchase } from './plan';
 import { providers, zone } from './signin';
 import { address, call, CALLS, fitted, found, named, open, REST, sourced, type Enter, type Server, type Sources } from './sources';
@@ -42,6 +44,7 @@ interface Records { route: string; name: string; home?: string; address?: string
   // `servers`: the MCP servers that people connected, each with the token of the person `by`. `asked`: links that take such a
   // token. No answer of the company has either. `reading`: when the company reads the sources of its widgets next. `reads`: how often a source was asked.
   runs?: number; vision?: string; values?: string; servers?: Record<string, Server>; asked?: Asked[]; reading?: number; reads?: number;
+  chats?: Record<string, Chat>; // For each person, where the pictures of their widgets go (connector/chats.ts).
   // The name of the GitHub organization that the company is, as of the last sign-in. `home` has its ID, which never changes.
   organization?: string }
 // `went`: the device that went on to GitHub or to another service from this link. `door`: the way into that service. `choices`: the installations that this person can open.
@@ -65,7 +68,7 @@ type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
 type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
-interface Env extends Keys, github.Keys, oauth.Keys { // The secrets of the stores (connector/plan.ts).
+interface Env extends Keys, github.Keys, oauth.Keys, Bot { // The secrets of the stores (connector/plan.ts).
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
@@ -88,6 +91,7 @@ const NO_QUESTION = 'This widget has no matching refresh in progress.';
 const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null, or run node ~/.coconuts/mcp.cjs refresh on a paired computer. Each refresh can cost money.';
 const STILL = 'Nothing updates this widget yet: ask the person if you may keep it current, for example with a source or a webhook, or tell them that it will not change.';
 const SILENT = 'There was no answer for an hour. These are the last values.';
+const LINKS = 'Give the person both links. `link` sends the pictures to their own chat with the bot, and `group_link` sends them to a group that they choose, where everybody sees them. The first pictures come as soon as a link is opened. The two links share one use: open one of them within an hour.';
 const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
 const STARTERS = {
   Finance: ['GMV · 30 days', 'GMV · 365 days', 'Revenue', 'Net income'],
@@ -144,6 +148,7 @@ const old = ({ proof }: Server) => !!proof && proof.at < Date.now() - day;
 const within = (work: Promise<unknown>, signal: AbortSignal) => Promise.race([work, new Promise((go) => signal.addEventListener('abort', go))]);
 
 export class Company {
+  static pictures?: () => Promise<Pick<typeof import('./pictures'), 'draw'>>; // Only the server of worker.ts draws.
   private vault: Vault;
   private state?: Promise<State | null>;
   private pending: Promise<unknown> = Promise.resolve();
@@ -225,9 +230,10 @@ export class Company {
     for (const id of Object.keys(accounts)) if (!live.some((one) => one.member === id)) delete accounts[id]; // Nothing to unpair.
     state.company.waits = state.company.waits?.filter((one) => one.at > Date.now() - QUEUED);
     // A token goes with the last device of its person.
-    const here = ({ by }: { by: string }) => devices.some((one) => one.member === by), { servers, asked } = state.company;
+    const here = ({ by }: { by: string }) => devices.some((one) => one.member === by), { servers, asked, chats } = state.company;
     if (servers) state.company.servers = Object.fromEntries(Object.entries(servers).filter(([, one]) => here(one)));
     if (asked) state.company.asked = asked.filter((one) => here(one) && one.until > Date.now());
+    if (chats) state.company.chats = Object.fromEntries(Object.entries(chats).filter(([by]) => here({ by })));
     // Nobody sees a company with no devices, so it reads nothing until somebody comes back.
     if (!devices.length || !this.sources(state).length) state.company.reading = undefined;
     else state.company.reading ??= Date.now() + READ * minute;
@@ -242,11 +248,12 @@ export class Company {
   }
 
   // The storage has one alarm, so each change sets it to the first of all the times that wait: a message to a phone, a
-  // read of the sources, the end of a sign-in that nobody paired with, the last day of a name that waits for a seat, and a
-  // question to the store about a membership of a company that is gone.
+  // read of the sources, the pictures for a chat, the end of a sign-in that nobody paired with, the last day of a name that
+  // waits for a seat, and a question to the store about a membership of a company that is gone.
   private wake(company: Records | undefined, purchases: Record<string, Purchase>) {
     const times = Object.values(purchases).map((one) => one.ask);
     if (company) times.push(company.reading, ...company.devices.map((one) => one.phone?.due), ...(company.waits ?? []).map((one) => one.at + QUEUED));
+    if (company && this.sends) times.push(...Object.values(company.chats ?? {}).map((one) => one.id && one.next));
     if (company && !company.devices.length && !company.kept) times.push(Math.max(...company.invites.map((one) => one.until)) + minute);
     const first = Math.min(...times.filter((at) => at! > 0) as number[]);
     return first < Infinity ? this.ctx.storage.setAlarm(first) : undefined;
@@ -272,6 +279,7 @@ export class Company {
       let body = request.method === 'GET' ? {} : await json(request, page ? PAGE_BODY : BODY);
       if (page && 'sources' in body) body = await this.filled(request, body); // A source can be slow, and the other requests go on.
       if (request.method === 'POST' && url.pathname === '/v1/source') return reply(await this.connect(request, body));
+      if (request.method === 'POST' && url.pathname === '/v1/sessions/send_widgets') return reply(await this.sendWidgets(request, body));
       if (this.sells && request.method === 'POST' && url.pathname === '/v1/plan/manage') return reply(await this.manage(await this.load(), request));
       if (url.pathname === '/enter') { // The payer can have changed the seats at the store, so ask it before a new person comes.
         const company = (await this.load())?.company;
@@ -393,6 +401,7 @@ export class Company {
     if (path === '/addresses') return reply({ addresses: await this.addresses(body) });
     if (path === '/active') return reply({ active: await this.active(body) });
     if (path === '/paid') return reply({});
+    if (path === '/chat') return reply(await this.started(state, body));
     if (!state) throw new Refused('This device is no longer paired.', 401);
     if (method === 'POST' && path === '/v1/pair') return reply(await this.pair(state, body));
     if (method === 'POST' && path === '/v1/widget-data') return reply(await this.webhookData(state, request, body));
@@ -411,7 +420,7 @@ export class Company {
       || (path === '/v1/sessions/set_data' && (state.widgets.get(String(body.key).trim())?.member ?? me.id) !== me.id)) this.free(state, device);
     switch (method + ' ' + path) {
       case 'GET /v1/state': return reply({ name });
-      case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name }] });
+      case 'GET /v1/team/rooms': return reply({ rooms: [{ room: route, name, member: me.id, member_name: me.name, ...(this.sends && { chats: true }) }] });
       case 'GET /v1/push/config': return reply(await setup(device.id, state.company.sender));
       case 'PUT /v1/device/push': case 'DELETE /v1/device/push': return reply(await this.push(state, device, method === 'PUT' ? phone(body) : undefined));
       case 'POST /v1/device/widget-key': return reply(await this.widgetKey(state, device, body));
@@ -596,6 +605,7 @@ export class Company {
   private turn = 0; // Of the reads that wait for a slow one, only the newest goes on.
   async alarm() {
     let read = false; // The company reads its sources now.
+    let chat: string | undefined; // The person whose pictures go out now. The next alarm has the next one, so that many chats do not hold up the phones and the sources.
     const sent = await this.next(async () => {
       const waiting = await this.load();
       if (waiting && !waiting.company.kept && !waiting.company.devices.length && !waiting.company.invites.some((one) => one.until > Date.now())) {
@@ -609,9 +619,15 @@ export class Company {
         read = this.held <= Date.now();
         state.company.reading = read ? Date.now() + READ * minute : this.held;
       }
+      if (state && this.sends) {
+        const [id, one] = Object.entries(state.company.chats ?? {}).find(([, { id, next }]) => id && next! <= Date.now()) ?? [];
+        if (one) retry(one, nextOf(one, one.next! - 1) <= Date.now() ? 1 : (one.tries ?? 0) + 1); // Each of the times has its own tries.
+        chat = id;
+      }
       if (state) await this.write(state);
       return messages;
     });
+    const delivered = chat && this.deliver(chat).catch(() => undefined);
     const turn = read ? ++this.turn : 0, pulled = read && (this.pulled = this.pulled.catch(() => undefined).then(() => turn === this.turn ? this.pull() : undefined));
     // The company answers its people during a slow message.
     const results = await Promise.all(sent.map(async (one) => ({ ...one, pending: await notify(this.env.RELAY, one.phone, one.id, one.sender, one.tries) })));
@@ -626,7 +642,82 @@ export class Company {
       if (state) await this.write(state);
     });
     if (Object.values(await this.purchases()).some((one) => one.ask! <= Date.now())) await this.look({});
-    await pulled;
+    await Promise.all([pulled, delivered]);
+  }
+
+  // Chats
+
+  private get sends() { return !!(Company.pictures && this.env.TELEGRAM_BOT_TOKEN && this.env.BROWSER); }
+
+  // Sends pictures of the widgets of this person to one chat at the `times` of every day, or with none stops it. The person
+  // chooses the chat with a link, because only Telegram knows the number of a chat. A new link leaves the chosen chat as it is.
+  private async sendWidgets(request: Request, body: Fields) {
+    only(body, ['times', 'time_zone']);
+    const find = (state: State | null) => {
+      const device = this.device(state, request), { company } = state!;
+      return { state: state!, device, company, chat: company.chats?.[device.member] };
+    };
+    const say = (chat?: Chat) => !chat ? { times: [] } : { times: chat.times, time_zone: chat.zone, chat: chat.title ?? null,
+      next: chat.id ? new Date(chat.next!).toISOString() : null, problem: chat.problem };
+    const { chat } = find(await this.load());
+    if (!this.sends) throw new Refused('This server has no Telegram bot, so it cannot send pictures to a chat.', 409);
+    if (!Object.keys(body).length) return say(chat);
+    const times = timesOf(body.times), zone = 'time_zone' in body ? zoneOf(body.time_zone) : chat?.zone;
+    if (times.length && !zone) throw new Refused('Give time_zone too, for example America/New_York.');
+    const name = times.length && await bot(this.env, this.vault);
+    return this.next(async () => {
+      const { state, device, company, chat } = find(await this.load()), code = startCode(company.route), chats = company.chats ??= {};
+      this.free(state, device);
+      if (!name) delete chats[device.member];
+      else chats[device.member] = { id: chat?.id, title: chat?.title, times, zone: zone!, next: nextOf({ times, zone: zone! }), code: digest(code), until: Date.now() + hour };
+      await this.write(state);
+      const link = (way: string) => `https://t.me/${name}?${way}=${code}`;
+      return { ...say(chats[device.member]), ...(name && { link: link('start'), group_link: link('startgroup'), message: LINKS }) };
+    });
+  }
+
+  // Somebody opened a link of `sendWidgets` in Telegram, so this chat gets the first pictures now.
+  private async started(state: State | null, { code, id, title }: Fields) {
+    const { company } = state ?? {}, [member, chat] = Object.entries(company?.chats ?? {}).find(([, one]) => one.code === digest(String(code)) && one.until! > Date.now()) ?? [];
+    if (!chat) return {};
+    Object.assign(chat, { id, title, code: undefined, until: undefined, problem: undefined, tries: undefined, next: Date.now() });
+    await this.write(state!);
+    return { ...chat, company: company!.name, name: this.named(company!, member!).name };
+  }
+
+  // Draws what this person sees now and sends it. The company answers its people meanwhile. If the server stops, the record
+  // says what comes next: another try, or the next of the times as soon as the chat can have the pictures.
+  private async deliver(member: string) {
+    const account = (await this.load())?.company.accounts?.[member];
+    if (account && account.checked <= Date.now() - hour && this.rested(member)) this.verify(member, account.token);
+    await this.checks.get(member)?.done; // Nobody who left the company gets another picture.
+    const found = await this.next(async () => {
+      const state = await this.load(), chat = state?.company.chats?.[member];
+      if (!chat?.id) return;
+      const widgets = await Promise.all(this.listed(state!, member, []).map((one) => ({ one, widget: this.widget(state!, one.id) })).filter(({ widget }) => !this.blank(widget))
+        .map(async ({ one, widget }) => ({ ...one, ...(one.picture && !one.first_view && !one.display && { html: String(await this.html(widget)) }) }) as unknown as Shown));
+      return { ...chat, id: chat.id, widgets, caption: `${this.named(state!.company, member).name}'s widgets · ${state!.company.name}` };
+    });
+    if (!found) return;
+    const note = (change: (chat: Chat) => void) => this.next(async () => {
+      const state = await this.load(), chat = state?.company.chats?.[member];
+      if (chat?.id !== found.id) return false; // The person turned it off or chose another chat.
+      change(chat);
+      await this.write(state!);
+      return true;
+    });
+    const wrong = await (async () => {
+      if (!found.widgets.length) throw new Unsent('None of your widgets has anything to show yet.');
+      await ask(this.env, 'sendChatAction', { chat_id: found.id, action: 'upload_photo' }); // If Telegram is down, this fails before the chat can have anything.
+      const { draw } = await Company.pictures!(), pictures = await draw(this.env.BROWSER!, masked(found.widgets), found.zone);
+      if (await note((chat) => Object.assign(chat, { next: nextOf(chat), tries: undefined }))) await send(this.env, found.id, pictures, found.caption);
+    })().then(() => undefined, (error) => error instanceof Unsent ? error : new Unsent('Coconuts could not draw the pictures. It tries again by itself.'));
+    await note((chat) => {
+      const gone = wrong && (wrong.code === 403 || /chat not found/.test(wrong.message));
+      chat.problem = gone ? 'The bot cannot write to this chat anymore. It was blocked or removed. Ask for a new link to start again.' : wrong?.message;
+      if (gone) Object.assign(chat, { id: undefined, title: undefined, tries: undefined });
+      else if (wrong?.code) retry(chat, found.tries!, wrong.moved && 0).id = wrong.moved ?? found.id;
+    });
   }
 
   // Sources

@@ -10,6 +10,9 @@ from mcp_spec import URL, VERSIONS, hello, hosted, widget_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
+# The pictures for a chat (app/connector/pictures.tsx) have the tiles of the app, as its web app has them.
+WEB = ['--alias:react-native=react-native-web', '--resolve-extensions=.web.tsx,.web.ts,.web.js,.tsx,.ts,.jsx,.js,.json', '--jsx=automatic',
+       '--define:process.env.NODE_ENV="production"', '--define:__DEV__=false', '--define:global=globalThis']
 
 
 def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=None, plan=None, github_app=None, sources=None, host=False) -> None:
@@ -20,8 +23,8 @@ def bundle(destination: Path, web: str, relay: str, *, callbacks=None, sign_in=N
     spec = json.dumps({'versions': VERSIONS, 'mac': {'hello': hello(), 'tools': widget_tools(paired=True)}, 'hosted': hosted()})
     defines = [f'--define:{name}={json.dumps(value)}' for name, value in (('CALLBACKS', callbacks), ('SIGNIN', sign_in), ('PLAN', plan), ('GITHUB_APP', github_app), ('SOURCES', sources))]
     entry = ['mcp.ts', '--platform=node', '--target=node22'] if callbacks is None else [
-        'service/host.ts', '--platform=node', '--target=node22', '--format=cjs', *defines] if host else [
-        'connector/worker.ts', '--platform=browser', '--target=es2022', '--format=esm', *defines]
+        'service/host.ts', '--platform=node', '--target=node22', '--format=cjs', '--external:./pictures', *defines] if host else [
+        'connector/worker.ts', '--platform=browser', '--target=es2022', '--format=esm', *WEB, *defines]
     subprocess.run(['node_modules/.bin/esbuild', *entry, '--bundle', '--minify',
                     f'--outfile={destination.resolve()}', f'--define:MCP={spec}',
                     f'--define:process.env.EXPO_PUBLIC_COCONUTS_RELAY={json.dumps(relay)}',

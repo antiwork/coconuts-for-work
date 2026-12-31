@@ -48,7 +48,13 @@ member's computer, which pairs as its own device. The app that is open sees each
   address it resolves, which matters only for a company on your own computer.
 - **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
   access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such
-  a widget, because a picture of HTML needs a browser on a server.
+  a widget: nothing draws a picture of it for the phone.
+- **Pictures in a chat.** The record of the company has one Telegram chat for each person who wants it, with the times
+  and the time zone, and the alarm of the company sends the pictures (`app/connector/chats.ts`).
+  `app/connector/pictures.tsx` draws the list of that person with the tiles of the app (`Face` in `app/lib/tiles.tsx`), as
+  pages with no script and no network. The binding `BROWSER` of the Worker makes a picture of each page. A link that
+  chooses the chat has the route of the company and 16 random bytes, and the company keeps only its hash. Telegram gives
+  what people write to the bot to `/webhook/telegram/<secret>`, where the Worker reads only such a link.
 - **A refresh by AI.** The client starts itself on a schedule, or a paired computer starts it with
   `node ~/.coconuts/mcp.cjs refresh` (`app/mcp.ts`): that job asks `POST /v1/sessions/next` with `peek`, which takes
   nothing, and starts no model before a widget is due. The company itself starts nothing.

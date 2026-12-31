@@ -11,9 +11,9 @@
 <style>
   /* The look of the first page (index.html): its colors, its top and its foot, and one card with the words. */
   :root {
-    --canvas: #ebf6f3; --glow: #fbfefd; --ink: #271910; --soft: #5a493c; --label: #6f4c33; --line: rgba(39, 25, 16, .12);
-    --card: #fff; --focus: #271910; --accent: #271910; --on-accent: #fff;
-    --shadow: 0 1px 0 rgba(39, 25, 16, .04), 0 24px 48px -28px rgba(18, 70, 62, .5); --gutter: 24px;
+    --canvas: #ebf6f3; --glow: #fbfefd; --ink: #12211e; --soft: #4a5d58; --label: #2f6b5f; --line: rgba(18, 33, 30, .12);
+    --card: #fff; --focus: #12211e; --accent: #12211e; --on-accent: #fff;
+    --shadow: 0 1px 0 rgba(18, 33, 30, .04), 0 24px 48px -28px rgba(18, 70, 62, .5); --gutter: 24px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -39,7 +39,7 @@
   .top { display: flex; align-items: center; gap: 12px; padding-block: 20px; }
   .brand { display: inline-flex; align-items: center; gap: 12px; margin-right: auto; font-size: 17px; font-weight: 650;
            letter-spacing: -.01em; text-decoration: none; white-space: nowrap; }
-  .brand img { width: 38px; height: 38px; border-radius: 9px; box-shadow: 0 4px 12px rgba(39, 25, 16, .12), 0 0 0 1px rgba(39, 25, 16, .06); }
+  .brand img { width: 38px; height: 38px; border-radius: 9px; box-shadow: 0 4px 12px rgba(18, 33, 30, .12), 0 0 0 1px rgba(18, 33, 30, .06); }
   .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 18px; border-radius: 999px;
             background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 
@@ -137,8 +137,8 @@ your Home Screen widgets.</p>
 </section>
 
 <section>
-<h2>Claude, Codex and other agents</h2>
-<p>Our server runs no AI. Your own Claude Code or Codex reads your other sources with the access that you gave it. It may
+<h2>Claude, ChatGPT and other agents</h2>
+<p>Our server runs no AI. Your own Claude or ChatGPT reads your other sources with the access that you gave it. It may
 send your request and the business data it works on, such as GitHub issues or mail in Gmail, to its AI provider. The
 terms of that provider apply.</p>
 <p>When an agent connects to your company, our server sees each tool request and reply in the clear. It keeps what the
@@ -172,6 +172,19 @@ their account, leaves the organization or has no device left.</p>
 numbers, and cannot read the widget with it. Our server reads the numbers and keeps the newest ones with the widget.
 The author of the widget can replace the address or turn it off. When the author deleted their account, a person who has
 the widget in their list can.</p>
+</section>
+
+<section>
+<h2>Pictures in a Telegram chat</h2>
+<p>If you turn this on, our server sends pictures of the widgets in your list to one Telegram chat, at the times that you
+choose. You choose the chat when you open a link in Telegram. Telegram gets the pictures and keeps them under its own
+terms, and everybody in the chat can see them. We hide the mail addresses and long account numbers that we find in
+them.</p>
+<p>We keep the ID and the name of the chat, your times and your time zone. We draw the pictures on Cloudflare and do not
+keep them. Telegram also gives our server what people write to our bot. We read only the link that chooses the chat, and
+keep nothing else of it.</p>
+<p>To stop, ask your agent to turn it off, and we delete all of this. You can also block the bot, or take it out of the
+group. It ends too when you leave the organization, delete your account or have no device left.</p>
 </section>
 
 <section>
@@ -217,7 +230,7 @@ the plan ends, we keep it until the plan ends.</p>
 <p>This deletes these at once:</p>
 <ul>
 <li>your name, your account ID, your GitHub username, your token and the tokens that you gave for sources</li>
-<li>your list, your devices and the access of your agents</li>
+<li>your list, your devices, the access of your agents and the chat that gets your pictures</li>
 <li>the widgets that you asked for, except those that another person has in their list</li>
 <li>the company, if nobody else is in it</li>
 </ul>

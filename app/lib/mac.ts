@@ -210,7 +210,7 @@ export class Mac {
   }
 
   async member() {
-    const { rooms } = await this.get<{ rooms: { room: string; name: string; member: string; member_name: string }[] }>('/v1/team/rooms');
+    const { rooms } = await this.get<{ rooms: { room: string; name: string; member: string; member_name: string; chats?: boolean }[] }>('/v1/team/rooms');
     if (!rooms[0]) throw new Unpaired('This device is no longer paired.');
     return rooms[0];
   }

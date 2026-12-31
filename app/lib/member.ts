@@ -9,8 +9,8 @@ declare const MCP: { versions: string[]; mac: Spec; hosted: Spec };
 const spec = (mac: Mac) => mac.hosted ? MCP.hosted : MCP.mac;
 
 async function tools(mac: Mac) {
-  const { member_name } = await mac.member();
-  return spec(mac).tools.map((item) => ({ ...item, description: `For ${member_name}. ${item.description}` }));
+  const { member_name, chats } = await mac.member(); // `chats`: the server has a bot, so a chat can get pictures.
+  return spec(mac).tools.filter(({ name }) => chats || name !== 'send_widgets').map((item) => ({ ...item, description: `For ${member_name}. ${item.description}` }));
 }
 
 export async function call(mac: Mac, name: string, args: Record<string, unknown>) {
@@ -24,6 +24,7 @@ export async function call(mac: Mac, name: string, args: Record<string, unknown>
     case 'set_data': return mac.send('POST', '/v1/sessions/set_data', args);
     case 'webhook': return mac.send('POST', '/v1/sessions/webhook', args);
     case 'connect_source': return mac.send('POST', '/v1/sessions/connect_source', args);
+    case 'send_widgets': return mac.send('POST', '/v1/sessions/send_widgets', args);
     case 'record_usage': return mac.send('POST', '/v1/usage', args);
     case 'company_settings': case 'set_company_settings': {
       const path = `/v1/team/rooms/${encodeURIComponent((await mac.member()).room)}/settings`;

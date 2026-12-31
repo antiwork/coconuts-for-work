@@ -1,14 +1,14 @@
 import { BackgroundTaskResult, registerTaskAsync, unregisterTaskAsync } from 'expo-background-task';
 import { defineTask } from 'expo-task-manager';
-import { AppState, PixelRatio, Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { homeScreen } from '../modules/coconut-widgets';
 import { loadBento } from './data';
 import { clearWidgets, publish, widgetRevision } from './home-screen';
 import { Unpaired } from './mac';
 import { allowWidgetRefresh, forgetCopy, savedMac } from './store';
+import { widgetScale } from './theme';
 
 const task = 'coconut-widget-refresh';
-export const widgetScale = () => Math.min(3, Math.max(1, Math.round(PixelRatio.get())));
 
 export const checkWidgetAccess = async () => {
   const pinned = (await homeScreen?.configured?.())?.length ?? 0;
