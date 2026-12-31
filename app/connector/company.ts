@@ -428,6 +428,10 @@ export class Company {
       this.tell(state, ...late);
       await this.save(state, ...late);
     }
+    if (state.company.started! <= week() - WEEKS) { // The count forgot this company, so its record does too.
+      state.company.started = state.company.opened = undefined;
+      await this.write(state);
+    }
     this.note(state.company);
     if (home) return this.homeScreen(state, me.id, request);
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);

@@ -267,16 +267,18 @@ on. This exception applies only to the demo Mac.</p>
 <p>Coconuts has no advertising and no analytics of another company. The app server and the relay keep no request logs.
 The app server and the relay use your IP address to limit how many requests come from one place.</p>
 <p>Each week we read how many companies were active in the last 7 days, and only that number. Active means that
-someone’s agent made or changed a widget, not in a scheduled refresh, or that someone opened a widget on a phone. For
-this, the server keeps a separate encrypted list: a hash for each company and the time it was last active, updated at
+someone’s agent made or changed a widget, not in a scheduled refresh, or that someone opened a widget on a phone or
+an iPad. For this, the server keeps a separate encrypted list: a hash for each company and the time it was last active, updated at
 most once an hour. The list has no names and nothing of a widget, and it goes to no other company. An entry older than 7
 days does not count, and the server removes it the next time it uses the list.</p>
 <p>We also read how many companies still use Coconuts in their fourth week: for each week, how many companies started,
-and how many of those opened a widget on a phone in their fourth week. We read only these totals. For this, the server
-keeps a second encrypted list: a hash for each company, the week it started, and the weeks in which someone opened a
-widget on a phone. This list also has no names and nothing of a widget, and it goes to no other company. The server
-deletes the entry of a company 26 weeks after the week it started, even if the company itself was erased earlier. The encrypted
-record of the company also has the week it started and the last week someone opened a widget on a phone.</p>
+and how many of those opened a widget on a phone or an iPad in their fourth week. We read only these totals. For this,
+the server keeps a second encrypted list: a hash for each company, the week it started, and the weeks in which someone
+opened a widget on a phone or an iPad. This list also has no names and nothing of a widget, and it goes to no other
+company. The server deletes the entry of a company 26 weeks after the Monday of the week it started, even if the company
+itself was erased earlier. The encrypted record of the company also has the week it started and the last week someone
+opened a widget on a phone or an iPad. After those 26 weeks, the server deletes both the next time one of the company’s
+devices connects, or when it erases the company.</p>
 </section>
 
 <section>
