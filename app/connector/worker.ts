@@ -222,8 +222,45 @@ function signinReason(error: unknown) {
     ? error.message : 'an unknown error';
 }
 
+// A cookie of a sign-in: one while it goes on, and one at its end, so that a sign-in in another tab does not take the end
+// of this one. `__Host-`: no other address of the same domain can set this cookie for us.
+function jarOf(step: 'signin' | 'signed', name: string) {
+  const safe = issuer.startsWith('https:'), jar = `${safe ? '__Host-' : ''}coconut-${step}-${name}`;
+  return {
+    kept: (value: string, age: number) => ({ 'Set-Cookie': `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${safe ? '; Secure' : ''}` }),
+    found: (request: Request) => request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '',
+  };
+}
+
+// The end of a sign-in on the web. The link that pairs stays in the cookie, locked, and the address says only which sign-in it was.
+async function signed(vault: Vault, name: string, link: string, gone?: { 'Set-Cookie': string }) {
+  const end = reply(null, 302, { Location: `${issuer}/#signed/${name}`, ...jarOf('signed', name).kept(await vault.lock('signed:' + name, { link }), 300) });
+  if (gone) end.headers.append('Set-Cookie', gone['Set-Cookie']);
+  return end;
+}
+
+// The page asks for its pairing (app/lib/mac.ts signedPairing), or forgets it (DELETE). An answer leaves the cookie as it is:
+// after a failure the page tries again, another tab can have a new end in it, and its code works once and for 5 minutes.
+async function paired(request: Request, env: Env, url: URL, name: string): Promise<Response> {
+  if (!['POST', 'DELETE'].includes(request.method)) return reply(null, 405, { Allow: 'POST, DELETE' });
+  if (url.origin !== issuer || request.headers.get('origin') !== issuer) throw new Refused('access_denied', 403);
+  const { kept, found } = jarOf('signed', name), over = () => reply({ error: 'This sign-in ran out. Sign in again.' }, 401);
+  if (request.method === 'DELETE') return reply(null, 204, kept('', 0));
+  if (!(await env.MCP_LIMIT.limit({ key: 'company:' + (request.headers.get('cf-connecting-ip') ?? 'unknown') })).success)
+    return reply({ error: 'Too many tries. Wait a minute.' }, 429, { 'Retry-After': '60' });
+  const { device_name } = await json(request);
+  const held = await new Vault(env.MCP_KEY).unlock<{ link: string }>('signed:' + name, found(request)), setup = held && setupOfLink(held.link);
+  if (!setup) return over();
+  const made = await company(env, new Request(`${issuer}/company/${setup.route}/v1/pair`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: setup.code, device_name }) }));
+  if (made.status === 401 || made.status === 404) return over();
+  if (!made.ok) return made;
+  const { token } = await made.json() as { token: string };
+  return reply({ route: setup.route, name: setup.name, token });
+}
+
 // Sign-in with an account of the company: `/signin/<provider>` goes to the provider, and `/signin/<provider>/callback`
-// checks the account and passes this browser a link that pairs it, once.
+// checks the account and pairs this browser, once (`signed`), or passes the phone app a link that pairs it.
 async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const [, , name, step, more] = url.pathname.split('/'), list = enters.providers(), provider = Object.hasOwn(list, name) ? list[name] : undefined;
   if (!provider || more !== undefined || (step !== undefined && step !== 'callback' && step !== 'choose')) return reply({ error: 'This server has no such sign-in.' }, 404);
@@ -234,9 +271,7 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   const vault = new Vault(env.MCP_KEY), redirect = `${issuer}/signin/${name}/callback`;
   const secret = name === 'github' ? env.GITHUB_CLIENT_SECRET : env.GOOGLE_CLIENT_SECRET;
   if (!secret) return enters.page('This sign-in is not set up yet.', 503);
-  // `__Host-`: no other address of the same domain can set this cookie for us.
-  const safe = issuer.startsWith('https:'), jar = `${safe ? '__Host-' : ''}coconut-signin-${name}`, kept = (value: string, age: number) =>
-    `${jar}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${age}${safe ? '; Secure' : ''}`;
+  const { kept, found } = jarOf('signin', name);
   if (!step) {
     const nonce = id(), asked = url.searchParams.get('company')?.trim().toLowerCase() ?? (enters.zone() && FIND);
     // `app`: the phone app began this in the browser of the phone, and the end goes back to the app. It gives the
@@ -248,16 +283,16 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
     // Another site does not begin a sign-in for a person. Chrome on Android says `cross-site` for an address that an
     // app opens too, so a sign-in with `app` passes: its link pairs only the app that keeps the secret.
     if (app === '' && request.headers.get('sec-fetch-site') === 'cross-site') throw new Refused('access_denied', 403);
-    return reply(null, 302, { Location: provider.authorize(vault.proof(`signin:${name}:${asked}`, nonce), redirect), 'Set-Cookie': kept(`${nonce}.${asked}.${app}`, 600) });
+    return reply(null, 302, { Location: provider.authorize(vault.proof(`signin:${name}:${asked}`, nonce), redirect), ...kept(`${nonce}.${asked}.${app}`, 600) });
   }
-  const [nonce, address = '', app = ''] = (request.headers.get('cookie')?.split(/;\s*/).find((one) => one.startsWith(jar + '='))?.slice(jar.length + 1) ?? '').split('.');
+  const [nonce, address = '', app = ''] = found(request).split('.');
   const companyOf = (key: string) => env.COMPANIES.get(env.COMPANIES.idFromName(homeRoute(vault, key)));
   const ask = async <T>(key: string, path: string, body: object = {}) => {
     const answer = await companyOf(key).fetch(new Request(issuer + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
     if (!answer.ok) throw new Error(`The company answered ${answer.status}`);
     return await answer.json() as T;
   };
-  const state = url.searchParams.get('state') ?? '', code = url.searchParams.get('code') ?? '', gone = { 'Set-Cookie': kept('', 0) };
+  const state = url.searchParams.get('state') ?? '', code = url.searchParams.get('code') ?? '', gone = kept('', 0);
   const over = enters.page('This sign-in ran out. Start again.', 400, gone);
   if (!valid(nonce) || (address !== '' && address !== FIND && !enters.named(address)) || (app !== '' && !valid(app))) return over;
   // The same sign-in once more, for the same company and the same phone.
@@ -335,7 +370,7 @@ async function signin(request: Request, env: Env, url: URL): Promise<Response> {
   // For a sign-in with no address. It does not fail for it.
   if (at) await ask(home.key, '/addresses', { address: at }).catch(() => undefined);
   if (app) return enters.opened(link, gone);
-  return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, ...gone, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  return signed(vault, name, link, gone);
 }
 
 // The one demo company, for a person who reviews Coconuts and has no organization here. It is off without the secret
@@ -351,13 +386,13 @@ async function demo(request: Request, env: Env, url: URL): Promise<Response> {
     return enters.page('Too many tries. Wait a minute and sign in again.', 429);
   const { login = '', password = '' } = fields(new URLSearchParams(await read(request, 'application/x-www-form-urlencoded', 1024)));
   if (login.trim().toLowerCase() !== 'demo' || !matches(toHex(sha256(utf8(password.trim()))), hash)) return enters.demo(true);
-  const route = homeRoute(new Vault(env.MCP_KEY), DEMO);
+  const vault = new Vault(env.MCP_KEY), route = homeRoute(vault, DEMO);
   const made = await env.COMPANIES.get(env.COMPANIES.idFromName(route)).fetch(new Request(issuer + '/enter', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ route, name: 'Demo company', home: DEMO, identity: 'demo:reviewer', member: 'Sam', token: digest(hash) }) }));
   const { link, error } = await made.json() as { link?: string; error?: string };
   if (!made.ok || !link) return enters.page(error ?? 'The company did not answer.', made.ok ? 502 : made.status, {}, { again: '/signin/demo' });
-  return reply(null, 302, { Location: `${issuer}/#signed/${link.slice('coconut://pair/'.length)}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  return signed(vault, 'demo', link);
 }
 
 export async function connector(request: Request, env: Env): Promise<Response | null> {
@@ -381,6 +416,8 @@ export async function connector(request: Request, env: Env): Promise<Response | 
     const who = code ? encodeURIComponent(given('iss', /^https:\/\/[\x21-\x7e]{1,300}$/)) : error && !['access_denied', 'server_error', 'temporarily_unavailable'].includes(error) ? 'refused' : '';
     return reply(null, 302, { Location: `${issuer}/${state && `#source/${state}/${who}/${code}`}` });
   }
+  const end = /^\/signin\/(github|google|demo)\/pair$/.exec(path);
+  if (end) return paired(request, env, url, end[1]).catch(failed);
   if (path === '/signin/demo') return demo(request, env, url).catch(refused);
   if (path.startsWith('/signin/')) return signin(request, env, url).catch(refused);
   if (path === '/webhook/sale' && price() && env.CHECKOUT_TOKEN) return sold(request, env).catch(refused);

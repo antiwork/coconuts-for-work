@@ -135,12 +135,12 @@ test('a login and a password open the one demo company, until the operator chang
     };
     const enter = (login: string, password: string, Origin = service.address) => fetch(service.address + '/signin/demo',
       { method: 'POST', redirect: 'manual', headers: { Origin }, body: new URLSearchParams({ login, password }) });
-    // The link in the answer pairs one device.
+    // The browser of that answer pairs, once.
     const pair = async (answer: Response) => {
       assert.equal(answer.status, 302);
-      const setup = parseSetup('coconut://pair/' + answer.headers.get('location')!.split('/#signed/')[1])!;
-      const code = Buffer.from(setup.secret).toString('base64url'), route = setup.route;
-      const { token } = (await send(`/company/${route}/v1/pair`, undefined, { code, device_name: 'Coconuts on iPhone' })).body;
+      assert.equal(answer.headers.get('location'), service.address + '/#signed/demo');
+      const { route, token } = await (await fetch(service.address + '/signin/demo/pair', { method: 'POST', body: '{"device_name":"Coconuts on the web"}',
+        headers: { 'Content-Type': 'application/json', Origin: service.address, Cookie: answer.headers.get('set-cookie')!.split(';')[0] } })).json() as { route: string; token: string };
       return { token, at: `/company/${route}/v1` };
     };
 

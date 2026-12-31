@@ -259,6 +259,9 @@ gets a company for one person. It works with or without `companies`.
   `<url>/signin/google/callback`. A Workspace account comes in only with a verified address, and its company is its domain.
   Publish the app of the client ("In production"): the tokens of an app in testing end after 7 days, and its people sign in again.
 - The secrets are secrets of the Worker: `GITHUB_CLIENT_SECRET` and `GOOGLE_CLIENT_SECRET`. A deploy keeps them.
+- On the web a sign-in ends at `<url>/#signed/<github, google or demo>`, with no code in the address. The browser that began it
+  holds the end in a cookie for 5 minutes, and `POST /signin/<the same>/pair` pairs it, once. After a network failure the
+  person can try again. The phone app gets a link in place of the cookie.
 
 ### The GitHub App for widgets
 
