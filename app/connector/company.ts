@@ -752,6 +752,9 @@ export class Company {
       return all();
     }
     const url = address(body.url), secret = toHex(random(32));
+    if (oauth.closed(url)) throw new Refused('This server cannot connect this address of Google yet, so there is no link for the person. The widget can still stay current. '
+      + 'Best: a script in Google Apps Script, in the account that has the data, with a time trigger. It sends the values to the address that webhook gives, with no AI. '
+      + 'Or, when you can read the data with your own access, a scheduled refresh (refresh_minutes), which costs money each time. Say this to the person and ask which one they want.', 409);
     this.same(company, name, url);
     if (!Object.hasOwn(company.servers ?? {}, name) && Object.keys(company.servers ?? {}).length >= CALLS) throw new Refused(`A company connects ${CALLS} sources at most.`, 409);
     company.asked = [...(company.asked ?? []).slice(1 - INVITES), { secret, name, url, by: me.id, until: Date.now() + hour }];

@@ -33,6 +33,9 @@ const beside = (url: string, source: string) => {
 };
 const same = (one: string, other: string) => one.replace(/\/$/, '') === other.replace(/\/$/, '');
 const own = (issuer: string) => Object.entries(known()?.clients ?? {}).find(([one]) => same(one, issuer))?.[1];
+const GOOGLE = 'https://accounts.google.com';
+// Google takes only a client of this server, and gives a person no token that lasts. So without the client, a link leads nowhere.
+export const closed = (url: string) => new URL(url).hostname.endsWith('.googleapis.com') && !own(GOOGLE)?.scopes[url];
 const safe = (value: unknown) => { try { return address(value); } catch { return undefined; } };
 const visible = (value: unknown, most = 8192): value is string => typeof value === 'string' && value.length <= most && /^[\x21-\x7e]+$/.test(value);
 const texts = (value: unknown) => Array.isArray(value) ? value.filter((one): one is string => visible(one, 200)) : [];
@@ -101,7 +104,7 @@ export const proof = () => toBase64Url(random(32));
 // The page of the service. `domain`: of the Google Workspace that the company is, so that Google offers only its accounts.
 export function page({ authorize, resource, scope, issuer }: Door, { client_id }: Entry, back: string, state: string, verifier: string, domain?: string) {
   return via(authorize) + '?' + new URLSearchParams({ response_type: 'code', client_id, redirect_uri: back, state, resource, code_challenge: digest(verifier), code_challenge_method: 'S256',
-    ...(scope && { scope }), ...own(issuer)?.ask, ...(domain && same(issuer, 'https://accounts.google.com') && { hd: domain }) });
+    ...(scope && { scope }), ...own(issuer)?.ask, ...(domain && same(issuer, GOOGLE) && { hd: domain }) });
 }
 
 export function secretOf({ SOURCE_CLIENT_SECRETS: all }: Keys, { issuer, client_id, secret }: Pick<Grant, 'issuer' | 'client_id' | 'secret'>) {
