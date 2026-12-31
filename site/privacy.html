@@ -240,7 +240,7 @@ the plan ends, we keep it until the plan ends.</p>
 bought it. If you cannot sign in any more, send
 us an email to delete your account.</p>
 <p>When a person signs out of the last app device of a company, the server erases the company, with its people, lists and
-widgets. Its hash in the count of active companies goes later, as “Analytics and ads” says. The address can stay in the
+widgets. Its hash in our counts of companies goes later, as “Analytics and ads” says. The address can stay in the
 list of addresses of your organization. If nobody pairs with a new company, the server erases it within minutes.</p>
 <p>When you remove a device, its key stops working. When you unpair a phone, the app clears its copy of the widgets.
 When you take a widget out of your list, it stays in the company. A company that is full replaces its oldest widgets
@@ -267,10 +267,18 @@ on. This exception applies only to the demo Mac.</p>
 <p>Coconuts has no advertising and no analytics of another company. The app server and the relay keep no request logs.
 The app server and the relay use your IP address to limit how many requests come from one place.</p>
 <p>Each week we read how many companies were active in the last 7 days, and only that number. Active means that
-someone’s agent made or changed a widget, not in a scheduled refresh, or that someone opened a widget on a phone. For
-this, the server keeps a separate encrypted list: a hash for each company and the time it was last active, updated at
+someone’s agent made or changed a widget, not in a scheduled refresh, or that someone opened a widget on a phone or
+a tablet. For this, the server keeps a separate encrypted list: a hash for each company and the time it was last active, updated at
 most once an hour. The list has no names and nothing of a widget, and it goes to no other company. An entry older than 7
 days does not count, and the server removes it the next time it uses the list.</p>
+<p>We also read how many companies still use Coconuts in their fourth week: for each week, how many companies started,
+and how many of those opened a widget on a phone or a tablet in their fourth week. We read only these totals. For this,
+the server keeps a second encrypted list: a hash for each company, the week it started, and the weeks in which someone
+opened a widget on a phone or a tablet. This list also has no names and nothing of a widget, and it goes to no other
+company. The server deletes the entry of a company 26 weeks after the Monday of the week it started, even if the company
+itself was erased earlier. The encrypted record of the company also has the week it started and the last week someone
+opened a widget on a phone or a tablet. The server deletes both when it erases the company. Otherwise, it deletes
+them the next time one of the company’s devices connects after those 26 weeks.</p>
 </section>
 
 <section>

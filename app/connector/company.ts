@@ -38,7 +38,9 @@ interface Bento { ids: string[]; sizes: Record<string, Size> }
 // `home`: the GitHub organization, the Google Workspace domain or the one personal Google account that signs in to this company (connector/signin.ts).
 interface Records { route: string; name: string; home?: string; address?: string; sender: string; people: Person[]; devices: Device[]; invites: Invite[]; bentos: Record<string, Bento>;
   // `kept`: a check unpaired the last app, so the company waits for its people. Only a person erases a company.
-  accounts?: Record<string, Account>; kept?: boolean;
+  // `started`: the week when the company began. `opened`: the last week when somebody opened a widget on a phone. Only a
+  // server that counts companies keeps them.
+  accounts?: Record<string, Account>; kept?: boolean; started?: number; opened?: number;
   // Until `free` a new person needs no seat. `waits`: the people who found none free, for 7 days after their last try.
   free?: number; waits?: { identity: string; name: string; at: number }[];
   // `servers`: the MCP servers that people connected, each with the token of the person `by`. `asked`: links that take such a
@@ -70,7 +72,7 @@ interface State { company: Records; widgets: Map<string, Widget> }
 type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
 interface Env extends Keys, github.Keys, oauth.Keys, Bot { // The secrets of the stores (connector/plan.ts).
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
-  // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
+  // `COUNT_KEY` turns the counts of companies on. `UNCOUNTED`: the companies of the operator, which they leave out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
 }
 
@@ -135,13 +137,24 @@ export const ours = (vault: Vault, route: string) => /^[a-f0-9]{64}$/.test(route
 export const failed = (error: unknown) => error instanceof Refused ? reply({ error: error.error }, error.status)
   : reply({ error: 'Coconuts could not do this now. Try again.' }, 503);
 
-// How many companies a person used in the last 7 days. With `id`, that company is one of them from now on.
-export async function active(companies: Objects, id?: string) {
-  const answer = await companies.get(companies.idFromName('active companies')).fetch(new Request(issuer + '/active', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }));
+// A week starts on Monday, in UTC. Day 4 of the clock, 5 January 1970, was a Monday.
+const week = () => Math.floor((Date.now() / day - 4) / 7);
+const monday = (week: number) => (week * 7 + 4) * day;
+const WEEKS = 26; // The count of the weeks forgets a company this many weeks after the week it started in.
+
+const COUNTS = 'active companies'; // The name of the one object with both counts.
+async function count<T>(companies: Objects, path: string, body: Fields) {
+  const answer = await companies.get(companies.idFromName(COUNTS)).fetch(new Request(issuer + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
   if (!answer.ok) throw new Refused('temporarily_unavailable', 503);
-  return await answer.json() as { active: number };
+  return await answer.json() as T;
 }
+// How many companies a person used in the last 7 days. With `id`, that company is one of them from now on.
+export const active = (companies: Objects, id?: string) => count<{ active: number }>(companies, '/active', { id });
+// For each week, how many companies started in it and how many of those opened a widget on a phone in their fourth week.
+// With `id`, that company started in the week `start` and opened a widget in the week `opened`, or leaves with `out`.
+export const weeks = (companies: Objects, one: { id?: string; start?: number; opened?: number; out?: boolean } = {}) =>
+  count<{ weeks: { week: string; started: number; fourth_week: number | null }[] }>(companies, '/weeks', one);
 
 // GitHub said more than a day ago what the person of this source can open.
 const old = ({ proof }: Server) => !!proof && proof.at < Date.now() - day;
@@ -158,6 +171,7 @@ export class Company {
   private checks = new Map<string, { at: number; done: Promise<void> }>(); // The last check of each account.
   private staged = new Map<string, object | null>(); // Records to write or delete with the next save.
   private counted = 0; // The last time that this company told the count that a person used it.
+  private noted = ''; // What this company last told the count of the weeks.
   private asked = { at: 0, done: Promise.resolve() }; // The last question to the store.
 
   constructor(private ctx: { id: { toString(): string }; storage: Storage }, private env: Env) {
@@ -400,6 +414,7 @@ export class Company {
     if (path === '/home') return reply({ home: state?.company.home ?? null });
     if (path === '/addresses') return reply({ addresses: await this.addresses(body) });
     if (path === '/active') return reply({ active: await this.active(body) });
+    if (path === '/weeks') return reply({ weeks: await this.weeks(body) });
     if (path === '/paid') return reply({});
     if (path === '/chat') return reply(await this.started(state, body));
     if (!state) throw new Refused('This device is no longer paired.', 401);
@@ -413,6 +428,11 @@ export class Company {
       this.tell(state, ...late);
       await this.save(state, ...late);
     }
+    if (state.company.started! <= week() - WEEKS) { // The count forgot this company, so its record does too.
+      state.company.started = state.company.opened = undefined;
+      await this.write(state);
+    }
+    this.note(state.company);
     if (home) return this.homeScreen(state, me.id, request);
     const { route, name } = state.company, parts = path.split('/').slice(2).map(decodeURIComponent);
     // Another person can write the text of a widget. An agent that refreshes one must not act on it here.
@@ -449,7 +469,14 @@ export class Company {
     if (path === `/v1/team/rooms/${route}/settings` && ['GET', 'PUT'].includes(method)) return reply({ settings: await this.words(state, me, body) });
     if (method === 'GET' && parts.length === 2 && parts[0] === 'sessions') {
       const widget = this.view(state, this.widget(state, parts[1]), await this.history(state));
-      if (!device.agent && /iPhone|iPad|Android/.test(device.name + ' ' + request.headers.get('user-agent'))) this.used(state);
+      if (!device.agent && /iPhone|iPad|Android/.test(device.name + ' ' + request.headers.get('user-agent'))) {
+        this.used(state);
+        if (state.company.started && state.company.opened !== week()) {
+          state.company.opened = week();
+          await this.write(state);
+          this.note(state.company);
+        }
+      }
       return reply({ ...widget, size: state.company.bentos[me.id]?.sizes[widget.id] ?? widget.size, history: [] });
     }
     if (method === 'GET' && parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'html') return reply({ html: await this.html(this.widget(state, parts[1])) });
@@ -468,13 +495,14 @@ export class Company {
     made.company.devices.push({ id: toHex(random(16)), member: me.id, name: text(body, 'device_name', 80), token: digest(token), agent: false });
     await this.save(made, ...made.widgets.values());
     this.state = Promise.resolve(made);
+    this.note(made.company);
     return { token };
   }
 
   // A new company with its first person and the starter widgets. Not saved yet.
   private fresh(body: Fields, me: Person): State {
     const at = now(), made: State = { widgets: new Map(), company: { route: String(body.route), name: text(body, 'name', 80), people: [me], invites: [],
-      bentos: {}, sender: toBase64Url(random(32)), devices: [] } };
+      bentos: {}, sender: toBase64Url(random(32)), devices: [], ...(this.env.COUNT_KEY && { started: week() }) } };
     for (const [title, labels] of Object.entries(STARTERS)) {
       const id = title.toLowerCase();
       made.widgets.set(id, { id, title, question: '', asked: at, shown: at, minutes: 0, display: { accent: '',
@@ -494,7 +522,7 @@ export class Company {
     return next;
   }
 
-  // One object holds only this list: a hash for each company and the last time that a person used it. No name, and
+  // One object holds only this list and the one of `weeks`: a hash for each company and the last time that a person used it. No name, and
   // nothing of a widget. One value of the storage takes about 20,000 companies.
   private async active(body: Fields) {
     const name = '~active', [stored] = [...(await this.ctx.storage.get([name])).values()];
@@ -505,11 +533,53 @@ export class Company {
     return Object.keys(next).length;
   }
 
+  // For each company: the week it started, then each week in which somebody opened a widget on a phone. A company that is
+  // erased stays until its time is over, because it is one that did not come back. The alarm removes what is too old.
+  private async weeks(body: Fields) {
+    const name = '~weeks', [stored] = [...(await this.ctx.storage.get([name])).values()], now = week();
+    const { seen } = stored ? await this.clear<{ seen: Record<string, number[]> }>(name, stored) : { seen: {} };
+    const next = Object.fromEntries(Object.entries(seen).filter(([, [start]]) => start > now - WEEKS));
+    if ('id' in body) {
+      const id = text(body, 'id', 43), start = Number(body.start), opened = Number(body.opened);
+      if (body.out) delete next[id];
+      else if (start > now - WEEKS) {
+        const [first, ...rest] = next[id] ?? [start]; // One that was erased and began again keeps its first week.
+        next[id] = [first, ...rest, ...(opened && !rest.includes(opened) ? [opened] : [])];
+      }
+    }
+    const all = Object.values(next), starts = [...new Set(all.map(([start]) => start))].sort((a, b) => a - b);
+    if (JSON.stringify(next) !== JSON.stringify(seen)) await Promise.all([
+      this.ctx.storage.put({ [name]: await this.vault.lock(this.ctx.id + '/' + name, { seen: next }) }),
+      starts.length && this.ctx.storage.setAlarm(monday(starts[0] + WEEKS))]);
+    return starts.map((start) => {
+      const those = all.filter(([one]) => one === start);
+      return { week: new Date(monday(start)).toISOString().slice(0, 10), started: those.length,
+        fourth_week: now > start + 3 ? those.filter(([, ...opened]) => opened.includes(start + 3)).length : null }; // Null until that week is over.
+    });
+  }
+
+  private uncounted({ route, home, address }: Records) {
+    const out = (this.env.UNCOUNTED ?? '').split(/\s+/);
+    return home === DEMO || [route, home, address].some((one) => one && out.includes(one));
+  }
+
+  // The company tells the count of the weeks that it started and the last week that somebody opened a widget on a phone,
+  // after each change and after each start of this object, so that nothing stays lost. One that the operator leaves out
+  // later takes itself out. Nobody waits for this, and nothing fails with it.
+  private note(company: Records) {
+    const { COMPANIES, COUNT_KEY } = this.env, { started: start, opened } = company;
+    if (!COMPANIES || !COUNT_KEY || !start) return;
+    const out = this.uncounted(company), said = out ? 'out' : 'opened ' + opened;
+    if (this.noted === said) return;
+    this.noted = said;
+    weeks(COMPANIES, { id: digest(this.ctx.id.toString()), start, opened, out }).catch(() => { this.noted = ''; }); // The next request of a device sends it again.
+  }
+
   // A person made or changed a widget with their agent, or opened one on a phone. The company tells the count at most
   // once an hour. The person never waits for the count, and nothing fails with it.
-  private used({ company: { route, home, address } }: State) {
-    const { COMPANIES, COUNT_KEY, UNCOUNTED = '' } = this.env, out = UNCOUNTED.split(/\s+/);
-    if (!COMPANIES || !COUNT_KEY || this.counted > Date.now() - hour || home === DEMO || [route, home, address].some((one) => one && out.includes(one))) return;
+  private used({ company }: State) {
+    const { COMPANIES, COUNT_KEY } = this.env;
+    if (!COMPANIES || !COUNT_KEY || this.counted > Date.now() - hour || this.uncounted(company)) return;
     this.counted = Date.now();
     active(COMPANIES, digest(this.ctx.id.toString())).catch(() => { this.counted = 0; });
   }
@@ -575,6 +645,7 @@ export class Company {
     if (!found.agent) company.kept = undefined;
     company.devices.push({ id: toHex(random(16)), member: found.member, name, token: digest(token), agent: found.agent });
     await this.save({ company, ...rest });
+    if (!found.agent) this.note(company);
     return { token };
   }
 
@@ -606,6 +677,7 @@ export class Company {
   private pulled = Promise.resolve(); // One read at a time, so that an older one never comes last.
   private turn = 0; // Of the reads that wait for a slow one, only the newest goes on.
   async alarm() {
+    if (String(this.env.COMPANIES?.idFromName(COUNTS)) === this.ctx.id.toString()) return void await this.next(() => this.weeks({})); // This object holds no company.
     let read = false; // The company reads its sources now.
     let chat: string | undefined; // The person whose pictures go out now. The next alarm has the next one, so that many chats do not hold up the phones and the sources.
     const sent = await this.next(async () => {

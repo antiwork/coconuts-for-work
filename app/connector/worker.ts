@@ -5,7 +5,7 @@ import { connect, fromBase64Url, hosted, newKeys, text, toHex, utf8 } from '../l
 import { authenticate, client, clientName, cookie, digest, drain, fields, id, issuer, json, matches, metadata,
   methods, read, refused, Refused, register, reply, resource, scope, scopes, unauthorized, valid, Vault } from './access';
 import { hook, routeOf, type Bot } from './chats';
-import { active, Company, DEMO, failed, homeRoute, newRoute, ours } from './company';
+import { active, Company, DEMO, failed, homeRoute, newRoute, ours, weeks } from './company';
 import { price } from './plan';
 import * as enters from './signin';
 
@@ -197,9 +197,10 @@ async function companies(request: Request, env: Env, url: URL) {
   const slow = () => reply({ error: 'Too many requests. Try again in a minute.' }, 429, { 'Retry-After': '60' });
   if (url.pathname !== '/company') {
     if (!(await env.MCP_LIMIT.limit({ key: 'company:' + ip })).success) return slow();
-    if (url.pathname === '/company/active' && env.COUNT_KEY) { // Only for the operator, and only the total.
+    const count = { '/company/active': active, '/company/weeks': weeks }[url.pathname];
+    if (count && env.COUNT_KEY) { // Only for the operator, and only the totals.
       if (!matches('Bearer ' + env.COUNT_KEY, request.headers.get('authorization') ?? '')) throw new Refused('access_denied', 401);
-      return request.method === 'GET' ? reply(await active(env.COMPANIES)) : reply(null, 405, { Allow: 'GET' });
+      return request.method === 'GET' ? reply(await count(env.COMPANIES)) : reply(null, 405, { Allow: 'GET' });
     }
     return company(env, request);
   }
