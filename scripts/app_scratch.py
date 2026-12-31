@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import secrets
@@ -51,6 +52,10 @@ def wait_for_health(url: str, seconds: float = 60) -> None:
         time.sleep(.2)
 
 
+# What the Google client of docs/company.md asks for. It is the block of that guide.
+GOOGLE = json.loads('{' + re.search(r'"sources": \{ "clients": \{.*?\n\} \} \}', (ROOT / 'docs/company.md').read_text(), re.S)[0] + '}')['sources']['clients']['https://accounts.google.com']
+
+
 class Stack:
     def __init__(self, relay_port: int, data: Path | None = None, sign_in: str | None = None, service='worker', checkout: str | None = None,
                  telegram: str | None = None):
@@ -74,15 +79,20 @@ class Stack:
             self.company['app_updates']['connector']['sign_in'] = {
                 'addresses': 'companies.example', 'github': {'client_id': 'scratch', 'server': sign_in}}
             self.company['app_updates']['connector']['github_app'] = {'client_id': 'scratch-app', 'slug': 'coconuts', 'server': sign_in}
+            self.company['app_updates']['connector']['sources'] = {'server': sign_in, 'clients': {'https://accounts.google.com': GOOGLE | {'client_id': 'scratch-google'}}}
         # A company on your own computer has no plan (docs/company.md).
         if checkout and service == 'worker':
             self.company |= {'monthly_price_per_user': '$4', 'checkout_url': checkout + '/checkout?product=plan&option=seat'}
         # A real GitHub App, whose callback is this address: SCRATCH_GITHUB_APP is `slug client_id`.
-        self.github_app = {}
+        self.real_apps = {}
         if given := os.environ.get('SCRATCH_GITHUB_APP'):
             slug, client_id = given.split()
             self.company['app_updates']['connector']['github_app'] = {'slug': slug, 'client_id': client_id}
-            self.github_app = {name: os.environ[name].replace('\n', '') for name in ('GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_PRIVATE_KEY')}
+            self.real_apps = {name: os.environ[name].replace('\n', '') for name in ('GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_PRIVATE_KEY')}
+        # A real Google client, with the redirect address of this server: SCRATCH_GOOGLE_CLIENT is its ID.
+        if client_id := os.environ.get('SCRATCH_GOOGLE_CLIENT'):
+            self.company['app_updates']['connector']['sources'] = {'clients': {'https://accounts.google.com': GOOGLE | {'client_id': client_id}}}
+            self.real_apps['SOURCE_CLIENT_SECRETS'] = json.dumps({client_id: os.environ['SCRATCH_GOOGLE_SECRET']})
         # A folder that a person named stays when this stops. The folder of a scratch run goes.
         self.scratch = None if data else Path(tempfile.mkdtemp(prefix='coconuts-scratch-'))
         self.base = data or self.scratch
@@ -94,12 +104,12 @@ class Stack:
             raise
 
     def secrets(self) -> dict:
-        if self.github_app:
-            return self.github_app | ({'GITHUB_CLIENT_SECRET': 'scratch'} if self.sign_in else {})
+        if self.real_apps:
+            return self.real_apps | ({'GITHUB_CLIENT_SECRET': 'scratch'} if self.sign_in else {})
         if not self.sign_in:
             return {}
         key = subprocess.run(['openssl', 'genrsa', '2048'], check=True, capture_output=True, text=True).stdout
-        return {'GITHUB_CLIENT_SECRET': 'scratch', 'GITHUB_APP_CLIENT_SECRET': 'scratch', 'GITHUB_APP_PRIVATE_KEY': key.replace('\n', '')}
+        return {'GITHUB_CLIENT_SECRET': 'scratch', 'GITHUB_APP_CLIENT_SECRET': 'scratch', 'SOURCE_CLIENT_SECRETS': '{"scratch-google":"scratch"}', 'GITHUB_APP_PRIVATE_KEY': key.replace('\n', '')}
 
     def build(self):
         import app
@@ -121,7 +131,8 @@ class Stack:
         if self.service == 'node':
             config = self.company['app_updates'].get('connector', {})
             connect.bundle(folder / 'host.cjs', self.relay_url, self.relay_url, callbacks=app.callbacks(self.company),
-                           sign_in=config.get('sign_in'), github_app=config.get('github_app'), host=True)
+                           sign_in=config.get('sign_in'), github_app=config.get('github_app'),
+                           sources=config.get('sources'), host=True)
             return [str(folder / 'host.cjs'), '--public', str(public)]
         app.worker(folder, self.company, {})
         (folder / 'local.js').write_text("""import worker from './worker.js';
@@ -142,7 +153,7 @@ export default {fetch(request, env) {
             key.touch(mode=0o600)
             key.write_text(secrets.token_hex(32) + '\n')
         (folder / '.dev.vars').touch(mode=0o600)
-        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ''.join(f'{name}="{value}"\n' for name, value in self.secrets().items())
+        (folder / '.dev.vars').write_text('MCP_KEY=' + key.read_text() + ''.join(f"{name}='{value}'\n" for name, value in self.secrets().items())
                                           + ('CHECKOUT_TOKEN=scratch\n' if app.price(self.company) else '')
                                           + (f'TELEGRAM_BOT_TOKEN=scratch\nTELEGRAM_API={self.telegram}\n' if self.telegram else '')
                                           + (f'SCHEDULE_MINUTE_MS={minute}\n' if (minute := os.environ.get('SCRATCH_MINUTE_MS')) else '')

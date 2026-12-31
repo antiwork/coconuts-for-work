@@ -1,6 +1,7 @@
 import { random } from '../lib/crypto';
 import { fromBase64Url, NO_MAC, setupLink, toBase64Url, toHex } from '../lib/tunnel';
 import * as github from './github';
+import * as oauth from './oauth';
 import type { Installation } from './github';
 import { digest, drain, issuer, json, matches, Refused, reply, Vault } from './access';
 import { ask, bot, masked, nextOf, retry, send, startCode, timesOf, Unsent, zoneOf, type Bot, type Chat } from './chats';
@@ -46,8 +47,10 @@ interface Records { route: string; name: string; home?: string; address?: string
   chats?: Record<string, Chat>; // For each person, where the pictures of their widgets go (connector/chats.ts).
   // The name of the GitHub organization that the company is, as of the last sign-in. `home` has its ID, which never changes.
   organization?: string }
-// `went`: the device that went on to GitHub from this link. `choices`: the installations that this person can open.
-interface Asked { secret: string; name: string; url: string; by: string; until: number; went?: string; choices?: Installation[] }
+// `went`: the device that went on to GitHub or to another service from this link. `door`: the way into that service. `choices`: the installations that this person can open.
+interface Asked { secret: string; name: string; url: string; by: string; until: number; went?: string; choices?: Installation[];
+  // Null: the service has no sign-in that lets Coconuts in. `verifier`: what shows that the answer of the service is for this try.
+  door?: oauth.Door | null; entry?: oauth.Entry; verifier?: string }
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
 // `sources`: where the company itself reads the named values. They then come from nowhere else.
@@ -65,7 +68,7 @@ type Fields = Record<string, unknown>;
 type Size = 'small' | 'medium' | 'large';
 interface State { company: Records; widgets: Map<string, Widget> }
 type Objects = { idFromName(name: string): unknown; get(key: unknown): { fetch(request: Request): Promise<Response> } };
-interface Env extends Keys, github.Keys, Bot { // The secrets of the stores (connector/plan.ts).
+interface Env extends Keys, github.Keys, oauth.Keys, Bot { // The secrets of the stores (connector/plan.ts).
   MCP_KEY: string; RELAY: Relay; GITHUB_CLIENT_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; SCHEDULE_MINUTE_MS?: string;
   // `COUNT_KEY` turns the count of active companies on. `UNCOUNTED`: the companies of the operator, which it leaves out.
   COMPANIES?: Objects; COUNT_KEY?: string; UNCOUNTED?: string; DEMO_PASSWORD_HASH?: string;
@@ -753,7 +756,7 @@ export class Company {
     if (!Object.hasOwn(company.servers ?? {}, name) && Object.keys(company.servers ?? {}).length >= CALLS) throw new Refused(`A company connects ${CALLS} sources at most.`, 409);
     company.asked = [...(company.asked ?? []).slice(1 - INVITES), { secret, name, url, by: me.id, until: Date.now() + hour }];
     await this.save(state);
-    return { name, url, link: `${issuer}/#source/${secret}`, message: 'Give this link to the person. They sign in to this company in a browser. ' + (url === github.GITHUB && this.github ? 'GitHub then asks them which repositories Coconuts can read.' : 'They put a read-only token in that page, never in this chat.') + ' It works once, for one hour.' };
+    return { name, url, link: `${issuer}/#source/${secret}`, message: 'Give this link to the person. They sign in to this company in a browser. ' + (url === github.GITHUB && this.github ? 'GitHub then asks them which repositories Coconuts can read.' : 'They then allow Coconuts on a page of that service. A service with no such page takes a read-only token: they put it in the page of the link, never in this chat.') + ' It works once, for one hour.' };
   }
 
   // A name stays with its address, so that nobody gives the widgets of other people another server.
@@ -764,7 +767,7 @@ export class Company {
   // What the link asks of the person. It tries the source once and then keeps the token of this
   // person, or the number of the installation.
   private async connect(request: Request, body: Fields) {
-    only(body, ['secret', 'token', 'go', 'code', 'installation', 'waiting']);
+    only(body, ['secret', 'token', 'go', 'code', 'iss', 'refused', 'installation', 'waiting']);
     const find = (state: State | null) => {
       const device = this.device(state, request), { company } = state!, me = this.person(company, device.member);
       if (device.agent) throw new Refused('Only a person connects a source. Give them the link.', 403);
@@ -779,9 +782,25 @@ export class Company {
       await this.save(found.state, ...work(found) ?? []);
     });
     const told = { name, url, company: company.name, ...(by !== me.id && { by: this.named(company, by).name }), ...(now && now.by !== me.id && { replaces: this.named(company, now.by).name }), ...(url === github.GITHUB && this.github && { allow: true }) };
-    const { host } = new URL(url), signal = AbortSignal.timeout(ANSWERS);
+    const { host } = new URL(url), signal = AbortSignal.timeout(ANSWERS), door = told.allow || 'token' in body ? null : await this.door(one, change, signal);
+    // The service takes no Coconuts here, such as when an admin allows no app. A token of the person can still work, but not where
+    // this server has a client of its own.
+    const shut = async () => {
+      if (!door!.register) return { ...told, sign: true, wrong: `${host} did not give Coconuts access. Try again, or ask an admin of your company there.` };
+      await change(({ one }) => { one.door = null; });
+      return { ...told, wrong: `${host} did not give Coconuts access. Put a read-only token of it here, if it gives one.` };
+    };
     let server: Server;
-    if (told.allow) {
+    if (door) {
+      const next = await this.allowed({ device, one, company }, door, body, change, signal).catch((error) => {
+        if (error instanceof Refused) throw error;
+        return error instanceof oauth.Shut ? 'shut' : { wrong: `${host} did not answer. Try again in a minute.` };
+      });
+      if (next === 'shut') return shut();
+      if (!next) return { ...told, wrong: `${host} does not let Coconuts in yet. Put a read-only token of it here, if it gives one.` };
+      if (!('grant' in next)) return { ...told, sign: true, ...next };
+      server = { url, by: me.id, ...next };
+    } else if (told.allow) {
       const next = await this.allow({ device, one, company }, body, change, signal).catch((error) => {
         if (error instanceof Refused) throw error;
         return { wrong: 'GitHub did not answer. Try again in a minute.' };
@@ -795,11 +814,12 @@ export class Company {
       server = { url, token, by: me.id };
     }
     try {
-      const found = await open(name, await this.entered(server, signal), signal);
+      const { url, token } = await this.entered(name, server, signal), found = await open(name, { url, token }, signal);
       await found.close();
-      if (!found.tools.length) return { ...told, wrong: 'This server has no tool that is marked as read-only, so widgets cannot use it.' };
+      if (!found.tools.length) return { ...told, ...(door && { sign: true }), wrong: 'This server has no tool that is marked as read-only, so widgets cannot use it.' };
     } catch (error) {
-      return { ...told, wrong: !(error instanceof Refused) ? `${host} did not answer as an MCP server. Try again, or ask your agent to check the address.`
+      if (door && error instanceof Refused && error.status === 409) return shut();
+      return { ...told, ...(door && { sign: true }), wrong: !(error instanceof Refused) ? `${host} did not answer as an MCP server. Try again, or ask your agent to check the address.`
         : error.status !== 409 ? error.error : told.allow ? 'GitHub did not give Coconuts access. Try again, or ask an owner of your organization on GitHub.' : `${host} does not accept this token. Make a new one and try again.` };
     }
     await change(({ one, company, state }) => {
@@ -816,14 +836,49 @@ export class Company {
   }
 
   private get github() { return github.githubApp(this.env); }
-  private entered: Enter = async ({ url, token, installation, proof }, signal) => {
-    if (!installation) return { url, token: token! };
+  private entered: Enter = async (name, server, signal) => {
+    const { url, token, installation, proof, grant } = server;
+    if (!installation) {
+      // A caller that stops waiting does not stop the renewal.
+      const renew = grant && (async () => {
+        const token = this.renew(name, grant);
+        await within(token, signal);
+        signal.throwIfAborted();
+        return token;
+      });
+      return renew && grant.until! < Date.now() + minute ? { url: oauth.via(url), token: await renew() } : { url: oauth.via(url), token: token!, ...(grant?.refresh && { renew }) };
+    }
     const { github } = this;
     if (!github) throw new Refused('This server has no GitHub App any more.', 409);
     const key = await github.key(installation, proof!.repositories, signal);
     if (proof!.at < Date.now() - 2 * day) throw new Error('GitHub did not say what this person can still open');
     return { url: github.url, token: key };
   };
+  // A service can end the old access when it gives the new one. So everybody who waits for one source shares its renewal, the
+  // new one is kept at once, and nobody who stops waiting ends it.
+  private renewing = new Map<string, Promise<string>>();
+  private renew(name: string, grant: oauth.Grant) {
+    const key = `${name} ${grant.refresh}`, now = this.renewing.get(key) ?? this.renewed(name, grant).finally(() => this.renewing.delete(key));
+    this.renewing.set(key, now);
+    return now;
+  }
+  private async renewed(name: string, grant: oauth.Grant) {
+    const now = (await this.load())?.company.servers?.[name];
+    // Another read was first. A source of another address can have the name by now, and its token goes only there.
+    if (now?.grant && now.grant.refresh !== grant.refresh && now.grant.resource === grant.resource) return now.token!;
+    const { token, refresh, until } = await oauth.renewed(this.env, grant, AbortSignal.timeout(20_000)).catch((error) => {
+      throw error instanceof Refused ? new Refused(`${name} is not connected any more. Connect it again with connect_source.`, 409) : error;
+    });
+    await this.next(async () => {
+      const state = await this.load(), server = state?.company.servers?.[name];
+      if (!server?.grant || server.grant.refresh !== grant.refresh) return; // The person removed it or connected it again.
+      server.token = token;
+      server.grant = { ...server.grant, refresh, until };
+      await this.save(state!);
+    });
+    return token;
+  }
+
   // Once a day: what a person cannot open any more, they cannot show this company. It asks GitHub about each repository
   // that is not public, so it ends after one source that GitHub answers for. The others wait for the next read. A source
   // with no answer holds up no other one.
@@ -885,6 +940,42 @@ export class Company {
       one.choices = all;
     });
     return { choices: all.map(({ id, name }) => ({ id, name })), other: open };
+  }
+
+  // The way into a service. The page asks for it once, and the link keeps it.
+  private async door(one: Asked, change: (work: (found: { one: Asked }) => void) => Promise<void>, signal: AbortSignal) {
+    if (one.door !== undefined) return one.door;
+    // No answer is no word about the way in, so the next look asks again.
+    const door = await oauth.door(one.url, signal).then((door) => door ?? null, () => undefined);
+    if (door !== undefined) await change(({ one }) => { one.door = door; });
+    return door ?? null;
+  }
+
+  // The way through any other service. The guards are those of `allow`, and a try takes one answer. Undefined: the service does
+  // not take Coconuts.
+  private async allowed({ device, one, company }: { device: string; one: Asked; company: Records }, door: oauth.Door, { go, code, iss, refused }: Fields, change: (work: (found: { one: Asked }) => void) => Promise<void>, signal: AbortSignal) {
+    const back = `${issuer}/connect/source/callback`;
+    if (go === true) {
+      const entry = one.entry ?? await oauth.enter(door, back, signal), verifier = oauth.proof();
+      await change(({ one }) => { Object.assign(one, entry ? { entry, verifier, went: device } : { door: null }); });
+      return entry && { open: oauth.page(door, entry, back, one.secret, verifier, company.home?.startsWith('google:') ? company.home.slice(7) : undefined) };
+    }
+    if (one.went === device && refused === true) throw new oauth.Shut();
+    if (one.went !== device || typeof code !== 'string') return {};
+    let taken: Asked | undefined;
+    await change(({ one }) => {
+      if (one.went !== device) return;
+      taken = { ...one };
+      Object.assign(one, { went: undefined, verifier: undefined });
+    });
+    if (!taken?.verifier || !taken.entry) return {};
+    // The answer must be of the service that the person went to (RFC 9207).
+    if (iss ? iss !== door.issuer : door.named) return { wrong: 'This try is over. Try again.' };
+    const grant = { ...taken.entry, issuer: door.issuer, tokens: door.tokens, resource: door.resource };
+    const got = await oauth.given(this.env, grant, door.scope, code, taken.verifier, back, signal);
+    if (typeof got === 'string') return { wrong: got };
+    const { token, refresh, until } = got;
+    return { token, grant: { ...grant, refresh, until } };
   }
 
   // The first values of a widget with sources. A source that refuses saves nothing.

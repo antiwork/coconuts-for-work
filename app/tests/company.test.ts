@@ -14,16 +14,17 @@ process.env.EXPO_PUBLIC_COCONUTS_WEB = 'https://app.example.com';
 process.env.EXPO_PUBLIC_COCONUTS_RELAY = 'https://relay.example.com';
 
 const app = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs1', format: 'pem' } });
-const env = { MCP_KEY: '7'.repeat(64), GITHUB_CLIENT_SECRET: 'secret', GITHUB_APP_PRIVATE_KEY: app.privateKey, GITHUB_APP_CLIENT_SECRET: 'app-secret', CHECKOUT_TOKEN: 'secret', RELAY: { fetch: async (request: Request) => relay(request) } };
+const env = { MCP_KEY: '7'.repeat(64), GITHUB_CLIENT_SECRET: 'secret', GITHUB_APP_PRIVATE_KEY: app.privateKey, GITHUB_APP_CLIENT_SECRET: 'app-secret', SOURCE_CLIENT_SECRETS: '{"google-1":"google-secret"}', CHECKOUT_TOKEN: 'secret', RELAY: { fetch: async (request: Request) => relay(request) } };
 let relay = (_request: Request): Response | Promise<Response> => { throw new Error('No message is due.'); };
 const route = 'a'.repeat(64);
 const DISPLAY = { accent: '', tiles: [{ kind: 'hero', label: 'Open', value: '{{open}}' }] };
 
 // A build defines the sign-in and the plan of the server. A test of an organization or of a plan sets its own.
-const build = globalThis as { SIGNIN?: unknown; PLAN?: unknown; GITHUB_APP?: unknown };
+const build = globalThis as { SIGNIN?: unknown; PLAN?: unknown; GITHUB_APP?: unknown; SOURCES?: unknown };
 build.SIGNIN ??= null;
 build.PLAN ??= null;
 build.GITHUB_APP ??= null;
+build.SOURCES ??= null;
 
 async function company(route = 'a'.repeat(64)) {
   const { Company } = await import('../connector/company');
@@ -3115,7 +3116,7 @@ test('a server that holds its answers takes no place of another one', async () =
     const all = ['slow', 'good'].flatMap((from) => Array.from({ length: 8 }, (_, n) => ({ from, url: servers[from].url, tool: 'search', arguments: { n }, value: 'n' })));
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 300);
-    const values = await found(all, servers, async ({ url }) => ({ url, token: 'x' }), stop.signal);
+    const values = await found(all, servers, async (_, { url }) => ({ url, token: 'x' }), stop.signal);
     assert.deepEqual([values.size, most], [8, 2]);
   } finally { globalThis.fetch = real; }
 });
@@ -3417,6 +3418,337 @@ test('a server whose sign-in uses another GitHub does not use the app', async (t
   build.SIGNIN = { github: { client_id: 'x', server: 'https://github.acme.example' } };
   t.after(() => { build.SIGNIN = null; });
   assert.equal((await ask(await link())).allow, undefined);
+});
+
+const GMAIL = 'https://gmailmcp.googleapis.com/mcp/v1', LINEAR = 'https://mcp.linear.example/mcp', MAIL = 'https://www.googleapis.com/auth/gmail.readonly';
+const BACK = 'https://app.example.com/connect/source/callback';
+// Two services with the sign-in of MCP. Linear takes a new app, and each renewal ends the token before it. Google takes only
+// the client of this server and keeps one refresh token. `live`: the refresh tokens that work.
+async function services(t: test.TestContext, home = 'google:acme.example') {
+  const { digest } = await import('../connector/access');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 30, 12) });
+  build.SOURCES = { clients: { 'https://accounts.google.com': { client_id: 'google-1', scopes: { [GMAIL]: MAIL }, ask: { access_type: 'offline', prompt: 'consent' } } } };
+  t.after(() => { build.SOURCES = null; });
+  const hub = { live: new Set<string>(), codes: {} as Record<string, { challenge: string; scope?: string; client: string }>, made: 0, renewals: 0, registered: [] as Record<string, unknown>[], read: [] as unknown[], keys: new Set<string>(),
+    down: false, busy: false, shut: false, refuses: false, ill: false, takes: true, other: undefined as { at: string; sign: string } | undefined, about: {} as Record<string, unknown>, way: {} as Record<string, unknown>, threads: undefined as unknown, annotations: { readOnlyHint: true } as object, during: undefined as (() => Promise<unknown>) | undefined };
+  const json = (body: unknown, status = 200, headers = {}) => Response.json(body, { status, headers });
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit = {}) => {
+    assert.equal(init.redirect, 'manual');
+    assert.doesNotMatch(input, /refresh-|key-|secret/); // No token is in an address.
+    if (hub.down) throw new TypeError('no network');
+    const google = /google/.test(input), at = google ? 'https://accounts.google.com' : 'https://mcp.linear.example', mcp = google ? GMAIL : LINEAR, form = init.body instanceof URLSearchParams ? Object.fromEntries(init.body) : {};
+    if (hub.ill && input.includes('/.well-known/')) return json({}, 503);
+    if (hub.other) {
+      const { at, sign } = hub.other;
+      if (input === at) return json({}, 401);
+      return json(input.includes('protected-resource') ? { resource: at, authorization_servers: [sign] } : { issuer: sign, authorization_endpoint: sign + '/authorize', token_endpoint: sign + '/token', registration_endpoint: sign + '/register', code_challenge_methods_supported: ['S256'] });
+    }
+    if (input.includes('/.well-known/oauth-protected-resource')) return input.endsWith(new URL(mcp).pathname) ? json({ resource: mcp, authorization_servers: [at], scopes_supported: google ? ['https://mail.google.com/', MAIL] : ['read', 'write', 'offline_access'], ...hub.about }) : json({}, 404);
+    if (input.includes('/.well-known/')) return input === `${at}/.well-known/${google ? 'openid-configuration' : 'oauth-authorization-server'}` ? json({ issuer: at, authorization_endpoint: at + '/authorize', token_endpoint: at + '/token', ...(!google && { registration_endpoint: at + '/register' }),
+      code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: google ? ['client_secret_post', 'client_secret_basic'] : ['client_secret_basic', 'none'], authorization_response_iss_parameter_supported: true, ...hub.way }) : json({}, 404);
+    if (input === 'https://mcp.linear.example/register') {
+      if (!hub.takes) return json({ error: 'invalid_redirect_uri' }, 400);
+      hub.registered.push(JSON.parse(String(init.body)));
+      return json({ client_id: `app-${hub.registered.length}`, token_endpoint_auth_method: 'none' }, 201);
+    }
+    if (input === at + '/token') {
+      if (hub.busy) return json({}, 429, { 'Retry-After': '600' });
+      if (hub.refuses) return json({ error: 'invalid_target' }, 400);
+      assert.equal(form.client_secret, google ? 'google-secret' : undefined);
+      assert.equal(form.resource, mcp);
+      const key = () => { const key = `key-${++hub.made}`; hub.keys.add(key); return key; };
+      if (form.grant_type === 'refresh_token') {
+        await hub.during?.();
+        if (!hub.live.has(form.refresh_token)) return json({ error: 'invalid_grant' }, 400);
+        hub.renewals++;
+        if (google) return json({ access_token: key(), expires_in: 3600 });
+        hub.live.delete(form.refresh_token);
+      } else {
+        const code = hub.codes[form.code];
+        delete hub.codes[form.code];
+        if (!code || form.redirect_uri !== BACK || form.client_id !== code.client || code.challenge !== digest(form.code_verifier)) return json({ error: 'invalid_grant' }, 400);
+        if (code.scope !== undefined) return json({ access_token: key(), refresh_token: 'refresh-x', expires_in: 3600, scope: code.scope });
+      }
+      const refresh = `refresh-${++hub.made}`;
+      hub.live.add(refresh);
+      return json({ access_token: key(), refresh_token: refresh, expires_in: 3600, scope: google ? `openid ${MAIL}` : 'read' });
+    }
+    assert.equal(input, mcp);
+    const { id, method, params } = JSON.parse(String(init.body)), key = new Headers(init.headers).get('authorization')?.slice(7);
+    if (hub.shut) return json({}, 403);
+    if (!key && !google) return json({}, 401, { 'WWW-Authenticate': `Bearer resource_metadata="${at}/.well-known/oauth-protected-resource/mcp"` });
+    if (method === 'tools/call' && !hub.keys.has(key!)) return json({}, 401);
+    if (method === 'tools/call') hub.read.push(params.arguments);
+    return id === undefined ? new Response(null, { status: 202 }) : json({ jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'search_threads', annotations: hub.annotations }, { name: 'send_message' }] }
+      : method === 'tools/call' ? { structuredContent: hub.threads ?? { threads: [['Where is my order?', 'ana@juno.example', '29'], ['Refund', 'bo@juno.example', '28']].map(([subject, sender, day]) => ({ id: day, viewUrl: `https://mail.google.com/${day}`, messages: [{ subject, sender, date: `2026-12-${day}T09:15:00Z` }] })) } } : {} });
+  });
+  build.SIGNIN = null;
+  const made = await address(), join = async (who: string) => made.pair(await made.enter(home, 200, who)), token = await join('Ann'), answers: unknown[] = [];
+  const call = async (...given: Parameters<typeof made.call>) => { const answer = await made.call(...given); answers.push(answer); return answer; };
+  const ask = (link: string, body: object = {}, status = 200, who = token) => call(who, 'POST', '/v1/source', { secret: secretOf(link), ...body }, status);
+  const source = (body: object = {}, status = 200, who = token) => call(who, 'POST', '/v1/sessions/connect_source', body, status);
+  const link = async (name = 'linear', who = token) => (await source({ name, url: name === 'gmail' ? GMAIL : LINEAR }, 200, who)).link as string;
+  // The person goes to the service and allows it there. What comes back.
+  const allows = async (link: string, given: { scope?: string } = {}, who = token) => {
+    const at = new URL((await ask(link, { go: true }, 200, who)).open), code = `4/0A-${++hub.made}`, query = Object.fromEntries(at.searchParams);
+    hub.codes[code] = { challenge: query.code_challenge, client: query.client_id, ...given };
+    return { code, iss: at.origin, at, query };
+  };
+  const connect = async (name = 'linear', who = token) => {
+    const one = await link(name, who), { code, iss } = await allows(one, {}, who), done = await ask(one, { code, iss }, 200, who);
+    await setImmediate();
+    assert.equal(done.connected, true, JSON.stringify(done));
+    return done;
+  };
+  const save = (sources: object, status = 200) => call(token, 'POST', '/v1/sessions/display', { title: 'Waiting', content: DISPLAY, sources }, status);
+  const shown = async () => (await call(token, 'GET', '/v1/bento')).widgets.find((one: { sources?: object }) => one.sources);
+  const later = async (minutes: number) => { hub.read.length = 0; t.mock.timers.tick(minutes * 60_000); await made.alarm(); return hub.read.length; };
+  return { ...made, call, hub, token, join, ask, source, link, allows, connect, save, shown, later, answers };
+}
+const open = (from = 'linear') => ({ open: { from, tool: 'search_threads', value: 'threads.length' } });
+
+test('a person connects any service on its own page, and no answer, address or log has a token', async (t) => {
+  const { hub, link, ask, source, allows, save, shown, later, stored, answers, join } = await services(t), said: unknown[] = [];
+  for (const name of ['log', 'warn', 'error'] as const) t.mock.method(console, name, (...all: unknown[]) => { said.push(all); });
+  const one = await link('linear', await join('Ben'));
+  assert.deepEqual(await ask(one), { name: 'linear', url: LINEAR, company: 'Acme', by: 'Ben', sign: true });
+  const { code, iss, at, query: { state, code_challenge, ...query } } = await allows(one);
+  assert.equal(at.origin + at.pathname, 'https://mcp.linear.example/authorize');
+  assert.equal(state, secretOf(one));
+  assert.match(code_challenge, /^[\w-]{43}$/);
+  assert.deepEqual(query, { response_type: 'code', client_id: 'app-1', redirect_uri: BACK, resource: LINEAR, code_challenge_method: 'S256', scope: 'read offline_access' }); // Not `write`.
+  assert.deepEqual(hub.registered[0].redirect_uris, [BACK]);
+  assert.equal((await ask(one, { code, iss })).connected, true);
+  await ask(one, { code, iss }, 404); // The link works once.
+  const { key } = await save(open());
+  assert.deepEqual((await source()).sources, [{ name: 'linear', url: LINEAR, by: 'Ann', used_by: [key] }]);
+  assert.equal((await shown()).display.tiles[0].value, '2');
+  assert.equal(await later(6), 1);
+  assert.match((await save({ open: { from: 'linear', tool: 'send_message', value: 'id' } }, 400)).error, /no tool send_message that is marked as read-only/);
+  assert.doesNotMatch(JSON.stringify([answers, said, ...stored.values()]), /refresh-|key-\d|google-secret/);
+});
+
+test('Google needs the client of this server, and gives the emails that wait', async (t) => {
+  const { hub, link, allows, ask, source, call, token, shown } = await services(t), one = await link('gmail'), { query: { state, code_challenge, ...query }, code, iss } = await allows(one);
+  assert.deepEqual(query, { response_type: 'code', client_id: 'google-1', redirect_uri: BACK, resource: GMAIL, code_challenge_method: 'S256', scope: MAIL, access_type: 'offline', prompt: 'consent', hd: 'acme.example' });
+  assert.equal(hub.registered.length, 0);
+  assert.equal((await ask(one, { code, iss })).connected, true);
+  const from = { from: 'gmail', tool: 'search_threads', arguments: { query: 'label:support is:unread' } }, save = (title = 'Support') => call(token, 'POST', '/v1/sessions/display', { title, content: { tiles: [{ label: 'Waiting', value: '{{open}}' }, { kind: 'list', label: 'Newest', rows: '{{mail}}' }] },
+    sources: { open: { ...from, value: 'threads.length' }, mail: { ...from, value: 'threads', row: { title: 'messages.0.subject', detail: ['messages.0.sender', 'messages.0.date'], url: 'viewUrl' } } } });
+  await save();
+  assert.equal(hub.read.length, 1); // One call for both.
+  const { tiles } = (await shown()).display;
+  assert.equal(tiles[0].value, '2');
+  assert.deepEqual(tiles[1].rows.map(({ title, detail, url }: Record<string, string>) => [title, detail, url]), [['Where is my order?', 'ana@juno.example · Dec 29', 'https://mail.google.com/29'], ['Refund', 'bo@juno.example · Dec 28', 'https://mail.google.com/28']]);
+  hub.threads = {}; // Gmail leaves out a list with nothing in it.
+  await save('Empty');
+  const none = (await call(token, 'GET', '/v1/bento')).widgets.find(({ title }: { title: string }) => title === 'Empty').display.tiles;
+  assert.equal(none[0].value, '0');
+  assert.deepEqual(none[1].rows, []);
+  // A person can leave the box of Google open.
+  await source({ name: 'gmail', off: true });
+  const next = await link('gmail'), some = await allows(next, { scope: 'openid' });
+  assert.match((await ask(next, { code: some.code, iss })).wrong, /tick each box/);
+  assert.deepEqual((await source()).sources, []);
+});
+
+test('the company renews the access by itself, once for everybody who waits', async (t) => {
+  const { hub, connect, save, shown, later, source } = await services(t);
+  await connect();
+  await save(open());
+  assert.equal(await later(6), 1);
+  assert.equal(hub.renewals, 0); // The first token lasts an hour.
+  hub.threads = { threads: [{}, {}, {}] };
+  assert.equal(await later(60), 1);
+  assert.equal((await shown()).display.tiles[0].value, '3'); // The renewal does not cost the read its answer.
+  assert.equal(await later(61), 1); // Linear gave a new refresh token, and the company kept it.
+  assert.equal(hub.renewals, 2);
+  t.mock.timers.tick(61 * 60_000);
+  await Promise.all([save(open()), save(open()), save(open())]);
+  assert.equal(hub.renewals, 3);
+  hub.keys.clear(); // The service ended the token before its hour.
+  assert.equal(await later(6), 1);
+  assert.equal(hub.renewals, 4);
+  hub.down = true;
+  await later(61);
+  assert.doesNotMatch((await shown()).reason, /not connected/); // No answer is no end.
+  Object.assign(hub, { down: false, busy: true });
+  assert.equal(await later(20), 0);
+  hub.busy = false;
+  assert.equal(await later(6), 0); // It said to wait ten minutes.
+  assert.equal(await later(6), 1);
+  // A slow sign-in holds up no save, and the company keeps what it gives later.
+  const timeout = AbortSignal.timeout.bind(AbortSignal), short = t.mock.method(AbortSignal, 'timeout', (ms: number) => timeout(ms === 15_000 ? 30 : ms)), before = hub.renewals;
+  const alive = setInterval(() => {}, 1000); // The time limit alone does not keep Node running.
+  let answers = () => {};
+  hub.during = () => new Promise<void>((go) => { answers = go; });
+  t.mock.timers.tick(61 * 60_000);
+  assert.match((await save(open(), 503)).error, /did not answer/);
+  clearInterval(alive);
+  hub.during = undefined;
+  answers();
+  short.mock.restore();
+  assert.ok(await later(6));
+  assert.equal(hub.renewals, before + 1);
+  // A person removes the source while the company renews it. It does not come back.
+  hub.during = () => source({ name: 'linear', off: true });
+  await later(61);
+  hub.during = undefined;
+  assert.deepEqual((await source()).sources, []);
+});
+
+test('a widget says when a service ended the access, and a new sign-in repairs it', async (t) => {
+  const { hub, connect, save, shown, later } = await services(t);
+  await connect('gmail');
+  await save(open('gmail'));
+  hub.live.clear();
+  assert.equal(await later(61), 0);
+  assert.match((await shown()).reason, /gmail is not connected any more\. Connect it again with connect_source/);
+  await connect('gmail');
+  assert.equal(await later(6), 1);
+  assert.equal((await shown()).reason, undefined);
+  build.SOURCES = null; // The operator took the client away.
+  assert.equal(await later(61), 0);
+});
+
+test('the answer of a service counts once, for the person, the browser and the service of this try', async (t) => {
+  const { hub, link, allows, ask, join, call, source, pair, token } = await services(t), one = await link(), ben = await join('Ben');
+  assert.equal((await ask(one, { code: '4/x', iss: 'https://mcp.linear.example' })).connected, undefined); // Nobody went there.
+  const { code, iss } = await allows(one);
+  assert.equal((await ask(one, { code, iss }, 200, ben)).connected, undefined);
+  assert.equal((await ask(one, { code, iss }, 200, await join('Ann'))).connected, undefined);
+  await ask(one, { code, iss }, 403, await pair((await call(ben, 'POST', '/v1/device/invite', {})).link));
+  assert.ok(hub.codes[code]); // The server did not even send it.
+  // A service that sends the person on to another one gets no code of that one.
+  for (const other of [undefined, 'https://accounts.google.com']) {
+    const next = await allows(one);
+    assert.match((await ask(one, { code: next.code, ...(other && { iss: other }) })).wrong, /Try again/);
+    assert.ok(hub.codes[next.code]);
+    assert.equal((await ask(one, { code: next.code, iss })).connected, undefined); // The try is used up.
+  }
+  // The code of another try is not for this one.
+  const first = await allows(one), second = await allows(one);
+  assert.match((await ask(one, { code: first.code, iss })).wrong, /Try again/);
+  assert.ok(hub.codes[second.code]);
+  assert.equal(hub.registered.length, 1); // One client for all tries of a link.
+  const again = await allows(one), both = await Promise.all([ask(one, { code: again.code, iss }), ask(one, { code: again.code, iss })]);
+  assert.equal(both.filter((answer) => answer.connected).length, 1);
+  assert.equal((await source()).sources.length, 1);
+  const last = await link(), late = await allows(last);
+  t.mock.timers.tick(61 * 60_000);
+  await ask(last, { code: late.code, iss }, 404);
+  assert.ok(token);
+});
+
+test('a service with no way in, or one that says something wrong about it, takes a token', async (t) => {
+  const { hub, link, ask, source, allows, join } = await services(t), plain = { name: 'linear', url: LINEAR, company: 'Acme' };
+  for (const [about, way] of [
+    [{ resource: 'https://mcp.other.example/mcp', authorization_servers: ['https://accounts.google.com'] }, { issuer: 'https://x.example' }],
+    [{ authorization_servers: ['http://127.0.0.1'] }, {}], [{ authorization_servers: ['https://10.0.0.1'] }, {}], [{}, { issuer: 'https://mcp.other.example' }],
+    [{}, { token_endpoint: 'https://metadata.internal/token' }], [{}, { authorization_endpoint: 'https://mcp.other.example/authorize', token_endpoint: 'https://mcp.other.example/token', registration_endpoint: 'https://mcp.other.example/register' }], [{}, { authorization_endpoint: 'javascript:alert(1)' }], [{}, { registration_endpoint: undefined }], [{}, { code_challenge_methods_supported: ['plain'] }],
+  ] as [object, object][]) {
+    Object.assign(hub, { about, way });
+    assert.deepEqual(await ask(await link()), plain, JSON.stringify([about, way]));
+  }
+  Object.assign(hub, { about: {}, way: {}, takes: false });
+  const one = await link();
+  assert.match((await ask(one, { go: true })).wrong, /mcp\.linear\.example does not let Coconuts in yet\. Put a read-only token/);
+  assert.equal((await ask(one)).sign, undefined);
+  hub.down = true;
+  const silent = await link();
+  assert.deepEqual(await ask(silent), plain);
+  Object.assign(hub, { down: false, takes: true, ill: true });
+  assert.deepEqual(await ask(silent), plain);
+  hub.ill = false;
+  assert.equal((await ask(silent)).sign, true); // No answer is no word about the way in.
+  // One names its reading access only at the sign-in.
+  const scope = async (named: string[], all: string[]) => {
+    Object.assign(hub, { about: { scopes_supported: named }, way: { scopes_supported: all } });
+    return new URL((await ask(await link(), { go: true })).open).searchParams.get('scope');
+  };
+  assert.equal(await scope(['tasks:write', 'notes:read', 'admin'], ['tasks:read', 'tasks:write', 'billing:read', 'offline_access']), 'tasks:read notes:read offline_access');
+  assert.equal(await scope(['read:work', 'write:work', 'read_write'], []), 'read:work');
+  assert.equal(await scope(['offline', 'work:read', 'work:write', 'juno:mcp', 'transfers:request'], []), 'work:read juno:mcp offline');
+  assert.equal(await scope(['openid'], ['openid', 'email', 'offline_access']), 'openid offline_access'); // Else nobody can renew it.
+  assert.equal(await scope(['work:write'], ['offline_access']), null); // The service chooses.
+  // A tenant of a shared host is not the service of another tenant.
+  for (const [at, other, sign] of [['https://one.workers.example/mcp', 'https://other.workers.example', undefined], ['https://mcp.juno.example/mcp', 'https://auth.juno.example', true], ['https://mcp.juno.example/mcp', 'https://auth.notjuno.example', undefined],
+    ['https://mcp.vercel.app/mcp', 'https://other.vercel.app', undefined], ['https://mcp.vercel.com/mcp', 'https://vercel.com', true], ['https://mcp.co.uk/mcp', 'https://auth.juno.co.uk', undefined], ['https://mcp.juno.co.uk/mcp', 'https://auth.juno.co.uk', true], ['https://mcp.com/mcp', 'https://auth.juno.com', undefined]] as const) {
+    hub.other = { at, sign: other };
+    assert.equal((await ask((await source({ name: 'other', url: at })).link)).sign, sign, other);
+  }
+  hub.other = undefined;
+  // A token that a person gives does not wait for the look at the sign-in.
+  const given = await link();
+  hub.ill = true;
+  hub.keys.add('first');
+  assert.equal((await ask(given, { token: 'first' })).connected, true);
+  hub.ill = false;
+  await source({ name: 'linear', off: true });
+  Object.assign(hub, { about: {}, way: {} });
+  // An admin of the service allows no app. The person can still give a token.
+  const last = await link(), { code, iss } = await allows(last), refused = (hub.shut = true, await ask(last, { code, iss }));
+  assert.match(refused.wrong, /did not give Coconuts access\. Put a read-only token/);
+  assert.equal(refused.sign, undefined);
+  hub.shut = false;
+  hub.keys.add('own');
+  assert.equal((await ask(last, { token: 'own' })).connected, true);
+  await source({ name: 'linear', off: true });
+  // The service refuses on the way back, or when it gets the code.
+  const sent = await link();
+  await allows(sent);
+  assert.equal((await ask(sent, { refused: true }, 200, await join('Ann'))).sign, true); // Only the browser that went there can say so.
+  const back = await ask(sent, { refused: true });
+  assert.match(back.wrong, /did not give Coconuts access\. Put a read-only token/);
+  assert.equal(back.sign, undefined);
+  const wrong = await link(), try2 = await allows(wrong);
+  hub.refuses = true;
+  assert.match((await ask(wrong, { code: try2.code, iss })).wrong, /did not give Coconuts access\. Put a read-only token/);
+  const mail = await link('gmail'), sees = await allows(mail), no = await ask(mail, { code: sees.code, iss: sees.iss });
+  assert.match(no.wrong, /Try again, or ask an admin/); // Google gives no token that a person can put here.
+  assert.equal(no.sign, true);
+  hub.refuses = false;
+  build.SOURCES = null;
+  assert.deepEqual(await ask(await link('gmail')), { name: 'gmail', url: GMAIL, company: 'Acme' });
+  assert.deepEqual((await source()).sources, []);
+  hub.annotations = { destructiveHint: false };
+  hub.keys.add('mine');
+  assert.match((await ask(await link(), { token: 'mine' })).wrong, /no tool that is marked as read-only/);
+});
+
+test('the company keeps the access to a service only while the source and its person are there', async (t) => {
+  const { hub, connect, join, link, allows, ask, source, call, forget } = await services(t), ben = await join('Ben');
+  const sources = async () => (await source()).sources.map(({ by }: { by: string }) => by);
+  await connect('linear', ben);
+  assert.equal((await ask(await link())).replaces, 'Ben');
+  await connect();
+  assert.deepEqual(await sources(), ['Ann']);
+  await source({ name: 'linear', off: true }, 200, ben);
+  assert.deepEqual(await sources(), []);
+  await connect('linear', ben);
+  assert.deepEqual((await call(ben, 'GET', '/v1/account')).sources, ['linear']);
+  await forget(ben);
+  assert.deepEqual(await sources(), []);
+  // A person who signs out before the answer of the service leaves nothing.
+  const dan = await join('Dan'), one = await link('linear', dan), { code, iss } = await allows(one, {}, dan);
+  await Promise.all([ask(one, { code, iss }, 401, dan), call(dan, 'DELETE', '/v1/device')]).catch(() => undefined);
+  assert.deepEqual(await sources(), []);
+  assert.ok(hub);
+});
+
+test('a step of a path picks the entry of a list by a field', async () => {
+  const { found } = await import('../connector/sources'), real = globalThis.fetch;
+  const answer = { labels: [null, { id: 1, n: 5 }, { id: 'a=b', n: 6 }, { id: 'a=b', n: 7 }], 'x=1': { n: 8 }, values: [['A', 'B'], ['C']] };
+  globalThis.fetch = (async (_: string, init: RequestInit) => {
+    const { id, method } = JSON.parse(String(init.body));
+    return Response.json({ jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: 'get', annotations: { readOnlyHint: true } }] } : { structuredContent: answer } });
+  }) as typeof fetch;
+  try {
+    const server = { url: 'https://mcp.example.com/', token: 'x', by: 'a' }, paths = ['labels.id=1.n', 'labels.id=a=b.n', 'x=1.n', 'values.0.0', 'values.1.0', 'labels.id=2.n', 'labels.other=1.n', 'values.0=A'];
+    const all = paths.map((value) => ({ from: 'hub', url: server.url, tool: 'get', arguments: {}, value }));
+    const values = await found(all, { hub: server }, async (_, { url }) => ({ url, token: 'x' }));
+    assert.deepEqual(all.map((one) => { const value = values.get(one); return value instanceof Error ? 'no' : value; }), [5, 6, 8, 'A', 'C', 'no', 'no', 'no']);
+  } finally { globalThis.fetch = real; }
 });
 
 // A company of Ann whose server has a bot and a browser. `open`: a person opens a link of the bot in a chat, and the answer

@@ -151,6 +151,17 @@ class Schema(unittest.TestCase):
         self.assertEqual(self.problems(lambda value: value.update(stores={'other_url': 'https://store.globex.test'})),
                          ['company.stores.other_url is not a known key'])
 
+    def test_a_client_of_a_service_is_checked_too(self):
+        def clients(**client):
+            return lambda value: value.setdefault('app_updates', {}).setdefault('connector', {}).update(
+                sources={'clients': {'https://accounts.globex.test': client}})
+        good = {'client_id': 'app-1', 'scopes': {'https://mcp.globex.test/mcp': 'read'}}
+        found = lambda **client: [one for one in self.problems(clients(**client)) if '.sources.' in one]
+        self.assertEqual(found(**good), [])
+        self.assertIn('client_id is missing', found(scopes={})[0])
+        self.assertIn('secret is not a known key', found(**good, secret='x')[0])
+        self.assertIn('must be a string', found(**good, ask={'prompt': 1})[0])
+
     def test_a_price_is_a_currency_and_an_amount(self):
         for price in ('$9', '€9.50', 'CHF 9', 'R$ 9,90'):
             self.assertEqual(self.problems(lambda value: value.update(monthly_price_per_user=price)), [], price)

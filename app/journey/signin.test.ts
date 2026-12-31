@@ -2,7 +2,7 @@ import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer, request as send, type Server } from 'node:http';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import type { ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { fromBase32, toBase64Url, toHex } from '../lib/tunnel';
@@ -42,6 +42,32 @@ before(async () => {
     if (url.pathname === '/apps/coconuts/installations/new/permissions') {
       const at = Number(url.searchParams.get('suggested_target_id')) - 100, state = url.searchParams.get('state')!, back = (more: object) => `${site}/connect/github/callback?${new URLSearchParams({ state, code: 'code-of-' + account.login, ...more })}`.replace(/&/g, '&amp;');
       return void response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<p>Install Coconuts on ${ORGS[at]}</p><a href="${back({ setup_action: 'request' })}">Request</a> <a href="${back({ installation_id: '900', setup_action: 'install' })}">Install</a>`);
+    }
+    // Two services of the sources, each at the path of its own host: Google with a client of this server, and Linear without one.
+    const [, host, at] = /^\/((?:[a-z0-9]+\.)+(?:com|app))(\/.*)$/.exec(url.pathname) ?? [];
+    if (host) {
+      let text = '';
+      for await (const part of request) text += part;
+      const linear = host === 'mcp.linear.app', own = linear ? 'https://mcp.linear.app' : 'https://accounts.google.com', source = linear ? own + '/mcp' : 'https://gmailmcp.googleapis.com/mcp/v1';
+      if (at.startsWith('/.well-known/oauth-protected-resource')) return answer(200, { resource: source, authorization_servers: [own] });
+      if (at.startsWith('/.well-known/')) return answer(200, { issuer: own, authorization_endpoint: own + '/authorize', token_endpoint: linear ? own + '/token' : 'https://oauth2.googleapis.com/token', code_challenge_methods_supported: ['S256'],
+        ...(linear ? { registration_endpoint: own + '/register', token_endpoint_auth_methods_supported: ['none'] } : { token_endpoint_auth_methods_supported: ['client_secret_post'], authorization_response_iss_parameter_supported: true }) });
+      if (at === '/register') return answer(201, { client_id: 'linear-1' });
+      if (at === '/authorize') {
+        const given = url.searchParams, back = (more: object) => `${given.get('redirect_uri')}?${new URLSearchParams({ state: given.get('state')!, iss: own, ...more })}`.replace(/&/g, '&amp;');
+        const code = (scope: string | null) => '4/0A.' + Buffer.from(JSON.stringify({ challenge: given.get('code_challenge'), scope })).toString('base64url');
+        return void response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<p>Coconuts wants access</p><a href="${back({ error: 'access_denied' })}">Cancel</a> <a href="${back({ code: code('openid') })}">Without the box</a> <a href="${back({ code: code(given.get('scope')) })}">Allow</a>`);
+      }
+      if (at === '/token') {
+        const form = new URLSearchParams(text), { challenge, scope } = JSON.parse(Buffer.from(form.get('code')!.slice(5), 'base64url').toString());
+        if (form.get('client_secret') !== (linear ? null : 'scratch') || challenge !== createHash('sha256').update(form.get('code_verifier')!).digest('base64url')) return answer(400, { error: 'invalid_grant' });
+        return answer(200, { access_token: 'key-of-' + host, refresh_token: 'later', expires_in: 3600, ...(scope && { scope }) });
+      }
+      if (!bearer) return answer(401, {});
+      const { id, method } = JSON.parse(text), mail = (subject: string, sender: string, date: string) => ({ id: date, messageCount: 1, viewUrl: 'https://mail.google.com/mail/#all/1', messages: [{ subject, sender, date }] });
+      const threads = [mail('Where is my order?', 'ana@juno.example', '2026-12-30T14:05:00Z'), mail('I need an invoice', 'bo@juno.example', '2026-12-30T09:40:00Z'), mail('The download stops at half', 'cleo@juno.example', '2026-12-29T18:12:00Z'), mail('Change my address', 'dev@juno.example', '2026-12-29T11:02:00Z'), mail('Refund for a double payment', 'eli@juno.example', '2026-12-28T16:30:00Z')];
+      return answer(200, { jsonrpc: '2.0', id, result: method === 'tools/list' ? { tools: [{ name: linear ? 'list_issues' : 'search_threads', annotations: { readOnlyHint: true } }] }
+        : method === 'tools/call' ? { structuredContent: linear ? { issues: [{}, {}, {}] } : { threads } } : {} });
     }
     if (url.pathname.endsWith('/installation')) return answer(installed ? 200 : 404, {});
     if (request.method === 'DELETE') return answer(204, {});
@@ -573,9 +599,9 @@ test('the link for the token of a source signs a person in, and says who asked a
   await outside.getByText(/^This link does not work in umbra\./).waitFor({ timeout: 60_000 });
 });
 
-test('a person lets the company read GitHub on a page of GitHub, and sees no token', { timeout: 120_000 }, async () => {
-  account = { id: 41, login: 'zoe', name: 'Zoe', orgs: ['hooli'] };
-  installed = '';
+// A person who is signed in, and what their agent asks of the company.
+const entered = async (who: Account) => {
+  account = who;
   const page = await open();
   const asks = page.waitForRequest((one) => /\/company\/[^/]+\/v1\//.test(one.url()) && !!one.headers().authorization);
   await page.getByRole('button', { name: 'Continue with GitHub' }).click();
@@ -583,7 +609,13 @@ test('a person lets the company read GitHub on a page of GitHub, and sees no tok
   await start.or(first).first().waitFor({ timeout: 60_000 });
   if (await start.isVisible()) await start.click();
   await first.waitFor({ timeout: 60_000 });
-  const asked = await asks, call = async (path: string, body: object) => (await fetch(asked.url().replace(/\/v1\/.*/, path), { method: 'POST', headers: { Authorization: asked.headers().authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const asked = await asks, call = async (path: string, body: object, method = 'POST') => (await fetch(asked.url().replace(/\/v1\/.*/, path), { method, headers: { Authorization: asked.headers().authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  return { page, call };
+};
+
+test('a person lets the company read GitHub on a page of GitHub, and sees no token', { timeout: 120_000 }, async () => {
+  installed = '';
+  const { page, call } = await entered({ id: 41, login: 'zoe', name: 'Zoe', orgs: ['hooli'] });
   const { link } = await call('/v1/sessions/connect_source', { name: 'github', url: 'https://api.githubcopilot.com/mcp/' });
   const next = async () => {
     await page.goto(link);
@@ -615,6 +647,62 @@ test('a person lets the company read GitHub on a page of GitHub, and sees no tok
 
   for (const [given, at] of [['?state=x&code=1', '/'], [`?state=${'a'.repeat(64)}&installation_id=0x1&code=%0d%0a`, `/#source/${'a'.repeat(64)}//`]])
     assert.equal((await fetch(site + '/connect/github/callback' + given, { redirect: 'manual' })).headers.get('location'), site + at);
+});
+
+test('a person lets the company read their support mail on a page of Google, and sees no token', { timeout: 120_000 }, async () => {
+  const { page, call } = await entered({ id: 42, login: 'uma', name: 'Uma', orgs: ['wayne'] });
+  const shot = async (name: string) => {
+    if (process.env.JOURNEY_SHOTS) for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(1500); // A widget opens, and changes its colors, with a motion.
+      await page.screenshot({ path: `${process.env.JOURNEY_SHOTS}/${name}-${colorScheme}.png` });
+    }
+  };
+  const asks = async (name: string, url: string) => {
+    await page.goto((await call('/v1/sessions/connect_source', { name, url })).link);
+    await page.reload(); // The address changed only after the #.
+  };
+  const next = async (name: string, choice: string) => {
+    await page.getByText(`Let wayne read ${name}`).waitFor({ timeout: 60_000 });
+    assert.equal(await page.getByText(/token/i).count() + await page.getByTestId('source-token').count(), 0);
+    await page.getByRole('button', { name: `Continue to ${name}` }).click();
+    await page.getByRole('link', { name: choice, exact: true }).click();
+  };
+  await asks('gmail', 'https://gmailmcp.googleapis.com/mcp/v1');
+  await page.getByText('Coconuts reads from gmailmcp.googleapis.com and changes nothing there.', { exact: false }).waitFor({ timeout: 60_000 });
+  await shot('gmail');
+  await next('Gmail', 'Cancel');
+  await page.getByText('Nothing is connected. To try again, continue to Gmail.').waitFor({ timeout: 60_000 });
+  await shot('gmail-cancelled');
+  await next('Gmail', 'Without the box');
+  await page.getByText('Coconuts cannot read it yet.', { exact: false }).waitFor({ timeout: 60_000 });
+  await shot('gmail-wrong');
+  await next('Gmail', 'Allow');
+  await page.getByText('Gmail is connected').waitFor({ timeout: 60_000 });
+  await shot('gmail-connected');
+  assert.doesNotMatch(page.url(), /4\/0A/);
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+  // Any other service goes the same way, with no setup of this server.
+  await asks('linear', 'https://mcp.linear.app/mcp');
+  await shot('linear');
+  await next('Linear', 'Allow');
+  await page.getByText('Linear is connected').waitFor({ timeout: 60_000 });
+
+  // The widget is the example of docs/mcp.md.
+  const example = JSON.parse(/The emails that wait, and how many\.[^`]*```json\n([^]*?)\n```/.exec(readFileSync('../docs/mcp.md', 'utf8'))![1]);
+  const { key } = await call('/v1/sessions/display', example);
+  await call(`/v1/bento/${key}`, { size: 'large' }, 'PUT');
+  await page.getByRole('button', { name: 'Open Coconuts' }).click();
+  await page.getByText('Where is my order?').first().waitFor({ timeout: 60_000 });
+  await shot('support-list');
+  await page.getByText('Where is my order?').first().click();
+  await page.getByText('eli@juno.example · Dec 28').first().waitFor({ timeout: 60_000 });
+  await shot('support');
+  assert.equal((await call('/v1/sessions/connect_source', { name: 'gmail', off: true })).sources.length, 1);
+
+  const state = 'a'.repeat(64);
+  for (const [given, at] of [['?state=x&code=1', '/'], [`?state=${state}&code=4%2F0A&scope=x&iss=https%3A%2F%2Faccounts.google.com`, `/#source/${state}/https%3A%2F%2Faccounts.google.com/4%2F0A`], [`?state=${state}&code=%0d%0a`, `/#source/${state}//`], [`?state=${state}&error=invalid_scope`, `/#source/${state}/refused/`], [`?state=${state}&error=access_denied&iss=https%3A%2F%2Faccounts.google.com`, `/#source/${state}//`]])
+    assert.equal((await fetch(site + '/connect/source/callback' + given, { redirect: 'manual' })).headers.get('location'), site + at);
 });
 
 test('a made-up answer, an unknown account kind and a bad address are refused', { timeout: 120_000 }, async () => {
