@@ -476,8 +476,13 @@ A Gumroad account sells it:
 1. Make a monthly Gumroad membership with one tier at the price, and turn on its seats.
 2. Set `checkout_url` to `https://gumroad.com/checkout?product=<permalink>&option=<id of the tier>&force_new_subscription=true`.
    The last part gives each company a membership of its own, also when one person pays for two companies.
-3. Make an access token of the account with the scopes `view_sales` and `edit_sales`. The second opens the membership for its
-   payer. It can also refund a sale, so keep the token only as a secret of the Worker:
+3. Make an access token of the account with the scopes `view_sales` and `manage_memberships`. The second opens the page of a
+   membership for its payer. An application made in the store before December 31, 2026 cannot ask for it, so make a new one.
+   The button **Generate access token** does not give this token: **Read only** lacks the second scope, and **Full access**
+   can do everything else too. Open `/oauth/authorize` of the store with `response_type=code`, the `client_id` and
+   `redirect_uri` of the application and `scope=view_sales+manage_memberships`, and exchange the code for the token at
+   `/oauth/token`. Whoever has the token can open the page of each membership of the account, change the membership and
+   cancel it, so keep the token only as a secret of the Worker:
 
    ```bash
    printf %s "<token>" | npx wrangler secret put CHECKOUT_TOKEN --name <worker>
