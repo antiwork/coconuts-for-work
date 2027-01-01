@@ -156,7 +156,8 @@
         "worker": { "type": "string", "pattern": "^[a-z0-9-]{1,63}$", "description": "The name of its Worker." },
         "support_email": { "type": "string", "pattern": "^[A-Za-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$", "description": "Where a person writes about privacy or the deletion of data. The privacy page names it." },
         "iphone_url": { "type": "string", "pattern": "^https://[A-Za-z0-9./_?=&%-]+$", "description": "Where /iphone of the site sends a person for the iPhone app: its page in the App Store." },
-        "examples": { "type": "string", "pattern": "^[^\\n]+$", "description": "Optional. What the widgets of the first page of the site show: a folder, counted from the folder of this file, with `examples.json` (a value for each example of `site/index.html`) and `faces/` (a picture for each one of `site/faces`). Without it the page shows a made-up company." }
+        "examples": { "type": "string", "pattern": "^[^\\n]+$", "description": "Optional. What the widgets of the first page of the site show: a folder, counted from the folder of this file, with `examples.json` (a value for each example of `site/index.html`) and `faces/` (a picture for each one of `site/faces`). Without it the page shows a made-up company." },
+        "live": { "type": "string", "pattern": "^(/[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*|https://[a-z0-9.-]+/[A-Za-z0-9._/-]+)$", "description": "Optional, and only with `examples`. The address of a file with newer values for the same examples: a path of the site, or an https address that lets the site read it. The first page reads it each minute while a person looks at it (docs/company.md)." }
       }
     },
     "stores": {

@@ -52,6 +52,7 @@ with no updates, and this repository no longer builds it. Only `relay.url` is re
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, the terms page and the site's Report a problem link, and where `/iphone` sends a person for the iPhone app. Read `site/terms.html` before your first deploy: its age, liability and law are the choices of this publisher, and only the name and the mail address change with your file. |
 | `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company](#companies-on-the-server). See [the connector](#hosted-connector). `sign_in` lets people [sign in with an account of the company](#sign-in-with-an-account-of-the-company). |
 | `site.examples` | Optional. What the widgets of the first page of the site show: [the examples of your company](#the-examples-of-the-first-page). Without it the page shows a made-up company. |
+| `site.live` | Optional, and only with `site.examples`. The address of a file with newer values for those widgets: [live numbers](#live-numbers-on-the-first-page). Without it the page keeps the values of the build. |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
 | `monthly_price_per_user` | Optional. The price for each user and month on your server, such as `$9`. The site names a price only with this key ("The store links of the site"). |
@@ -189,7 +190,8 @@ when the page that comes out has a link or a price that the company does not hav
 
 ### The examples of the first page
 
-The widgets at the top of `site/index.html` are examples. The repository holds the ones of a made-up company: its
+The widgets of `site/index.html` are examples: the board at the top, and the three Home Screens below it, each with
+the person who made it. The repository holds the ones of a made-up company: its
 numbers, its people and their faces (`site/faces`), and a line below the widgets that says so. Your site can show your
 own. Set `site.examples` to a folder, counted from the folder of your company file (a full path works too):
 
@@ -197,6 +199,8 @@ own. Set `site.examples` to a folder, counted from the folder of your company fi
 examples/
   examples.json     one value for each example of the page
   faces/1.webp      a picture for each one of site/faces, with the same name: a square, and 96 pixels wide is enough
+  faces/home-1.webp the person behind a Home Screen, cut out: a square of 400 pixels with no ground, the head in
+                    the upper half and the shoulders down to the lower edge
 ```
 
 `examples.json` is one object. Each key is the name of an example in the page, where it stands as the last attribute
@@ -212,8 +216,35 @@ A build takes all of them or none. It fails when the page shows a key that your 
 has no place in the page, and when the folder holds another file, holds a link in place of a file, or lacks a face.
 So a page can never show your numbers beside the made-up ones, and a build that fails leaves the site of the build
 before as it was. One key is `note`, the line below the widgets: say there where your numbers come from and
-when you read them. A build writes them once and they do not change until your next deploy, so give each widget a date
-("As of May 1") and not "Updated just now". Use only what you may publish: the page is public.
+when you read them. A build writes them once, so give each widget a date ("As of May 1") and not "Updated just now".
+Use only what you may publish: the page is public.
+
+### Live numbers on the first page
+
+Set `site.live` to the address of a JSON file, and the page reads it when it opens and then each minute, while a person
+looks at it. You write the file and you keep it new: this repository has no job for it.
+
+```json
+{
+  "at": "2026-05-01T12:00:00Z",
+  "values": {
+    "small1.number": "12",
+    "small1.bars": [3, 0, 12],
+    "small1.age": {"at": "2026-05-01T11:58:00Z", "text": "Updated {ago}"}
+  }
+}
+```
+
+The keys and the values are the ones of `examples.json`, and the file may hold only some of them. A text may also be a
+time, as `small1.age` is here: the page puts "2 min ago" in the place of `{ago}` and counts on by itself. The page writes
+each value as text or as bars, never as HTML.
+
+The page shows "Live" above the Home Screens only while `at` is less than 60 minutes old. It does not use an older file.
+With no answer, or a broken one, the page keeps what it shows. The values of `examples.json` are what a person without
+JavaScript sees, so keep them true by themselves.
+
+The address is a path of the site (`/live.json`, for a Worker on that route), or an `https` address whose answer allows
+the site to read it (`Access-Control-Allow-Origin`). A path that starts with `//` is refused.
 
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
 `COMPANY_APPLE_TEAM_ID` and `COMPANY_DEVELOPER_ID` from the step.
