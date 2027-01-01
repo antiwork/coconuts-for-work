@@ -3,10 +3,11 @@
 // `.widgets`, embeds it, and gives the app and the extension one App Group, `group.<bundle id>`, where the app keeps what
 // each widget shows (modules/coconut-widgets). Both Info.plists name the group in `CoconutAppGroup`. A build by cable
 // (`-allowProvisioningUpdates`) registers the group and the App ID of the extension itself; a release build needs them
-// on developer.apple.com (Identifiers). Android needs no plugin: the widget lives in modules/coconut-widgets/android.
+// on developer.apple.com (Identifiers). The widget of Android lives in modules/coconut-widgets/android, and only a tap on
+// it needs something here (TAP, below).
 // With `{ mac: true }` (the Mac build, plugins/mac.js) the extension builds for Mac Catalyst too, in the App Sandbox that
 // macOS asks of each widget.
-const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject } = require('expo/config-plugins');
+const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withMainActivity, withXcodeProject } = require('expo/config-plugins');
 const fs = require('node:fs');
 const { catalyst } = require('./mac');
 const path = require('node:path');
@@ -117,4 +118,32 @@ const withTarget = (config, mac) => withXcodeProject(config, (config) => {
   return config;
 });
 
-module.exports = (config, { mac = false } = {}) => withTarget(withAppInfo(withAppGroup(withFiles(config, mac))), mac);
+// Android can end the app and keep its activity among the recent ones. The next tap on a widget then makes the activity
+// again with the link of its first start, and hands over the link of the tap before React Native and Expo take one, so the
+// app would open the list, or the widget that had started it first. Until the activity is in front, the link of the tap
+// takes the place of the first one, where `Linking.getInitialURL()` reads it. JavaScript hears each later link itself.
+const ACTIVITY = 'class MainActivity : ReactActivity() {\n';
+const TAP = `  // The link of a tap that starts an ended app again: app/plugins/home-screen.js.
+  private var shown = false
+
+  override fun onNewIntent(intent: android.content.Intent) {
+    if (!shown) setIntent(intent)
+    super.onNewIntent(intent)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    shown = true
+  }
+
+`;
+
+const withTap = (config) => withMainActivity(config, (config) => {
+  const { contents } = config.modResults;
+  if (contents.includes(TAP)) return config;
+  if (!contents.includes(ACTIVITY)) throw new Error(`MainActivity.kt has no "${ACTIVITY.trim()}" now. Put TAP in its class another way in app/plugins/home-screen.js.`);
+  config.modResults.contents = contents.replace(ACTIVITY, ACTIVITY + TAP);
+  return config;
+});
+
+module.exports = (config, { mac = false } = {}) => withTap(withTarget(withAppInfo(withAppGroup(withFiles(config, mac))), mac));
