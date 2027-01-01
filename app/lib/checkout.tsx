@@ -68,7 +68,7 @@ export function Price() {
 }
 
 // What a page of the store says.
-type Heard = { type: 'loaded' | 'ready' | 'expired' | 'updated' | 'cancelled' | 'ended' } | { type: 'height'; height: number }
+type Heard = { type: 'loaded' | 'ready' | 'expired' | 'updated' | 'cancelled' | 'ended' | 'confirmation_sent' } | { type: 'height'; height: number }
   | { type: 'purchase'; sales: { id: string; permalink: string }[] };
 
 // A page of the store in a sheet. It tells this one when it starts, how high it is, when it is complete, and what the person
@@ -171,11 +171,23 @@ export function Subscription({ mac, plan, people, cancels, loading, onClose }: {
     });
     return () => { closed = true; clearTimeout(timer); };
   }, [asks]);
+  // The store asks by email before a change that costs more, and the person confirms in another tab. Look when they come back.
+  const [emailed, setEmailed] = useState(false);
+  useEffect(() => {
+    if (!emailed) return;
+    const back = () => { if (!document.hidden) ask(4); };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back); };
+  }, [emailed]);
   return <StorePage name="Subscription" title={`Subscription for ${mac.name}`} says="takes the payments" high={cancels ? HIGH.question : HIGH.subscription}
     late="The page did not open here. A new tab emails you a link first."
     address={() => mac.send<{ manage: string }>('POST', '/v1/plan/manage', {})
       .then(({ manage }) => `${manage}&noun=subscription${cancels ? '&step=cancel' : ''}${people ? `&quantity=${people}` : ''}`)}
-    tab={plan.manage!} loading={loading} onClose={() => onClose()} onHear={({ type }) => { if (type === 'updated' || type === 'cancelled' || type === 'ended') ask(4); }} />;
+    tab={plan.manage!} loading={loading} onClose={() => onClose()} onHear={({ type }) => {
+      if (type === 'confirmation_sent') setEmailed(true);
+      else if (type === 'updated' || type === 'cancelled' || type === 'ended') ask(4);
+    }} />;
 }
 
 // In the People panel, above the list. Only the lead and the person who pays see it. The panel keeps the plan, because its

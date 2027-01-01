@@ -500,19 +500,21 @@ when somebody else is first.
 In the web app the first person of the company pays in **Invite People**, and the checkout opens in a sheet of the app.
 It takes the colors, sizes and corners of the app, light or dark, and the sheet closes when the payment is done. The
 payer changes the seats or the card, cancels and starts again in such a sheet too. Before they sign out or delete their
-account, the sheet opens with the question whether to cancel. Add the address of the app in the settings of the store,
-under **Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own address. Without
-this, or in a browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first screen of the web app
-says the price, and the free days, before a company starts. The phone apps sell the plan only through their own store
-(below), at its price. Without that store they say how many people are paid for, and name no price and no way to pay.
+account, the sheet opens with the question whether to cancel. Before a change that costs more, now or later, the store
+asks the payer by email, and nothing changes until they confirm there. Add the address of the app in the settings of the
+store, under **Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own address.
+Without this, or in a browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first screen of
+the web app says the price, and the free days, before a company starts. The phone apps sell the plan only through their
+own store (below), at its price. Without that store they say how many people are paid for, and name no price and no way
+to pay.
 
 - The company believes only the store. It asks again when an app reads the plan, at most once in ten seconds, and when the
   store does not answer it keeps what it knows. `POST /company/<route>/v1/plan` with `{}` asks at once, for an app in which
   the payer just changed the membership.
 - `POST /company/<route>/v1/plan/manage` gives the payer the address of that page for an hour, without the link by email that
   `manage` starts with. The web app shows it in its sheet. The page can charge the card of the payer, so nobody else gets it
-  (403), also not the first person of the company. The store turns this page on for one account at a time. Without it the
-  answer is 503, and `manage` still works.
+  (403), also not the first person of the company. When the store opens
+  no page, the answer is 503, and `manage` still works.
 - The payer is the person who got the link `buy` and whose app then sent the sale: `POST /company/<route>/v1/plan` with
   `{"sale": "<ID>"}`. A link or a receipt can go to somebody else, so one of the two is not enough. After any other payment
   the page of `manage` first emails a link to the person who paid.
