@@ -476,8 +476,13 @@ A Gumroad account sells it:
 1. Make a monthly Gumroad membership with one tier at the price, and turn on its seats.
 2. Set `checkout_url` to `https://gumroad.com/checkout?product=<permalink>&option=<id of the tier>&force_new_subscription=true`.
    The last part gives each company a membership of its own, also when one person pays for two companies.
-3. Make an access token of the account with the scopes `view_sales` and `edit_sales`. The second opens the membership for its
-   payer. It can also refund a sale, so keep the token only as a secret of the Worker:
+3. Make an access token of the account with the scopes `view_sales` and `manage_memberships`. The second opens the page of a
+   membership for its payer. An application made in the store before December 31, 2026 cannot ask for it, so make a new one.
+   The button **Generate access token** does not give this token: **Read only** lacks the second scope, and **Full access**
+   can do everything else too. Open `/oauth/authorize` of the store with `response_type=code`, the `client_id` and
+   `redirect_uri` of the application and `scope=view_sales+manage_memberships`, and exchange the code for the token at
+   `/oauth/token`. Whoever has the token can open the page of each membership of the account, change the membership and
+   cancel it, so keep the token only as a secret of the Worker:
 
    ```bash
    printf %s "<token>" | npx wrangler secret put CHECKOUT_TOKEN --name <worker>
@@ -495,12 +500,11 @@ when somebody else is first.
 In the web app the first person of the company pays in **Invite People**, and the checkout opens in a sheet of the app.
 It takes the colors, sizes and corners of the app, light or dark, and the sheet closes when the payment is done. The
 payer changes the seats or the card, cancels and starts again in such a sheet too. Before they sign out or delete their
-account, the sheet opens with the question whether to cancel. The store turns this on for one account at a time. Then add
-the address of the app in the settings of the store, under **Advanced**, **Checkout on your website**, or
-`https://*.<zone>` when each company has its own address. Without this, or in a browser that blocks the frame, the sheet
-offers a new tab after 15 seconds. The first screen of the web app says the price, and the free days, before a company
-starts. The phone apps sell the plan only through their own store (below), at its price. Without that store they say how
-many people are paid for, and name no price and no way to pay.
+account, the sheet opens with the question whether to cancel. Add the address of the app in the settings of the store,
+under **Advanced**, **Checkout on your website**, or `https://*.<zone>` when each company has its own address. Without
+this, or in a browser that blocks the frame, the sheet offers a new tab after 15 seconds. The first screen of the web app
+says the price, and the free days, before a company starts. The phone apps sell the plan only through their own store
+(below), at its price. Without that store they say how many people are paid for, and name no price and no way to pay.
 
 - The company believes only the store. It asks again when an app reads the plan, at most once in ten seconds, and when the
   store does not answer it keeps what it knows. `POST /company/<route>/v1/plan` with `{}` asks at once, for an app in which
