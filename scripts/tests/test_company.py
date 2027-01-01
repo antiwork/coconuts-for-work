@@ -646,7 +646,8 @@ wait_for service running 900
         for place in company_site.PLACE.finditer(committed):
             kinds.setdefault(place['key'], set()).add(place['kind'])
         # A build can fill each example of the committed page, and the page says that they are examples.
-        self.assertEqual(len(company_site.PLACE.findall(committed)), committed.count('data-ex'))
+        self.assertEqual(len(company_site.PLACE.findall(committed)),
+                         company_site.SCRIPT.sub('', committed).count('data-ex'))
         for place in company_site.PLACE.finditer(committed):
             self.assertTrue(company_site.HOLDS[place['kind']].fullmatch(place['old']), place['key'])
         self.assertIn('data-ex="note">Each widget here is an example, with the sample data of a made-up company.</p>',
@@ -720,6 +721,25 @@ wait_for service running 900
                 company_site.page_examples(lost, {'a': 1})
         self.assertEqual(company_site.page_examples('<p class="bars" data-ex-bars="a"><i style="height:9%"></i></p>', {'a': []}),
                          '<p class="bars" data-ex-bars="a"></p>')
+
+    def test_the_first_page_reads_live_values_only_for_a_company_with_their_address(self):
+        import company_site
+        committed = (ROOT / 'site/index.html').read_text()
+        site = {**other()['site'], 'examples': 'mine'}
+        self.assertEqual(committed.count(company_site.LIVE), 1)
+        self.assertEqual(company_site.page_live(committed, {**other(), 'site': site}), committed)
+        live = company_site.page_live(committed, {**other(), 'site': {**site, 'live': '/live.json'}})
+        self.assertEqual(live, committed.replace('<body>', '<body data-live="/live.json">'))
+        with self.assertRaisesRegex(company.CompanyError, 'site.live needs site.examples'):
+            company_site.page_live(committed, {**other(), 'site': {**other()['site'], 'live': '/live.json'}})
+        with self.assertRaisesRegex(company.CompanyError, 'does not hold one <body>'):
+            company_site.page_live('<body class="a">', {**other(), 'site': {**site, 'live': '/live.json'}})
+        pattern = json.loads((ROOT / 'company.schema.json').read_text())['properties']['site']['properties']['live']['pattern']
+        for good in ('/live.json', '/a/live.json', 'https://live.globex.test/board.json'):
+            self.assertRegex(good, pattern)
+        for bad in ('//elsewhere.test/live.json', 'live.json', 'http://globex.test/a', '/a"onload="b', '/../a',
+                    'https://globex.test', 'javascript:alert(1)'):
+            self.assertNotRegex(bad, pattern)
 
     def test_the_site_of_the_example_company_is_never_deployed(self):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/company_site.py'), 'deploy', '--output',
