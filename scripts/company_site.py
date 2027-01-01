@@ -22,6 +22,9 @@ only a deployment has:
   price          what a user costs for a month on the server of the company (`monthly_price_per_user` of the company
                  file). Without it the page names no price, and site/ is committed like that (PRICE). The terms and
                  the privacy page have their section on payments only with it.
+  examples       what the widgets of the first page show (`site.examples` of the company file): a folder with a value
+                 for each example of the page and a picture for each face. Without it the page shows the made-up
+                 company of site/ (EXAMPLES).
 
     company_site.py build [--output <folder>]    write the site of the company, by default into build/site
     company_site.py deploy [--output <folder>]   build, then `wrangler deploy` that folder. It refuses the example company.
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import argparse
+import html
 import json
 import re
 import shutil
@@ -187,6 +191,105 @@ def page_parts(name: str, text: str, company: dict) -> str:
     return page.replace(PUTS[PRICE], company.get('monthly_price_per_user', ''))
 
 
+# The examples of the first page: what its widgets show. site/ is committed with the ones of a made-up company. A
+# company with `site.examples` shows its own: a folder, counted from the folder of the company file, with EXAMPLES (an
+# object with one value for each key of the page) and FACES (a picture for each one of site/faces, by its name). A key
+# stands in the page as the last attribute of an element (PLACE), and that element holds what a build writes there
+# and nothing else (HOLDS):
+#     data-ex="key"        the text of the element: a text or a whole number
+#     data-ex-bars="key"   a bar for each number of a list, as high as the number is of the largest one
+#     data-ex-dots="key"   as many dots as the whole number says
+# One key may stand in several places. The attributes stay in the page.
+EXAMPLES = 'examples.json'
+FACES = 'faces'
+PLACE = re.compile(r'<(?P<tag>[a-z0-9]+)(?P<rest>[^<>]*) data-ex(?P<kind>|-bars|-dots)="(?P<key>[^"<>]*)">'
+                   r'(?P<old>.*?)</(?P=tag)>', re.DOTALL)
+HOLDS = {'': re.compile(r'[^<>]*'), '-bars': re.compile(r'(<i style="height:\d+%"></i>)*'),
+         '-dots': re.compile(r'(<i></i>)*')}
+# The most bars or dots of one place: a widget has no room for more. And the largest number of a bar: a count has no
+# more digits, and a number without an end is none.
+MOST = 60
+LARGEST = 10 ** 12
+
+
+def examples(folder: Path) -> dict:
+    """The examples of a company: EXAMPLES of its folder. It fails for a folder with another file than EXAMPLES and
+    the pictures of FACES, and for one that lacks a picture: the faces of site/ belong to its made-up company. And it
+    fails for a link in the folder, which would put a file from another place on the site."""
+    path = folder / EXAMPLES
+    try:
+        found = json.loads(path.read_text(encoding='utf-8'))
+    except OSError as error:
+        raise companies.CompanyError(f'{path}: {error.strerror or error} (site.examples of the company '
+                                     'file).') from None
+    except ValueError as error:
+        raise companies.CompanyError(f'{path} is not JSON: {error}') from None
+    if not isinstance(found, dict):
+        raise companies.CompanyError(f'{path} is no object with a value for each example of site/index.html.')
+
+    linked = sorted(file.relative_to(folder).as_posix() for file in folder.rglob('*') if file.is_symlink())
+    if linked:
+        raise companies.CompanyError(f'{folder} holds a link, and a build copies no file from another place: '
+                                     f'{", ".join(linked)}.')
+
+    def files(root: Path) -> set[str]:
+        return {file.relative_to(root).as_posix() for file in root.rglob('*')
+                if file.is_file() and not file.name.startswith('.')}
+    have, want = files(folder) - {EXAMPLES}, {f'{FACES}/{name}' for name in files(SITE / FACES)}
+    if have != want:
+        raise companies.CompanyError(f'{folder} holds {EXAMPLES} and a picture for each one of site/{FACES}, and '
+                                     f'nothing else: {", ".join(sorted(have ^ want))}.')
+    return found
+
+
+def page_examples(text: str, found: dict) -> str:
+    """The first page with the examples of a company (EXAMPLES) in place of the ones of site/. It is all or nothing:
+    it fails when the page shows a key that the company has no value for, when a value has no place in the page, when
+    a value is not what its place takes, and when the page has an example that this cannot read (PLACE)."""
+    used = set()
+    unread = companies.CompanyError('site/index.html has an example that no build can fill: its attribute is not the '
+                                    'last one of its element, or the element holds more than its text, its bars or '
+                                    'its dots (PLACE and HOLDS of scripts/company_site.py).')
+
+    def wrong(key: str, takes: str) -> companies.CompanyError:
+        return companies.CompanyError(f'{EXAMPLES}: {key} takes {takes}, and it is {json.dumps(found[key])[:80]}.')
+
+    def whole(value) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+    def put(place: re.Match) -> str:
+        key, kind = place['key'], place['kind']
+        if not HOLDS[kind].fullmatch(place['old']):
+            raise unread
+        if key not in found:
+            raise companies.CompanyError(f'{EXAMPLES} has no value for {key}, which site/index.html shows.')
+        value = found[key]
+        used.add(key)
+        if kind == '-bars':
+            if not (isinstance(value, list) and len(value) <= MOST and all(
+                    isinstance(one, (int, float)) and not isinstance(one, bool) and 0 <= one <= LARGEST
+                    for one in value)):
+                raise wrong(key, f'a list of at most {MOST} numbers from 0 to {LARGEST:,}')
+            top = max(value, default=0) or 1
+            inner = ''.join(f'<i style="height:{max(2, round(100 * one / top))}%"></i>' for one in value)
+        elif kind == '-dots':
+            if not (whole(value) and value <= MOST):
+                raise wrong(key, f'a whole number from 0 to {MOST}')
+            inner = '<i></i>' * value
+        elif isinstance(value, str) or whole(value):
+            inner = html.escape(str(value), quote=False)
+        else:
+            raise wrong(key, 'a text or a whole number')
+        return f'<{place["tag"]}{place["rest"]} data-ex{kind}="{key}">{inner}</{place["tag"]}>'
+    page, places = PLACE.subn(put, text)
+    if places != text.count('data-ex'):
+        raise unread
+    if set(found) - used:
+        raise companies.CompanyError(f'{EXAMPLES} has a value with no place in site/index.html: '
+                                     f'{", ".join(sorted(set(found) - used))}.')
+    return page
+
+
 def redirects(text: str, company: dict) -> str:
     """_redirects of the site: the rules of the page as it is committed, then the ones that only a deployment has.
     It fails for two rules for one path, where Cloudflare would take the first, and for a rule that is too long."""
@@ -227,20 +330,33 @@ def server_file(company: dict) -> str:
                        'links': {'host': company['links']['host']}}, indent=2) + '\n'
 
 
-def build(output: Path, company: dict) -> Path:
-    """Write the site of the company into `output`, which this replaces. Return the Wrangler file in it."""
+def build(output: Path, company: dict, beside: Path | None = None) -> Path:
+    """Write the site of the company into `output`, which this replaces. Return the Wrangler file in it. `beside` is
+    the folder of the company file: `site.examples` counts from it. Each text is made before `output` changes: a
+    company file or examples that this refuses leave the site of the build before as it was."""
+    texts = {}
+    for name in TEXT:
+        text = render(name, (SITE / name).read_text(encoding='utf-8'), company)
+        texts[name] = page_parts(name, text, company) if name in PAGES else text
+    named, folder = company['site'].get('examples'), None
+    if named:
+        if beside is None and not Path(named).expanduser().is_absolute():
+            raise companies.CompanyError(f'site.examples ({named}) counts from the folder of the company file, and '
+                                         'this build has none.')
+        folder = (beside or Path()) / Path(named).expanduser()
+        texts['index.html'] = page_examples(texts['index.html'], examples(folder))
+    texts['_redirects'] = redirects(texts['_redirects'], company)
+    texts['server.json'] = server_file(company)
+    texts['wrangler.toml'] = companies.render_file('site/wrangler.toml', company)
     if output.exists():
         shutil.rmtree(output)
     shutil.copytree(SITE, output)
-    for name in TEXT:
-        text = render(name, (SITE / name).read_text(encoding='utf-8'), company)
-        (output / name).write_text(page_parts(name, text, company) if name in PAGES else text, encoding='utf-8')
-    rules = output / '_redirects'
-    rules.write_text(redirects(rules.read_text(encoding='utf-8'), company), encoding='utf-8')
-    (output / 'server.json').write_text(server_file(company), encoding='utf-8')
-    config = output / 'wrangler.toml'
-    config.write_text(companies.render_file('site/wrangler.toml', company), encoding='utf-8')
-    return config
+    for name, text in texts.items():
+        (output / name).write_text(text, encoding='utf-8')
+    if folder:
+        shutil.copytree(folder / FACES, output / FACES, dirs_exist_ok=True,
+                        ignore=lambda _, names: [name for name in names if name.startswith('.')])
+    return output / 'wrangler.toml'
 
 
 def main(arguments: list[str]) -> int:
@@ -257,7 +373,7 @@ def main(arguments: list[str]) -> int:
                 raise companies.CompanyError(f'Nobody can start a company at {web_app(company)}: '
                                              f'app_updates.connector has no {" and no ".join(STARTS)}. The first button of '
                                              'the site goes there. Is this the company file of the hosted server?')
-        config = build(options.output.resolve(), company)
+        config = build(options.output.resolve(), company, companies.source().resolve().parent)
     except companies.CompanyError as error:
         print(f'company: {error}', file=sys.stderr)
         return 1

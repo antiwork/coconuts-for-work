@@ -544,7 +544,7 @@ wait_for service running 900
             page = page.replace(f'    <p class="fine">{price}</p>\n', '')
             return re.sub(r'<section [^>]*id="need".*?</section>', '', page, flags=re.DOTALL)
         self.assertEqual((priced.count(price), priced.count(none)), (2, 0))
-        self.assertIn('<h2>Free on your own server.</h2>', priced)
+        self.assertIn('<h3>Free on your own server.</h3>', priced)
         self.assertEqual((bare.count(none), 'per user' in bare), (1, False))
         # No more of the page differs.
         self.assertEqual(rest(priced), rest(bare))
@@ -638,6 +638,88 @@ wait_for service running 900
         with self.assertRaisesRegex(company.CompanyError, 'no rule that Cloudflare takes'):
             company_site.redirects('/iphone https://apps.apple.com/app/id1?' + 'a' * 1000 + ' 302\n', value)
 
+
+    def test_the_site_shows_the_examples_of_a_company_all_of_them_or_none(self):
+        import company_site
+        committed = (ROOT / 'site/index.html').read_text()
+        kinds = {}
+        for place in company_site.PLACE.finditer(committed):
+            kinds.setdefault(place['key'], set()).add(place['kind'])
+        # A build can fill each example of the committed page, and the page says that they are examples.
+        self.assertEqual(len(company_site.PLACE.findall(committed)), committed.count('data-ex'))
+        for place in company_site.PLACE.finditer(committed):
+            self.assertTrue(company_site.HOLDS[place['kind']].fullmatch(place['old']), place['key'])
+        self.assertIn('data-ex="note">Each widget here is an example, with the sample data of a made-up company.</p>',
+                      committed)
+        values = {key: [3, 0, 12] if '-bars' in found else 2 if '-dots' in found else f'<{key}> & more'
+                  for key, found in kinds.items()}
+        faces = sorted(f'faces/{path.name}' for path in (ROOT / 'site/faces').iterdir())
+        self.assertTrue(faces)
+
+        def built(values, pictures=faces, named='mine', link=None):
+            with tempfile.TemporaryDirectory() as folder:
+                mine = Path(folder) / 'mine'
+                (mine / 'faces').mkdir(parents=True)
+                (mine / 'examples.json').write_text(json.dumps(values))
+                for name in pictures:
+                    (mine / name).write_bytes(name.encode())
+                if link:
+                    (mine / link).unlink()
+                    (mine / link).symlink_to(ROOT / 'site' / link)
+                site = {**other()['site'], **({'examples': named} if named else {})}
+                # A build that is refused leaves the site of the build before as it was.
+                last = Path(folder) / 'site/last'
+                last.parent.mkdir()
+                last.write_text('the build before')
+                try:
+                    found = company_site.build(last.parent, {**other(), 'site': site}, Path(folder)).parent
+                except company.CompanyError:
+                    self.assertEqual([path.name for path in last.parent.iterdir()], ['last'])
+                    raise
+                self.assertFalse(last.exists())
+                return (found / 'index.html').read_text(), [(found / name).read_bytes() for name in faces]
+        page, pictures = built(values)
+        self.assertIn('data-ex="note">&lt;note&gt; &amp; more</p>', page)
+        self.assertIn('data-ex-bars="small1.bars"><i style="height:25%"></i><i style="height:2%"></i>'
+                      '<i style="height:100%"></i></p>', page)
+        self.assertIn('data-ex-dots="lanes.1.count"><i></i><i></i></span><em data-ex="lanes.1.count">2</em>', page)
+        self.assertEqual(pictures, [name.encode() for name in faces])
+        # Nothing else of the page changes, and a company without the key keeps the page and the faces of site/.
+        plain, made_up = built(values, named=None)
+        self.assertEqual(company_site.PLACE.sub('', page), company_site.PLACE.sub('', plain))
+        self.assertIn('with the sample data of a made-up company.</p>', plain)
+        self.assertEqual(made_up, [(ROOT / 'site' / name).read_bytes() for name in faces])
+        for wrong, said in (
+                ({key: value for key, value in values.items() if key != 'note'}, 'no value for note'),
+                ({**values, 'team.9.name': 'Nobody'}, 'no place in site/index.html: team.9.name'),
+                ({**values, 'small1.bars': '3, 0, 12'}, 'small1.bars takes a list'),
+                ({**values, 'small1.bars': [3, -1]}, 'small1.bars takes a list'),
+                ({**values, 'small1.bars': [3, float('inf')]}, 'small1.bars takes a list'),
+                ({**values, 'small1.bars': [1.5, 10 ** 400]}, 'small1.bars takes a list'),
+                ({**values, 'lanes.1.count': '2'}, 'lanes.1.count takes a whole number'),
+                ({**values, 'lanes.1.count': 61}, 'lanes.1.count takes a whole number'),
+                ({**values, 'note': ['a']}, 'note takes a text'),
+                ({**values, 'note': True}, 'note takes a text'),
+                (list(values), 'is no object')):
+            with self.assertRaisesRegex(company.CompanyError, said):
+                built(wrong)
+        # The folder holds each face and no other file: a made-up face never stands beside a name of the company.
+        for wrong, said in ((faces[1:], faces[0]), ([*faces, 'faces/more.webp'], 'faces/more.webp'),
+                            ([*faces, 'index.html'], 'index.html')):
+            with self.assertRaisesRegex(company.CompanyError, f'nothing else: {said}'):
+                built(values, wrong)
+        # A link is refused: it would put a file from another place on the site.
+        with self.assertRaisesRegex(company.CompanyError, f'holds a link.*: {faces[0]}\\.$'):
+            built(values, link=faces[0])
+        with self.assertRaisesRegex(company.CompanyError, 'examples.json: No such file'):
+            built(values, named='other')
+        # An example that is written in another way than PLACE is one that no build could fill.
+        for lost in ('<p data-ex="a" class="n">1</p>', '<p data-ex="a"><p>1</p></p>', '<p data-ex-more="a">1</p>',
+                     '<p data-ex="a">1 <b>of 2</b></p>', '<p data-ex-dots="a">1</p>', '<p data-ex-bars="a"><i></i></p>'):
+            with self.assertRaisesRegex(company.CompanyError, 'an example that no build can fill'):
+                company_site.page_examples(lost, {'a': 1})
+        self.assertEqual(company_site.page_examples('<p class="bars" data-ex-bars="a"><i style="height:9%"></i></p>', {'a': []}),
+                         '<p class="bars" data-ex-bars="a"></p>')
 
     def test_the_site_of_the_example_company_is_never_deployed(self):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/company_site.py'), 'deploy', '--output',

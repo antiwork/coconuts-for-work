@@ -51,6 +51,7 @@ with no updates, and this repository no longer builds it. Only `relay.url` is re
 | `relay.worker` | The name of the Worker of the relay (`relay/`). |
 | `site.url`, `site.worker`, `site.support_email`, `site.iphone_url` | The public site (`site/`): its address, its Worker, the mail address of the privacy page, the terms page and the site's Report a problem link, and where `/iphone` sends a person for the iPhone app. Read `site/terms.html` before your first deploy: its age, liability and law are the choices of this publisher, and only the name and the mail address change with your file. |
 | `app_updates.connector` | Optional OAuth callbacks for `claude` and `chatgpt`, optionally `codex`, and a distinct Cloudflare `rate_limit` namespace ID. `companies`, a second namespace ID, lets anyone start [a company](#companies-on-the-server). See [the connector](#hosted-connector). `sign_in` lets people [sign in with an account of the company](#sign-in-with-an-account-of-the-company). |
+| `site.examples` | Optional. What the widgets of the first page of the site show: [the examples of your company](#the-examples-of-the-first-page). Without it the page shows a made-up company. |
 | `android_url` | Optional address for the Android download. The invite uses this and `site.iphone_url` for the phone. |
 | `stores.app_store_url`, `stores.google_play_url` | Optional. The pages of the apps in the App Store and in Google Play, each from the day that its store shows the app to everyone. The site shows the button of a store only with its link ("The store links of the site"). |
 | `monthly_price_per_user` | Optional. The price for each user and month on your server, such as `$9`. The site names a price only with this key ("The store links of the site"). |
@@ -185,6 +186,34 @@ stands between two comments (`<!--web-app-->` to `<!--/web-app-->`). A part with
 company: it has a web app, no store link and no price. `PARTS` of `scripts/company_site.py` names the parts. A build reads the
 page line by line. It fails when a mark is missing, not on its own line, inside another part or crossed with one, and
 when the page that comes out has a link or a price that the company does not have.
+
+### The examples of the first page
+
+The widgets at the top of `site/index.html` are examples. The repository holds the ones of a made-up company: its
+numbers, its people and their faces (`site/faces`), and a line below the widgets that says so. Your site can show your
+own. Set `site.examples` to a folder, counted from the folder of your company file (a full path works too):
+
+```
+examples/
+  examples.json     one value for each example of the page
+  faces/1.webp      a picture for each one of site/faces, with the same name: a square, and 96 pixels wide is enough
+```
+
+`examples.json` is one object. Each key is the name of an example in the page, where it stands as the last attribute
+of an element:
+
+| In the page | The value | What a build writes |
+|---|---|---|
+| `data-ex="team.1.name"` | A text or a whole number. | The text of the element. |
+| `data-ex-bars="team.1.days"` | A list of at most 60 numbers, each from 0 to 1,000,000,000,000. | A bar for each number, as high as the number is of the largest one. An empty list leaves the place without bars. |
+| `data-ex-dots="lanes.1.count"` | A whole number from 0 to 60. | That many dots. |
+
+A build takes all of them or none. It fails when the page shows a key that your file has no value for, when a value
+has no place in the page, and when the folder holds another file, holds a link in place of a file, or lacks a face.
+So a page can never show your numbers beside the made-up ones, and a build that fails leaves the site of the build
+before as it was. One key is `note`, the line below the widgets: say there where your numbers come from and
+when you read them. A build writes them once and they do not change until your next deploy, so give each widget a date
+("As of May 1") and not "Updated just now". Use only what you may publish: the page is public.
 
 A Worker gets its values as variables of its `wrangler.toml` (`env.LINKS_HOST`). A workflow gets `COMPANY_PUBLISHER`,
 `COMPANY_APPLE_TEAM_ID` and `COMPANY_DEVELOPER_ID` from the step.
