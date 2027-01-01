@@ -33,8 +33,8 @@ private const val WIDE = Int.MAX_VALUE / 2
 
 // How the rows of one widget look: the height of a bar in dp (0: no bars), if the detail stands beside the title and not
 // below it, if a row is a number with its name above it, if it is the only one and so the main thing of its column,
-// `little`: the state of a part has the size of a detail, and `high`: the height of each row of a table.
-private class Look(val bar: Int = 0, val beside: Boolean = false, val pair: Boolean = false, val only: Boolean = false, var little: Boolean = false, var high: Float = 0f)
+// `little`: the state of a part has the size of a detail, and `less`: its name too. `high`: the height of each row of a table.
+private class Look(val bar: Int = 0, val beside: Boolean = false, val pair: Boolean = false, val only: Boolean = false, var little: Boolean = false, var less: Boolean = false, var high: Float = 0f)
 
 // The figure at the end of what a row says, such as "6 days", as in `partsOf` of lib/tiles.tsx. Below a large number it stands on the right.
 private val FIGURE = Regex("^(?:(.+) · )?([$€£+−-]?\\d[\\d.,]*[%a-z]?(?: [a-z]{1,7})?)$", RegexOption.IGNORE_CASE)
@@ -79,10 +79,20 @@ private class TileViews(private val context: Context, private val item: Item, pr
   private val body = dp(height - 32) - high(time, detail, foot, full)
   // A wide widget has two columns: the number, and beside it its bars, its parts, all its squares, or the next numbers or list.
   private val gutter = dp((if (tight) 4 else 16) * if (full < dp(248)) 1 else 3)
-  private val half = ((full - gutter) / if (tight) 1.8f else 2f).toInt() // The second one.
-  private val groups = if (medium && face.rows.isEmpty() && face.squares.size > 1) lanes(half)?.takeIf { it.height <= body } else null
+  private val across = (full + dp(48).roundToInt()) / 2 // The columns of the layout lie 48 over each other.
+  private val even = ((full - gutter) / if (tight) 1.8f else 2f).toInt()
+  private val groups = if (medium && face.rows.isEmpty() && face.squares.size > 1) lanes(even)?.takeIf { it.height <= body } else null
   private val aside = medium && face.main.isNotEmpty() && face.kind != Kind.TASK && (groups != null || face.bars.isNotEmpty() || face.rows.isNotEmpty())
-  private val inside = if (aside) (full - gutter).toInt() - half else full
+  // A number in a high medium widget, such as those of some phones, has the size that it has in a large one.
+  private val most = sp(if (face.number) (if (large || medium && height >= 220) 48 else 34) else if (small || aside) 20 else 28)
+  // The second one. It has half of the width, and only when its words have no room there, it also takes what those of the first one leave free.
+  private val between = min(gutter, dp(24))
+  private val half = if (!aside || !face.number || groups != null || face.bars.isNotEmpty()) even else {
+    val first = (face.lines.map { (_, line) -> wide(line, detail) } + wide(face.label, detail, true) + (wide(face.main, most, true) + dp(4) + wide(face.unit, detail))).max()
+    val free = min(across.toFloat(), full - between - min(even.toFloat(), first))
+    wanted().firstOrNull { it <= free }?.let { max(even, ceil(it).toInt()) } ?: even
+  }
+  private val inside = if (aside) (full - if (half > even) between else gutter).toInt() - half else full
   // The details of a medium list stand at the second column, or all at the right edge when one title or detail is too long for that.
   private val split = medium && face.main.isEmpty() && gutter > dp(16) && face.rows.sortedBy(::rank).take(4).all { row ->
     (if (face.kind == Kind.PART) row.worth else row.detail).let { it.isEmpty() || wide(row.title, rowText, strongOf(row)) + dp(8) <= full - half && wide(it, detail) <= half }
@@ -95,16 +105,25 @@ private class TileViews(private val context: Context, private val item: Item, pr
     if (text.isEmpty()) 0f else (if (pixels == rowText) rowSpace else detailSpace).let { layoutOf(text, pixels, room, spacing = it).height + it + ceil(dp(above)) }
   private val grown = max(1f, rowText / dp(15))
   private fun tall(two: Boolean) = dp(if (two) 48 else 44) * grown // The least height of a row of a large widget: a finger hits it. `two`: if a title of its list has two lines.
-  private val tower = height >= 540
-  private fun tallest(two: Boolean) = dp(if (two && tower) 72 else 56) * grown // What it can grow to, so that its words stand clear of the next row.
+  private val tallest = dp(1) * min(72f, max(56f, height * 0.15f)) * grown // What it can grow to, so that its words stand clear of the next row: a few rows fill a high widget.
   private fun wide(text: CharSequence, pixels: Float, bold: Boolean = false) = if (text.isEmpty()) 0f else ceil(layoutOf(text, pixels, WIDE, bold).getLineWidth(0))
 
   // The width of a mark.
   private fun marked(word: String, pixels: Float) = wide(word, pixels, true) + dp(if (pixels == rowText) 16 else 12)
 
-  // The width of the days of a large task list: "No date" on one line. With very large text the days have no column of their own.
-  private val days = (detail * 48 / 13).toInt().takeIf { large && face.kind == Kind.TASK && it <= full / 4 } ?: 0
+  // The width of the days of a task list: "No date" on one line. With very large text the days have no column of their own.
+  private val days = (detail * 48 / 13).toInt().takeIf { !small && face.kind == Kind.TASK && it <= full / 4 } ?: 0
   private fun beside(row: Row, width: Int) = width - (if (days == 0) 0f else days + dp(8)) - (row.due?.word.orEmpty().let { if (it.isEmpty()) 0f else marked(it, detail) + dp(12) })
+
+  // The widths that the words of the second column need, from the best to the least.
+  private fun wanted(): List<Float> {
+    val rows = face.rows.sortedBy(::rank).take(4)
+    return if (face.kind == Kind.LIST) listOf(rows.maxOf { max(wide(it.title, rowText, true), wide(it.detail, detail)) })
+      else if (face.parted) listOf(rowText to rowText, rowText to detail, detail to detail).map { (name, value) -> rows.maxOf { wide(it.title, name, strongOf(it)) + dp(8) + wide(it.value.ifEmpty { wordOf(it) ?: "" }, value, true) } }
+      else listOf(rows.maxOf { if (paired(body)) max(wide(it.title, detail), wide(it.worth, rowText)) else wide(it.title, rowText) + dp(8) + wide(it.worth, rowText) })
+  }
+  // The other numbers of a medium widget have their names above them, when all of them have room for that.
+  private fun paired(room: Float) = medium && face.kind == Kind.PART && !face.parted && face.rows.size * (high("1", detail, 0, WIDE) + high("1", rowText, 4, WIDE)) <= room + dp(4)
 
   // No word breaks in two.
   private fun fits(text: String, pixels: Float, lines: Int, room: Float) = layoutOf(text, pixels, inside, true).let { drawn ->
@@ -170,8 +189,9 @@ private class TileViews(private val context: Context, private val item: Item, pr
     val parts = face.rows.filter { it.state.isNotEmpty() }
     val one = if (!small || face.level == null) null
       else parts.minByOrNull(::rank) ?: face.lines[0].second.takeIf { it.isNotEmpty() }?.let { Row("$it", state = if (face.lineColor == R.color.coconut_widget_words_bad) "note bad" else "note") }
-    // Only a large widget has rows below a task.
-    val rows = if (one != null) listOf(one) else if (!large && face.kind == Kind.TASK || small && face.kind == Kind.LIST && face.main.isNotEmpty()) emptyList() else face.rows
+    // A small widget has no rows below a task. Below other words, or below a number, it has the first row of the list when that needs no place of theirs.
+    val after = if (small && one == null && face.kind == Kind.LIST && face.main.isNotEmpty() && face.bars.isEmpty() && face.squares.isEmpty()) face.rows.minByOrNull(::rank) else null
+    val rows = if (one != null) listOf(one) else if (small && (task || face.kind == Kind.LIST && face.main.isNotEmpty())) emptyList() else face.rows
     // The longest date that fits beside the mark, or none.
     val date = face.due?.let { due ->
       val free = if (dueWord.isEmpty()) inside.toFloat() else inside - marked(dueWord, marking) - dp(8)
@@ -186,13 +206,14 @@ private class TileViews(private val context: Context, private val item: Item, pr
       squares != null -> squares.height + dp(apart)
       aside -> 0f
       face.bars.isNotEmpty() -> dp(if (large) 100 else 44)
-      // The rows that have room below a task of two lines. A longer one gets smaller.
-      large && task && rows.isNotEmpty() -> dp(apart) + each * ((room(1, lines[0]) - layoutOf("1\n1", sp(28), WIDE, true).height - dp(apart)) / each).toInt().coerceIn(1, rows.size)
+      // The rows that have room below a task of two lines. A longer one gets smaller. In a medium widget they come after all the words of the task.
+      task && rows.isNotEmpty() -> ((room(1, lines[0]) - (if (large) layoutOf("1\n1", sp(28), WIDE, true) else layoutOf(face.main, sp(20), inside, true)).height - dp(apart)) / each).toInt()
+        .coerceIn(if (large) 1 else 0, rows.size).let { if (it == 0) 0f else dp(apart) + each * it }
       rows.isNotEmpty() && face.main.isNotEmpty() && (small || large) -> sp(if (one == null) 40 else 24) + dp(6)
       else -> 0f
     }
     val number = face.number && (!face.main.contains(' ') || fits(face.main, sp(20), 1, room(1)))
-    val most = sp(if (number) (if (large) 48 else 34) else if (small || aside) 20 else 28)
+    val most = if (number || !face.number) most else sp(if (small || aside) 20 else 28)
     val high = if (number) 1 else 5
     // Below this size the main text is no larger than a row, so the chart goes. In a small widget a number gets smaller for its width only.
     val least = if (small && number) largest(face.main, most, 0f, 1, WIDE.toFloat()) ?: rowText else sp(20)
@@ -268,6 +289,7 @@ private class TileViews(private val context: Context, private val item: Item, pr
     val (ends, upper, lower) = if (marking == rowText) Triple(8f, 3.4f, 3f) else Triple(6f, 2.6f, 2.2f)
     views.setViewPadding(R.id.coconut_widget_mark, (ends * screen.density).toInt(), (upper * screen.density).roundToInt(), (ends * screen.density).toInt(), (lower * screen.density).roundToInt())
     views.show(R.id.coconut_widget_line, words.second, if (words.second == face.unit) hue.soft else face.lineColor, under)
+    views.setViewPadding(R.id.coconut_widget_line, 0, 0, 0, detailSpace)
     views.show(R.id.coconut_widget_time, time, hue.soft)
     views.setViewPadding(R.id.coconut_widget_time, 0, dp(foot).toInt(), 0, detailSpace)
 
@@ -276,7 +298,6 @@ private class TileViews(private val context: Context, private val item: Item, pr
     if (level != null) left -= meterHigh
     views.setViewVisibility(R.id.coconut_widget_space, if (large || task || face.kind == Kind.LIST && face.main.isEmpty()) View.GONE else View.VISIBLE)
     views.setViewVisibility(R.id.coconut_widget_side, if (aside) View.VISIBLE else View.GONE)
-    val across = (full + dp(48).roundToInt()) / 2 // The columns of the layout lie 48 over each other.
     views.setViewPadding(R.id.coconut_widget_first, 0, 0, if (aside) across - inside else 0, 0)
     views.setViewPadding(R.id.coconut_widget_side, across - half, if (groups == null) 0 else (body - groups.height).toInt(), 0, 0)
     views.removeAllViews(R.id.coconut_widget_side)
@@ -297,6 +318,7 @@ private class TileViews(private val context: Context, private val item: Item, pr
     if (chart == null && (squares != null || face.bars.isNotEmpty() && !aside) || level == null && meter > 0) lost++
     val bars = rows.any { it.level != null }
     when {
+      after != null -> lost.let { rows(R.id.coconut_widget_rows, listOf(after), full, left, 1); lost = it }
       aside && face.bars.isNotEmpty() -> views.chart(R.id.coconut_widget_side, barsOf(face.bars, face.before, half, body.toInt(), screen.density), hue.strong, hue.rest)
       groups != null -> views.chart(R.id.coconut_widget_side, groups.drawing, hue.strong, hue.rest, groups.names)
       face.bars.isNotEmpty() || rows.isEmpty() -> Unit
@@ -354,8 +376,9 @@ private class TileViews(private val context: Context, private val item: Item, pr
     return Squares(squaresOf(lines, side, gap, width.toInt(), text.height, screen.density), text.height, names)
   }
 
-  // A list and the other numbers of a large widget are a table: a line above each row, and all the rows have one height.
-  private val ruled = large && !face.parted
+  // A list, the other numbers and, when all of them have room, the parts with no bars of a large widget are a table: a line above each row, and all the rows
+  // have one height. So are the tasks below the first one.
+  private var ruled = large && !face.parted || medium && face.kind == Kind.TASK
 
   // A row with its texts measured, or a line such as "3 more". `size`: that of its title. `column`: the width of a value that
   // starts at the second column. `mark`: "Late" or "Due soon", at the end of the row.
@@ -374,7 +397,7 @@ private class TileViews(private val context: Context, private val item: Item, pr
     val part = face.kind == Kind.PART
     val strong = strongOf(row)
     val title = if (strong) bold(row.title) else row.title
-    val size = if (row.state.startsWith("note")) detail else if (look.only) sizes.first { it <= rowText || it <= sp(20) && fits(row.title, it, 3, body * 0.6f) } else rowText
+    val size = if (row.state.startsWith("note") || look.less) detail else if (look.only) sizes.first { it <= rowText || it <= sp(20) && fits(row.title, it, 3, body * 0.6f) } else rowText
     val word = wordOf(row)
     val mark = row.due?.word.orEmpty()
     val room = beside(row, width)
@@ -386,7 +409,8 @@ private class TileViews(private val context: Context, private val item: Item, pr
     // A value on the right goes when there is no room for it.
     val column = if (look.beside && split && value.isNotEmpty()) half else 0
     // The title comes first: a long detail goes, the value of a state gives its place to the shorter word, and a value that would break a word moves below.
-    if (word != null) value = listOf(row.value, word).filter { it.isNotEmpty() }.map { if (strong) bold(it) else it }.firstOrNull { taken(it) + alone <= room } ?: ""
+    // Words keep their own meaning: "Failed" does not stand for "Needs you".
+    if (word != null) value = listOf(row.value, if (row.value.isEmpty() || row.value.any(Char::isDigit)) word else "").filter { it.isNotEmpty() }.map { if (strong) bold(it) else it }.firstOrNull { taken(it) + alone <= room } ?: ""
     else if (look.beside && column == 0 && taken(value) + alone > room) value = ""
     val longest = row.title.split(' ').maxOf { wide(it, size, strong) }
     if (longest > room) lost++
@@ -409,30 +433,36 @@ private class TileViews(private val context: Context, private val item: Item, pr
   private fun rows(place: Int, all: List<Row>, width: Int, room: Float, most: Int): Float {
     if (all.isEmpty()) return 0f
     val part = face.kind == Kind.PART
-    val pair = medium && part && !face.parted && all.size * (high("1", detail, 0) + high("1", rowText, 4)) <= room + dp(4)
+    val pair = paired(room)
     // The other numbers all have their unit, or none of them when one has no room for it.
     val rows = if (!part || face.parted || pair || all.all { row -> row.title.split(' ').maxOf { wide(it, rowText) } + dp(8) + wide(row.worth, rowText) <= width }) all
       else all.map { Row(it.title, it.value, state = it.state) }
     val bars = !small && rows.any { it.level != null }
+    if (large && face.parted) ruled = !bars && all.size * tall(true) + dp(12) <= room
+    // In the second column a detail stands beside its title when there is no room for all of them below the titles.
+    val flat = aside && !part && all.size > 1 && all.size * (high("1", rowText, 4) + high("1", detail, 0)) + high("1", detail, 4) > room &&
+      all.all { it.detail.isNotEmpty() && wide(it.title, rowText, true) + dp(8) + wide(it.detail, detail) <= width }
     // A few parts have thick bars in a large widget.
     val few = large && bars && rows.size <= 4 && face.level == null && face.bars.isEmpty()
     val look = when {
       small -> Look()
       few -> Look(16)
       large -> Look(if (bars) 8 else 0)
-      else -> Look(if (bars) 4 else 0, beside = face.main.isEmpty(), pair = pair)
+      else -> Look(if (bars) 4 else 0, beside = face.main.isEmpty() || flat, pair = pair)
     }
-    val head = if (face.head.isEmpty() || aside && face.head == face.label) null else line(bold(face.head), width) // The name of the number is not there twice.
+    val head = if (small || face.head.isEmpty() || aside && face.head == face.label) null else line(bold(face.head), width) // The name of the number is not there twice.
     val top = if (aside) 0f else dp(apart) // Above the name of a list. The second column starts at the top.
     val start = if (head != null) dp(4) else if (ruled) dp(if (dueWord.isEmpty()) apart else 12) else 0f // Above the first row, where it is not the same as between two rows.
     // In a small widget the parts belong to the number, but another number is another thing.
     val least = if (ruled) 0f else dp(if (small && part) (if (face.parted || face.level != null) 1 else 12) else 4)
-    val widest = if (ruled) 0f else dp(if (small && face.level != null) 8 else if (small && face.parted) 4 else 12)
+    val widest = if (ruled) 0f else dp(if (small && face.level != null) 8 else if (small && face.parted) 4 else if (aside || large && bars && face.bars.isEmpty()) 24 else 12) // The second column has its full height.
     val order = rows.indices.sortedBy { rank(rows[it]) }
-    // When a state has no room, all of them get smaller, and the names keep their size.
-    look.little = order.take(if (rows.size > most) max(1, most - 1) else most).map { rows[it] }.any { row -> wordOf(row)?.let { word ->
-      wide(row.title, rowText, strongOf(row)) + dp(8) + wide(row.value.ifEmpty { word }, rowText, strongOf(row)) > width
+    // When a state has no room, all of them get smaller, and then the names too.
+    fun lack(name: Float, value: Float) = order.take(if (rows.size > most) max(1, most - 1) else most).map { rows[it] }.any { row -> wordOf(row)?.let { word ->
+      wide(row.title, name, strongOf(row)) + dp(8) + wide(row.value.ifEmpty { word }, value, strongOf(row)) > width
     } ?: false }
+    look.little = lack(rowText, rowText)
+    look.less = look.little && lack(rowText, detail) && !lack(detail, detail)
     val measured = rows.map { drawn(it, look, width) }
     val two = measured.any { it.lines == 2 }
     // The last tries are one row with no "3 more", and then its title alone, so that a fault shows in the smallest widget too.
@@ -453,8 +483,8 @@ private class TileViews(private val context: Context, private val item: Item, pr
       if ((if (part) lines else count) > most || high + gaps * least > room) continue
       val gap = min(widest, (room - high) / max(1, gaps))
       lost += rows.size - count + if (tried < 0) 1 else 0
-      // The rows of a list share the free height. Further numbers do not.
-      if (ruled) look.high = if (part) tall(two) else min(tallest(two), tall(two) + (room - high) / count)
+      // The rows of a table share the free height.
+      if (ruled) look.high = min(tallest, tall(two) + (room - high) / count)
       if (head != null) add(place, head, Look(), top, hue.strong)
       shown.map { if (ruled) drawn(it.row, look, width) else it }.forEachIndexed { at, one -> add(place, one, look, if (at == 0 && (aside || head != null || ruled)) start else gap, colorOf(one.row), if (only) room - high else 0f) }
       if (more != null) add(place, more, Look(), gap, hue.soft)

@@ -136,6 +136,12 @@ private fun numberOf(context: Context, item: Item, tile: JSONObject): Face {
   // There are no buttons for the periods here, so the label names the one that the number is of.
   val period = tile.objects("periods").firstOrNull()?.text("label").orEmpty()
   val label = tile.text("label").let { if (period.isEmpty() || it.contains(period, true)) it else if (it.isEmpty()) period else "$it, $period" }
+  val parts = tile.objects("parts").map { Row(it.text("label"), it.text("value"), level = it.level(), state = it.text("state")) }
+  // Below a number that has no parts there is room for the next list, or for the other numbers. When these have no place, the first one is the note.
+  val list = nextList(item)
+  val others = item.tiles.drop(1).filter { it.text("kind") != "list" && it.text("value").isNotEmpty() }
+    .map { Row(it.text("label"), it.text("value"), it.text("unit"), state = if (it.text("tone") == "bad") "bad" else "") }
+  val next = if (parts.isEmpty() && list == null) null else others.firstOrNull()?.run { SpannableStringBuilder("$title ").append(bold(value)).append(" $unit".trimEnd()) }
   val delta = tile.optJSONObject("delta")
   val tone: String
   val words: List<CharSequence>
@@ -147,19 +153,14 @@ private fun numberOf(context: Context, item: Item, tile: JSONObject): Face {
   } else {
     val note = tile.text("note")
     tone = if (note.isEmpty()) "" else tile.text("note_tone")
-    words = listOf(if (tone.isEmpty()) note else bold(note))
+    words = listOf(if (note.isEmpty()) next ?: "" else if (tone.isEmpty()) note else bold(note))
   }
   val squares = tile.objects("squares").map { it.text("label") to it.optInt("value").coerceIn(0, 30) }
   val bars = if (squares.isNotEmpty()) emptyList() else tile.numbers("bars").takeIf { all -> all.any { it != 0.0 } }.orEmpty()
   val before = tile.numbers("before").takeIf { it.size == bars.size }.orEmpty()
   val value = tile.text("value").ifEmpty { if (bars.isEmpty()) "—" else "" }
-  val parts = tile.objects("parts").map { Row(it.text("label"), it.text("value"), level = it.level(), state = it.text("state")) }
-  // A share has a meter in the app too, also when the tile gives no level.
-  val level = tile.level() ?: if (bars.isEmpty() && squares.isEmpty()) Regex("""(\d+(?:\.\d+)?)%""").matchEntire(value)?.run { groupValues[1].toDouble() / 100 }?.takeIf { it <= 1 } else null
-  // Below a number that has no parts there is room for the next list, or for the other numbers.
-  val list = nextList(item)
-  val others = item.tiles.drop(1).filter { it.text("kind") != "list" && it.text("value").isNotEmpty() }
-    .map { Row(it.text("label"), it.text("value"), it.text("unit"), state = if (it.text("tone") == "bad") "bad" else "") }
+  // A share has a meter in the app too, also when the tile gives no level. Less than 1% shows nothing in a meter.
+  val level = tile.level() ?: if (bars.isEmpty() && squares.isEmpty()) Regex("""(\d+(?:\.\d+)?)%""").matchEntire(value)?.run { groupValues[1].toDouble() / 100 }?.takeIf { it in 0.01..1.0 } else null
   val number = NumberFormat.getInstance()
   return Face(
     hue, label, value, !tile.optBoolean("text"), (words + "").map { "" to it },

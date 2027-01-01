@@ -8,6 +8,7 @@
   android:resizeMode="horizontal|vertical"
   android:updatePeriodMillis="0"
   android:initialLayout="@layout/coconut_widget"
+  android:previewLayout="@layout/coconut_widget_preview"
   android:configure="expo.modules.coconutwidgets.CoconutWidgetConfigure"
   android:widgetFeatures="reconfigurable"
   android:description="@string/coconut_widget_description"

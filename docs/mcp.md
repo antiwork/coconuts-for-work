@@ -156,10 +156,10 @@ scrolls, and a tap opens the full widget. So put the main thing first.
 | Size | A tile with bars | A tile with no bars |
 |---|---|---|
 | Small | The number, its change or its note, and the newest 14 bars | The number, its change or its note, and one more number or row |
-| Medium | The number, its change or its note, and up to 30 bars | The number, and the next 3 numbers or rows |
+| Medium | The number, its change or its note, up to 30 bars, and one more number when there is room | The number, and the next 3 numbers or rows. Beside rows, one more number when there is room |
 | Large | The number, its change, up to 30 bars, and the next 3 numbers or rows | The number, and the next 5 rows |
 
-A percentage up to 100 with no bars has a gauge. A narrow phone fits less. What does not fit is left out, so keep a
+A percentage from 1 to 100 with no bars has a gauge. A narrow phone fits less. What does not fit is left out, so keep a
 label under 25 characters, a note under 30 and the title of a row under 22. A small tile has room for a second number
 or a row only when each label is under 18 characters and the note under 22. The other charts and the notes of rows show
 only in the full widget.

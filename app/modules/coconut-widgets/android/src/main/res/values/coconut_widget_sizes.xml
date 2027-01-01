@@ -31,4 +31,11 @@
     <item name="android:paddingBottom">2.2dp</item>
     <item name="android:textStyle">bold</item>
   </style>
+
+  <style name="CoconutWidgetPreviewBar">
+    <item name="android:layout_width">0dp</item>
+    <item name="android:layout_weight">1</item>
+    <item name="android:layout_marginEnd">5dp</item>
+    <item name="android:background">@color/coconut_widget_green_rest</item>
+  </style>
 </resources>

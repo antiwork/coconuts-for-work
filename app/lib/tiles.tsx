@@ -85,8 +85,8 @@ function Lanes({ squares, wide, c, count = false, most }: { squares: NonNullable
   );
 }
 
-// How full a thing is, from 0 to 1: its `level`, or a percentage up to 100.
-const levelOf = ({ value = '', squares, bars, level }: Tile): number | null => level ?? (!squares?.length && !bars?.length && /^\d+(\.\d+)?%$/.test(value) && parseFloat(value) <= 100 ? parseFloat(value) / 100 : null);
+// How full a thing is, from 0 to 1: its `level`, or a percentage from 1 to 100. Below 1 the bar is empty, so it says nothing.
+const levelOf = ({ value = '', squares, bars, level }: Tile): number | null => level ?? (!squares?.length && !bars?.length && /^\d+(\.\d+)?%$/.test(value) && parseFloat(value) >= 1 && parseFloat(value) <= 100 ? parseFloat(value) / 100 : null);
 const Meter = ({ level, c, bad, high = 8 }: { level: number; c: Colors; bad?: boolean; high?: number }) => (
   <View style={{ height: high, backgroundColor: c.fill }}>
     <View style={{ width: `${100 * Math.max(0, Math.min(1, level))}%`, height: high, backgroundColor: bad ? c.bad : c.strong }} />
@@ -94,9 +94,9 @@ const Meter = ({ level, c, bad, high = 8 }: { level: number; c: Colors; bad?: bo
 );
 
 // A part: its name, and on the right its value or the word for its state, and below them its bar, `bar` high. `most`: how much
-// its text can grow in a tile. `size`: that of the value. Words and no signs, because a person has to learn a sign first.
-function PartLine({ part: { label, state, value = state && STATES[state], level }, bar, c, most, size = 15 }: { part: Part; bar?: number; c: Colors; most?: number; size?: number }) {
-  const bad = state === 'bad', quiet = !!state && !bad && state !== 'now', style = { fontSize: 15, lineHeight: 20, color: bad ? c.bad : c.ink }, cut = most ? 1 : undefined;
+// its text can grow in a tile. `size`: that of the value, and `named` that of its name. Words and no signs, because a person has to learn a sign first.
+function PartLine({ part: { label, state, value = state && STATES[state], level }, bar, c, most, size = 15, named = 15 }: { part: Part; bar?: number; c: Colors; most?: number; size?: number; named?: number }) {
+  const bad = state === 'bad', quiet = !!state && !bad && state !== 'now', style = { fontSize: named, lineHeight: 20, color: bad ? c.bad : c.ink }, cut = most ? 1 : undefined;
   return (
     <View accessible aria-label={[...new Set([label, state && STATES[state], value])].filter(Boolean).join(', ')} style={{ gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -412,12 +412,12 @@ export function Face({ session, width, height, working, html }: { session: Sessi
 
   // The parts of a number. The line "3 more" takes the place of one part.
   const parts = now.parts ?? [], level = levelOf(now);
-  // When a state has no room, all of them get smaller, and the names keep their size. Then the shorter word for the state takes the place of its
-  // value, then nothing: a name is not cut for it.
+  // When a state has no room, all of them get smaller, and then the names too. After that the shorter word for the state takes the place of its
+  // value, then nothing: a name is not cut for it. Words keep their own meaning: “Failed” does not stand for “Needs you”.
   const partsOn = (some: Part[], wide: number) => {
-    const fits = (label: string, word: string, size: number) => (ems(label) * 15 + ems(word) * size) * grown * 0.94 + 10 <= wide;
-    const size = some.every(({ label, value, state }) => !state || fits(label, value ?? STATES[state], 15)) ? 15 : 13;
-    return some.map((part) => ({ size, part: part.state ? { ...part, value: [part.value, STATES[part.state]].find((word) => word && fits(part.label, word, size)) ?? '' } : part }));
+    const fits = (label: string, word: string, size: number, named: number) => (ems(label) * named + ems(word) * size) * grown * 0.94 + 10 <= wide;
+    const [size, named] = [[15, 15], [13, 15], [13, 13]].find(([size, named]) => some.every(({ label, value, state }) => !state || fits(label, value ?? STATES[state], size, named))) ?? [13, 15];
+    return some.map((part) => ({ size, named, part: part.state ? { ...part, value: [part.value, (!part.value || /\d/.test(part.value)) && STATES[part.state]].find((word) => word && fits(part.label, word, size, named)) || '' } : part }));
   };
   const pieces = (space: number, most: number, wide: number, thick = false): { used: number; text: React.ReactNode } => {
     const bar = small || !parts.some((part) => part.level !== undefined) ? 0 : thick ? 16 : large ? 8 : 4, row = tall(15) + (bar && bar + INSIDE), least = small ? 0 : INSIDE;

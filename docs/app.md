@@ -320,7 +320,8 @@ buttons, and iOS 27 or later adds an extra large size on the Home Screen. Androi
 buttons and no Lock Screen widget, and it shows less of the tiles after the first.
 No widget draws an HTML page. With no `first_view`, it shows the line of the page in large letters and its words as rows
 ([how](mcp.md#html)). The last line of the iPhone widget has the title and the time of the update, such as
-“Finance · Updated 12:28”, with the weekday or the date when it is not of today. The small size leaves out the title, and shows the time alone.
+“Finance · Updated 12:28”, with the weekday or the date when it is not of today. A title that stands above the number already is left out, and the
+small size shows the time alone.
 
 - On [iPhone or iPad](https://support.apple.com/en-us/118610), hold the Home Screen, tap **Edit**,
   **Add Widget**, find Coconuts and choose a size. iOS 18 or later then asks what the widget
