@@ -1248,6 +1248,27 @@ test('a widget key reads what the Home Screen draws of its own list, and opens n
   assert.deepEqual(await first(), ['No access to the bank', 'failed', '$5']);
 });
 
+test('a page with no first view gives the Home Screen its words as rows', async () => {
+  const made = await duo(), { call, token, restart } = made, { key } = await call(token, 'POST', '/v1/device/widget-key');
+  const save = (body: object) => call(token, 'POST', '/v1/sessions/display', { title: 'Plan', line: 'Two days are left', ...body });
+  const seen = async () => JSON.parse(await (await home(made, key)).text()).widgets[0].tiles;
+  const tiles = (monday: string) => [{ id: '1', kind: 'hero', label: 'Plan', value: 'Two days are left', text: true },
+    { id: '2', kind: 'list', label: '', count: 2, rows: [['Mon', monday], ['Tue', 'Interviews']].map(([title, detail]) => ({ title, detail, urgent: false })) }];
+  const content = '<h1>Plan</h1><table><tr><td>Mon</td><td>{{monday}}</td></tr><tr><td>Tue</td><td>Interviews</td></tr></table>';
+  const mine = await save({ content, data: { monday: 'Ship the cart' } });
+  assert.deepEqual(await seen(), tiles('Ship the cart'));
+  await call(token, 'POST', '/v1/sessions/set_data', { key: mine.key, data: { monday: 'Write the post' } });
+  restart();
+  assert.deepEqual(await seen(), tiles('Write the post'));
+  const { picture, size, display, first_view, line } = (await call(token, 'GET', '/v1/bento')).widgets[0]; // The list of the app goes on to show the page.
+  assert.deepEqual([picture, size, display, first_view, line], [true, 'large', null, undefined, 'Two days are left']);
+
+  await save({ key: mine.key, content, data: { monday: 'Rest' }, first_view: { tiles: [{ kind: 'hero', label: 'Days', value: '2' }] } });
+  assert.deepEqual(await seen(), [{ id: '1', kind: 'hero', label: 'Days', value: '2' }]);
+  await save({ key: mine.key, content: '<svg viewBox="0 0 9 9"></svg>' });
+  assert.deepEqual(await seen(), []); // A page without words keeps its title and its line.
+});
+
 test('each display in the guides is one that a company takes', async () => {
   const { prepared } = await import('../connector/tiles');
   const guides = ['skills/coconut/SKILL.md', 'docs/mcp.md'].map((path) => readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8')).join('\n');

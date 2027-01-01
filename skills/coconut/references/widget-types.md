@@ -154,5 +154,5 @@ what is good: a rise of cost has `note_tone` set to `bad`, and a rise of sales h
 ## When no tile fits
 
 `save_widget` also takes a page of HTML with CSS and SVG, for a line chart, a map or a table. The app draws it. The
-Home Screen cannot: it shows only the title and a line, unless you send [`first_view`](../../../docs/mcp.md#html) with
+Home Screen cannot: it shows only the words of the page, as rows, unless you send [`first_view`](../../../docs/mcp.md#html) with
 tiles for it. A script, a link and an outside image do not work in a page, and a named value stands in its text only.

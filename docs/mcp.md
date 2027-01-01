@@ -243,12 +243,14 @@ these say the main thing.
 
 ### HTML
 
-HTML is for a display that no tile can draw. The Home Screen draws no page: it shows the title and the line, or the
-`first_view`. HTML is drawn in the same sizes: 170 × 170 points for small, 364 × 170 for medium and 364 × 382 for
-large. The full widget draws the large size. Nothing shows below its edge, so keep the page inside 382 points and put
-the main thing at the top. To show tiles in the list in place of the page, send `first_view` with the page: an object
-with `tiles`, as above. Its values can be named too. Send it again each time you send the page. Without it, the list
-shows the page.
+HTML is for a display that no tile can draw. The Home Screen draws no page: it shows the `first_view`, or else the
+`line` in large letters and the words of the page as rows. A row of a table, an item of a list and a name with its
+number each make one row, in the order of the page, up to 25. A number right below the title takes the place of the
+line. HTML is drawn in the same sizes: 170 × 170 points for small, 364 × 170 for medium and 364 × 382 for large. The
+full widget draws the large size. Nothing shows below its edge, so keep the page inside 382 points and put the main
+thing at the top. To show tiles in the list in place of the page, send `first_view` with the page: an object with
+`tiles`, as above. Its values can be named too. Send it again each time you send the page. Without it, the list shows
+the page.
 
 ## Named values
 

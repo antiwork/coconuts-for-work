@@ -166,8 +166,8 @@ A scheduled task of your client does this for the widgets that your member is th
 ## Make the display
 
 Use tiles. The nine [widget types](references/widget-types.md) say which tile fits which question, each with an
-example to start from. HTML is for a display that no tile can draw: the Home Screen then shows only the title and a
-line, unless you send `first_view`. A page has no external assets, scripts or interactions: the server refuses them.
+example to start from. HTML is for a display that no tile can draw: the Home Screen then shows only its words,
+as rows, unless you send `first_view`. A page has no external assets, scripts or interactions: the server refuses them.
 
 The app lists each widget as a small tile, like one on the Home Screen of a phone. The tile shows only the
 [first view](../../docs/mcp.md#the-first-view), and a tap opens the rest. Choose the one thing that a person wants to

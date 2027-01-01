@@ -21,7 +21,7 @@ const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
 const record = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
 const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
-function line(value: unknown, most = TEXT) {
+export function line(value: unknown, most = TEXT) {
   const clean = typeof value === 'string' || number(value) ? String(value).split(/\s+/).filter(Boolean).join(' ') : '';
   const letters = [...clean];
   return letters.length <= most ? clean : letters.slice(0, most - 1).join('').trimEnd() + '…';
@@ -158,7 +158,7 @@ function page(html: string): string {
   return html;
 }
 
-function display(content: unknown): Display {
+export function display(content: unknown): Display {
   const tiles = record(content) && Array.isArray(content.tiles) && content.tiles.length && content.tiles.every(record)
     ? content.tiles.slice(0, TILES).map((tile, i) => tileOf(String(i + 1), tile)) : null;
   if (!tiles || tiles.some((tile) => !(tile.label || tile.value || (tile.rows as Row[] | undefined)?.length || tile.empty)))

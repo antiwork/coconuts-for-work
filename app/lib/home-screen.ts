@@ -125,7 +125,7 @@ export const pictureName = (s: Session, size: Size, appearance: Appearance): str
 // The first view without what no size of a widget shows. An address that is not https opens nothing. A list keeps all its rows,
 // because a person goes through them on the Home Screen.
 const tilesOf = (s: Session): Pick<Item, 'accent' | 'tiles'> => {
-  const first = s.first_view ?? s.display;
+  const first = s.first_view ?? s.display ?? s.home_view;
   return !first?.tiles.length ? {} : { accent: s.accent ?? first.accent, tiles: first.tiles.map(({ aside, rows, ...tile }) => !rows ? tile : {
     ...tile, count: tile.count ?? rows.length,
     rows: rows.map(({ title, detail, urgent, url, due }) => ({ title, detail, urgent, ...(url?.startsWith('https://') && { url }), ...(due && { due }) })),
@@ -196,7 +196,7 @@ export const publish = async (mac: Mac, bento: Bento, shelf: Shelf | null, scale
   for (const [i, s] of bento.sessions.entries()) {
     if (!s.picture) continue;
     const item = items[i];
-    if (mac.hosted) item.pictures = {}; // No Mac draws the page for the Home Screen, so it shows the title and the line.
+    if (mac.hosted) item.pictures = {}; // No Mac draws the page for the Home Screen, so it shows `home_view`.
     for (const [key, name] of Object.entries(item.pictures)) {
       if (current !== revision) return;
       const [size, appearance] = key.split('-') as [Size, Appearance];
