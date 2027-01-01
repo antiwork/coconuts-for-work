@@ -943,12 +943,13 @@
     if (!last) return;
     for (const x of all('[data-ex]')) {
       const value = Object.hasOwn(last.values, x.dataset.ex) ? last.values[x.dataset.ex] : undefined;
-      if (typeof value !== 'string' && typeof value !== 'number' && !(value && value.at)) continue;
+      const time = value && typeof value === 'object' && Number.isFinite(Date.parse(value.at));
+      if (typeof value !== 'string' && typeof value !== 'number' && !time) continue;
       // A time is {"at": a date, "text": "Updated {ago}"}: the page counts the minutes itself.
-      const text = value.at ? String(value.text).replace('{ago}', ago(value.at)) : String(value);
+      const text = time ? String(value.text).replace('{ago}', ago(value.at)) : String(value);
       if (x.textContent === text) continue;
       x.textContent = text;
-      if (!value.at && last.again) { x.classList.remove('came'); void x.offsetWidth; x.classList.add('came'); }
+      if (!time && last.again) { x.classList.remove('came'); void x.offsetWidth; x.classList.add('came'); }
     }
     for (const x of all('[data-ex-bars]')) {
       const value = Object.hasOwn(last.values, x.dataset.exBars) ? last.values[x.dataset.exBars] : undefined;
