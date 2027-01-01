@@ -185,12 +185,13 @@ class CoconutWidgetProvider : AppWidgetProvider() {
       return Bitmap.createScaledBitmap(picture, max(1, (picture.width * ratio).toInt()), max(1, (picture.height * ratio).toInt()), true)
     }
 
-    // The last line of a tile, from the most words to the fewest. That a refresh failed comes before the time.
+    // The last line of a tile, from the most words to the fewest. That a refresh failed comes before the time. A name that stands above it already goes.
     private fun timesOf(context: Context, item: Item, size: String): List<String> {
       val time = timeOf(item)
       val updated = updated(context, time)
       val failed = item.caption.takeIf { it.isNotEmpty() && it != "Refreshing…" }
-      return listOf(listOf(if (size == "small") "" else item.title, item.caption, updated), listOf(item.caption, updated), listOf(failed ?: updated), listOf(failed ?: time))
+      val named = size == "small" || item.tiles[0].let { "${it.text("label")} ".startsWith("${item.title} ") && !it.optBoolean("tasks") }
+      return listOf(listOf(if (named) "" else item.title, item.caption, updated), listOf(item.caption, updated), listOf(failed ?: updated), listOf(failed ?: time))
         .map { words -> words.filter { it.isNotEmpty() }.joinToString(" · ") }
     }
 

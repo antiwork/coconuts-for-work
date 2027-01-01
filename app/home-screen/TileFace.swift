@@ -33,9 +33,34 @@ struct TileFace: View {
   private var steps: [CGFloat] { Scale.steps.filter { $0 <= main } }
   private var words: CGFloat { small || family == .systemMedium && !alone ? 20 : 28 } // Main words. 20 in a column.
   private var tiles: [Tile] { item.tiles! }
-  // A medium widget has two columns: 48 points between them, and the second one starts at the same place in all of them.
+  // A medium widget has two columns: 48 points between them, and the second one starts at the same place in all of them. Only when its words
+  // have no room there, it also takes what the words of the first one leave free, up to 24 points after them.
   private let gutter: CGFloat = 48
   private func half(_ room: CGFloat) -> CGFloat { ((room - gutter) / 2).rounded(.down) }
+  private func second(_ room: CGFloat) -> CGFloat {
+    let half = half(room), change = lead.delta.map { "↑ \($0.text) \($0.label ?? "")" }
+    let first = lead.text == true || lead.squares != nil ? half : [taken(main, half), narrow(name, half), narrow(change ?? lead.note ?? "", half)].max()!
+    return max(half, wants.first { $0 <= room - 24 - min(half, first) } ?? half)
+  }
+  // The narrowest place where the words take no more lines than they do in `room`.
+  private func narrow(_ words: String, _ room: CGFloat) -> CGFloat {
+    func high(_ wide: CGFloat) -> CGFloat { (words as NSString).boundingRect(with: CGSize(width: wide, height: .infinity), options: .usesLineFragmentOrigin, attributes: [.font: UIFont.systemFont(ofSize: Scale.note * grown, weight: .semibold)], context: nil).height }
+    let longest = words.split(separator: " ").map { measure(String($0), Scale.note, .semibold) }.max() ?? 0
+    return Array(stride(from: room, through: min(room, longest), by: -4).prefix { high($0) <= high(room) }).last ?? room
+  }
+  // The widths that the words of the second column need, the best one first. A chart, one row and pairs of numbers have their room in each widget.
+  private var wants: [CGFloat] {
+    func wide(_ rows: [(String, String, String)], _ name: CGFloat, _ space: CGFloat, _ says: CGFloat, _ weight: UIFont.Weight = .semibold) -> CGFloat {
+      rows.map { measure($0.0, name, weight) + space + measure($0.1, says, .semibold) + measure($0.2, Scale.note, .regular) }.max()!
+    }
+    if bars != nil { return [] }
+    if let parts {
+      let rows = parts.map { ($0.label, $0.value ?? $0.word, "") }
+      return [wide(rows, Scale.row, 8, Scale.row), wide(rows, Scale.row, 4, Scale.note), wide(rows, Scale.note, 4, Scale.note)]
+    }
+    if let list = lists.first { return list.rows!.count < 2 ? [] : [max(measure(list.label, Scale.note, .semibold), wide(list.rows!.map { ($0.title, "", detail($0) ?? "") }, Scale.row, 8, Scale.row))] }
+    return facts.count < 3 ? [] : (3...min(4, facts.count)).reversed().map { wide(facts.prefix($0).map { ($0.label, $0.value!, $0.unit.map { " " + $0 } ?? "") }, Scale.row, 9, Scale.row, .regular) }
+  }
 
   var body: some View {
     GeometryReader { frame in
@@ -272,7 +297,7 @@ struct TileFace: View {
           below.frame(width: half(room), alignment: .leading)
         } else {
           ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) { title; Spacer(minLength: 0); below }
+            HStack(alignment: .firstTextBaseline, spacing: 0) { title; Spacer(minLength: 8); below }
             title.frame(width: room, alignment: .leading)
           }
         }
@@ -320,9 +345,11 @@ struct TileFace: View {
   private func little(_ room: CGSize) -> some View {
     ViewThatFits(in: .vertical) {
       if lead.text == true {
+        little(room, main, after: true, detail: true)
         little(room, main)
       } else {
         if bars == nil, parts == nil, lead.squares == nil, level == nil {
+          little(room, main, after: true, detail: true)
           little(room, main, after: true)
           little(room, main, after: true, gap: 0)
         }
@@ -336,7 +363,7 @@ struct TileFace: View {
     .frame(width: room.width, height: room.height, alignment: .topLeading)
   }
 
-  private func little(_ room: CGSize, _ most: CGFloat, says: Bool = true, draws: Bool = true, count: Int = 3, after: Bool = false, gap: CGFloat = 4) -> some View {
+  private func little(_ room: CGSize, _ most: CGFloat, says: Bool = true, draws: Bool = true, count: Int = 3, after: Bool = false, detail: Bool = false, gap: CGFloat = 4) -> some View {
     let part = parts.flatMap { Tile.Part.chosen($0, 1).first { $0.state != nil } }
     return VStack(alignment: .leading, spacing: 0) {
       figure(room.width, most, says: news || says && (level == nil || !draws) && (parts == nil || !draws), gap: gap)
@@ -356,11 +383,12 @@ struct TileFace: View {
       if after {
         if let next = tiles.first(where: { $0.kind == "list" }).flatMap({ Tile.Row.chosen($0.rows ?? [], 1).first }) {
           called(next).set(Scale.row, .semibold).lineLimit(2)
+          if detail, let detail = self.detail(next) { Text(detail).set(Scale.note).foregroundStyle(paint.soft).lineLimit(1) }
         } else if let next = facts.first {
-          fact(next, nil, room.width)
+          ViewThatFits(in: .horizontal) { fact(next, nil, room.width); pair(next) }
         }
       }
-      last.padding(.top, lead.text == true || gap == 0 ? Space.inside : Space.foot)
+      last.padding(.top, lead.text == true && !after || gap == 0 ? Space.inside : Space.foot)
     }
   }
 
@@ -371,10 +399,11 @@ struct TileFace: View {
       if alone || bars == nil && parts == nil && lists.isEmpty && facts.isEmpty && (lead.squares?.count ?? 1) < 2 {
         stands(room.width)
       } else {
-        HStack(alignment: .top, spacing: gutter) {
-          stands(half).frame(width: half)
+        let second = second(room.width), first = min(half, room.width - 24 - second)
+        HStack(alignment: .top, spacing: room.width - first - second) {
+          stands(first, next: bars != nil || parts != nil || !lists.isEmpty ? facts.first : nil).frame(width: first)
           GeometryReader { frame in
-            if let bars { chart(bars).padding(.top, periods.isEmpty ? 0 : 8) } else if let parts { pieces(parts, frame.size) } else if !lists.isEmpty { listed(frame.size) } else if !facts.isEmpty { others(half) } else {
+            if let bars { chart(bars).padding(.top, periods.isEmpty ? 0 : 8) } else if let parts { pieces(parts, frame.size) } else if !lists.isEmpty { listed(frame.size) } else if !facts.isEmpty { others(second) } else {
               lanes(lead.squares!, half).frame(maxHeight: .infinity, alignment: .bottom)
             }
           }
@@ -384,38 +413,45 @@ struct TileFace: View {
     }
   }
 
-  // The first column of a medium widget, or all of it. Beside one row the words stand at the bottom, on the line of its detail.
-  @ViewBuilder private func stands(_ room: CGFloat) -> some View {
+  // The first column of a medium widget, or all of it. Beside one row the words stand at the bottom, on the line of its detail. `next`: the
+  // further number that has no place in the second column. It stands at the bottom of the first one when that is free.
+  @ViewBuilder private func stands(_ room: CGFloat, next: Tile? = nil) -> some View {
     if lead.text == true { figure(room, main).frame(maxHeight: .infinity, alignment: .topLeading) } else {
-      ViewThatFits(in: .vertical) { ForEach(steps, id: \.self) { stands(room, $0) }; ForEach(steps, id: \.self) { stands(room, $0, says: news).id(-$0) } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      ViewThatFits(in: .vertical) { if let next, level == nil, lead.squares == nil { stands(room, main, next: next) }; ForEach(steps, id: \.self) { stands(room, $0) }; ForEach(steps, id: \.self) { stands(room, $0, says: news).id(-$0) } }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
   }
-  private func stands(_ room: CGFloat, _ most: CGFloat, says: Bool = true) -> some View {
-    let low = lists.first?.rows!.count == 1 && level == nil && lead.squares == nil && parts == nil
+  private func stands(_ room: CGFloat, _ most: CGFloat, says: Bool = true, next: Tile? = nil) -> some View {
+    let low = lists.first?.rows!.count == 1 && level == nil && lead.squares == nil && parts == nil && next == nil
     return VStack(alignment: .leading, spacing: 0) {
       figure(room, most, says: says && !low)
-      Spacer(minLength: 4)
+      Spacer(minLength: next == nil ? 4 : Space.foot)
       if low, says { said(most, room) }
       drawn(room)
+      if let next { pair(next) }
     }
   }
 
-  // The parts that have room. Few parts with levels have thick bars in a large widget.
+  // The parts that have room. Few parts with levels have thick bars in a large widget, and parts with no levels have rows as a list has them.
   private func pieces(_ parts: [Tile.Part], _ room: CGSize) -> some View {
-    let drawn = parts.contains { $0.level != nil }, thick = large && drawn && level == nil && parts.count <= 4 && room.height / CGFloat(parts.count) >= 52 * grown
+    let drawn = parts.contains { $0.level != nil }, table = large && !drawn && CGFloat(parts.count) * lowest(false) <= room.height, thick = large && drawn && level == nil && parts.count <= 4 && room.height / CGFloat(parts.count) >= 52 * grown
     let bar: CGFloat = !drawn ? 0 : thick ? 16 : large && parts.count < 7 ? 8 : 4, row = 20 * grown + (drawn ? bar + 4 : 0)
     let most = min(parts.count, large ? 20 : drawn ? 3 : 4, max(1, Int((room.height + 4) / (row + 4)))), free = room.height - row * CGFloat(most)
-    return Parts(parts: parts, most: most, gap: min(Space.apart, free / CGFloat(max(1, most - 1))), bar: bar, paint: paint, grown: grown)
+    return Parts(parts: parts, most: most, gap: min(Space.apart, free / CGFloat(max(1, most - 1))), bar: bar, high: table ? high(room.height, parts.count, false) : 0, paint: paint, grown: grown)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
   }
 
   // The rows at the second column of a medium widget. Only one row is a main thing, and its detail stands on the line of the words of the first column.
+  // When not all the rows fit so, and each has room for its title and its detail in one line, they stand in lines, and more of them fit.
   private func listed(_ room: CGSize) -> some View {
-    let page = page(max(1, Int((room.height + 4 - 20 * grown) / (40 * grown + 4)))), one = page.rows[0]
+    let all = lists[0].rows!, two = max(1, Int((room.height + 4 - 20 * grown) / (40 * grown + 4)))
+    let flat = all.count > two && all.allSatisfy { measure($0.title, Scale.row, .semibold) + 8 + measure(detail($0) ?? "", Scale.note, .regular) <= room.width }
+    let per = flat ? max(two, min(all.count, Int((room.height - 20 * grown) / (22 * grown)))) : two, page = page(per), one = page.rows[0]
     return VStack(alignment: .leading, spacing: 4) {
       // The name of the number is not there twice.
-      if one.head != name || page.pages > 1 { head(one.head == name ? "" : one.head, page) }
-      if page.all == 1 {
+      if one.head != name && !one.head.isEmpty || page.pages > 1 { head(one.head == name ? "" : one.head, page) }
+      if flat {
+        VStack(spacing: 0) { ForEach(Array(page.rows.enumerated()), id: \.offset) { at, one in self.flat(one.row, min(28 * grown, (room.height - 20 * grown) / CGFloat(per)), room.width, false).fades("\(at)/\(one.row.id)") } }
+      } else if page.all == 1 {
         link(one.row) {
           VStack(alignment: .leading, spacing: 4) {
             sentence(one.row.title, bad: one.row.urgent == true, words, room.width).frame(maxHeight: .infinity, alignment: .topLeading)
@@ -433,12 +469,14 @@ struct TileFace: View {
     }
   }
 
-  // Further numbers are pairs, each with its name above it. With no room for that they stand in one line, so that none is lost.
+  // One or two further numbers are pairs, each with its name above it. More of them, or larger text, stand in one line, so that none is lost.
   private func others(_ room: CGFloat) -> some View {
-    ViewThatFits(in: .vertical) {
-      ForEach((1...min(3, facts.count)).reversed(), id: \.self) { count in
+    func lines(_ count: Int) -> some View { VStack(spacing: 0) { ForEach(0..<count, id: \.self) { at in if at > 0 { Spacer(minLength: 4).frame(maxHeight: Space.apart) }; fact(facts[at], nil, room) } } }
+    return ViewThatFits(in: .vertical) {
+      ForEach((1...min(4, facts.count)).reversed(), id: \.self) { count in
+        if count > 2 { lines(count) }
         VStack(alignment: .leading, spacing: 0) { ForEach(0..<count, id: \.self) { at in if at > 0 { Spacer(minLength: 4).frame(maxHeight: count > 2 ? .infinity : 16) }; pair(facts[at]) } }
-        VStack(spacing: 8) { ForEach(0..<count, id: \.self) { fact(facts[$0], nil, room) } }
+        if count < 3 { lines(count) }
       }
     }
   }
@@ -469,10 +507,13 @@ struct TileFace: View {
   private func rest(_ room: CGSize) -> some View {
     let chart = bars == nil ? 0 : 58 + (days != nil ? 17 * grown : 0)
     let listed = lists.reduce(0) { $0 + $1.rows!.count }, wanted = min(listed > 0 ? listed : facts.count, bars == nil ? 12 : family.tall ? 6 : 3), wraps = listed > 0 && wraps(room.width), least = lowest(wraps)
-    func most(_ free: CGFloat) -> Int { listed > 0 ? fits(free - heads, wanted, least) : min(wanted, max(0, Int(free / least))) }
+    let block = listed > 0 && !facts.isEmpty ? 36 * grown + 12 : 0
+    // One list with no name has no line for it when all its rows fit.
+    let bare = lists.count == 1 && lists[0].label.isEmpty && listed <= wanted && CGFloat(listed) * least <= room.height - chart - block
+    func most(_ free: CGFloat) -> Int { listed > 0 ? fits(free - (bare ? 0 : heads), wanted, least) : min(wanted, max(0, Int(free / least))) }
     // With no room for one row, the numbers above the list go first, and then the list.
-    let block = listed > 0 && !facts.isEmpty ? 36 * grown + 12 : 0, columns = most(room.height - chart - block) > 0 ? block : 0
-    let free = room.height - chart - columns, count = most(free), named = listed > 0 ? heads * CGFloat(self.most(count)) : 0
+    let columns = most(room.height - chart - block) > 0 ? block : 0
+    let free = room.height - chart - columns, count = most(free), named = listed > 0 && !bare ? heads * CGFloat(self.most(count)) : 0
     let high = high(free - named, count, wraps)
     return VStack(alignment: .leading, spacing: 0) {
       if let bars {
@@ -490,18 +531,18 @@ struct TileFace: View {
         VStack(alignment: .leading, spacing: 0) {
           ForEach(Array(page.rows.enumerated()), id: \.offset) { at, one in
             // The buttons stand in the first line, and each next list has its name above its rows.
-            if at == 0 || page.rows[at - 1].list != one.list { head(one.head, at == 0 ? page : nil).frame(height: heads, alignment: at == 0 ? .top : .center) }
+            if !bare, at == 0 || page.rows[at - 1].list != one.list { head(one.head, at == 0 ? page : nil).frame(height: heads, alignment: at == 0 ? .top : .center) }
             line(one.row, high, room.width).overlay(alignment: .top) { rule }.fades("\(at)/\(one.row.id)")
           }
         }
         .frame(height: high * CGFloat(count) + named, alignment: .top)
       } else if count > 0 {
-        ForEach(0..<count, id: \.self) { at in fact(facts[at], facts[at].note, room.width).frame(height: least).overlay(alignment: .top) { rule } }
+        ForEach(0..<count, id: \.self) { at in fact(facts[at], facts[at].note, room.width).frame(height: high).overlay(alignment: .top) { rule } }
       }
     }
   }
 
-  // The rows of a large list share the free height up to 56 points, so that the words stand clear of the next row. A row has at least
+  // The rows of a large widget share the free height up to 56 points, so that the words stand clear of the next row. A row has at least
   // 44 points, or 48 when a title needs two lines. Such a title has its detail below it in the extra large size, where a row can have 72.
   private func lowest(_ wraps: Bool) -> CGFloat { (wraps ? 48 : Space.row) * grown }
   private func high(_ free: CGFloat, _ rows: Int, _ wraps: Bool) -> CGFloat {
@@ -725,9 +766,9 @@ struct TileFace: View {
     return AnyView(row.font(size(11)).lineLimit(1).frame(height: 13 * grown).accessibilityHidden(true))
   }
 
-  // A percentage up to 100 has a meter too, when nothing else stands beside it.
+  // A percentage from 1 to 100 has a meter too, when nothing else stands beside it. Less than that shows nothing in a meter.
   private var level: Double? {
-    lead.level.map { min(1, max(0, $0)) } ?? (bars == nil && parts == nil && lead.squares == nil ? value.wholeMatch(of: /(\d+(?:\.\d+)?)%/).flatMap { Double($0.1) }.flatMap { $0 <= 100 ? $0 / 100 : nil } : nil)
+    lead.level.map { min(1, max(0, $0)) } ?? (bars == nil && parts == nil && lead.squares == nil ? value.wholeMatch(of: /(\d+(?:\.\d+)?)%/).flatMap { Double($0.1) }.flatMap { (1...100).contains($0) ? $0 / 100 : nil } : nil)
   }
 
   private var rule: some View { Rectangle().fill(paint.line).frame(height: 1) }

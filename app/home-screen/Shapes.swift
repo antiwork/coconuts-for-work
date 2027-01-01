@@ -80,6 +80,7 @@ struct Parts: View {
   let parts: [Tile.Part]
   let most: Int
   let gap, bar: CGFloat // `bar`: how thick a bar is, 0 for none.
+  var high: CGFloat = 0 // How high a row with a line above it is, 0 for rows with no lines.
   let paint: Paint
   let grown: CGFloat
 
@@ -87,17 +88,20 @@ struct Parts: View {
     // The words that say how many parts are left out have the place of one.
     let left = parts.count > most && most > 1, shown = Tile.Part.chosen(parts, left ? most - 1 : most), told = shown.contains { $0.state != nil }
     func column(_ points: CGFloat, _ space: CGFloat, says: CGFloat, whole: Bool = true) -> some View {
-      VStack(alignment: .leading, spacing: gap) {
-        ForEach(Array(shown.enumerated()), id: \.offset) { part($0.element, points, space, says, whole) }
+      VStack(alignment: .leading, spacing: high > 0 ? 0 : gap) {
+        ForEach(Array(shown.enumerated()), id: \.offset) {
+          part($0.element, points, space, says, whole).frame(height: high > 0 ? high : nil).overlay(alignment: .top) { if high > 0 { Rectangle().fill(paint.line).frame(height: 1) } }
+        }
         if left { Text("\(parts.count - shown.count) more").set(Scale.note).foregroundStyle(paint.soft).frame(height: 20 * grown) }
       }
     }
-    // When a state has no room, all of them get smaller, and the names keep their size. Then the shorter word for the state takes the place of
-    // its value, then nothing: a name is not cut for it.
+    // When a state has no room, all of them get smaller, and then the names too. After that the shorter word for the state takes the place of its
+    // value, then nothing: a name is not cut for it. Words keep their own meaning: "Failed" does not stand for "Needs you".
     return ViewThatFits(in: .horizontal) {
       column(Scale.row, 8, says: Scale.row)
       column(Scale.row, 4, says: Scale.row)
       column(told ? Scale.row : Scale.note, 4, says: Scale.note)
+      if told { column(Scale.note, 4, says: Scale.note) }
       column(Scale.row, 4, says: told ? Scale.note : Scale.row, whole: false)
     }
     .lineLimit(1)
@@ -108,7 +112,7 @@ struct Parts: View {
     let bad = part.state == "bad"
     return VStack(alignment: .leading, spacing: 4) {
       if whole || part.state == nil { line(part.value ?? part.word) } else {
-        ViewThatFits(in: .horizontal) { line(part.value ?? part.word); line(part.word); line("") }
+        ViewThatFits(in: .horizontal) { line(part.value ?? part.word); if part.value?.contains(where: \.isNumber) == true { line(part.word) }; line("") }
       }
       if bar > 0, let level = part.level { Meter(level: level, high: bar, paint: paint, bad: bad) }
     }

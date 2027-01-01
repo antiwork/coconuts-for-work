@@ -200,7 +200,7 @@ struct LastLine: View {
 
   private var lines: [String] {
     let caption = entry.failed ? "Could not refresh" : item.caption ?? ""
-    let label = item.tiles?.isEmpty != false && item.pictures.isEmpty ? item.title : item.tiles?.first?.label, title = small || (label == item.title && entry.tasks == nil) ? "" : item.title
+    let label = item.tiles?.isEmpty != false && item.pictures.isEmpty ? item.title : item.tiles?.first?.label, title = small || ("\(label ?? "") ".hasPrefix("\(item.title) ") && entry.tasks == nil) ? "" : item.title // A name that stands above it already goes.
     let time = Shelf.date(item.at).map(time) ?? "", updated = time.isEmpty ? "" : "\(entry.same ? "Nothing new since" : "Updated") \(time)"
     // A small widget has only the time, as every size has it at the same place.
     return (small ? entry.same && caption.isEmpty ? [[updated], ["Nothing new"]] : [[caption, time], [caption], [entry.failed ? "Not updated" : time]] : [[title, caption, updated], [caption, updated], [caption], [updated], [time]]).map { $0.filter { !$0.isEmpty }.joined(separator: " · ") }.filter { !$0.isEmpty }
