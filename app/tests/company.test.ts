@@ -162,7 +162,8 @@ test('an invite stops after a day', async (context) => {
 test('a webhook sets the named values of its widget only', async () => {
   const { call, token, pair, join } = await duo();
   const { key } = await call(token, 'POST', '/v1/sessions/display', { title: 'Open', content: DISPLAY, data: { open: 3 } });
-  const { url } = await call(token, 'POST', '/v1/sessions/webhook', { key });
+  const { url, next: where } = await call(token, 'POST', '/v1/sessions/webhook', { key });
+  assert.match(where, /write the whole url in your answer.*anyone who has it can change the values/);
   const [, path, macKey, secret] = /^https:\/\/app\.example\.com\/webhook\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(url)!;
   assert.equal(path, route);
   assert.deepEqual(fromBase64Url(macKey), new Uint8Array(32));
@@ -178,7 +179,7 @@ test('a webhook sets the named values of its widget only', async () => {
   const next = await call(token, 'POST', '/v1/sessions/webhook', { key, rotate: true });
   await send({ open: 1 }, 404);
   await send({ open: 2 }, 200, next.url.split('/').pop());
-  await call(token, 'POST', '/v1/sessions/webhook', { key, off: true });
+  assert.deepEqual(await call(token, 'POST', '/v1/sessions/webhook', { key, off: true }), { key, url: null });
   await send({ open: 1 }, 404, next.url.split('/').pop());
 });
 

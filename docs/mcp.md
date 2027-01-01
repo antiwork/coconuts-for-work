@@ -426,7 +426,9 @@ curl --fail-with-body --json '{"open":12}' "$url"
 
 The address stays the same until you replace it. Anyone with it can replace that one
 widget’s named values. It grants no read, display, pairing or scheduling access.
-Keep it in the source’s secret settings. Keep URLs and bodies out of logs and chats.
+Keep it in the source’s secret settings. Keep URLs and bodies out of logs and git. An agent with a shell saves the
+address as a secret and never repeats it. An agent with no shell, such as ChatGPT, gives it to the person who pastes it
+or asks for it, for example for the script properties of Google Apps Script. No screen of the app shows it.
 Send a POST with `Content-Type: application/json` and just the values, up to 16 KiB.
 The company checks the secret and display together. A 200 receipt includes `shown_at` and zero cost.
 

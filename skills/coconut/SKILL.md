@@ -81,8 +81,10 @@ The answer of `webhook` shows the address to your client, so the record of this 
    `WEBHOOK=$(cat "$file")`.
 3. Delete the file. Only a job that runs on that computer keeps one, in a private folder that nothing cleans up.
 
-Never `echo` the address, and never write it in a command, a chat, a log or git. If your client has no files, the
-person copies the address from the answer of `webhook` and pastes it into the secret settings of the source.
+Never `echo` the address, and never write it in a command, a log or git. With files, never write it in a chat either.
+If your client has no files, give the whole address to the person who pastes it or asks for it, with the place where it
+goes, such as the script property `WEBHOOK`. Say that anyone who has it can change the values of this widget, and that
+`rotate` replaces it. No screen of the app shows it.
 
 ### A number from a webhook
 
