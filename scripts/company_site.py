@@ -199,17 +199,22 @@ def page_parts(name: str, text: str, company: dict) -> str:
 #     data-ex="key"        the text of the element: a text or a whole number
 #     data-ex-bars="key"   a bar for each number of a list, as high as the number is of the largest one
 #     data-ex-dots="key"   as many dots as the whole number says
-# One key may stand in several places. The attributes stay in the page.
+# One key may stand in several places. The attributes stay in the page: with `site.live` the script of the page writes
+# newer values there, from a file that the company keeps (LIVE).
 EXAMPLES = 'examples.json'
 FACES = 'faces'
 PLACE = re.compile(r'<(?P<tag>[a-z0-9]+)(?P<rest>[^<>]*) data-ex(?P<kind>|-bars|-dots)="(?P<key>[^"<>]*)">'
                    r'(?P<old>.*?)</(?P=tag)>', re.DOTALL)
 HOLDS = {'': re.compile(r'[^<>]*'), '-bars': re.compile(r'(<i style="height:\d+%"></i>)*'),
          '-dots': re.compile(r'(<i></i>)*')}
+# The script of the page names the attributes too. It is no example.
+SCRIPT = re.compile(r'<script>.*?</script>', re.DOTALL)
 # The most bars or dots of one place: a widget has no room for more. And the largest number of a bar: a count has no
 # more digits, and a number without an end is none.
 MOST = 60
 LARGEST = 10 ** 12
+# The element of the first page that gets the address of `site.live`. The page of a company without one reads no file.
+LIVE = '<body>'
 
 
 def examples(folder: Path) -> dict:
@@ -282,7 +287,7 @@ def page_examples(text: str, found: dict) -> str:
             raise wrong(key, 'a text or a whole number')
         return f'<{place["tag"]}{place["rest"]} data-ex{kind}="{key}">{inner}</{place["tag"]}>'
     page, places = PLACE.subn(put, text)
-    if places != text.count('data-ex'):
+    if places != SCRIPT.sub('', text).count('data-ex'):
         raise unread
     if set(found) - used:
         raise companies.CompanyError(f'{EXAMPLES} has a value with no place in site/index.html: '
@@ -307,6 +312,19 @@ def redirects(text: str, company: dict) -> str:
         if len(rule) > LONGEST_RULE or len(rule.split()) != 3:
             raise companies.CompanyError(f'The redirect of {path} is no rule that Cloudflare takes: {rule[:120]}')
     return '\n'.join(rules) + '\n'
+
+
+def page_live(text: str, company: dict) -> str:
+    """The first page with the address of `site.live`, which its script reads while a person looks at the page. It
+    fails for a company without examples of its own: live numbers would stand beside the ones of a made-up company."""
+    live = company['site'].get('live')
+    if not live:
+        return text
+    if not company['site'].get('examples'):
+        raise companies.CompanyError('site.live needs site.examples: the page shows them until the file answers.')
+    if text.count(LIVE) != 1:
+        raise companies.CompanyError(f'site/index.html does not hold one {LIVE} for site.live.')
+    return text.replace(LIVE, f'<body data-live="{html.escape(live)}">')
 
 
 def render(name: str, text: str, company: dict, example: dict | None = None) -> str:
@@ -345,6 +363,7 @@ def build(output: Path, company: dict, beside: Path | None = None) -> Path:
                                          'this build has none.')
         folder = (beside or Path()) / Path(named).expanduser()
         texts['index.html'] = page_examples(texts['index.html'], examples(folder))
+    texts['index.html'] = page_live(texts['index.html'], company)
     texts['_redirects'] = redirects(texts['_redirects'], company)
     texts['server.json'] = server_file(company)
     texts['wrangler.toml'] = companies.render_file('site/wrangler.toml', company)
