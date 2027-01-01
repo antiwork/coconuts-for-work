@@ -92,7 +92,10 @@ const NO_WIDGET = 'This company has no such widget.';
 const TEMPLATE = 'Save a display with {{name}} and initial data first.';
 const NO_QUESTION = 'This widget has no matching refresh in progress.';
 const SCHEDULE = 'The company starts no AI. Schedule a task in Claude or Codex that calls next_question and answer until question is null, or run node ~/.coconuts/mcp.cjs refresh on a paired computer. Each refresh can cost money.';
-const STILL = 'Nothing updates this widget yet: ask the person if you may keep it current, for example with a source or a webhook, or tell them that it will not change.';
+const STILL = 'Nothing updates this widget yet: if the person did not agree to a way yet, end your answer with one question, if you may keep it current with a source or a webhook. Make it only after a yes. After a no, tell them that it will not change.';
+const PASTE = 'The job sends a POST to this url, with the named values as JSON. If you can save the url yourself as a secret where the job runs, do that and do not repeat it. '
+  + 'If the person puts it there, such as in the script properties of Google Apps Script, or asks where it is, write the whole url in your answer, with the place where it goes: no screen of the app shows it. '
+  + 'Say that anyone who has it can change the values of this widget, and that you can replace it.';
 const SILENT = 'There was no answer for an hour. These are the last values.';
 const LINKS = 'Give the person both links. `link` sends the pictures to their own chat with the bot, and `group_link` sends them to a group that they choose, where everybody sees them. The first pictures come as soon as a link is opened. The two links share one use: open one of them within an hour.';
 const NO_ANSWER = 'The agent could not finish. Try again in Claude Code or Codex.';
@@ -1786,7 +1789,7 @@ export class Company {
     if (this.orphan(state, widget)) Object.assign(widget, this.heir(widget, me));
     widget.webhook = off ? undefined : rotate || !widget.webhook ? toHex(random(32)) : widget.webhook;
     await this.save(state, widget);
-    return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${state.company.route}/${toBase64Url(NO_MAC)}/${widget.webhook}` : null };
+    return { key: widget.id, url: widget.webhook ? `${issuer}/webhook/${state.company.route}/${toBase64Url(NO_MAC)}/${widget.webhook}` : null, ...(widget.webhook && { next: PASTE }) };
   }
 
   private async webhookData(state: State, request: Request, body: Fields) {
