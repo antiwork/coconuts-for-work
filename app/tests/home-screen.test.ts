@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import type { Bento, Session } from '../lib/data';
 import type { Mac } from '../lib/mac';
@@ -279,4 +281,15 @@ test('the widgets get a key of their own, once for each pairing, and it goes wit
   await show('third');
   await show('third');
   assert.equal(asked.length, before + 2);
+});
+
+test('the Android app of this Expo opens the link of a tap that starts it again', async () => {
+  const need = createRequire(import.meta.url), app = need('../plugins/home-screen.js')({ name: 'Acme', slug: 'acme' });
+  const built = async (contents: string): Promise<string> => (await app.mods.android.mainActivity({
+    ...app, modResults: { contents, language: 'kt' }, modRequest: { nextMod: (config: object) => config } })).modResults.contents;
+  const activity = await built(execFileSync('tar', ['-xOzf', need.resolve('expo/template.tgz'),
+    'package/android/app/src/main/java/com/helloworld/MainActivity.kt'], { encoding: 'utf8' }));
+  assert.match(activity, /^class MainActivity : ReactActivity\(\) \{\n(.*\n){4}    if \(!shown\) setIntent\(intent\)\n    super\.onNewIntent\(intent\)\n/m);
+  assert.equal(await built(activity), activity); // The build runs it again on the project it made.
+  await assert.rejects(built('class MainActivity : Other() {\n'), /app\/plugins\/home-screen\.js/);
 });
