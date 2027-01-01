@@ -180,7 +180,8 @@ TILES = {'type': 'object', 'required': ['tiles'], 'properties': {
         'A tile has periods, squares, bars or parts, not two of them.'}}}}
 FIRST_VIEW = {'type': 'object', 'required': ['tiles'], 'properties': {'accent': {'type': 'string', 'enum': COLORS}, 'tiles': {'type': 'array', 'minItems': 1, 'items': {'type': 'object'}}},
               'description': 'For HTML content: the tiles, as in content, that the list and the Home Screen show in place of the page. New HTML '
-              'content needs it again. With tiles as content, the first of them are the first view.'}
+              'content needs it again. Without it, the Home Screen shows the line and the words of the page as rows. With tiles as content, '
+              'the first of them are the first view.'}
 
 COLOR = {'type': 'string', 'enum': COLORS, 'description': 'A color that the person named. It wins over accent and over the color that the widget has. '
          'A task list takes none: it is gray, and a task that is due soon or late has a yellow mark.'}

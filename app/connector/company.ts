@@ -12,6 +12,7 @@ import { personal, providers, zone } from './signin';
 import { address, call, CALLS, fitted, found, named, open, REST, sourced, type Enter, type Server, type Sources } from './sources';
 import { measured, outside, sessionCost, spend, type Run } from './spend';
 import { ACCENTS, fill, opens, prepared, steady, takes, valued, type Display } from './tiles';
+import { homeView, wordsOf, type Word } from './words';
 
 // A company with no Mac. It answers the routes that the app and the MCP tools already call on the Mac service.
 
@@ -56,8 +57,8 @@ interface Asked { secret: string; name: string; url: string; by: string; until: 
 interface Page { at: string; parts: number }
 // What one save shows. `minutes` is the deadline of a data feed and `refresh` the AI schedule.
 // `sources`: where the company itself reads the named values. They then come from nowhere else.
-// The list shows `first` in place of the page, and `first_template` is its template.
-interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; first?: Display; first_template?: unknown; data?: Fields; sources?: Sources; minutes: number; refresh?: number }
+// The list shows `first` in place of the page, and `first_template` is its template. `words`: the rows of a page without it, for the Home Screen.
+interface Content { id: string; title: string; display?: Display; page?: Page; template?: unknown; first?: Display; first_template?: unknown; words?: Word[]; data?: Fields; sources?: Sources; minutes: number; refresh?: number }
 interface Widget extends Content {
   // `accent`: the color since the first display. A widget from before has the one of its display.
   // `once`: the time of the first complete save. A widget from before has none.
@@ -1452,8 +1453,9 @@ export class Company {
     const colored = (one?: Display) => one && { ...one, accent }; // An older app reads the color here.
     const due = refresh ? widget.next! : minutes && widget.shown ? Date.parse(widget.shown) + minutes * minute : null;
     const reason = this.stopped(widget) ? NO_ANSWER : widget.reason ?? (sources && due! <= Date.now() ? SILENT : display || page || line ? undefined : NO_ANSWER);
+    const home = page && !first && homeView(title, line, widget.words);
     const size: Size = (page && !first) || lead?.kind === 'list' ? 'large' : lead?.kind === 'hero' || lead?.bars || lead?.squares || lead?.parts || (lead?.periods as Fields[] | undefined)?.some(({ bars }) => bars) ? 'medium' : 'small';
-    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, accent, display: colored(display) ?? null, ...(first && { first_view: colored(first) }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
+    return { id, title, question, line, kind: member ? 'asked' : 'display', pinned: !member, size, accent, display: colored(display) ?? null, ...(first && { first_view: colored(first) }), ...(home && { home_view: colored(home) }), picture: !!page, cost: sessionCost(runs.filter((run) => run.chat_id === id)),
       ...(this.busy(widget) ? { state: 'working', reason: undefined } : { state: reason ? 'failed' : 'ready', reason }),
       as_of: [widget.shown ?? widget.asked, changed].sort()[1], shown_at: widget.shown ?? null, asked_at: widget.asked,
       ...(member && { by: this.named(company, asker ?? member) }), ...(member && asker && { author: this.named(company, member) }), ...(data && { data }), ...(sources && { sources: Object.fromEntries(Object.entries(sources).map(([name, { url, ...one }]) => [name, one])) }),
@@ -1491,8 +1493,8 @@ export class Company {
   // What the Home Screen draws of the member's own list. Name each field here: a new field of a widget stays out until then.
   // It keeps a waiting message to the phone (`due`), so whoever has the key cannot hold one back.
   private homeScreen(state: State, member: string, request: Request) {
-    const widgets = this.listed(state, member, []).map(({ id, title, line, reason, size, state: status, shown_at, overdue, still, accent, first_view, display }) => {
-      const { tiles = [] } = first_view ?? display ?? {};
+    const widgets = this.listed(state, member, []).map(({ id, title, line, reason, size, state: status, shown_at, overdue, still, accent, first_view, display, home_view }) => {
+      const { tiles = [] } = first_view ?? display ?? home_view ?? {};
       return { id, title, line: reason ?? line, size, state: status, shown_at, overdue, still, accent, tiles: tiles.map(({ rows, ...tile }) => ({ ...tile,
         ...(Array.isArray(rows) && { rows: rows.map(({ title, detail, urgent, url, due }) => ({ title, detail, urgent, url, due })) }) })) };
     });
@@ -1732,7 +1734,7 @@ export class Company {
       if ('line' in body) next.line = body.line === '' ? '' : text(body, 'line', 500);
       if (content) {
         const { html, display, first, template, first_template, data } = prepared(body);
-        const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, first, first_template, data, sources, page: ask ? ask.saved?.page : widget.page };
+        const made: Content = { id: next.id, title: next.title, minutes, refresh, display, template: display && template, first, first_template, words: html && !first ? wordsOf(html) : undefined, data, sources, page: ask ? ask.saved?.page : widget.page };
         this.setPage(made, html && (data ? body.content as string : html));
         if (ask) Object.assign(next, { title: widget.title, ask: { ...ask, saved: made } }); // The list shows it with the answer.
         else this.show(state, to.id, next, made);
@@ -1770,8 +1772,8 @@ export class Company {
 
   // New values for the layout of a widget. True when the numbers of before do not match the bars any more.
   private async put(widget: Widget, data: unknown) {
-    const page = await this.template(widget), { display, first } = fill(page, data, widget.first_template, widget.data);
-    Object.assign(widget, { display, first, data, shown: now(), reason: undefined, working: undefined });
+    const page = await this.template(widget), { html, display, first } = fill(page, data, widget.first_template, widget.data);
+    Object.assign(widget, { display, first, words: html && !first ? wordsOf(html) : undefined, data, shown: now(), reason: undefined, working: undefined });
     return !!(page as { tiles?: Fields[] }).tiles?.some(({ before, squares }, i) => before && !squares && !display?.tiles[i]?.before);
   }
 

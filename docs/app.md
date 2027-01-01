@@ -318,7 +318,8 @@ number or task, its chart, and the next numbers and rows that fit ([sizes](mcp.m
 for the next page of a list and for the period. The Lock Screen has three sizes (`home-screen/LockFace.swift`), with no color and no
 buttons, and iOS 27 or later adds an extra large size on the Home Screen. Android draws the same main thing with its chart, parts and rows. It has no
 buttons and no Lock Screen widget, and it shows less of the tiles after the first.
-An HTML page with no `first_view` shows its title and a line. The last line of the iPhone widget has the title and the time of the update, such as
+No widget draws an HTML page. With no `first_view`, it shows the line of the page in large letters and its words as rows
+([how](mcp.md#html)). The last line of the iPhone widget has the title and the time of the update, such as
 “Finance · Updated 12:28”, with the weekday or the date when it is not of today. The small size leaves out the title, and shows the time alone.
 
 - On [iPhone or iPad](https://support.apple.com/en-us/118610), hold the Home Screen, tap **Edit**,

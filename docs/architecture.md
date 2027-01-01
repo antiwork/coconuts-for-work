@@ -47,8 +47,8 @@ member's computer, which pairs as its own device. The app that is open sees each
   what renews its token (`app/connector/oauth.ts`). The host name must be public. The server does not check to what IP
   address it resolves, which matters only for a company on your own computer.
 - **HTML.** The server takes a static page and keeps it. The app draws it in a frame with no script, no network and no
-  access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). The Home Screen shows the title and the line of such
-  a widget: nothing draws a picture of it for the phone.
+  access to the app (`app/lib/page-html.ts`, `app/lib/page.tsx`). Nothing draws a picture of it for the Home
+  Screen, which shows the words of the page as rows (`app/connector/words.ts`).
 - **Pictures in a chat.** The record of the company has one Telegram chat for each person who wants it, with the times
   and the time zone, and the alarm of the company sends the pictures (`app/connector/chats.ts`).
   `app/connector/pictures.tsx` draws the list of that person with the tiles of the app (`Face` in `app/lib/tiles.tsx`), as

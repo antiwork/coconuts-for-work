@@ -50,6 +50,7 @@ export interface Session {
   display?: Display | null;
   picture?: boolean;
   first_view?: Display; // What the list shows in place of the page.
+  home_view?: Display; // What the Home Screen shows of a page with no `first_view`: its words as rows.
   accent?: string; // Its color. An older server does not send it.
   still?: boolean; // Nothing keeps it current.
   state: 'working' | 'ready' | 'failed';
