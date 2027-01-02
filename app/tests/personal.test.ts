@@ -33,7 +33,7 @@ async function server(t: test.TestContext, says: Record<string, object> = {}) {
   const { connector } = await import('../connector/worker'), { Company } = await import('../connector/company'), { hostedPairing, Mac, signedPairing } = await import('../lib/mac');
   const google = new Map<string, Account>(), objects = new Map<string, { object: CompanyObject; stored: Map<string, string> }>();
   let down = false, slow = false;
-  const env = { MCP_KEY: 'ab'.repeat(32), GOOGLE_CLIENT_SECRET: 'secret', CHECKOUT_TOKEN: 'secret', DEMO_PASSWORD_HASH: createHash('sha256').update('sample data').digest('hex'), MCP_LIMIT: { limit: async () => ({ success: !slow }) },
+  const env = { MCP_KEY: 'ab'.repeat(32), GOOGLE_CLIENT_SECRET: 'secret', GITHUB_CLIENT_SECRET: 'secret', CHECKOUT_TOKEN: 'secret', DEMO_PASSWORD_HASH: createHash('sha256').update('sample data').digest('hex'), MCP_LIMIT: { limit: async () => ({ success: !slow }) },
     COMPANIES: { idFromName: (name: string) => name, get: (name: string) => ({ fetch: async (request: Request) => down ? Response.json({}, { status: 500 }) : made(name).object.fetch(request) }) } };
   const made = (name: string) => {
     const known = objects.get(name);
@@ -230,6 +230,40 @@ test('an email address of a company opens nothing of that company', async (t) =>
   }
   assert.deepEqual(names(await work.call('GET', '/v1/people')), ['Juno']);
   assert.equal(companies().length, 4); // The company, its list of addresses, and one for each of the other two.
+});
+
+test('each page of a sign-in that the phone app opened leads back to the app, and no page on the web does', async (t) => {
+  // GitHub is played here too: a person of two organizations is asked which company.
+  const orgs = ['acme', 'globex'].map((login, id) => ({ state: 'active', organization: { id, login } }));
+  const { browser, limit } = await server(t, { 'https://github.com/login/oauth/access_token': { access_token: 'token' },
+    'https://api.github.com/user': { id: 7, login: 'hal' }, 'https://api.github.com/user/memberships/orgs?state=active&per_page=100&page=1': orgs });
+  build.SIGNIN = { ...ANYONE, github: { client_id: 'client-2' } };
+  const back = async (response: Response) => /<a href="([^"]*)">Back to Coconuts<\/a>$/.exec(await response.text())?.[1];
+  const github = async (query: string, answer = 'code=1') => {
+    const tab = browser(), start = await tab.get(`/signin/github?${query}`), state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    return tab.get(`/signin/github/callback?${answer}&state=${state}`);
+  };
+  const app = `app=${'a'.repeat(43)}`;
+  // A company for each organization, so that a sign-in with no address asks which one.
+  for (const { organization } of orgs) await github(`company=${organization.login}`);
+  for (const [query, to] of [[app, 'coconut://'], ['', '/']]) {
+    // An error at the start, and one after GitHub, where only the cookie says where the person came from.
+    assert.equal(await back(await browser().get(`/signin/github?company=-bad-&${query}`)), to);
+    const cancelled = await github(query, 'error=access_denied');
+    assert.equal(cancelled.status, 400);
+    assert.equal(await back(cancelled), to);
+    const choice = await github(query);
+    assert.match(await choice.clone().text(), /Your companies/);
+    assert.equal(await back(choice), to);
+  }
+  const done = await github(`company=acme&${app}`);
+  assert.match(await done.clone().text(), /You are signed in/);
+  assert.equal(await back(done), 'coconut://');
+  // With an `app` that is not valid, and before the server reads it.
+  assert.equal(await back(await browser().get('/signin/github?app=bad')), 'coconut://');
+  limit(true);
+  assert.equal(await back(await browser().get(`/signin/github?${app}`)), 'coconut://');
+  assert.equal(await back(await browser().get('/signin/github')), '/');
 });
 
 test('a personal account takes no address: a free one, a taken one, or the name of an organization', async (t) => {
