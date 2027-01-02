@@ -476,23 +476,23 @@ wait_for service running 900
             self.assertNotIn('/android', redirects)
             page, redirects = build('none')
             self.assertNotRegex(page, 'App Store|Google Play|/android|/iphone|qr.svg')
-            self.assertEqual(page.count(coming), 2)
+            self.assertEqual(page.count(coming), 1)
             self.assertNotIn('/android', redirects)
             page, redirects = build('both', stores=stores())
-            self.assertEqual((page.count(app_store), page.count(google_play), page.count('qr.svg')), (3, 3, 0))
+            self.assertEqual((page.count(app_store), page.count(google_play), page.count('qr.svg')), (2, 2, 0))
             self.assertNotIn(coming, page)
             # /iphone follows the app into the store.
             self.assertEqual(redirects, '/iphone https://apps.apple.com/app/id1122334455 302\n'
                              '/android https://play.google.com/store/apps/details?id=org.globex.work 302\n'
                              '/install https://updates.globex.test/install 302\n')
             page, redirects = build('android', stores={'google_play_url': stores()['google_play_url']})
-            self.assertEqual((page.count(google_play), page.count(coming)), (3, 2))
+            self.assertEqual((page.count(google_play), page.count(coming)), (2, 1))
             self.assertIn('body:has(.play) .too { display: none; }', page)
             self.assertEqual(page.count('<a class="button quiet play" href="/android">'), 1)
             self.assertNotRegex(page, 'App Store|/iphone|qr.svg')
             self.assertTrue(redirects.startswith('/iphone https://apps.apple.com/app/id9876543210 302\n/android '))
             page, redirects = build('iphone', stores={'app_store_url': stores()['app_store_url']})
-            self.assertEqual((page.count(app_store), page.count('qr.svg')), (3, 0))
+            self.assertEqual((page.count(app_store), page.count('qr.svg')), (2, 0))
             self.assertNotRegex(page, 'Google Play|/android|coming soon')
             self.assertNotIn('/android', redirects)
             # A link to the app of another company is refused: Google Play shows an app by its package.
@@ -510,9 +510,9 @@ wait_for service running 900
             # `app_updates.url` is where the Worker of the updates serves the app to a browser (scripts/app.py).
             site = company_site.build(Path(folder) / 'web', {**other(), 'app_updates': web(), 'stores': stores()}).parent
             page = (site / 'index.html').read_text()
-            # "Log in" stands in the top and in the foot. The first button of the page starts in the browser, and so
-            # does the one at the end of the film.
-            self.assertEqual((page.count(log_in), page.count(start)), (2, 2))
+            # "Log in" stands once, in the top. The first button of the page starts in the browser, and so does the
+            # one at the end of the page.
+            self.assertEqual((page.count(log_in), page.count(start)), (1, 2))
             self.assertEqual(re.search(r'<a class="button"[^>]*>[^<]*</a>', page[page.index('<main'):]).group(), start)
             self.assertIn(log_in, page[page.index('<header'):page.index('</header>')])
             # /app follows the app to that address. It stands after the stores and before /install.
@@ -529,7 +529,7 @@ wait_for service running 900
                 self.assertNotRegex((site / '_redirects').read_text(), r'(?m)^/app ', name)
         # The retired Mac service: a new person never meets it, and the privacy page keeps one section for old ones.
         committed = shown((ROOT / 'site/index.html').read_text())
-        self.assertEqual((committed.count(log_in), committed.count(start)), (2, 2))
+        self.assertEqual((committed.count(log_in), committed.count(start)), (1, 2))
         self.assertNotRegex(committed, r'(?i)\bMac\b|/install|coconuts setup|member invite|bento|relay|resize')
         self.assertEqual(company_site.web_app(company.read(company.EXAMPLE)), 'https://coconuts-app-updates.acme.example')
 
@@ -654,7 +654,7 @@ wait_for service running 900
                          company_site.SCRIPT.sub('', committed).count('data-ex'))
         for place in company_site.PLACE.finditer(committed):
             self.assertTrue(company_site.HOLDS[place['kind']].fullmatch(place['old']), place['key'])
-        self.assertIn('data-ex="home.note">Three people of a made\u2011up company, with sample data.</figcaption>', committed)
+        self.assertIn('data-ex="home.note">Three people of a made\u2011up company, with sample data.</span>', committed)
         values = {key: [3, 0, 12] if '-bars' in found else f'<{key}> & more' for key, found in kinds.items()}
         faces = sorted(f'faces/{path.name}' for path in (ROOT / 'site/faces').iterdir())
         self.assertTrue(faces)
@@ -682,14 +682,14 @@ wait_for service running 900
                 self.assertFalse(last.exists())
                 return (found / 'index.html').read_text(), [(found / name).read_bytes() for name in faces]
         page, pictures = built(values)
-        self.assertIn('data-ex="home.note">&lt;home.note&gt; &amp; more</figcaption>', page)
+        self.assertIn('data-ex="home.note">&lt;home.note&gt; &amp; more</span>', page)
         self.assertIn('data-ex-bars="film.a.bars"><i style="height:25%"></i><i style="height:2%"></i>'
                       '<i style="height:100%"></i></div>', page)
         self.assertEqual(pictures, [name.encode() for name in faces])
         # Nothing else of the page changes, and a company without the key keeps the page and the faces of site/.
         plain, made_up = built(values, named=None)
         self.assertEqual(company_site.PLACE.sub('', page), company_site.PLACE.sub('', plain))
-        self.assertIn('of a made\u2011up company, with sample data.</figcaption>', plain)
+        self.assertIn('of a made\u2011up company, with sample data.</span>', plain)
         self.assertEqual(made_up, [(ROOT / 'site' / name).read_bytes() for name in faces])
         for wrong, said in (
                 ({key: value for key, value in values.items() if key != 'film.ask'}, 'no value for film.ask'),
