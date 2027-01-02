@@ -519,12 +519,14 @@ wait_for service running 900
             self.assertEqual((site / '_redirects').read_text(), '/iphone https://apps.apple.com/app/id1122334455 302\n'
                              '/android https://play.google.com/store/apps/details?id=org.globex.work 302\n'
                              '/app https://app.globex.test 302\n/install https://updates.globex.test/install 302\n')
-            # A company without `app_updates` has no app in a browser: the page has no such link, and the site no /app.
-            site = company_site.build(Path(folder) / 'none', other()).parent
-            page = shown((site / 'index.html').read_text())
-            self.assertNotRegex(page, 'Log in|"/app"|Start in your browser')
-            self.assertIn('Run your own server', page)
-            self.assertNotRegex((site / '_redirects').read_text(), r'(?m)^/app ')
+            # A company without `app_updates` has no app in a browser: the page has no such link and speaks of no
+            # browser, and the site has no /app.
+            for name, more in (('none', {}), ('stores', {'stores': stores()})):
+                site = company_site.build(Path(folder) / name, {**other(), **more}).parent
+                page = shown((site / 'index.html').read_text())
+                self.assertNotRegex(page, 'Log in|"/app"|your browser', name)
+                self.assertIn('Run your own server', page, name)
+                self.assertNotRegex((site / '_redirects').read_text(), r'(?m)^/app ', name)
         # The retired Mac service: a new person never meets it, and the privacy page keeps one section for old ones.
         committed = shown((ROOT / 'site/index.html').read_text())
         self.assertEqual((committed.count(log_in), committed.count(start)), (2, 2))

@@ -20,15 +20,15 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="/coconut.png">
 <link rel="apple-touch-icon" href="/coconut.png">
-<link rel="preload" as="fetch" crossorigin href="/pile.bin" media="(prefers-reduced-motion: no-preference)">
 <script>
 /* story.js draws the film on top of the page, which needs WebGL 2, a browser from 2022 or later, and a reader who did not ask
    for less motion. Without them the class is not there, and each scene of the film stands in the page as a picture with its
-   words. */
+   words. With them, the fall of the messages loads at the same time as story.js. */
 try {
   const gl = AbortSignal.timeout && !matchMedia('(prefers-reduced-motion: reduce)').matches && document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
   if (gl) {
     document.documentElement.classList.add('film');
+    window.pile = fetch('/pile.bin', { signal: AbortSignal.timeout(20e3) }).then((file) => file.ok && file.arrayBuffer()).catch(() => {});
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 } catch { /* The pictures stay. */ }
@@ -125,7 +125,7 @@ try {
   .hero .fine { font-size: 15px; }
   .hero .fine + .fine { margin-top: 2px; }
   .end { grid-column: 1 / -1; display: grid; justify-items: center; padding-block: 40px 16px; text-align: center; }
-  .picture { display: block; overflow: hidden; border-radius: 36px; background: linear-gradient(var(--film-top), var(--film-low)); box-shadow: var(--shadow); }
+  .picture { overflow: hidden; border-radius: 36px; background: linear-gradient(var(--film-top), var(--film-low)); box-shadow: var(--shadow); }
   .picture img { display: block; width: 100%; height: auto; }
   .stand { --sw: min(290px, 66vw); --px: calc(var(--sw) / 402); --b: calc(var(--sw) * .03); --side: 0; display: grid; gap: 22px; place-items: center; }
   .dusk { background: radial-gradient(70% 20% at 66% 72%, #ffd48a, transparent 70%), linear-gradient(#0a3036, #3d6f63 44%, #d9955a 72%, #123c3c 77%, #08282b); }
@@ -157,7 +157,7 @@ try {
   /* The film itself. The stage stays in place while the reader scrolls, and story.js draws on it. The film is 5760 pixels
      long and not a number of screens, so it keeps its place when a phone turns or a window gets a new size. Then the rest
      of the page comes over it. The words of the scenes stand over it, each at its time. What the drawing shows is not
-     shown twice, and a screen reader still reads it. On paper there is no film. */
+     shown twice, but a screen reader still says it. On paper there is no film. */
   @media screen {
     .film #film { height: calc(5760px + 200vh); height: calc(5760px + 100svh + 100lvh); padding: 0; }
     .film .stage { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; background: linear-gradient(var(--film-top), var(--film-low)); }
@@ -172,8 +172,8 @@ try {
     .film #film.ready canvas { opacity: 1; transition: opacity .3s; }
     .film .frame { position: absolute; inset: 0 0 auto; height: 100vh; height: 100svh; isolation: isolate; }
     .film :is(.scene, .words, .stand, .stand .phone, .stand .screen) { display: contents; }
-    .film .picture { display: none; }
-    .film :is(.home, .ask, .fresh) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .film .picture img { display: none; }
+    .film :is(.picture, .home, .ask, .fresh) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     /* The air of the scene, under the header and behind the words, so that they stay easy to read. */
     .film .frame::before, .film .frame::after { content: ""; position: absolute; inset: 0 0 auto; height: 84px; background: linear-gradient(var(--film-top) 30%, transparent); pointer-events: none; }
     .film .frame::after { z-index: -1; height: var(--veil, 30%); background: linear-gradient(var(--film-top) 66%, transparent); opacity: 0; transition: opacity .3s; }
@@ -338,6 +338,7 @@ try {
   .tile img { display: block; width: min(100%, 330px); height: auto; margin: 22px auto 10px; }
   .tile h3 { margin-top: auto; }
   .tile p { margin-top: 10px; font-size: 16px; color: var(--fade); text-wrap: pretty; }
+  .tile p + p { margin-top: 0; }
   .tile.wide { grid-column: span 4; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: 1fr auto; column-gap: 20px; }
   .tile.wide img { grid-column: 2; grid-row: 1 / 3; align-self: center; width: 100%; max-width: 470px; margin-block: 24px 0; }
   .tile.wide h3 { align-self: end; font-size: clamp(1.7rem, 1.6vw + 1rem, 2.4rem); line-height: 1.08; letter-spacing: -.03em; }
@@ -494,15 +495,15 @@ try {
       <p class="fine">iPhone <span class="too">and Android </span>apps are coming soon.</p>
 <!--/no-app-store-->
     </div>
-    <picture class="picture"><source srcset="/story/pile-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/pile.webp" width="1000" height="1000" loading="lazy" decoding="async" alt="Five messages from AI agents lie on a phone. Each one has a question."></picture>
+    <div class="picture" role="img" aria-label="Five messages from AI agents lie on a phone. Each one has a question."><picture><source srcset="/story/pile-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/pile.webp" width="1000" height="1000" loading="lazy" decoding="async" alt=""></picture></div>
   </div>
   <div class="scene">
     <h2 class="say" data-from="-7.1" data-to="7.3">And they all <em>need you.</em></h2>
-    <picture class="picture"><source srcset="/story/tower-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/tower.webp" width="1000" height="1000" loading="lazy" decoding="async" alt="More than a hundred messages lie in one pile. The phone is somewhere under it."></picture>
+    <div class="picture" role="img" aria-label="More than a hundred messages lie in one pile. The phone is somewhere under it."><picture><source srcset="/story/tower-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/tower.webp" width="1000" height="1000" loading="lazy" decoding="async" alt=""></picture></div>
   </div>
   <div class="scene">
     <h2 class="say" data-from="7.68" data-to="9.75">Gone coconuts <em>for work?</em></h2>
-    <picture class="picture"><source srcset="/story/alone-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/alone.webp" width="1000" height="1000" loading="lazy" decoding="async" alt="The messages are gone. A coconut with a face lies beside the phone."></picture>
+    <div class="picture" role="img" aria-label="The messages are gone. A coconut with a face lies beside the phone."><picture><source srcset="/story/alone-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/alone.webp" width="1000" height="1000" loading="lazy" decoding="async" alt=""></picture></div>
   </div>
   <div class="scene">
     <div class="words">
@@ -615,12 +616,15 @@ try {
       <img src="/story/sprout.webp" width="660" height="560" alt="" loading="lazy" decoding="async">
 <!--app-store:
       <h3>Widgets on your Home Screen.</h3>
-      <p>They come with the phone app. On a computer, use the browser.</p>
+      <p>They come with the phone app.</p>
 :app-store-->
 <!--no-app-store-->
       <h3>iPhone <span class="too">and Android </span>apps are coming soon.</h3>
-      <p>They put the widgets on your Home Screen. Until then, use the browser of your phone.</p>
+      <p>They put the widgets on your Home Screen.</p>
 <!--/no-app-store-->
+<!--web-app-->
+      <p>You can start in your browser today.</p>
+<!--/web-app-->
     </article>
     <article class="tile sun">
       <img src="/story/price.webp" width="660" height="560" alt="" loading="lazy" decoding="async">

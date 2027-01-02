@@ -868,11 +868,11 @@ const SIDES = { t: '#2b1d13', w: '#e3d3b8', n: '#f2ece2' }, STILL = [0, 0, 0, 1]
 
 const play = async (film, signal, stop) => {
   const stage = film.querySelector('.stage'), canvas = stage.querySelector('canvas'), css = getComputedStyle(film), small = Math.min(screen.width, screen.height) < 700;
-  const file = await fetch(new URL('pile.bin', import.meta.url), { signal: AbortSignal.timeout(20e3) });
-  if (!file.ok) throw new Error('pile.bin did not load');
+  const fall = await window.pile; // index.html starts to load it
+  if (!fall) throw new Error('pile.bin did not load');
   // Between two long steps of the start, the page answers a tap or a key.
   const breathe = async () => { await new Promise((go) => setTimeout(go)); signal.throwIfAborted(); };
-  const pile = readPile(await file.arrayBuffer()), look = await engine(canvas, { shade: small ? 1536 : 2048, fibres: small ? 15000 : 20000, breathe });
+  const pile = readPile(fall), look = await engine(canvas, { shade: small ? 1536 : 2048, fibres: small ? 15000 : 20000, breathe });
   if (!look) throw new Error('No WebGL2');
   const { gl, draw, picture, still } = look, REST_FRAMES = 24;
 
@@ -909,13 +909,18 @@ const play = async (film, signal, stop) => {
   };
 
   // ---- the size of the stage, and the room that the text leaves for the picture
-  let wide, gap, W, H, tall, eighth, covered, ratio = Math.min(devicePixelRatio || 1, 2), rooms, top, low, sun, sky, air;
+  let wide, gap, W, H, tall, eighth, covered, hidden, own, ratio, cut = 1, rooms, top, low, sun, sky, air;
   const hero = film.querySelector('.hero'), says = [...film.querySelectorAll('.say')], end = film.querySelector('.end'), count = film.querySelector('.count b'), frame = film.querySelector('.frame');
   const broad = matchMedia('(min-width: 560px) and (min-aspect-ratio: 21/20)'); // the same words as in the styles: text at the left, the scene at the right
   const measure = () => {
     W = canvas.clientWidth; H = canvas.clientHeight; tall = frame.clientHeight; eighth = (film.offsetHeight - H - tall) / 8; wide = broad.matches;
     gap = W > tall * .62 ? Math.max(13, 3.4 * W / (tall - 124) + 2.8) : 7.2; // from one stand to the next: the other stands stay out of the picture
+    // At most two dots for each point of the page, or more when the window holds few points, such as on a page that is zoomed in.
+    own = devicePixelRatio;
+    const most = Math.max(2, Math.sqrt((small ? 1.3e6 : 4e6) / (W * H)));
+    ratio = Math.max(Math.min(own, 1), Math.min(own, most) * cut);
     canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio);
+    hidden = film.offsetHeight - tall + 30; // from here on, the rest of the page is over the film, with its round corners above the window
     const foot = (el) => el.offsetTop + el.offsetHeight;
     if (wide ? hero.offsetHeight > tall - 84 : foot(hero) > tall - 150) return stop(); // the letters are so large that no room is left for the scene
     const side = { x: W * .46, y: 84, w: W * .51, h: tall - 124 };
@@ -1002,39 +1007,47 @@ const play = async (film, signal, stop) => {
     if (full < 0 || ++frames < 30) return;
     const mean = spent / frames;
     frames = spent = 0;
-    if (slow && mean > slow * .9) { ratio = full; full = -1; } else if (mean > 21 && ratio > 1) { slow = mean; full = ratio; ratio = Math.max(1, ratio * .8); } else { slow = 0; return; }
+    if (slow && mean > slow * .9) { cut = full; full = -1; } else if (mean > 21 && ratio > 1) { slow = mean; full = cut; cut *= .8; } else { slow = 0; return; }
     measure();
   };
-  const redraw = () => { dirty = false; rest = 0; show(); draw(sceneAt(T, scroll)); };
+  const redraw = () => { if (signal.aborted) return; dirty = false; rest = 0; show(); draw(sceneAt(T, scroll)); };
   const tick = (now) => {
     asked = 0;
+    if (devicePixelRatio !== own) return refit(); // the window stands on another display now
     const ms = now - last, dt = Math.min(.05, ms / 1000 || .016), before = T, rush = Math.max(...sway.map((v, i) => Math.abs(lean[i] - v)));
     last = now;
     if (!held) step(dt);
     if (rush > .002) sway = sway.map((v, i) => lerp(v, lean[i], 1 - Math.exp(-dt / .25)));
     const moves = T !== before || dirty || rush > .002;
     if (moves) { if (going) pace(ms); redraw(); } else if (still && rest < REST_FRAMES) still(sceneAt(T, scroll), rest++);
-    going = moves;
-    if (T !== aim || rush > .002 || (still && rest < REST_FRAMES)) later(); else going = false;
+    if (T !== aim || rush > .002 || (still && rest < REST_FRAMES)) later();
+    going = moves && asked > 0; // the time of a pause does not count as a slow frame
   };
   const later = () => { if (!asked && seen && !document.hidden && !signal.aborted) asked = requestAnimationFrame(tick); };
   const wake = () => { dirty = true; later(); };
-  const follow = () => { if (held) return; scroll = Math.max(0, (scrollY - film.offsetTop) / eighth); aim = aimAt(scroll); wake(); };
+  // Under the rest of the page the film stands still, with its last picture ready for the way back.
+  const follow = () => {
+    if (held) return;
+    const y = scrollY - film.offsetTop, was = seen;
+    scroll = Math.max(0, y / eighth); aim = aimAt(scroll); seen = y < hidden;
+    if (seen !== was) T = aim;
+    if (seen) wake(); else if (was) redraw();
+  };
   // A new size empties the canvas, so the picture is made again at once, before the browser shows the page.
-  const refit = () => { if (!signal.aborted) measure(); if (!signal.aborted) { follow(); redraw(); } };
+  const refit = () => { if (signal.aborted) return; measure(); follow(); redraw(); };
   measure();
   if (signal.aborted) return;
   paint(); follow();
   if (scroll > .1) T = aim;
-  const watch = [new ResizeObserver(refit), new IntersectionObserver(([e]) => { if (e.isIntersecting && !seen) T = aim; seen = e.isIntersecting; wake(); }), new MutationObserver(() => { paintFaces(); typed = ''; wake(); })];
-  watch[0].observe(stage); watch[1].observe(stage);
-  for (const e of [...widgets, fresh, ask]) watch[2].observe(e, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
+  const watch = [new ResizeObserver(refit), new MutationObserver(() => { paintFaces(); typed = ''; wake(); })];
+  watch[0].observe(stage);
+  for (const e of [...widgets, fresh, ask]) watch[1].observe(e, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
   addEventListener('scroll', follow, { passive: true, signal });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { paint(); wake(); }, { signal });
   document.addEventListener('visibilitychange', wake, { signal });
   document.fonts.ready.then(refit);
   if (matchMedia('(hover: hover)').matches) addEventListener('pointermove', (e) => { lean = [(e.clientX / innerWidth - .5) * -2, (e.clientY / innerHeight - .5) * 2]; later(); }, { passive: true, signal });
-  signal.addEventListener('abort', () => { cancelAnimationFrame(asked); for (const w of watch) w.disconnect(); end.inert = false; });
+  signal.addEventListener('abort', () => { cancelAnimationFrame(asked); for (const w of watch) w.disconnect(); end.inert = false; delete window.story; });
   film.classList.add('ready');
   // For tests and pictures: stand still at a time of the film, with n frames in the picture.
   window.story = {
@@ -1062,14 +1075,15 @@ const flat = () => {
 const start = () => {
   if (!page.classList.contains('film')) return;
   if (calm.matches) return flat(); // the setting can change while the graphics are away
-  const leave = new AbortController(), canvas = film.querySelector('canvas'), stop = () => { leave.abort(); flat(); };
+  const leave = new AbortController(), canvas = film.querySelector('canvas');
+  const stop = () => { leave.abort(); canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext(); flat(); }; // the memory of the graphics is free again
   calm.addEventListener('change', () => { if (calm.matches) stop(); }, { signal: leave.signal });
   canvas.addEventListener('webglcontextlost', (e) => { // the browser takes the graphics away, most of the time to give them back
     e.preventDefault(); leave.abort(); film.classList.remove('ready');
     let left = 5;
     const wait = setInterval(() => { if (!document.hidden && left-- < 1) { clearInterval(wait); flat(); } }, 1000);
     canvas.addEventListener('webglcontextrestored', () => { clearInterval(wait); start(); }, { once: true });
-  }, { once: true });
+  }, { once: true, signal: leave.signal });
   play(film, leave.signal, stop).catch((e) => { if (!leave.signal.aborted) { console.error(e); stop(); } });
 };
 if (film) start();

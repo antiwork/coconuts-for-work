@@ -169,7 +169,8 @@ no QR code: a picture of one address would send the visitors of each company to 
 The web app switches in the same way, with `app_updates.url`: its Worker serves the app to a browser
 ([docs/app.md](app.md)). With it, the first button and "Log in" go to `/app`, a redirect to that address. The address
 must be one that a browser can pair at: HTTPS, a host in small letters, no port and no path, and not the site itself.
-Without `app_updates` the page has no such link, the site has no `/app`, and the first button leads to this guide.
+Without `app_updates` the page has no such link and speaks of no browser, the site has no `/app`, and the first button
+leads to this guide.
 
 The price switches in the same way, with `monthly_price_per_user`. With it, the page gives the price for each user and
 month on your server. Without it, the page says that Coconuts charges nothing today. In both cases it says that Coconuts
