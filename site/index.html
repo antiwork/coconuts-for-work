@@ -173,7 +173,7 @@ try {
     .film .frame { position: absolute; inset: 0 0 auto; height: 100vh; height: 100svh; isolation: isolate; }
     .film :is(.scene, .words, .stand, .stand .phone, .stand .screen) { display: contents; }
     .film .picture { display: none; }
-    .film :is(.home, .ask, .fresh) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+    .film :is(.home, .ask, .fresh) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     /* The air of the scene, under the header and behind the words, so that they stay easy to read. */
     .film .frame::before, .film .frame::after { content: ""; position: absolute; inset: 0 0 auto; height: 84px; background: linear-gradient(var(--film-top) 30%, transparent); pointer-events: none; }
     .film .frame::after { z-index: -1; height: var(--veil, 30%); background: linear-gradient(var(--film-top) 66%, transparent); opacity: 0; transition: opacity .3s; }
@@ -212,8 +212,9 @@ try {
   /* A wide window: the words at the left, the scene at the right. story.js asks for the same shape. */
   @media screen and (min-width: 560px) and (min-aspect-ratio: 21/20) {
     .film .top { padding-inline: 6vw; }
-    /* Down past the frame: with the toolbars of a phone away, the stage shows more. */
-    .film .frame::after { inset: 0 auto -50vh 0; width: 60%; height: auto; background: linear-gradient(90deg, var(--film-top) 30%, transparent); }
+    /* Down past the frame: with the toolbars of a phone away, the stage shows more. The 48% makes the shade end softly,
+       with no line on the stand. */
+    .film .frame::after { inset: 0 auto -50vh 0; width: 60%; height: auto; background: linear-gradient(90deg, var(--film-top) 30%, 48%, transparent); }
     .film :is(.hero, .say) { left: 6vw; right: auto; width: 46vw; top: 50%; transform: translateY(-50%); }
     .film :is(.hero h1, .say) { font-size: min(4.6vw, 10.5svh, 120px); }
     .film .hero p { max-width: 38vw; margin-top: 2.2svh; font-size: clamp(18px, 1.4vw, 30px); }
@@ -333,7 +334,7 @@ try {
 
   /* What a reader has to know before the start: each tile is one picture and one fact. */
   .tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; margin-top: 40px; }
-  .tile { --fade: var(--on-sand-soft); position: relative; grid-column: span 2; display: flex; flex-direction: column; overflow: hidden; padding: 0 30px 32px; border-radius: 36px; }
+  .tile { --fade: var(--on-sand-soft); position: relative; grid-column: span 2; display: flex; flex-direction: column; overflow: hidden; overflow: clip; padding: 0 30px 32px; border-radius: 36px; }
   .tile img { display: block; width: min(100%, 330px); height: auto; margin: 22px auto 10px; }
   .tile h3 { margin-top: auto; }
   .tile p { margin-top: 10px; font-size: 16px; color: var(--fade); text-wrap: pretty; }
@@ -348,10 +349,10 @@ try {
   .tile :focus-visible { outline-color: currentColor; }
 
   /* The way in: the light and the colors of the film once more. */
-  .last { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 20px; overflow: hidden; padding: 24px 24px 22px clamp(26px, 5vw, 72px); border-radius: 36px;
+  .last { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 20px; overflow: hidden; overflow: clip; padding: 24px 24px 22px clamp(26px, 5vw, 72px); border-radius: 36px;
           background: linear-gradient(var(--mint), var(--film-low)); }
   .last > div { padding-block: 32px 34px; }
-  .last img { display: block; align-self: end; width: 100%; height: auto; }
+  .last img { display: block; align-self: end; width: 100%; height: auto; pointer-events: none; } /* On a narrow phone it drifts up to the link. */
 
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding: 34px max(var(--gutter), (100% - 1200px) / 2) 56px; background: var(--canvas); font-size: 15px; color: var(--soft); }
   footer .brand { font-size: 15px; color: var(--ink); }
@@ -373,13 +374,17 @@ try {
   @media (prefers-reduced-motion: no-preference) {
     .shown, .tile, .last { transform-origin: 50% 100%; transition: opacity .7s ease, transform .9s cubic-bezier(.2, .8, .2, 1); }
     .wait { opacity: 0; transform: perspective(900px) translateY(30px) rotateX(12deg); }
+    /* The tiles have overflow: clip for this. With hidden, view() follows the tile, which never scrolls. */
     @supports (animation-timeline: view()) {
       .tile img, .last img { animation: drift linear both; animation-timeline: view(); }
       @keyframes drift { from { transform: translateY(26px) rotate(-3deg); } to { transform: translateY(-26px) rotate(3deg); } }
     }
   }
-  /* On paper nothing waits for a scroll. */
-  @media print { .wait { opacity: 1; transform: none; } }
+  /* On paper nothing waits for a scroll or moves with it. */
+  @media print {
+    .wait { opacity: 1; transform: none; }
+    .tile img, .last img { animation: none; }
+  }
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     .one .phone, .one > img, .one h3, .one .about { transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
     .row.lit .phone, .row.lit .one > img, .row.lit .one h3, .row.lit .one .about { transition-duration: .12s; }
