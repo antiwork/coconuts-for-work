@@ -215,7 +215,11 @@ test('an email address of a company opens nothing of that company', async (t) =>
   // The company of a Workspace starts at its address, as before.
   const start = await browser().signIn(JUNO);
   assert.equal(start.status, 200);
-  assert.match(await start.text(), /Start your company.*acme\.work\.test/s);
+  const words = await start.text();
+  assert.match(words, /Start your company.*acme\.work\.test/s);
+  assert.match(words, /<a href="\/">Back to Coconuts/);
+  // Opened from the phone app, the way back is the app, not the web app in the browser.
+  assert.match(await (await browser().signIn(JUNO, `/signin/google?app=${'a'.repeat(43)}`)).text(), /<a href="coconut:\/\/">Back to Coconuts/);
   const work = await opened(JUNO, '/signin/google?company=acme'), before = await work.call('GET', '/v1/people');
   assert.deepEqual([before.personal, before.join], [undefined, { url: 'https://acme.work.test', by: 'Google' }]);
   // Google gives no domain for these: a person can keep an account with the address of a company that they left, or never verify it.
