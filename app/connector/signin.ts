@@ -197,13 +197,18 @@ label { display: block; margin-top: 16px } input, button { box-sizing: border-bo
 input { display: block; margin-top: 8px; padding: 16px; border-radius: 16px; background: var(--faint); color: var(--ink) } aside { margin-top: 32px } main { overflow-wrap: anywhere }</style>`;
 const BRAND = `<header><svg width="40" height="40" viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="9.5" fill="var(--card)"/><g fill="var(--ink)"><circle cx="13" cy="14" r="4"/><circle cx="25" cy="14" r="4"/><circle cx="20" cy="25" r="4"/></g></svg>Coconuts for Work</header>`;
 
-// `app`: the phone app opened this page in the browser of the phone. `/` would open the web app there, so the way back is the app.
-const sheet = (body: string, status: number, headers: Record<string, string>, app = '') => new Response(
+const back = (to: string) => `<a href="${to}">Back to Coconuts</a>`;
+const sheet = (body: string, status: number, headers: Record<string, string>) => new Response(
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Coconuts</title>${STYLE}
-${BRAND}<main>${body}</main><a href="${app ? 'coconut://' : '/'}">Back to Coconuts</a>`,
+${BRAND}<main>${body}</main>${back('/')}`,
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     ...headers } });
+
+// For a page of a sign-in that the phone app opened in the browser of the phone: `/` would open the web app there, so the
+// way back is the app. Anything that is no page stays as it is.
+export const fromApp = async (answer: Response) => answer.headers.get('content-type')?.startsWith('text/html')
+  ? new Response((await answer.text()).replace(back('/'), back('coconut://')), answer) : answer;
 
 // An organization that limits OAuth apps looks like one that the person is not in, so each page that ends there says how to open it.
 const approving = ({ owner, member, organization }: Approval) => `<p><b>${organization ? `Are you in ${escaped(organization)}?` : 'Is an organization missing?'}</b> It may limit the apps that its members use.</p>
@@ -243,7 +248,7 @@ export const alone = (email: string, asked: string, app: string, open: string, a
   return sheet(asked ? `<h1>This account cannot open ${escaped(asked)}</h1><p>${who} is a personal Google account. To open ${name}, use ${work}.</p>${team}
 <aside><p><b>Want to use your personal account?</b> It opens a separate company, only for you.</p>${own}</aside>`
     : `<h1>This is a personal account</h1><p>With ${who}, you can start a separate company, only for you.</p>${own}
-<aside><p><b>Looking for your team’s widgets?</b> Use ${work}.</p>${team}</aside>`, asked ? 403 : 200, {}, app);
+<aside><p><b>Looking for your team’s widgets?</b> Use ${work}.</p>${team}</aside>`, asked ? 403 : 200, {});
 };
 
 // No organization of the person has a company here, so they start one. The address goes through the same sign-in once
@@ -260,7 +265,7 @@ export const starting = (homes: Home[], account: string, app: string, taken: str
     : taken === 'github' ? `<h1>Sign in with GitHub</h1><p><b>${own}</b> already has a company that signs in with GitHub.</p><p><a class="b t m" href="${onGitHub(app, own)}">Continue with GitHub</a></p>
 <p>Not your company? <a href="${onGitHub(app)}">Start one at another address</a>.</p>`
     : `<h1>This address cannot be used</h1><p>With Google, the address of ${domain} can only be <b>${escaped(own)}</b>. ${taken ? 'Another company has it.' : 'Coconuts does not give out that name.'}</p>${other}`)
-    + helped(help, true), 200, headers, app);
+    + helped(help, true), 200, headers);
 };
 
 // The sign-in of the demo company (docs/company.md, "A demo company for a reviewer"). A form sends no `Origin` under

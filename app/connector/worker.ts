@@ -263,6 +263,15 @@ async function paired(request: Request, env: Env, url: URL, name: string): Promi
 // Sign-in with an account of the company: `/signin/<provider>` goes to the provider, and `/signin/<provider>/callback`
 // checks the account and pairs this browser, once (`signed`), or passes the phone app a link that pairs it.
 async function signin(request: Request, env: Env, url: URL): Promise<Response> {
+  const [, , name, step] = url.pathname.split('/');
+  // Did the phone app open this? The address says so at the start, and the cookie after that. An `app` that is not valid
+  // counts. An empty one does not: the sign-in takes that for the web. Only here, so that it holds for each page.
+  const app = step === undefined ? url.searchParams.get('app') : jarOf('signin', name).found(request).split('.')[2];
+  const answer = await signinSteps(request, env, url);
+  return app ? enters.fromApp(answer) : answer;
+}
+
+async function signinSteps(request: Request, env: Env, url: URL): Promise<Response> {
   const [, , name, step, more] = url.pathname.split('/'), list = enters.providers(), provider = Object.hasOwn(list, name) ? list[name] : undefined;
   if (!provider || more !== undefined || (step !== undefined && step !== 'callback' && step !== 'choose')) return reply({ error: 'This server has no such sign-in.' }, 404);
   if (request.method !== 'GET') return reply(null, 405, { Allow: 'GET' });
