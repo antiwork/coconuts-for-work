@@ -39,7 +39,7 @@ try {
      one yellow. */
   :root {
     --canvas: #ebf6f3; --ink: #271910; --soft: #5a493c; --edge: rgba(39, 25, 16, .42); --card: #fff; --focus: #271910;
-    --accent: #271910; --on-accent: #fff; --tint: #8a5a36;
+    --accent: #271910; --on-accent: #fff;
     --husk: #271910; --on-husk: #f7efe6; --on-husk-soft: #cdbcab;
     --palm: #0e4a41; --on-palm: #eafaf7; --on-palm-soft: #b3dbd3;
     --sun: #ffcb63; --on-sun: #271910; --on-sun-soft: #5b4016; --sun-card: rgba(39, 25, 16, .08);
@@ -53,7 +53,7 @@ try {
   @media (prefers-color-scheme: dark) {
     :root {
       --canvas: #0f1c1a; --ink: #ecf7f5; --soft: #a9c3bd; --edge: rgba(208, 239, 234, .4); --card: #172825; --focus: #d0efea;
-      --accent: #d0efea; --on-accent: #10201d; --tint: #9fdacf;
+      --accent: #d0efea; --on-accent: #10201d;
       --husk: #2d1e14; --on-husk: #f7efe6; --on-husk-soft: #cbb9a8;
       --palm: #14463d; --on-palm: #eafaf7; --on-palm-soft: #a9d3ca;
       --sun: #f2be56; --on-sun: #21160c; --on-sun-soft: #513a13; --sun-card: rgba(33, 22, 12, .1);
@@ -78,10 +78,12 @@ try {
           background: var(--ink); color: var(--canvas); font-weight: 600; text-decoration: none; }
   .skip:focus { top: 16px; }
 
-  h1, h2, h3 { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
-  h1, h2 { font-size: clamp(2.1rem, 3.2vw + 1rem, 3.6rem); font-weight: 700; letter-spacing: -.035em; line-height: 1.04; text-wrap: balance; }
-  h1 em, h2 em { display: block; font-style: normal; color: var(--tint); }
-  h3 { font-size: clamp(1.35rem, .8vw + 1.05rem, 1.7rem); font-weight: 680; letter-spacing: -.022em; line-height: 1.16; text-wrap: balance; }
+  /* The type of the page: one family in three weights (400, 600, 700) and five sizes: a headline, a title, a lead, the
+     text (17px) and the small text (15px). A headline has one color, and its "em" is only where the line breaks. What a
+     phone shows on its screen keeps the type of the app. */
+  h1, h2, .end { font-size: clamp(2.1rem, 3.2vw + 1rem, 3.6rem); font-weight: 700; letter-spacing: -.035em; line-height: 1.04; text-wrap: balance; }
+  h1 em, h2 em { display: block; font-style: normal; }
+  h3 { font-size: clamp(1.35rem, .8vw + 1.05rem, 1.7rem); font-weight: 700; letter-spacing: -.022em; line-height: 1.16; text-wrap: balance; }
   section { padding-block: clamp(56px, 8vw, 104px); }
   .intro { max-width: 32em; margin-top: 16px; font-size: clamp(1.08rem, .5vw + 1rem, 1.24rem); line-height: 1.45; color: var(--soft); text-wrap: balance; }
 
@@ -99,20 +101,15 @@ try {
     .button:hover { transform: translateY(-1px); }
   }
   .get { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
-  .code { padding: 8px 6px; font-weight: 600; text-underline-offset: .22em; text-decoration-thickness: 1px; }
   .fine { margin-top: 16px; font-size: 15px; color: var(--soft); text-wrap: balance; }
-  .fine + .fine { margin-top: 2px; }
   /* With the Android app in its store, only the iPhone app is still to come. */
   body:has(.play) .too { display: none; }
-  .note { font-size: 14px; color: var(--soft); text-align: center; text-wrap: balance; }
+  .note { font-size: 15px; color: var(--soft); text-align: center; text-wrap: balance; }
 
   .top { display: flex; align-items: center; gap: 12px; height: 76px; padding-inline: max(var(--gutter), (100% - 1200px) / 2); }
-  .brand { display: inline-flex; align-items: center; gap: 12px; margin-right: auto; font-size: 17px; font-weight: 650;
-           letter-spacing: -.01em; text-decoration: none; white-space: nowrap; }
+  .brand { display: inline-flex; align-items: center; gap: 12px; margin-right: auto; font-size: 17px; font-weight: 600;
+           text-decoration: none; white-space: nowrap; }
   .brand img { width: 38px; height: 38px; border-radius: 9px; box-shadow: 0 4px 12px rgba(39, 25, 16, .12), 0 0 0 1px rgba(39, 25, 16, .06); }
-  .top nav { display: flex; gap: 28px; margin-right: 16px; font-size: 15px; }
-  .top nav a { color: var(--soft); text-decoration: none; }
-  .top nav a:hover { color: var(--ink); }
 
   /* The film as pictures: each scene has its words beside its picture, or above it on a phone. */
   #film { padding-block: 0 clamp(40px, 6vw, 80px); }
@@ -121,10 +118,11 @@ try {
            width: min(1200px, 100% - 2 * var(--gutter)); margin-inline: auto; padding-block: clamp(14px, 2vw, 26px); }
   .scene:nth-child(even) > :first-child { order: 1; }
   .words > * + * { margin-top: 20px; }
-  .hero p, .end p { margin-top: 16px; color: var(--soft); font-size: clamp(1.08rem, .5vw + 1rem, 1.24rem); line-height: 1.4; text-wrap: balance; }
+  .hero p { margin-top: 16px; color: var(--soft); font-size: clamp(1.08rem, .5vw + 1rem, 1.24rem); line-height: 1.4; text-wrap: balance; }
   .hero .fine { font-size: 15px; }
-  .hero .fine + .fine { margin-top: 2px; }
-  .end { grid-column: 1 / -1; display: grid; justify-items: center; padding-block: 40px 16px; text-align: center; }
+  /* The name that ends the film. The pictures need no such end: the name stands at the top of the page. */
+  .end { display: none; }
+  .scene:has(> .end) { padding: 0; }
   .picture { overflow: hidden; border-radius: 36px; background: linear-gradient(var(--film-top), var(--film-low)); box-shadow: var(--shadow); }
   .picture img { display: block; width: 100%; height: auto; }
   .stand { --sw: min(290px, 66vw); --px: calc(var(--sw) / 402); --b: calc(var(--sw) * .03); --side: 0; display: grid; gap: 22px; place-items: center; }
@@ -148,8 +146,8 @@ try {
   .home .now { position: relative; }
   .bars i { flex: 1; border-radius: calc(4 * var(--px)); background: var(--rest); }
   .bars i:last-child { background: var(--strong); }
-  .ask { width: 100%; padding: 20px 24px 26px; border-radius: 24px; background: #1f140d; color: #f1e7dc; font: 600 clamp(17px, 1.5vw, 21px)/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; box-shadow: var(--shadow); }
-  .ask::before { content: attr(data-title); display: block; margin-bottom: 14px; color: #cbbcad; font-size: 14px; }
+  .ask { width: 100%; padding: 20px 24px 26px; border-radius: 24px; background: #1f140d; color: #f1e7dc; font-size: clamp(1.08rem, .5vw + 1rem, 1.24rem); font-weight: 600; line-height: 1.45; box-shadow: var(--shadow); }
+  .ask::before { content: attr(data-title); display: block; margin-bottom: 14px; color: #cbbcad; font-size: 15px; font-weight: 400; }
   .fresh { width: 100%; }
   .fresh .widget { --px: 1px; border-radius: 24px; font-size: 16px; padding: 20px 24px; box-shadow: var(--shadow); }
   .fresh .widget .number { font-size: 40px; }
@@ -166,6 +164,7 @@ try {
     @supports (-webkit-touch-callout: none) {
       .film #film { height: calc(5760px + 100svh + 100lvh + 64px); isolation: isolate; }
       .film .stage { z-index: -1; height: calc(100lvh + 64px); }
+      .film .frame::before, .film .frame::after { background-size: 100% calc(100lvh + 64px); }
     }
     /* An empty canvas is black, so it comes in with its first picture. */
     .film #film canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; }
@@ -174,29 +173,32 @@ try {
     .film :is(.scene, .words, .stand, .stand .phone, .stand .screen) { display: contents; }
     .film .picture img { display: none; }
     .film :is(.picture, .home, .ask, .fresh) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    /* The air of the scene, under the header and behind the words, so that they stay easy to read. */
-    .film .frame::before, .film .frame::after { content: ""; position: absolute; inset: 0 0 auto; height: 84px; background: linear-gradient(var(--film-top) 30%, transparent); pointer-events: none; }
-    .film .frame::after { z-index: -1; height: var(--veil, 30%); background: linear-gradient(var(--film-top) 66%, transparent); opacity: 0; transition: opacity .3s; }
+    /* The air of the scene, under the header and behind the words: nothing of the scene passes behind a letter. It is the
+       light of the stage itself, at the same place, so nobody sees it, and it ends softly. story.js sets how far down
+       the words go: --veil-hero for the first screen (.opens), --veil for the words of the later scenes. */
+    .film .frame::before, .film .frame::after { content: ""; position: absolute; inset: 0 0 auto; height: 96px; pointer-events: none;
+      background: linear-gradient(var(--film-top), var(--film-low)) top / 100% 100vh no-repeat; background-size: 100% 100lvh;
+      -webkit-mask-image: linear-gradient(#000 66%, transparent); mask-image: linear-gradient(#000 66%, transparent); }
+    .film .frame::after { z-index: -1; height: calc(var(--veil, 30%) + 26px); opacity: 0; transition: opacity .3s, height .3s;
+      -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+    .film .opens::after { height: calc(var(--veil-hero, 30%) + 26px); }
     .film .told::after { opacity: 1; }
 
     .film :is(.hero, .say, .end) { position: absolute; left: var(--gutter); right: var(--gutter); top: 80px; margin: 0; padding: 0; opacity: 0; translate: 0 14px; pointer-events: none;
                                    transition: opacity .12s, translate .5s cubic-bezier(.2, .8, .2, 1), visibility .12s; }
     .film :is(.hero, .end):not(.on) { visibility: hidden; }
     .film :is(.hero, .say, .end).on { opacity: 1; translate: none; transition-duration: .3s, .5s, .3s; transition-delay: .1s; }
-    .film :is(.hero, .end).on { pointer-events: auto; }
-    .film :is(.hero h1, .say, .end h2) { font-size: clamp(26px, min(8.8vw, 6.4svh), 64px); }
+    .film .hero.on { pointer-events: auto; }
+    .film :is(.hero h1, .say, .end) { font-size: clamp(26px, min(8.4vw, 6.4svh), 64px); }
     .film .hero p { margin-top: 12px; }
     .film .hero .get { margin-top: 18px; gap: 10px; }
-    .film .end { top: auto; bottom: 30px; }
-    .film .end p { margin-top: 8px; }
-    .film .end .get { justify-content: center; margin-top: 18px; gap: 10px; }
+    .film .end { display: block; top: auto; bottom: 34px; text-align: center; }
 
-    /* How many messages have come down. The arrow says that there is more below. */
-    .film .count { position: absolute; left: 50%; bottom: 24px; display: flex; align-items: center; gap: 9px; padding: 9px 20px 9px 18px; border-radius: 99px; background: #271910; color: #fbf2e3;
-                   box-shadow: 0 0 0 5px #fbf2e3; font-size: 19px; font-weight: 650; white-space: nowrap; transform: translateX(-50%); opacity: 0; transition: opacity .3s; pointer-events: none; }
+    /* How many messages have come down. The arrow says that there is more below. story.js keeps it under the middle of the pile. */
+    .film .count { position: absolute; left: 50%; bottom: 24px; display: flex; align-items: center; gap: 8px; padding: 10px 20px 10px 22px; border-radius: 99px; background: #271910; color: #fbf2e3;
+                   box-shadow: 0 6px 18px -8px rgba(18, 12, 6, .5), 0 0 0 1px rgba(251, 242, 227, .16); font-size: 17px; font-weight: 600; white-space: nowrap; transform: translateX(-50%); opacity: 0; transition: opacity .3s; pointer-events: none; }
     .film .count.on { opacity: 1; }
-    .film .count::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #dc3d43; }
-    .film .count b { font-variant-numeric: tabular-nums; }
+    .film .count b { font-weight: 700; font-variant-numeric: tabular-nums; }
     .film .count::after { content: ""; width: 9px; height: 9px; margin: -5px 2px 0 5px; border: solid; border-width: 0 2.5px 2.5px 0; rotate: 45deg; }
     .film .frame:has(.hero.on) .count::after { animation: down 1.6s ease-in-out infinite; }
     @keyframes down { 50% { translate: 0 4px; } }
@@ -213,30 +215,32 @@ try {
   @media screen and (min-width: 560px) and (min-aspect-ratio: 21/20) {
     .film .top { padding-inline: 6vw; }
     /* Down past the frame: with the toolbars of a phone away, the stage shows more. The 48% makes the shade end softly,
-       with no line on the stand. */
-    .film .frame::after { inset: 0 auto -50vh 0; width: 60%; height: auto; background: linear-gradient(90deg, var(--film-top) 30%, 48%, transparent); }
+       with no line on the stand. The first screen has no shade: there the scene starts after the last letter (story.js
+       measures the words), so no message falls behind a word, and a shade would only hide a part of one beside them. */
+    .film .frame::after { inset: 0 auto -50vh 0; width: 60%; height: auto;
+      -webkit-mask-image: linear-gradient(90deg, #000 30%, 48%, transparent); mask-image: linear-gradient(90deg, #000 30%, 48%, transparent); }
+    .film .opens::after { opacity: 0; }
     .film :is(.hero, .say) { left: 6vw; right: auto; width: 46vw; top: 50%; transform: translateY(-50%); }
     .film :is(.hero h1, .say) { font-size: min(4.6vw, 10.5svh, 120px); }
-    .film .hero p { max-width: 38vw; margin-top: 2.2svh; font-size: clamp(18px, 1.4vw, 30px); }
+    .film .hero p { max-width: 38vw; margin-top: 2.2svh; font-size: clamp(1.24rem, 1.25vw, 30px); }
     .film .hero .fine { font-size: clamp(15px, 1vw, 20px); }
     .film .hero .get { margin-top: 3.4svh; }
-    .film .end h2 { font-size: min(4.6vw, 8svh, 88px); }
-    .film .end { bottom: 44px; }
-    .film .count { left: 71.5%; bottom: 40px; padding: 11px 24px 11px 22px; font-size: 22px; }
+    .film p.end { bottom: 48px; font-size: min(4.6vw, 8svh, 88px); }
+    .film .count { bottom: 40px; }
   }
   @media screen and (min-width: 1600px) and (min-aspect-ratio: 21/20) {
     .film .hero .button { min-height: 62px; padding: 0 32px; font-size: 21px; }
+    .film .count { padding: 13px 26px 13px 28px; font-size: 21px; }
   }
   /* A phone on its side. */
   @media screen and (min-width: 560px) and (min-aspect-ratio: 21/20) and (max-height: 560px) {
-    .film :is(.hero h1, .say, .end h2) { font-size: min(4.6vw, 10.5svh, 34px); }
-    .film :is(.hero p, .end p) { margin-top: 8px; font-size: 16px; }
-    .film :is(.hero, .end) .get { margin-top: 12px; }
-    .film :is(.hero, .end) .button { min-height: 44px; }
+    .film :is(.hero h1, .say, .end) { font-size: min(4.6vw, 10.5svh, 34px); }
+    .film .hero p { margin-top: 8px; font-size: 17px; }
+    .film .hero .get { margin-top: 12px; }
+    .film .hero .button { min-height: 44px; }
     .film .hero { top: calc(50% + 24px); }
-    .film .end { left: 6vw; right: auto; width: 46vw; top: 50%; bottom: auto; justify-items: start; text-align: left; transform: translateY(-50%); }
-    .film .end .get { justify-content: start; }
-    .film .count { bottom: 18px; padding: 7px 18px 7px 16px; font-size: 17px; }
+    .film .end { left: 6vw; right: auto; width: 46vw; top: 50%; bottom: auto; text-align: left; transform: translateY(-50%); }
+    .film .count { bottom: 18px; padding: 7px 18px 7px 20px; }
   }
 
   /* After the film. */
@@ -254,8 +258,7 @@ try {
                  background: radial-gradient(closest-side, var(--sun-card) 0 38%, transparent 38.3% 54%, var(--sun-card) 54.3% 70%, transparent 70.3% 86%, var(--sun-card) 86.3%); opacity: .55; }
   .trio { --sw: 25.5cqw; --px: calc(var(--sw) / 402); position: relative; display: flex; justify-content: center; gap: 6.4cqw; height: calc(var(--sw) * 2.68); padding-top: calc(var(--sw) * .12); }
   .one { --b: calc(var(--sw) * .03); flex: none; width: calc(var(--sw) + 2 * var(--b)); text-align: center; }
-  .one h3 { font-size: calc(var(--sw) * .2); font-weight: 800; letter-spacing: -.045em; line-height: 1; }
-  .one .about { margin-top: calc(var(--sw) * .02); font-size: max(12px, calc(var(--sw) * .046)); line-height: 1.3; font-weight: 600; color: var(--on-sun-soft); }
+  .one .about { margin-top: 2px; font-size: clamp(12px, calc(var(--sw) * .05), 15px); line-height: 1.3; color: var(--on-sun-soft); }
   .one > img { display: block; width: calc(var(--sw) * .92); height: auto; margin: calc(var(--sw) * -.03) auto calc(var(--sw) * -.3); }
   .phone {
     position: relative; padding: var(--b); border-radius: calc(var(--sw) * .155 + var(--b)); text-align: left;
@@ -282,11 +285,11 @@ try {
   .hs .tall { height: calc(382 * var(--px)); }
   .hs figcaption { margin-top: calc(5 * var(--px)); text-align: center; font-size: calc(12.5 * var(--px)); line-height: 1.3; }
   .hs figure { margin: 0; min-width: 0; }
-  .hw .hl { font-size: calc(14 * var(--px)); line-height: 1.25; font-weight: 650; color: var(--hs); }
-  .hw .hn { font-size: calc(36 * var(--px)); line-height: 1.16; font-weight: 750; letter-spacing: -.03em; white-space: nowrap; }
+  .hw .hl { font-size: calc(14 * var(--px)); line-height: 1.25; font-weight: 600; color: var(--hs); }
+  .hw .hn { font-size: calc(36 * var(--px)); line-height: 1.16; font-weight: 700; letter-spacing: -.03em; white-space: nowrap; }
   .hw .hd { color: var(--hs); }
   .hw .ha { margin-top: auto; padding-top: calc(4 * var(--px)); font-size: calc(12.5 * var(--px)); color: var(--hs); }
-  .hw .ht { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: calc(4 * var(--px)); font-size: calc(18 * var(--px)); line-height: 1.16; font-weight: 750; letter-spacing: -.02em; }
+  .hw .ht { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: calc(4 * var(--px)); font-size: calc(18 * var(--px)); line-height: 1.16; font-weight: 700; letter-spacing: -.02em; }
   .deep { --h: linear-gradient(170deg, #14573a, #0b3d28); --hs: #a9cfbc; }
   .deep .hn { font-size: calc(54 * var(--px)); line-height: 1.1; }
   .deep .up { display: inline-block; padding: calc(3 * var(--px)) calc(10 * var(--px)); border-radius: 99px; background: #b9f5cf; color: #0b3320; font-weight: 700; }
@@ -315,33 +318,29 @@ try {
   /* Lines of a widget: a name at the left and a count at the right. */
   .counts { margin-top: calc(4 * var(--px)); }
   .counts p { display: flex; justify-content: space-between; gap: calc(8 * var(--px)); font-size: calc(14.5 * var(--px)); line-height: 1.36; }
-  .counts b { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .counts b { font-weight: 600; font-variant-numeric: tabular-nums; }
   .navy .counts span::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .5em; border-radius: 50%; background: #ffcb63; vertical-align: .08em; }
   .navy .counts p:nth-child(2) span::before { background: #ff7fc0; }
   .navy .counts p:nth-child(3) span::before { background: #6fc0ff; }
   /* What waits: the first thing large, then three more, each with its day. */
-  .first { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: calc(10 * var(--px)); font-size: calc(25 * var(--px)); line-height: 1.12; font-weight: 750; letter-spacing: -.028em; }
+  .first { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: calc(10 * var(--px)); font-size: calc(25 * var(--px)); line-height: 1.12; font-weight: 700; letter-spacing: -.028em; }
   .lemon .first + .hd { margin-top: calc(6 * var(--px)); font-weight: 600; color: var(--hi); }
   .due { margin-top: auto; }
   .due p { display: grid; grid-template-columns: calc(52 * var(--px)) minmax(0, 1fr); align-items: center; height: calc(58 * var(--px)); border-top: 1px solid rgba(30, 22, 8, .34); }
   .due small { font-size: calc(13 * var(--px)); color: var(--hs); }
-  .due b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: calc(16 * var(--px)); line-height: 1.2; font-weight: 650; letter-spacing: -.01em; }
+  .due b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: calc(16 * var(--px)); line-height: 1.2; font-weight: 600; letter-spacing: -.01em; }
   .tall .ha { margin-top: calc(4 * var(--px)); }
-  /* Shown while the numbers come from the live file (the script at the end of this file). */
-  .live { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; padding: 7px 14px; border-radius: 99px; background: var(--card); box-shadow: var(--shadow); font-size: 14px; font-weight: 600; }
-  .live[hidden] { display: none; }
-  .live::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #22b573; }
 
   /* What a reader has to know before the start: each tile is one picture and one fact. */
   .tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; margin-top: 40px; }
   .tile { --fade: var(--on-sand-soft); position: relative; grid-column: span 2; display: flex; flex-direction: column; overflow: hidden; overflow: clip; padding: 0 30px 32px; border-radius: 36px; }
   .tile img { display: block; width: min(100%, 330px); height: auto; margin: 22px auto 10px; }
   .tile h3 { margin-top: auto; }
-  .tile p { margin-top: 10px; font-size: 16px; color: var(--fade); text-wrap: pretty; }
+  .tile p { margin-top: 10px; color: var(--fade); text-wrap: pretty; }
   .tile p + p { margin-top: 0; }
   .tile.wide { grid-column: span 4; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: 1fr auto; column-gap: 20px; }
   .tile.wide img { grid-column: 2; grid-row: 1 / 3; align-self: center; width: 100%; max-width: 470px; margin-block: 24px 0; }
-  .tile.wide h3 { align-self: end; font-size: clamp(1.7rem, 1.6vw + 1rem, 2.4rem); line-height: 1.08; letter-spacing: -.03em; }
+  .tile.wide h3 { align-self: end; }
   .tile.palm { --fade: var(--on-palm-soft); background: var(--palm); color: var(--on-palm); }
   .tile.sand { background: var(--sand); color: var(--on-sand); }
   .tile.sun { --fade: var(--on-sun-soft); background: var(--sun); color: var(--on-sun); }
@@ -390,15 +389,12 @@ try {
     .one .phone, .one > img, .one h3, .one .about { transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
     .row.lit .phone, .row.lit .one > img, .row.lit .one h3, .row.lit .one .about { transition-duration: .12s; }
     .tile.lit { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .12s linear; }
-    .live::before { animation: beat 2.4s ease-in-out infinite; }
-    @keyframes beat { 50% { box-shadow: 0 0 0 5px rgba(34, 181, 115, .22); } }
     /* A number that changed while the page is open. */
     .came { animation: came 1.1s cubic-bezier(.2, .8, .2, 1); }
     @keyframes came { 0% { transform: translateY(.3em); opacity: .2; } }
   }
 
   @media (max-width: 1039px) {
-    .top nav { display: none; }
     .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tile { grid-column: auto; }
     .tile.wide { grid-column: span 2; }
@@ -410,6 +406,7 @@ try {
             padding-inline: calc((100cqw - var(--sw) * 1.06) / 2); }
     .trio::-webkit-scrollbar { display: none; }
     .one { scroll-snap-align: center; }
+    .one .about { font-size: 15px; }
   }
   @media (max-width: 860px) and (prefers-reduced-motion: no-preference) {
     @supports (animation-timeline: view(inline)) {
@@ -418,7 +415,9 @@ try {
     }
   }
   @media (max-width: 699px) {
-    .scene { grid-template-columns: minmax(0, 1fr); }
+    .scene { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .scene + .scene { padding-top: 32px; } /* the words stand nearer to their own picture than to the one above them */
+    .scene:has(> .end) { padding: 0; }
     .scene:nth-child(even) > :first-child { order: 0; }
     .tiles { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .tile, .tile.wide { grid-column: auto; display: block; margin-inline: calc(var(--gutter) * -.5); padding: 0 24px 26px; border-radius: 30px; }
@@ -428,19 +427,14 @@ try {
   }
   @media (max-width: 560px) {
     :root { --gutter: 20px; }
-    body { font-size: 16.5px; }
+    body, .button, .brand, .film .count { font-size: 16.5px; } /* the text of a phone */
+    h1, h2 { font-size: clamp(26px, 8.4vw, 64px); } /* the size of the words of the film */
     .get .button { flex: 1 1 100%; }
-    .get .code { padding-left: 0; }
-    /* Beside "Log in", the top of a phone has no room for a second button. */
-    .login ~ .button { display: none; }
+    footer { column-gap: 20px; }
     footer .brand { flex: 1 1 100%; }
   }
   @media (max-width: 360px) {
     .top .brand { gap: 10px; font-size: 16px; }
-  }
-  @media (max-width: 340px) {
-    /* The narrowest phone has room for the name and for "Log in" only. The first button of the page starts as well. */
-    .top .button:not(.login) { display: none; }
   }
 </style>
 </head>
@@ -452,20 +446,16 @@ try {
      app, no store link and no price (docs/company.md, "The store links of the site"). -->
 <header class="top">
   <a class="brand" href="/"><img src="/coconut.png" width="38" height="38" alt="">Coconuts for Work</a>
-  <nav aria-label="On this page">
-    <a href="#teams">Your team</a>
-    <a href="#need">Pricing</a>
-  </nav>
 <!--web-app-->
   <a class="button quiet small login" href="/app">Log in</a>
 <!--/web-app-->
-  <a class="button small" href="#get">Get started</a>
 </header>
 
 <main id="main">
 <!-- The film, scene by scene. A text shows from one time of the film to another, in seconds, and story.js says which place
-     of the scroll is which time. It draws the widgets and the question from the ones here, so what stands here is what the
-     reader sees on the planks. -->
+     of the scroll is which time. A text starts when nothing of the scene is behind its place any more on a wide window:
+     not the last message that flies, not the stand, not the phone on its way out. story.js draws the widgets and the
+     question from the ones here, so what stands here is what the reader sees on the planks. -->
 <section id="film" aria-label="The story of Coconuts for Work">
 <div class="stage">
 <canvas aria-hidden="true"></canvas>
@@ -491,9 +481,6 @@ try {
 <!--price:
       <p class="fine">{price} per user per month.</p>
 :price-->
-<!--no-app-store-->
-      <p class="fine">iPhone <span class="too">and Android </span>apps are coming soon.</p>
-<!--/no-app-store-->
     </div>
     <div class="picture" role="img" aria-label="Five messages from AI agents lie on a phone. Each one has a question."><picture><source srcset="/story/pile-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/pile.webp" width="1000" height="1000" loading="lazy" decoding="async" alt=""></picture></div>
   </div>
@@ -502,12 +489,12 @@ try {
     <div class="picture" role="img" aria-label="More than a hundred messages lie in one pile. The phone is somewhere under it."><picture><source srcset="/story/tower-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/tower.webp" width="1000" height="1000" loading="lazy" decoding="async" alt=""></picture></div>
   </div>
   <div class="scene">
-    <h2 class="say" data-from="7.68" data-to="9.75">Gone coconuts <em>for work?</em></h2>
+    <h2 class="say" data-from="8.8" data-to="9.75">Gone coconuts <em>for work?</em></h2>
     <div class="picture" role="img" aria-label="The messages are gone. A coconut with a face lies beside the phone."><picture><source srcset="/story/alone-dark.webp" media="(prefers-color-scheme: dark)"><img src="/story/alone.webp" width="1000" height="1000" loading="lazy" decoding="async" alt=""></picture></div>
   </div>
   <div class="scene">
     <div class="words">
-      <h2 class="say" data-from="10" data-to="14.4">Coconuts puts your company’s numbers <em>on your Home Screen.</em></h2>
+      <h2 class="say" data-from="10.9" data-to="14.4">Coconuts puts your company’s numbers <em>on your Home Screen.</em></h2>
       <h2 class="say" data-from="14.4" data-to="19.62">The numbers update <em>by themselves.</em></h2>
     </div>
     <div class="stand"><div class="phone"><div class="screen dusk"><div class="home">
@@ -527,31 +514,14 @@ try {
     </div></div></div></div>
   </div>
   <div class="scene">
-    <h2 class="say" data-from="20" data-to="26.3">Want another number? <em>Just ask Claude Code or Codex.</em></h2>
+    <h2 class="say" data-from="20.4" data-to="26.3">Want another number? <em>Just ask Claude&nbsp;Code or Codex.</em></h2>
     <div class="stand">
       <p class="ask" data-title="Claude Code" data-ex="film.ask">Show new customers today on my phone</p>
       <div class="fresh"><div class="widget violet"><p class="label" data-ex="film.new.label">New customers</p><p class="number" data-ex="film.new.number">27</p><p class="line" data-ex="film.new.line">Today</p><p class="age" data-ex="film.new.age">Updated just now</p></div></div>
     </div>
   </div>
   <div class="scene">
-    <div class="end" data-from="27.2">
-      <h2>Coconuts for Work</h2>
-      <p>Your company’s numbers, on your phone.</p>
-      <div class="get">
-<!--web-app-->
-        <a class="button" href="/app">Start in your browser</a>
-<!--/web-app-->
-<!--no-web-app:
-        <a class="button" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/company.md">Run your own server</a>
-:no-web-app-->
-<!--app-store:
-        <a class="button quiet" href="/iphone">Download on the App Store</a>
-:app-store-->
-<!--google-play:
-        <a class="button quiet" href="/android">Get it on Google Play</a>
-:google-play-->
-      </div>
-    </div>
+    <p class="end" data-from="27.2">Coconuts for Work</p>
   </div>
   <p class="count" aria-hidden="true"><b>2</b> things need you</p>
 </div>
@@ -562,7 +532,6 @@ try {
 <section class="wrap homes" id="teams" aria-labelledby="teams-title">
   <h2 id="teams-title">One set of widgets. Your own Home Screen.</h2>
   <p class="intro">Your team signs in with GitHub or Google Workspace. No invites.</p>
-  <p class="live" hidden>Live</p>
   <figure class="shown">
     <div class="row"><div class="trio" tabindex="0" role="group" aria-label="The Home Screens of three people">
     <div class="one">
@@ -600,7 +569,7 @@ try {
       </div></div>
     </div>
     </div></div>
-    <figcaption class="note" data-ex="home.note">Three people of a made‑up company, with sample data.</figcaption>
+    <figcaption class="note"><span data-ex="home.note">Three people of a made‑up company, with sample data.</span> <span class="live" hidden></span></figcaption>
   </figure>
 </section>
 
@@ -615,12 +584,10 @@ try {
     <article class="tile sand">
       <img src="/story/sprout.webp" width="660" height="560" alt="" loading="lazy" decoding="async">
 <!--app-store:
-      <h3>Widgets on your Home Screen.</h3>
-      <p>They come with the phone app.</p>
+      <h3>Widgets come with the phone app.</h3>
 :app-store-->
 <!--no-app-store-->
       <h3>iPhone <span class="too">and Android </span>apps are coming soon.</h3>
-      <p>They put the widgets on your Home Screen.</p>
 <!--/no-app-store-->
 <!--web-app-->
       <p>You can start in your browser today.</p>
@@ -654,10 +621,9 @@ try {
   <div class="last">
     <div>
       <h2 id="get-title">One look at your phone. <em>Then back to the beach.</em></h2>
-      <p class="intro">Sign in with GitHub or Google, connect Claude or ChatGPT, and ask for your first number.</p>
       <div class="get">
 <!--web-app-->
-        <a class="button" href="/app">Get started</a>
+        <a class="button" href="/app">Start in your browser</a>
 <!--/web-app-->
 <!--no-web-app:
         <a class="button" href="https://github.com/antiwork/coconuts-for-work/blob/main/docs/company.md">Run your own server</a>
@@ -668,7 +634,6 @@ try {
 <!--google-play:
         <a class="button quiet" href="/android">Get it on Google Play</a>
 :google-play-->
-        <a class="code" href="https://github.com/antiwork/coconuts-for-work">See the code on GitHub</a>
       </div>
     </div>
     <img src="/story/beach.webp" width="1100" height="1000" alt="" loading="lazy" decoding="async">
@@ -683,9 +648,6 @@ try {
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>
   <a href="mailto:support@acme.example">Report a problem</a>
-<!--web-app-->
-  <a href="/app">Log in</a>
-<!--/web-app-->
 </footer>
 <script>
 /* Live numbers, for a company with `site.live` (docs/company.md): the build writes the address of a file into the body, and
@@ -723,7 +685,7 @@ try {
         return bar;
       }));
     }
-    for (const x of all('.live')) { x.hidden = now() - Date.parse(last.at) > old; x.textContent = `Live · updated ${ago(last.at)}`; }
+    for (const x of all('.live')) { x.hidden = now() - Date.parse(last.at) > old; x.textContent = `Updated ${ago(last.at)}.`; }
   };
   const read = async () => {
     if (document.hidden) return;

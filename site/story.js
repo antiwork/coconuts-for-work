@@ -640,8 +640,7 @@ t|Claude Code|>Keep going|!Waiting for your answer
 n|Codex|Approve?
 n|Voice note|7:42, from your cofounder
 n|Claude Code|Hello?`.split('\n').map((line) => line.split('|'));
-const SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+const SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'; // the family of the page, and no other
 const sheet = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { alpha: false }); };
 const block = (c, x, y, w, h, color, r = 0) => { c.fillStyle = color; c.beginPath(); if (r) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); c.fill(); };
 const disc = (c, x, y, r, color) => { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
@@ -657,15 +656,15 @@ const PAPER = {
     bar(c, title, w, '#cbbcad');
     lines.forEach((line, i) => {
       const y = 80 + 56.6 * (i + .5), kind = line[0];
-      if (kind === '>') word(c, '>', 26, y, [650, 41, MONO], '#9fdacf'); else disc(c, 37.5, y + .5, 8.5, kind === '!' ? '#ffcb63' : '#9fdacf');
-      word(c, line.slice(1), 68, y, [{ '>': 650, '.': 400, '!': 700 }[kind], 41, MONO], { '>': '#f1e7dc', '.': '#9fdacf', '!': '#ffcb63' }[kind], { max: w - 88, gap: -.02 });
+      if (kind === '>') word(c, '>', 28, y - 1, [600, 44], '#9fdacf'); else disc(c, 39, y + .5, 7.5, kind === '!' ? '#ffcb63' : '#8c7d6f');
+      word(c, line.slice(1), 68, y, [kind === '.' ? 400 : 600, 44], { '>': '#f1e7dc', '.': '#b8a999', '!': '#ffcb63' }[kind], { max: w - 88, gap: -.012 });
     });
   },
   w(c, [, title, head, line, mark, badge], w, h) {
     block(c, -9, -9, w + 18, h + 18, '#fffdf9'); block(c, -9, -9, w + 18, 71, '#ecdfcb');
     bar(c, title, w, '#5a493c');
     if (badge) { c.font = `700 28px ${SANS}`; const b = Math.max(44, c.measureText(badge).width + 24); block(c, w - 24 - b, 9, b, 44, '#dc3d43', 22); word(c, badge, w - 24 - b / 2, 31, [700, 28], '#fff', { side: 'center' }); }
-    word(c, head, 30, 111.5, [700, 50], '#271910', { max: w - 50, gap: -.025 }); word(c, line, 30, 167.5, [500, 34], '#5a493c', { max: w - 50 });
+    word(c, head, 30, 111.5, [700, 50], '#271910', { max: w - 50, gap: -.025 }); word(c, line, 30, 167.5, [400, 34], '#5a493c', { max: w - 50 });
     if (mark) {
       const [kind, text] = mark.split(':');
       c.font = `700 29px ${SANS}`;
@@ -674,12 +673,12 @@ const PAPER = {
   },
   n(c, [, from, text], w, h) {
     block(c, -9, -9, w + 18, h + 18, '#fff'); block(c, 24, h / 2 - 40, 80, 80, '#d9c7ae', 21);
-    word(c, from, 126, h / 2 - 27, [650, 29], '#8a5a36', { max: w - 146 }); word(c, text, 126, h / 2 + 20, [650, 44], '#271910', { max: w - 150, gap: -.02 });
+    word(c, from, 126, h / 2 - 27, [600, 29], '#8a5a36', { max: w - 146 }); word(c, text, 126, h / 2 + 20, [600, 44], '#271910', { max: w - 150, gap: -.02 });
   },
 };
 const bar = (c, title, w, color) => {
   c.globalAlpha = .5; for (const x of [32, 53, 74]) disc(c, x, 31, 8, color);
-  c.globalAlpha = 1; word(c, title, 98, 31, [650, 30], color, { max: w - 130 });
+  c.globalAlpha = 1; word(c, title, 98, 31, [600, 30], color, { max: w - 130 });
 };
 // All messages on one sheet, as large as they fit.
 const paintPapers = (sizes, width, height) => {
@@ -760,10 +759,11 @@ const paintHome = (k) => {
 const paintTerminal = (c, title, text, blink) => {
   block(c, 0, 0, 1000, 330, '#1f140d');
   c.globalAlpha = .45; for (const x of [56, 84, 112]) disc(c, x, 54, 10.5, '#cbbcad'); c.globalAlpha = 1; word(c, title, 146, 54, [600, 32], '#cbbcad');
-  const size = 52, rows = ['']; c.font = `600 ${size}px ${MONO}`; if ('letterSpacing' in c) c.letterSpacing = '0px';
+  const size = 56, rows = ['']; c.font = `600 ${size}px ${SANS}`; if ('letterSpacing' in c) c.letterSpacing = `${-.012 * size}px`;
   for (const w of text.match(/\S+ */g) || []) { if (c.measureText(rows.at(-1) + w.trimEnd()).width > 858) rows.push(''); rows[rows.length - 1] += w; }
-  word(c, '>', 44, 148, [700, size, MONO], '#9fdacf'); rows.forEach((row, i) => word(c, row, 102, 148 + i * 74, [600, size, MONO], '#f1e7dc'));
-  if (blink) block(c, 104 + c.measureText(rows.at(-1)).width, 121 + (rows.length - 1) * 74, size * .58, size * 1.05, '#9fdacf');
+  const wide = c.measureText(rows.at(-1).trimEnd()).width;
+  word(c, '>', 46, 147, [600, size], '#9fdacf'); rows.forEach((row, i) => word(c, row, 102, 148 + i * 74, [600, size], '#f1e7dc', { gap: -.012 }));
+  if (blink) block(c, 110 + wide, 119 + (rows.length - 1) * 74, 5, size * 1.04, '#9fdacf', 2.5);
 };
 
 // ---------------------------------------------------------------- the pile
@@ -909,7 +909,7 @@ const play = async (film, signal, stop) => {
   };
 
   // ---- the size of the stage, and the room that the text leaves for the picture
-  let wide, gap, W, H, tall, eighth, covered, hidden, own, ratio, cut = 1, rooms, top, low, sun, sky, air;
+  let wide, gap, W, H, tall, eighth, hidden, own, ratio, cut = 1, rooms, top, low, sun, sky, air;
   const hero = film.querySelector('.hero'), says = [...film.querySelectorAll('.say')], end = film.querySelector('.end'), count = film.querySelector('.count b'), frame = film.querySelector('.frame');
   const broad = matchMedia('(min-width: 560px) and (min-aspect-ratio: 21/20)'); // the same words as in the styles: text at the left, the scene at the right
   const measure = () => {
@@ -922,12 +922,20 @@ const play = async (film, signal, stop) => {
     canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio);
     hidden = film.offsetHeight - tall + 30; // from here on, the rest of the page is over the film, with its round corners above the window
     const foot = (el) => el.offsetTop + el.offsetHeight;
+    const reach = (el) => { // where the words of a block end at the right: its letters and its buttons, not its box
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
+      let x = Math.max(0, ...[...el.querySelectorAll('.button')].map((b) => b.getBoundingClientRect().right));
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) { range.selectNodeContents(n); for (const r of range.getClientRects()) x = Math.max(x, r.right); }
+      return x - stage.getBoundingClientRect().left;
+    };
     if (wide ? hero.offsetHeight > tall - 84 : foot(hero) > tall - 150) return stop(); // the letters are so large that no room is left for the scene
-    const side = { x: W * .46, y: 84, w: W * .51, h: tall - 124 };
+    // A wide window: the scene stands at the right of the words. The first screen has the longest line, and the messages
+    // fall while it stands: a falling message reaches past the stand. So the room of the first screen starts well after
+    // the last letter, and no message passes behind a word.
+    const side = { x: W * .46, y: 84, w: W * .51, h: tall - 124 }, left = clamp(reach(hero) + W * .045, side.x, W * .56), first = { ...side, x: left, w: side.x + side.w - left };
     const text = Math.max(...says.map(foot)), under = (y) => ({ x: 0, y, w: W, h: tall - 16 - y });
-    film.style.setProperty('--veil', `${text + 6}px`);
-    covered = (film.offsetHeight - tall - end.querySelector('.get').getBoundingClientRect().top + frame.getBoundingClientRect().top) / eighth;
-    rooms = wide ? [side, side, end.offsetWidth < W * .6 ? side : { x: W * .2, y: 76, w: W * .6, h: end.offsetTop - 88 }] : [under(foot(hero) + 4), under(text + 8), { x: 0, y: 64, w: W, h: end.offsetTop - 72 }];
+    film.style.setProperty('--veil', `${text}px`); film.style.setProperty('--veil-hero', `${foot(hero)}px`); // the air behind the words ends a little under them
+    rooms = wide ? [first, side, end.offsetWidth < W * .6 ? side : { x: W * .2, y: 76, w: W * .6, h: end.offsetTop - 88 }] : [under(foot(hero) + 22), under(text + 22), { x: 0, y: 64, w: W, h: end.offsetTop - 72 }];
   };
   const paint = () => { // the colors of the page, light or dark
     const color = (k) => css.getPropertyValue(`--${k}`).trim(), list = (k) => color(k).split(/[ ,]+/).map(Number);
@@ -995,10 +1003,10 @@ const play = async (film, signal, stop) => {
     const s = scroll, on = (e, yes) => { if (e.classList.toggle('on', yes)) here = e; };
     on(hero, s < .3);
     for (const e of [...says, end]) on(e, T >= e.dataset.from && T < (e.dataset.to || 99) && (e !== says[0] || s > .36));
-    end.inert = s > covered; // the rest of the page stands over its buttons, so a key does not reach them
-    frame.classList.toggle('told', s < .3 || says.some((e) => e.classList.contains('on')));
-    const down = pile.landed(Math.min(T, HIT));
-    count.parentElement.classList.toggle('on', down > 1 && T < 7.55); count.textContent = down;
+    frame.classList.toggle('opens', s < .3); frame.classList.toggle('told', s < .3 || says.some((e) => e.classList.contains('on')));
+    const down = pile.landed(Math.min(T, HIT)), pill = count.parentElement, middle = (r) => r.x + r.w / 2, under = `${Math.round(lerp(middle(rooms[0]), middle(rooms[1]), ease(seg(s, .24, .7))))}px`;
+    pill.classList.toggle('on', down > 1 && T < 7.55); count.textContent = down;
+    if (pill.style.left !== under) pill.style.left = under; // under the middle of the pile, which moves a little when the first screen leaves
   };
   // When the frames come too slowly, they get fewer pixels. When that does not help, something else holds them, and the pixels come back.
   let frames = 0, spent = 0, slow = 0, full = 0;
@@ -1047,7 +1055,7 @@ const play = async (film, signal, stop) => {
   document.addEventListener('visibilitychange', wake, { signal });
   document.fonts.ready.then(refit);
   if (matchMedia('(hover: hover)').matches) addEventListener('pointermove', (e) => { lean = [(e.clientX / innerWidth - .5) * -2, (e.clientY / innerHeight - .5) * 2]; later(); }, { passive: true, signal });
-  signal.addEventListener('abort', () => { cancelAnimationFrame(asked); for (const w of watch) w.disconnect(); end.inert = false; delete window.story; });
+  signal.addEventListener('abort', () => { cancelAnimationFrame(asked); for (const w of watch) w.disconnect(); delete window.story; });
   film.classList.add('ready');
   // For tests and pictures: stand still at a time of the film, with n frames in the picture.
   window.story = {
