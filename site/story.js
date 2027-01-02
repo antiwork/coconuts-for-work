@@ -860,7 +860,7 @@ const CAMERA = [
 const camera = track(CAMERA.map(([t, ...k]) => [t, k.flat()]));
 
 // ---------------------------------------------------------------- the page
-// The scroll, in heights of the screen, and the time of the film it asks for. In the pile (up to PILE) each step lets one more group fall.
+// The scroll, in eighths of the film, and the time of the film it asks for. In the pile (up to PILE) each step lets one more group fall.
 const PILE = [.1, 1.6], SCROLL = [[1.7, 9.6], [2.6, 9.6], [2.6, 9.9], [3.9, 14.4], [5.6, 19.6], [5.6, 19.7], [7.1, 26.0], [7.1, 26.8], [8, 30]];
 // A fall, a hop or a walk is never left half done: these times run at their own speed, from one end to the other.
 const WHOLES = [[7.18, 9.0], [9.9, 11.1], [19.65, 21.0], [23.3, 24.4], [26.6, 28.6]];
@@ -909,17 +909,19 @@ const play = async (film, signal, stop) => {
   };
 
   // ---- the size of the stage, and the room that the text leaves for the picture
-  let wide, gap, W, H, tall, ratio = Math.min(devicePixelRatio || 1, 2), rooms, top, low, sun, sky, air;
+  let wide, gap, W, H, tall, eighth, covered, ratio = Math.min(devicePixelRatio || 1, 2), rooms, top, low, sun, sky, air;
   const hero = film.querySelector('.hero'), says = [...film.querySelectorAll('.say')], end = film.querySelector('.end'), count = film.querySelector('.count b'), frame = film.querySelector('.frame');
   const broad = matchMedia('(min-width: 560px) and (min-aspect-ratio: 21/20)'); // the same words as in the styles: text at the left, the scene at the right
   const measure = () => {
-    W = canvas.clientWidth; H = canvas.clientHeight; tall = frame.clientHeight; wide = broad.matches; gap = W > tall * .62 ? 13 : 7.2;
+    W = canvas.clientWidth; H = canvas.clientHeight; tall = frame.clientHeight; eighth = (film.offsetHeight - H - tall) / 8; wide = broad.matches;
+    gap = W > tall * .62 ? Math.max(13, 3.4 * W / (tall - 124) + 2.8) : 7.2; // from one stand to the next: the other stands stay out of the picture
     canvas.width = Math.round(W * ratio); canvas.height = Math.round(H * ratio);
     const foot = (el) => el.offsetTop + el.offsetHeight;
     if (wide ? hero.offsetHeight > tall - 84 : foot(hero) > tall - 150) return stop(); // the letters are so large that no room is left for the scene
     const side = { x: W * .46, y: 84, w: W * .51, h: tall - 124 };
     const text = Math.max(...says.map(foot)), under = (y) => ({ x: 0, y, w: W, h: tall - 16 - y });
     film.style.setProperty('--veil', `${text + 6}px`);
+    covered = (film.offsetHeight - tall - end.querySelector('.get').getBoundingClientRect().top + frame.getBoundingClientRect().top) / eighth;
     rooms = wide ? [side, side, end.offsetWidth < W * .6 ? side : { x: W * .2, y: 76, w: W * .6, h: end.offsetTop - 88 }] : [under(foot(hero) + 4), under(text + 8), { x: 0, y: 64, w: W, h: end.offsetTop - 72 }];
   };
   const paint = () => { // the colors of the page, light or dark
@@ -979,15 +981,16 @@ const play = async (film, signal, stop) => {
   const step = (dt) => {
     const d = aim - T, way = Math.sign(d);
     if (!d) return;
-    if (T < 9 && !(T === 9 && way > 0) || WHOLES.some(([a, b]) => (way > 0 ? T >= a && T < b : T > a && T <= b))) {
+    if (T < 9 || WHOLES.some(([a, b]) => (way > 0 ? T >= a && T < b : T > a && T <= b))) {
       const next = T + way * Math.min(Math.abs(d), Math.max(1.2, (Math.abs(d) - 1.5) * 2) * dt), stop = WHOLES.flat().concat(9).find((v) => (T - v) * (next - v) < 0);
       T = stop ?? next;
     } else { T += d * (1 - Math.exp(-dt / .12)); if (Math.abs(aim - T) < .002) T = aim; }
   };
   const show = () => {
-    const s = scroll;
-    hero.classList.toggle('on', s < .3);
-    for (const e of [...says, end]) e.classList.toggle('on', T >= e.dataset.from && T < (e.dataset.to || 99) && (e !== says[0] || s > .36));
+    const s = scroll, on = (e, yes) => { if (e.classList.toggle('on', yes)) here = e; };
+    on(hero, s < .3);
+    for (const e of [...says, end]) on(e, T >= e.dataset.from && T < (e.dataset.to || 99) && (e !== says[0] || s > .36));
+    end.inert = s > covered; // the rest of the page stands over its buttons, so a key does not reach them
     frame.classList.toggle('told', s < .3 || says.some((e) => e.classList.contains('on')));
     const down = pile.landed(Math.min(T, HIT));
     count.parentElement.classList.toggle('on', down > 1 && T < 7.55); count.textContent = down;
@@ -1002,6 +1005,7 @@ const play = async (film, signal, stop) => {
     if (slow && mean > slow * .9) { ratio = full; full = -1; } else if (mean > 21 && ratio > 1) { slow = mean; full = ratio; ratio = Math.max(1, ratio * .8); } else { slow = 0; return; }
     measure();
   };
+  const redraw = () => { dirty = false; rest = 0; show(); draw(sceneAt(T, scroll)); };
   const tick = (now) => {
     asked = 0;
     const ms = now - last, dt = Math.min(.05, ms / 1000 || .016), before = T, rush = Math.max(...sway.map((v, i) => Math.abs(lean[i] - v)));
@@ -1009,24 +1013,28 @@ const play = async (film, signal, stop) => {
     if (!held) step(dt);
     if (rush > .002) sway = sway.map((v, i) => lerp(v, lean[i], 1 - Math.exp(-dt / .25)));
     const moves = T !== before || dirty || rush > .002;
-    if (moves) { if (going) pace(ms); dirty = false; rest = 0; show(); draw(sceneAt(T, scroll)); } else if (still && rest < REST_FRAMES) still(sceneAt(T, scroll), rest++);
+    if (moves) { if (going) pace(ms); redraw(); } else if (still && rest < REST_FRAMES) still(sceneAt(T, scroll), rest++);
     going = moves;
     if (T !== aim || rush > .002 || (still && rest < REST_FRAMES)) later(); else going = false;
   };
   const later = () => { if (!asked && seen && !document.hidden && !signal.aborted) asked = requestAnimationFrame(tick); };
   const wake = () => { dirty = true; later(); };
-  const follow = () => { if (held) return; scroll = Math.max(0, (scrollY - film.offsetTop) / tall); aim = aimAt(scroll); wake(); };
-  measure(); paint(); follow();
+  const follow = () => { if (held) return; scroll = Math.max(0, (scrollY - film.offsetTop) / eighth); aim = aimAt(scroll); wake(); };
+  // A new size empties the canvas, so the picture is made again at once, before the browser shows the page.
+  const refit = () => { if (!signal.aborted) measure(); if (!signal.aborted) { follow(); redraw(); } };
+  measure();
+  if (signal.aborted) return;
+  paint(); follow();
   if (scroll > .1) T = aim;
-  const watch = [new ResizeObserver(() => { measure(); follow(); }), new IntersectionObserver(([e]) => { if (e.isIntersecting && !seen) T = aim; seen = e.isIntersecting; wake(); }), new MutationObserver(() => { paintFaces(); typed = ''; wake(); })];
+  const watch = [new ResizeObserver(refit), new IntersectionObserver(([e]) => { if (e.isIntersecting && !seen) T = aim; seen = e.isIntersecting; wake(); }), new MutationObserver(() => { paintFaces(); typed = ''; wake(); })];
   watch[0].observe(stage); watch[1].observe(stage);
   for (const e of [...widgets, fresh, ask]) watch[2].observe(e, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] });
   addEventListener('scroll', follow, { passive: true, signal });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { paint(); wake(); }, { signal });
   document.addEventListener('visibilitychange', wake, { signal });
-  document.fonts.ready.then(() => { measure(); wake(); });
+  document.fonts.ready.then(refit);
   if (matchMedia('(hover: hover)').matches) addEventListener('pointermove', (e) => { lean = [(e.clientX / innerWidth - .5) * -2, (e.clientY / innerHeight - .5) * 2]; later(); }, { passive: true, signal });
-  signal.addEventListener('abort', () => { cancelAnimationFrame(asked); for (const w of watch) w.disconnect(); });
+  signal.addEventListener('abort', () => { cancelAnimationFrame(asked); for (const w of watch) w.disconnect(); end.inert = false; });
   film.classList.add('ready');
   // For tests and pictures: stand still at a time of the film, with n frames in the picture.
   window.story = {
@@ -1042,19 +1050,22 @@ const play = async (film, signal, stop) => {
 };
 
 const film = document.getElementById('film'), page = document.documentElement, calm = matchMedia('(prefers-reduced-motion: reduce)');
-// Without the 3D picture, each scene stands in the page as a picture with its words.
+let here; // the words that came last
+// Without the 3D picture, each scene stands in the page as a picture with its words. The page gets much shorter, and the reader keeps the place.
 const flat = () => {
-  const past = film.getBoundingClientRect().bottom;
+  const after = film.nextElementSibling, was = after.getBoundingClientRect().top, far = scrollY > innerHeight / 3;
   film.querySelector('canvas')?.remove();
   page.classList.remove('film');
-  if (past < innerHeight / 2) scrollBy({ top: film.getBoundingClientRect().bottom - past, behavior: 'instant' });
+  if (was < innerHeight / 2) scrollBy({ top: after.getBoundingClientRect().top - was, behavior: 'instant' });
+  else if (far && here) here.closest('.scene').scrollIntoView({ behavior: 'instant' });
 };
 const start = () => {
   if (!page.classList.contains('film')) return;
+  if (calm.matches) return flat(); // the setting can change while the graphics are away
   const leave = new AbortController(), canvas = film.querySelector('canvas'), stop = () => { leave.abort(); flat(); };
   calm.addEventListener('change', () => { if (calm.matches) stop(); }, { signal: leave.signal });
   canvas.addEventListener('webglcontextlost', (e) => { // the browser takes the graphics away, most of the time to give them back
-    e.preventDefault(); leave.abort();
+    e.preventDefault(); leave.abort(); film.classList.remove('ready');
     let left = 5;
     const wait = setInterval(() => { if (!document.hidden && left-- < 1) { clearInterval(wait); flat(); } }, 1000);
     canvas.addEventListener('webglcontextrestored', () => { clearInterval(wait); start(); }, { once: true });

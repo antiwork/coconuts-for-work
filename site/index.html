@@ -154,19 +154,22 @@ try {
   .fresh .widget { --px: 1px; border-radius: 24px; font-size: 16px; padding: 20px 24px; box-shadow: var(--shadow); }
   .fresh .widget .number { font-size: 40px; }
 
-  /* The film itself. The stage stays in place while the reader scrolls over nine screens, and story.js draws on it. The
-     words of the scenes stand over it, each at its time. What the drawing shows is not shown twice, and a screen reader
-     still reads it. On paper there is no film. */
+  /* The film itself. The stage stays in place while the reader scrolls, and story.js draws on it. The film is 5760 pixels
+     long and not a number of screens, so it keeps its place when a phone turns or a window gets a new size. Then the rest
+     of the page comes over it. The words of the scenes stand over it, each at its time. What the drawing shows is not
+     shown twice, and a screen reader still reads it. On paper there is no film. */
   @media screen {
-    .film #film { height: 1000vh; height: calc(900svh + 100lvh); padding: 0; }
+    .film #film { height: calc(5760px + 200vh); height: calc(5760px + 100svh + 100lvh); padding: 0; }
     .film .stage { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; background: linear-gradient(var(--film-top), var(--film-low)); }
     /* Safari on an iPhone shows the page behind its toolbar too, down to the edge of the screen, so the stage is taller there.
        Without a z-index below 0 it puts one flat color in that place. */
     @supports (-webkit-touch-callout: none) {
-      .film #film { height: calc(900svh + 100lvh + 64px); isolation: isolate; }
+      .film #film { height: calc(5760px + 100svh + 100lvh + 64px); isolation: isolate; }
       .film .stage { z-index: -1; height: calc(100lvh + 64px); }
     }
-    .film #film canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+    /* An empty canvas is black, so it comes in with its first picture. */
+    .film #film canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; opacity: 0; }
+    .film #film.ready canvas { opacity: 1; transition: opacity .3s; }
     .film .frame { position: absolute; inset: 0 0 auto; height: 100vh; height: 100svh; isolation: isolate; }
     .film :is(.scene, .words, .stand, .stand .phone, .stand .screen) { display: contents; }
     .film .picture { display: none; }
@@ -190,7 +193,7 @@ try {
 
     /* How many messages have come down. The arrow says that there is more below. */
     .film .count { position: absolute; left: 50%; bottom: 24px; display: flex; align-items: center; gap: 9px; padding: 9px 20px 9px 18px; border-radius: 99px; background: #271910; color: #fbf2e3;
-                   box-shadow: 0 0 0 5px #fbf2e3; font-size: 19px; font-weight: 650; white-space: nowrap; transform: translateX(-50%); opacity: 0; transition: opacity .3s; }
+                   box-shadow: 0 0 0 5px #fbf2e3; font-size: 19px; font-weight: 650; white-space: nowrap; transform: translateX(-50%); opacity: 0; transition: opacity .3s; pointer-events: none; }
     .film .count.on { opacity: 1; }
     .film .count::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #dc3d43; }
     .film .count b { font-variant-numeric: tabular-nums; }
@@ -209,7 +212,8 @@ try {
   /* A wide window: the words at the left, the scene at the right. story.js asks for the same shape. */
   @media screen and (min-width: 560px) and (min-aspect-ratio: 21/20) {
     .film .top { padding-inline: 6vw; }
-    .film .frame::after { inset: 0 auto 0 0; width: 60%; height: auto; background: linear-gradient(90deg, var(--film-top) 30%, transparent); }
+    /* Down past the frame: with the toolbars of a phone away, the stage shows more. */
+    .film .frame::after { inset: 0 auto -50vh 0; width: 60%; height: auto; background: linear-gradient(90deg, var(--film-top) 30%, transparent); }
     .film :is(.hero, .say) { left: 6vw; right: auto; width: 46vw; top: 50%; transform: translateY(-50%); }
     .film :is(.hero h1, .say) { font-size: min(4.6vw, 10.5svh, 120px); }
     .film .hero p { max-width: 38vw; margin-top: 2.2svh; font-size: clamp(18px, 1.4vw, 30px); }
