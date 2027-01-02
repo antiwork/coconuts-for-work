@@ -172,10 +172,10 @@ must be one that a browser can pair at: HTTPS, a host in small letters, no port 
 Without `app_updates` the page has no such link, the site has no `/app`, and the first button leads to this guide.
 
 The price switches in the same way, with `monthly_price_per_user`. With it, the page gives the price for each user and
-month on your server, and says that Coconuts is free on a server of your own. Without it, the page says that Coconuts
-charges nothing today. The key also puts the sections on payments into the terms (`site/terms.html`) and the privacy page
-(`site/privacy.html`). Read them before you set it: they are your promise on renewal, refunds and a new price. The key
-only changes these pages: it charges nobody.
+month on your server. Without it, the page says that Coconuts charges nothing today. In both cases it says that Coconuts
+is free on a server of your own. The key also puts the sections on payments into the terms (`site/terms.html`) and the
+privacy page (`site/privacy.html`). Read them before you set it: they are your promise on renewal, refunds and a new
+price. The key only changes these pages: it charges nobody.
 
 The page tells a new person to sign in with GitHub or Google and start a company. So `deploy` refuses a company file
 whose app lets nobody start one: `app_updates.connector` needs `sign_in` or `companies`.
@@ -190,17 +190,17 @@ when the page that comes out has a link or a price that the company does not hav
 
 ### The examples of the first page
 
-The widgets of `site/index.html` are examples: the board at the top, and the three Home Screens below it, each with
-the person who made it. The repository holds the ones of a made-up company: its
-numbers, its people and their faces (`site/faces`), and a line below the widgets that says so. Your site can show your
-own. Set `site.examples` to a folder, counted from the folder of your company file (a full path works too):
+The widgets of `site/index.html` are examples: the ones in the film at the top, with the question to the agent, and the
+three Home Screens below it, each with the person who made it. The repository holds the ones of a made-up company: its
+numbers, its people and their faces (`site/faces`), and a line below the Home Screens that says so. Your site can show
+your own. Set `site.examples` to a folder, counted from the folder of your company file (a full path works too):
 
 ```
 examples/
   examples.json     one value for each example of the page
-  faces/1.webp      a picture for each one of site/faces, with the same name: a square, and 96 pixels wide is enough
-  faces/home-1.webp the person behind a Home Screen, cut out: a square of 400 pixels with no ground, the head in
-                    the upper half and the shoulders down to the lower edge
+  faces/home-1.webp a picture for each one of site/faces, with the same name: the person behind a Home Screen, cut out,
+                    a square of 400 pixels with no ground, the head in the upper half and the shoulders down to the
+                    lower edge
 ```
 
 `examples.json` is one object. Each key is the name of an example in the page, where it stands as the last attribute
@@ -208,16 +208,32 @@ of an element:
 
 | In the page | The value | What a build writes |
 |---|---|---|
-| `data-ex="team.1.name"` | A text or a whole number. | The text of the element. |
-| `data-ex-bars="team.1.days"` | A list of at most 60 numbers, each from 0 to 1,000,000,000,000. | A bar for each number, as high as the number is of the largest one. An empty list leaves the place without bars. |
-| `data-ex-dots="lanes.1.count"` | A whole number from 0 to 60. | That many dots. |
+| `data-ex="film.a.number"` | A text or a whole number. | The text of the element. |
+| `data-ex-bars="film.a.bars"` | A list of at most 60 numbers, each from 0 to 1,000,000,000,000. | A bar for each number, as high as the number is of the largest one. An empty list leaves the place without bars. |
 
 A build takes all of them or none. It fails when the page shows a key that your file has no value for, when a value
 has no place in the page, and when the folder holds another file, holds a link in place of a file, or lacks a face.
 So a page can never show your numbers beside the made-up ones, and a build that fails leaves the site of the build
-before as it was. One key is `note`, the line below the widgets: say there where your numbers come from and
+before as it was. One key is `home.note`, the line below the Home Screens: say there where your numbers come from and
 when you read them. A build writes them once, so give each widget a date ("As of May 1") and not "Updated just now".
 Use only what you may publish: the page is public.
+
+In the film, three widgets turn from yesterday to today. `film.a`, `film.b` and `film.c` have both sides: the keys with
+`was` (`film.a.was.number`) are what the widget said 24 hours before.
+
+### The film of the first page
+
+The film at the top of `site/index.html` follows the scroll of the reader: messages of agents fall on a phone, a coconut
+lands on them, and the phone stands up with the widgets. `site/story.js` draws it with WebGL 2 and no library. The
+captions and the widgets stand in the page, and the script paints the widgets from there. So the film shows your
+examples too.
+
+- `site/pile.bin` holds how each message falls and where it stops, from a simulation in Blender. `readPile` of
+  `site/story.js` reads it, and `PAPERS` holds the texts of the messages.
+- `site/story` holds a picture of each scene, in light and in dark, and the pictures of the cards further down. A reader
+  who asked for less motion, or whose browser has no WebGL 2, gets the scenes with the same words. No picture there
+  shows a number, so a build takes them as they are. The numbers of `site/og.jpg`, the picture of a link to the page,
+  are made up.
 
 ### Live numbers on the first page
 
@@ -228,15 +244,15 @@ looks at it. You write the file and you keep it new: this repository has no job 
 {
   "at": "2026-05-01T12:00:00Z",
   "values": {
-    "small1.number": "12",
-    "small1.bars": [3, 0, 12],
-    "small1.age": {"at": "2026-05-01T11:58:00Z", "text": "Updated {ago}"}
+    "film.a.number": "12",
+    "film.a.bars": [3, 0, 12],
+    "film.a.age": {"at": "2026-05-01T11:58:00Z", "text": "Updated {ago}"}
   }
 }
 ```
 
 The keys and the values are the ones of `examples.json`, and the file may hold only some of them. A text may also be a
-time, as `small1.age` is here: the page puts "2 min ago" in the place of `{ago}` and counts on by itself. The page writes
+time, as `film.a.age` is here: the page puts "2 min ago" in the place of `{ago}` and counts on by itself. The page writes
 each value as text or as bars, never as HTML.
 
 The page shows "Live" above the Home Screens only while `at` is less than 60 minutes old. It does not use an older file.

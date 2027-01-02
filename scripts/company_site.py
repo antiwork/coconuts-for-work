@@ -198,18 +198,16 @@ def page_parts(name: str, text: str, company: dict) -> str:
 # and nothing else (HOLDS):
 #     data-ex="key"        the text of the element: a text or a whole number
 #     data-ex-bars="key"   a bar for each number of a list, as high as the number is of the largest one
-#     data-ex-dots="key"   as many dots as the whole number says
 # One key may stand in several places. The attributes stay in the page: with `site.live` the script of the page writes
 # newer values there, from a file that the company keeps (LIVE).
 EXAMPLES = 'examples.json'
 FACES = 'faces'
-PLACE = re.compile(r'<(?P<tag>[a-z0-9]+)(?P<rest>[^<>]*) data-ex(?P<kind>|-bars|-dots)="(?P<key>[^"<>]*)">'
+PLACE = re.compile(r'<(?P<tag>[a-z0-9]+)(?P<rest>[^<>]*) data-ex(?P<kind>|-bars)="(?P<key>[^"<>]*)">'
                    r'(?P<old>.*?)</(?P=tag)>', re.DOTALL)
-HOLDS = {'': re.compile(r'[^<>]*'), '-bars': re.compile(r'(<i style="height:\d+%"></i>)*'),
-         '-dots': re.compile(r'(<i></i>)*')}
+HOLDS = {'': re.compile(r'[^<>]*'), '-bars': re.compile(r'(<i style="height:\d+%"></i>)*')}
 # The script of the page names the attributes too. It is no example.
 SCRIPT = re.compile(r'<script>.*?</script>', re.DOTALL)
-# The most bars or dots of one place: a widget has no room for more. And the largest number of a bar: a count has no
+# The most bars of one place: a widget has no room for more. And the largest number of a bar: a count has no
 # more digits, and a number without an end is none.
 MOST = 60
 LARGEST = 10 ** 12
@@ -253,8 +251,8 @@ def page_examples(text: str, found: dict) -> str:
     a value is not what its place takes, and when the page has an example that this cannot read (PLACE)."""
     used = set()
     unread = companies.CompanyError('site/index.html has an example that no build can fill: its attribute is not the '
-                                    'last one of its element, or the element holds more than its text, its bars or '
-                                    'its dots (PLACE and HOLDS of scripts/company_site.py).')
+                                    'last one of its element, or the element holds more than its text or its bars '
+                                    '(PLACE and HOLDS of scripts/company_site.py).')
 
     def wrong(key: str, takes: str) -> companies.CompanyError:
         return companies.CompanyError(f'{EXAMPLES}: {key} takes {takes}, and it is {json.dumps(found[key])[:80]}.')
@@ -277,10 +275,6 @@ def page_examples(text: str, found: dict) -> str:
                 raise wrong(key, f'a list of at most {MOST} numbers from 0 to {LARGEST:,}')
             top = max(value, default=0) or 1
             inner = ''.join(f'<i style="height:{max(2, round(100 * one / top))}%"></i>' for one in value)
-        elif kind == '-dots':
-            if not (whole(value) and value <= MOST):
-                raise wrong(key, f'a whole number from 0 to {MOST}')
-            inner = '<i></i>' * value
         elif isinstance(value, str) or whole(value):
             inner = html.escape(str(value), quote=False)
         else:
